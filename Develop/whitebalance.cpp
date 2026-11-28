@@ -1,9 +1,12 @@
 #include "Develop/whitebalance.h"
 #include "Develop/colorspace.h"
+#include "Develop/cameraprofile.h"
+#include "Develop/greycard.h"
 #include <cmath>
 #include <numbers>
 #include <algorithm>
 #include <vector>
+#include <array>
 
 /* Working-space luma weights (see Develop/colorspace.h) -- used by the auto-WB and skin
    samplers to weight and threshold pixels by brightness. */
@@ -387,11 +390,9 @@ bool solve(const CameraColor &cam, float r, float g, float b,
     return true;
 }
 
-SkinPick solveSkin(const CameraColor &cam, float r, float g, float b,
-                   float &kelvin, float &tint, float *hueErrorDeg)
+SkinPick skinTarget(float r, float g, float b, double target[3], float *hueErrorDeg)
 {
     if (hueErrorDeg) *hueErrorDeg = 0.0f;
-    if (!cam.valid) return SkinPick::Degenerate;
     if (r <= 1e-9f || g <= 1e-9f || b <= 1e-9f) return SkinPick::Degenerate;
 
     /* The sample in the (warmth, green) plane. Neutral is the ORIGIN here, so the
@@ -428,6 +429,21 @@ SkinPick solveSkin(const CameraColor &cam, float r, float g, float b,
     const double tr = std::exp((tw - 2.0 * tgr) * 0.5);
     const double tb = std::exp((-tw - 2.0 * tgr) * 0.5);
     if (!(tr > 1e-9) || !(tb > 1e-9)) return SkinPick::Degenerate;
+    target[0] = tr;
+    target[1] = 1.0;
+    target[2] = tb;
+    return SkinPick::Ok;
+}
+
+SkinPick solveSkin(const CameraColor &cam, float r, float g, float b,
+                   float &kelvin, float &tint, float *hueErrorDeg)
+{
+    if (hueErrorDeg) *hueErrorDeg = 0.0f;
+    if (!cam.valid) return SkinPick::Degenerate;
+    double T[3];
+    const SkinPick pick = skinTarget(r, g, b, T, hueErrorDeg);
+    if (pick != SkinPick::Ok) return pick;
+    const double tr = T[0], tb = T[2];
 
     /*
         Reduce to the neutral case. The correction that carries sample s onto target T
@@ -458,6 +474,26 @@ void resolveAsShot(CameraColor &cam)
 }
 
 bool autoWhiteBalance(const WorkingImage &img, float &kelvin, float &tint)
+{
+    float est[3];
+    if (!autoWhiteEstimate(img, est)) return false;
+    /* The average is sampled from the PRE-develop image, which for a raw is still in
+       camera-native primaries; solve() expects a working-space color. Converting the
+       AVERAGE is exact because the transform is linear, and it is one matrix instead of
+       one per sampled pixel. No-op for non-raw. */
+    toWorkingColor(img, est[0], est[1], est[2]);
+    return solve(img.cam, est[0], est[1], est[2], kelvin, tint);
+}
+
+bool autoWhiteEstimate(const WorkingImage &img, float out[3])
+{
+    /* GREYCARD TRIAL C5: grey-edge first when the trial is on; the bright-pixel average
+       below stands when it is off, or when grey-edge finds too little to go on. */
+    if (G::greycard.greyEdgeAwbActive() && greyEdgeEstimate(img, out)) return true;
+    return brightAverageEstimate(img, out);
+}
+
+bool brightAverageEstimate(const WorkingImage &img, float out[3])
 {
     if (!img.isValid() || !img.cam.valid) return false;
 
@@ -507,16 +543,178 @@ bool autoWhiteBalance(const WorkingImage &img, float &kelvin, float &tint)
         ++count;
     }
     if (count < 32) return false;
+    for (int c = 0; c < 3; ++c) out[c] = static_cast<float>(sum[c] / count);
+    return true;
+}
 
-    /* The average is sampled from the PRE-develop image, which for a raw is still in
-       camera-native primaries; solve() expects a working-space color. Converting the
-       AVERAGE is exact because the transform is linear, and it is one matrix instead of
-       one per sampled pixel. No-op for non-raw. */
-    float ar = static_cast<float>(sum[0] / count);
-    float ag = static_cast<float>(sum[1] / count);
-    float ab = static_cast<float>(sum[2] / count);
-    toWorkingColor(img, ar, ag, ab);
-    return solve(img.cam, ar, ag, ab, kelvin, tint);
+/*
+    GREYCARD TRIAL C5 -- GREY-EDGE AUTO WHITE BALANCE. Ported from greycard-core's
+    color.rs auto_neutral (GPL-3.0-or-later, Copyright Jess Olmstead), itself after van de
+    Weijer, Gevers and Gijsenij, "Edge-based color constancy" (2007): the mean DIFFERENCE
+    between neighboring surfaces is grey, where grey-world takes the mean surface to be.
+    A big smooth sky or wall is many pixels but few and faint edges, so it no longer
+    decides the answer by its area -- the failure the bright-pixel average has on a
+    frame filled with sky, sea or a saturated subject.
+
+    In camera space (a raw's WorkingImage is still camera-native here), on a grid 512
+    points across, as greycard samples it:
+      1. usable points: every channel above 0.5% of white, none above 95% of it;
+      2. at each point whose right and lower neighbors are usable, each channel's
+         gradient length (fewer than 300 such points: the usable points, grey-world);
+      3. their mean weighted 1 / (1 + (d / 0.25)^2), d the log-ratio distance from the
+         camera's as-shot white -- a prior, so a sample far off grey counts for less;
+      4. one re-weighting by exp(-d^2 / (2 * 0.1^2)) about that first estimate, so the
+         answer settles on the samples it calls grey.
+    Returns the camera-native neutral, like brightAverageEstimate, for the same solves.
+*/
+namespace {
+
+constexpr float kGeFloor = 0.005f;
+constexpr float kGeClip = 0.95f;
+constexpr size_t kGeMinPixels = 300;
+constexpr float kGePrior = 0.25f;
+constexpr float kGeGrey = 0.1f;
+constexpr int kGeAcross = 512;
+
+inline float GeChroma2(const float p[3], const float w[3])
+{
+    const float g = p[1] / w[1];
+    const float rg = std::log(p[0] / w[0] / g);
+    const float bg = std::log(p[2] / w[2] / g);
+    return rg * rg + bg * bg;
+}
+
+template <typename Weight>
+bool GeWeightedMean(const std::vector<std::array<float, 3>> &s, Weight weight, float out[3])
+{
+    double sum[3] = {0, 0, 0}, total = 0.0;
+    for (const auto &p : s) {
+        const double w = weight(p.data());
+        total += w;
+        for (int k = 0; k < 3; ++k) sum[k] += w * p[k];
+    }
+    if (!(total > 1e-12) || !(sum[0] > 0) || !(sum[1] > 0) || !(sum[2] > 0)) return false;
+    for (int k = 0; k < 3; ++k) out[k] = float(sum[k] / total);
+    return true;
+}
+
+} // namespace
+
+bool greyEdgeEstimate(const WorkingImage &img, float out[3])
+{
+    if (!img.isValid() || !img.cam.valid) return false;
+    if (img.space != ColorSpaceMath::ColorSpace::CameraNative) return false;
+    const float *mul = img.cam.asShotMul;
+    if (!(mul[0] > 0.0f) || !(mul[1] > 0.0f) || !(mul[2] > 0.0f)) return false;
+    const float white = img.white > 0.0f ? img.white : 1.0f;
+    const int step = std::max(1, img.width / kGeAcross);
+    const int gw = (img.width - step / 2 + step - 1) / step;
+    const int gh = (img.height - step / 2 + step - 1) / step;
+    if (gw < 2 || gh < 2) return false;
+
+    /* The grid: point samples at step/2 + i*step, normalised to the sensor's white; a
+       point that cannot speak for the light (noise floor, clipped channel) is absent. */
+    std::vector<std::array<float, 3>> grid(size_t(gw) * gh);
+    std::vector<uint8_t> ok(size_t(gw) * gh, 0);
+    std::vector<std::array<float, 3>> usable;
+    usable.reserve(grid.size());
+    for (int gy = 0; gy < gh; ++gy)
+        for (int gx = 0; gx < gw; ++gx) {
+            const size_t i = (size_t(step / 2 + gy * step) * img.width + (step / 2 + gx * step)) * 3;
+            std::array<float, 3> v{img.rgb[i] / white, img.rgb[i + 1] / white,
+                                   img.rgb[i + 2] / white};
+            bool good = true;
+            for (float c : v) good &= std::isfinite(c) && c > kGeFloor && c <= kGeClip;
+            const size_t g = size_t(gy) * gw + gx;
+            grid[g] = v;
+            if (good) { ok[g] = 1; usable.push_back(v); }
+        }
+    if (usable.size() < kGeMinPixels) return false;
+
+    std::vector<std::array<float, 3>> edges;
+    edges.reserve(usable.size());
+    for (int gy = 0; gy + 1 < gh; ++gy)
+        for (int gx = 0; gx + 1 < gw; ++gx) {
+            const size_t i = size_t(gy) * gw + gx;
+            if (!ok[i] || !ok[i + 1] || !ok[i + gw]) continue;
+            std::array<float, 3> e;
+            bool pos = true;
+            for (int k = 0; k < 3; ++k) {
+                e[k] = std::hypot(grid[i + 1][k] - grid[i][k], grid[i + gw][k] - grid[i][k]);
+                pos &= e[k] > 0.0f;
+            }
+            if (pos) edges.push_back(e);
+        }
+    const auto &samples = edges.size() >= kGeMinPixels ? edges : usable;
+
+    /* The as-shot white as the sensor sees it. */
+    const float shot[3] = {1.0f / mul[0], 1.0f / mul[1], 1.0f / mul[2]};
+    const float prior = kGePrior * kGePrior;
+    float first[3];
+    if (!GeWeightedMean(samples, [&](const float *p) {
+            return 1.0 / (1.0 + GeChroma2(p, shot) / prior);
+        }, first))
+        return false;
+    const float spread = 2.0f * kGeGrey * kGeGrey;
+    float light[3];
+    if (!GeWeightedMean(samples, [&](const float *p) {
+            return double(std::exp(-GeChroma2(p, first) / spread));
+        }, light))
+        std::copy(first, first + 3, light);
+    for (int k = 0; k < 3; ++k) out[k] = light[k] * white;
+    return true;
+}
+
+/* ---- Greycard trial C2: the same solves against a camera PROFILE ------------------ */
+
+bool solveNeutralProfile(const Dcp::Profile &p, const CameraColor &cam,
+                         const float camRgb[3], float &kelvin, float &tint)
+{
+    /* NeutralToXY of the sample: resolveAsShot with the sample as the "as-shot" neutral
+       -- the white at which the profile renders this camera value exactly grey. */
+    if (!(camRgb[0] > 0.0f) || !(camRgb[1] > 0.0f) || !(camRgb[2] > 0.0f)) return false;
+    CameraColor c = cam;
+    c.asShotMul[0] = camRgb[1] / camRgb[0];
+    c.asShotMul[1] = 1.0f;
+    c.asShotMul[2] = camRgb[1] / camRgb[2];
+    if (!CameraProfile::resolveAsShot(p, c)) return false;
+    kelvin = c.asShotK;
+    tint = c.asShotTint;
+    return true;
+}
+
+SkinPick solveSkinProfile(const Dcp::Profile &p, const CameraColor &cam,
+                          const float camRgb[3], float &kelvin, float &tint,
+                          float *hueErrorDeg)
+{
+    if (hueErrorDeg) *hueErrorDeg = 0.0f;
+    if (!cam.valid) return SkinPick::Degenerate;
+    /* The sample as the image renders NOW under the profile (at its as-shot white),
+       which is what the user is looking at and what the skin line is judged on. */
+    CameraColor shot = cam;
+    if (!CameraProfile::resolveAsShot(p, shot)) return SkinPick::Degenerate;
+    float m[3][3];
+    if (!CameraProfile::camToWorking(p, shot.asShotK, shot.asShotTint, m))
+        return SkinPick::Degenerate;
+    float s[3];
+    for (int i = 0; i < 3; ++i)
+        s[i] = m[i][0] * camRgb[0] + m[i][1] * camRgb[1] + m[i][2] * camRgb[2];
+    double T[3];
+    const SkinPick pick = skinTarget(s[0], s[1], s[2], T, hueErrorDeg);
+    if (pick != SkinPick::Ok) return pick;
+    const double c[3] = {camRgb[0], camRgb[1], camRgb[2]};
+    if (!CameraProfile::solveForTarget(p, c, T, shot.asShotK, shot.asShotTint,
+                                       kelvin, tint))
+        return SkinPick::Degenerate;
+    return SkinPick::Ok;
+}
+
+bool autoWhiteBalanceProfile(const Dcp::Profile &p, const WorkingImage &img,
+                             float &kelvin, float &tint)
+{
+    if (img.space != ColorSpaceMath::ColorSpace::CameraNative) return false;
+    float est[3];
+    return autoWhiteEstimate(img, est) && solveNeutralProfile(p, img.cam, est, kelvin, tint);
 }
 
 } // namespace WhiteBalance

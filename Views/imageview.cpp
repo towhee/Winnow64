@@ -2087,6 +2087,19 @@ void ImageView::setSharpenMaskImage(const QImage &mask)
     viewport()->update();
 }
 
+void ImageView::setClipOverlayImage(const QImage &overlay)
+{
+    clipOverlayImage = overlay;
+    viewport()->update();
+}
+
+void ImageView::clearClipOverlayImage()
+{
+    if (clipOverlayImage.isNull()) return;
+    clipOverlayImage = QImage();
+    viewport()->update();
+}
+
 void ImageView::clearSharpenMaskImage()
 {
     if (sharpenMaskImage.isNull()) return;
@@ -3813,6 +3826,20 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
             painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter->drawImage(pmItem->mapRectToScene(sbr2), sharpenMaskImage,
                                QRectF(sharpenMaskImage.rect()));
+            painter->restore();
+        }
+    }
+    /* GREYCARD TRIAL F3: the clipping paint, built from the frame on screen (so 1:1 with
+       the pixmap, like the sharpen mask) and transparent where nothing clips. Nearest
+       sampling: a clipped pixel must not smear into its neighbors at zoom. */
+    if (!clipOverlayImage.isNull() && pmItem && pmItem->isVisible()
+        && G::operationMode == G::OperationMode::Develop) {
+        const QRectF sbr3 = pmItem->boundingRect();
+        if (sbr3.width() > 0 && sbr3.height() > 0) {
+            painter->save();
+            painter->setRenderHint(QPainter::SmoothPixmapTransform, false);
+            painter->drawImage(pmItem->mapRectToScene(sbr3), clipOverlayImage,
+                               QRectF(clipOverlayImage.rect()));
             painter->restore();
         }
     }

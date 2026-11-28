@@ -42,6 +42,8 @@ private slots:
     void resolveRoutesWinnowStandard();
     void holdShowsShipping();
     void toolArgs();
+    void profileSolvesRoundTrip_data();
+    void profileSolvesRoundTrip();
 
 private:
     bool savedRory = false;
@@ -358,6 +360,53 @@ void TstGreycardStandard::toolArgs()
     QCOMPARE(G::parseToolArg(g, "greycard", "yes", err, input), -1);
     QCOMPARE(G::parseToolArg(g, "greycard", "0", err, input), 1);
     QVERIFY(!g.active());
+}
+
+void TstGreycardStandard::profileSolvesRoundTrip_data()
+{
+    QTest::addColumn<float>("kelvin");
+    QTest::addColumn<float>("tint");
+    QTest::newRow("tungsten")   << 3000.0f << 0.0f;
+    QTest::newRow("warm green") << 3800.0f << 12.0f;
+    QTest::newRow("daylight")   << 5500.0f << -6.0f;
+    QTest::newRow("shade")      << 7800.0f << 4.0f;
+}
+
+void TstGreycardStandard::profileSolvesRoundTrip()
+{
+/*
+    The C2 white-balance solves (WhiteBalance::*Profile, CameraProfile::solveForTarget):
+    render a camera value at (K, tint) under the trial's profile, then ask which white
+    renders it that way -- it must come back. For the neutral solve the camera value is
+    the camera neutral of (K, tint) itself; for the target solve it is an arbitrary
+    colored patch, the skin dropper's case.
+*/
+    QFETCH(float, kelvin);
+    QFETCH(float, tint);
+    trialOn(G::Greycard::StandardColor::DualIlluminant);
+    CameraColor cam = sonyCam();
+    const auto prof = CameraProfileStore::winnowStandard(cam);
+    QVERIFY(prof && prof->dual());
+
+    double n[3];
+    QVERIFY(CameraProfile::neutralCam(*prof, kelvin, tint, n));
+    const float camN[3] = {float(n[0]), float(n[1]), float(n[2])};
+    float k = 0.0f, t = 0.0f;
+    QVERIFY(WhiteBalance::solveNeutralProfile(*prof, cam, camN, k, t));
+    QVERIFY2(std::fabs(1e6 / k - 1e6 / kelvin) < 1.0 && std::fabs(t - tint) < 0.5,
+             qPrintable(QString("neutral: %1 K %2 for %3 K %4").arg(k).arg(t)
+                            .arg(kelvin).arg(tint)));
+
+    const double patch[3] = {0.42, 0.30, 0.21};
+    float m[3][3];
+    QVERIFY(CameraProfile::camToWorking(*prof, kelvin, tint, m));
+    double target[3];
+    for (int i = 0; i < 3; ++i)
+        target[i] = m[i][0] * patch[0] + m[i][1] * patch[1] + m[i][2] * patch[2];
+    QVERIFY(CameraProfile::solveForTarget(*prof, patch, target, 5000.0f, 0.0f, k, t));
+    QVERIFY2(std::fabs(1e6 / k - 1e6 / kelvin) < 1.0 && std::fabs(t - tint) < 0.5,
+             qPrintable(QString("target: %1 K %2 for %3 K %4").arg(k).arg(t)
+                            .arg(kelvin).arg(tint)));
 }
 
 QTEST_GUILESS_MAIN(TstGreycardStandard)

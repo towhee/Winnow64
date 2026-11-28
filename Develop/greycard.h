@@ -49,8 +49,22 @@ struct Greycard {
        the tested DCP path rather than adding a third color path. */
     enum class StandardColor { Off = 0, CameraWb = 1, DualIlluminant = 2 };
 
-    bool enabled = false;                                       // master switch
+    bool enabled = true;                                       // master switch
     StandardColor standardColor = StandardColor::DualIlluminant;
+
+    /* C3: the output stage finishes through greycard's Oklab gamut op (Develop/gamutop.h)
+       in place of HighlightRolloff / DisplayGamutClip and the per-channel clamp. An
+       OUTPUT-stage trial: developrender takes it, and a .wkg dump does not fix it. */
+    bool gamutOp = true;
+
+    /* F5: lens vignetting held at the calibration's corner, min(r, 1), not extrapolated
+       (Develop/lensprofile.h, Frame::vigHoldAtCorner). Develop stage. */
+    bool vignetteCorner = true;
+
+    /* C5: Auto white balance by grey-edge (WhiteBalance::greyEdgeEstimate) in place of
+       the bright-pixel average. Edit-time only: it sets Temp/Tint, it is not a render
+       step, so it is not in key(). */
+    bool greyEdgeAwb = true;
 
     /* The headless tools (Winnow --dumpworking, developrender) are not the Rory build and
        read no settings; they opt in with greycard=1 on their command line, which sets
@@ -76,16 +90,37 @@ struct Greycard {
     StandardColor effectiveStandardColor() const {
         return active() ? standardColor : StandardColor::Off;
     }
+    bool gamutOpActive() const { return active() && gamutOp; }
+    bool vignetteCornerActive() const { return active() && vignetteCorner; }
+    bool greyEdgeAwbActive() const { return active() && greyEdgeAwb; }
 
     /* The render-key part: empty when nothing is active, so every existing key and cache
        entry is unchanged for a user who never turns a trial on. */
     QString key() const {
         if (!active()) return QString();
-        return QString("|greycard=1:sc%1").arg(int(standardColor));
+        return QString("|greycard=1:sc%1%2%3").arg(int(standardColor))
+                                               .arg(gamutOp ? ":gm1" : "")
+                                               .arg(vignetteCorner ? ":vc1" : "");
     }
 };
 
 extern Greycard greycard;       // defined in Main/global.cpp
+
+/*
+    The on/off trials, one row each: the headless tools' key (gc.<name>=0|1), the
+    QSettings key, the field. parseToolArg, MW::loadSettings and Preferences all read this
+    table, so a new switch is one row here plus its caption in Preferences::addGreycard.
+*/
+struct GreycardFlag {
+    const char *tool;
+    const char *setting;
+    bool Greycard::*field;
+};
+inline constexpr GreycardFlag greycardFlags[] = {
+    {"gc.gamut", "Greycard/gamutOp",        &Greycard::gamutOp},
+    {"gc.vig",   "Greycard/vignetteCorner", &Greycard::vignetteCorner},
+    {"gc.greyedge", "Greycard/greyEdgeAwb", &Greycard::greyEdgeAwb},
+};
 
 /*
     One command-line argument of a headless tool, shared so --dumpworking and
@@ -93,6 +128,9 @@ extern Greycard greycard;       // defined in Main/global.cpp
 
         greycard=1          opt in (sets enabled and allowHeadless); 0 opts out
         gc.sc=off|camwb|dual   C1/C2 "Winnow Standard color" (or 0|1|2)
+        gc.gamut=0|1        C3 the Oklab gamut op at the output (default 1)
+        gc.vig=0|1          F5 vignetting held at the calibration's corner (default 1)
+        gc.greyedge=0|1     C5 grey-edge Auto white balance (default 1)
 
     Returns 1 when it was a greycard argument and was applied, 0 when the key is not a
     greycard one (the caller handles it), -1 when the value is bad (err says why).
@@ -126,6 +164,15 @@ inline int parseToolArg(Greycard &g, const QString &key, const QString &value,
             return -1;
         }
         g.standardColor = static_cast<Greycard::StandardColor>(sc);
+        return 1;
+    }
+    for (const GreycardFlag &f : greycardFlags) {
+        if (key != QLatin1String(f.tool)) continue;
+        if (value != QLatin1String("0") && value != QLatin1String("1")) {
+            err = QString("%1=%2: expected 0 or 1").arg(key, value);
+            return -1;
+        }
+        g.*f.field = value == QLatin1String("1");
         return 1;
     }
     if (key.startsWith(QLatin1String("gc."))) {

@@ -160,4 +160,53 @@ void HistogramView::paintEvent(QPaintEvent *)
             p.drawLine(x, 0, x, h - 1);
         }
     }
+
+    /* GREYCARD TRIAL F3: the clipping lamps. Each is lit in the color of the channels with
+       samples in its end bin -- red, green or blue for one; yellow, magenta or cyan for
+       two; white for all three (greycard's Clipping::mark) -- and dark when none clip. */
+    if (clipLamps) {
+        p.setRenderHint(QPainter::Antialiasing, true);
+        for (int side = 0; side < 2; ++side) {
+            const int bin = side ? 255 : 0;
+            const bool on[3] = {hist[0][bin] > 0, hist[1][bin] > 0, hist[2][bin] > 0};
+            const bool lit = on[0] || on[1] || on[2];
+            const QRect lr = lampRect(side == 1);
+            p.setPen(clipOverlay ? QPen(QColor(230, 230, 230), 1.5) : QPen(QColor(90, 90, 90), 1));
+            p.setBrush(lit ? QColor(on[0] ? 255 : 0, on[1] ? 255 : 0, on[2] ? 255 : 0)
+                           : QColor(45, 45, 45));
+            p.drawEllipse(lr);
+        }
+    }
+}
+
+QRect HistogramView::lampRect(bool highlights) const
+{
+    constexpr int d = 9, m = 4;
+    return QRect(highlights ? width() - d - m : m, m, d, d);
+}
+
+void HistogramView::setClipLamps(bool on, bool overlay)
+{
+    if (clipLamps == on && clipOverlay == overlay) return;
+    clipLamps = on;
+    clipOverlay = overlay;
+    setToolTip(on ? tr("Clipping lamps: lit in the color of the channels at black (left) "
+                       "or white (right). Click, or press J, to show clipping on the "
+                       "photo.")
+                  : QString());
+    update();
+}
+
+void HistogramView::mousePressEvent(QMouseEvent *event)
+{
+    if (clipLamps && event->button() == Qt::LeftButton) {
+        const QPoint pt = event->position().toPoint();
+        if (lampRect(false).adjusted(-3, -3, 3, 3).contains(pt) ||
+            lampRect(true).adjusted(-3, -3, 3, 3).contains(pt)) {
+            emit clipLampClicked();
+            event->accept();
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
 }

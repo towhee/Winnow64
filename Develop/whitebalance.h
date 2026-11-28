@@ -4,6 +4,8 @@
 #include <QString>
 #include "Develop/workingimage.h"
 
+namespace Dcp { struct Profile; }
+
 /*
     Absolute white balance: a correlated color temperature in Kelvin plus a
     green/magenta tint, resolved against the source's own color characterisation
@@ -169,6 +171,34 @@ void       resolveAsShot(CameraColor &cam);
    average, so a large saturated subject cannot drag the balance), then solved to
    (kelvin, tint). False when the image gives nothing usable. */
 bool       autoWhiteBalance(const WorkingImage &img, float &kelvin, float &tint);
+
+/* autoWhiteBalance's neutral estimate itself, in the space img is in (camera-native for
+   a raw). False when the image gives nothing usable. */
+bool       autoWhiteEstimate(const WorkingImage &img, float out[3]);
+/* The two estimators autoWhiteEstimate chooses between: the shipping bright-pixel
+   average, and greycard's grey-edge (trial C5, used while G::greycard says so). */
+bool       brightAverageEstimate(const WorkingImage &img, float out[3]);
+bool       greyEdgeEstimate(const WorkingImage &img, float out[3]);
+
+/* The skin hue line's target for a WORKING-space sample: the sample with its cast
+   removed and its own saturation kept, green == 1. solveSkin's first half. */
+SkinPick   skinTarget(float r, float g, float b, double target[3], float *hueErrorDeg);
+
+/*
+    GREYCARD TRIAL C2 (Develop/greycard.h): the dropper, the skin dropper and Auto,
+    solved against a camera PROFILE's chain instead of the built-in D65 one. Under a
+    profile the white balance is inside the profile's matrix, so the white that renders
+    a sample neutral (or onto the skin line) is the profile's answer, not solve()'s.
+    camRgb is the sample in CAMERA-NATIVE values (before toWorkingColor). Used while a
+    trial is active, for any profile -- the trial's synthesised Winnow Standard or a DCP.
+*/
+bool       solveNeutralProfile(const Dcp::Profile &p, const CameraColor &cam,
+                               const float camRgb[3], float &kelvin, float &tint);
+SkinPick   solveSkinProfile(const Dcp::Profile &p, const CameraColor &cam,
+                            const float camRgb[3], float &kelvin, float &tint,
+                            float *hueErrorDeg = nullptr);
+bool       autoWhiteBalanceProfile(const Dcp::Profile &p, const WorkingImage &img,
+                                   float &kelvin, float &tint);
 
 } // namespace WhiteBalance
 

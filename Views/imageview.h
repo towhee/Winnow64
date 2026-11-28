@@ -307,6 +307,10 @@ public slots:
        stretched straight over the pixmap -- it must NOT go through maskNormToItem. */
     void setSharpenMaskImage(const QImage &mask);
     void clearSharpenMaskImage();
+    /* GREYCARD TRIAL F3: the clipping overlay (MW::updateClipOverlay), ARGB in displayed
+       space like the sharpen mask, transparent where nothing clips. */
+    void setClipOverlayImage(const QImage &overlay);
+    void clearClipOverlayImage();
 
     /* The develop GEOMETRY (crop / straighten / warp) the displayed image was rendered
        WITH, plus the oriented full-frame size it was applied to. Geometry is the LAST
@@ -1096,6 +1100,7 @@ private:
     qreal   scopeMaskOutlineOpacity = 0.0;          // 0 = not drawn; driven by outlineFade
     QVariantAnimation *outlineFade = nullptr;       // hold, then fade the outline out
     QImage  sharpenMaskImage;                       // sharpening gate, grayscale (displayed space)
+    QImage  clipOverlayImage;                       // greycard F3 clipping paint (displayed space)
     /* The mask overlay tint starts HIDDEN and is shown only by an explicit toggle (the
        tint button, "M"/"O", the scope menu) -- by request, 2026-10-07: the automatic
        re-show on scope selection got in the way. When to auto-show is to be decided. */

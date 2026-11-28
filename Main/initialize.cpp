@@ -3071,6 +3071,8 @@ void MW::createDevelopDock()
     G::greycard.standardColor = static_cast<G::Greycard::StandardColor>(
         qBound(0, settings->value("Greycard/standardColor",
                                   int(G::greycard.standardColor)).toInt(), 2));
+    for (const G::GreycardFlag &f : G::greycardFlags)
+        G::greycard.*f.field = settings->value(f.setting, G::greycard.*f.field).toBool();
     /* The remembered "Denoise raw" amounts.  Factory settings (see MW::loadSettings) for
        a NEW user, written at once: an existing user without the key keeps the legacy
        EditParams::kDefaultDenoise* amounts instead, because every image they never
@@ -3365,6 +3367,11 @@ void MW::createDevelopDock()
     connect(scopesView, &ScopesView::expandToggled, this, &MW::setDevelopScopesVisible);
     /* Right-click any scope: the scope's own items (if any) plus the scopes-layout menu. */
     connect(scopesView, &ScopesView::menuRequested, this, &MW::showDevelopScopesMenu);
+    connect(scopesView, &ScopesView::clipLampClicked, this, &MW::toggleClipOverlay);
+    scopesView->setClipLamps(G::greycard.trialsOn(), false);         // greycard F3
+    scopesView->setOfferWaveform(G::greycard.trialsOn());            // greycard F2
+    connect(scopesView, &ScopesView::scopeSlotChanged, this,
+            [this](int) { updateDevelopScopes(developShownImage); });
     developDock->setFloating(false);
     developDock->setVisible(true);
     /* Floor the dock so the MW splitter cannot squeeze the Edits bar's trailing buttons

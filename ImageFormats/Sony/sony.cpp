@@ -562,6 +562,41 @@ bool Sony::parse(MetadataParameters &p,
         p.offset = makerOffset;
         p.hash = &sonyMakerHash;
         ifd->readIFD(p);
+
+        /* Picture style and DRO (Camera Match, greycard trial C4). 0xB020 is the
+           Creative Style / Creative Look name, ASCII; a short one ("ST", "VV2") sits
+           inline in the entry's value field. 0xB025 is the Dynamic Range Optimizer,
+           int32u. Values per ExifTool's Sony table, checked against ARWs from the ILCE-1,
+           ILCE-1M2 and ILCE-7RM5 (2026-11-28). */
+        if (ifd->ifdDataHash.contains(0xB020)) {
+            const IFDData d = ifd->ifdDataHash.value(0xB020);
+            QString style;
+            if (d.tagCount <= 4) {
+                QByteArray b;
+                for (quint32 i = 0; i < d.tagCount; ++i) {
+                    const int shift = isBigEnd ? int(8 * (3 - i)) : int(8 * i);
+                    b.append(char((d.tagValue >> shift) & 0xFF));
+                }
+                style = QString::fromLatin1(b);
+            }
+            else {
+                style = u.getString(p.file, d.tagValue, d.tagCount);
+            }
+            m.pictureStyle = style.trimmed().remove(QChar('\0'));
+        }
+        if (ifd->ifdDataHash.contains(0xB025)) {
+            const quint32 dro = ifd->ifdDataHash.value(0xB025).tagValue;
+            switch (dro) {
+            case 0:  m.adaptiveTone = "Off"; break;
+            case 1:  m.adaptiveTone = "Standard"; break;
+            case 2:  m.adaptiveTone = "Advanced Auto"; break;
+            case 3:  m.adaptiveTone = "Auto"; break;
+            default:
+                if (dro >= 8 && dro <= 12) m.adaptiveTone = QString("Lv%1").arg(dro - 7);
+                else if (dro >= 16 && dro <= 20) m.adaptiveTone = QString("Lv%1").arg(dro - 15);
+                else m.adaptiveTone = QString("DRO %1").arg(dro);
+            }
+        }
     }
 
     // MakerNote: focus (width, height, x, y) each 16 bits

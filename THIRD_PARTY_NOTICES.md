@@ -102,6 +102,15 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   (`crates/merge/src/flow.rs`, `refine.rs`). Copyright (c) 2026 ArtCraft Team and the
   LightCraft contributors. MIT: [lightcraft](licenses/lightcraft.txt).
 
+- **[greycard](https://github.com/jessolmstead/greycard)**. Ported from greycard
+  (@6986f89), pre-release trials behind `Develop/greycard.h`: the Oklab gamut op in
+  `Develop/gamutop.cpp` (`crates/greycard-render/src/gamut.rs`, itself written from
+  Björn Ottosson's gamut clipping and ACES 1.3 Reference Gamut Compression) and the
+  grey-edge auto white balance in `Develop/whitebalance.cpp`
+  (`crates/greycard-core/src/color.rs`, `auto_neutral`, after van de Weijer, Gevers and
+  Gijsenij 2007). Copyright Jess Olmstead. GPL-3.0-or-later, used here under
+  GPL-3.0: [GPL-3.0](LICENSE).
+
 ## Data
 
 - **[lensfun](https://lensfun.github.io/) lens database**, data only, compiled in. Lens

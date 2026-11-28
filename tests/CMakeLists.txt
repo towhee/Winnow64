@@ -135,6 +135,7 @@ winnow_test_common(winnow_test_core)
 add_library(winnow_test_color STATIC
     ${CMAKE_SOURCE_DIR}/Develop/whitebalance.cpp
     ${CMAKE_SOURCE_DIR}/Develop/outputtransform.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/gamutop.cpp
     ${CMAKE_SOURCE_DIR}/Develop/cameraprofile.cpp
     ${CMAKE_SOURCE_DIR}/Develop/cameraprofilestore.cpp
     # the store synthesises the greycard trial's Winnow Standard from the matrix tables
@@ -142,6 +143,7 @@ add_library(winnow_test_color STATIC
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramatrixa.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramodel.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Dcp/dcp.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Dcp/dcpwriter.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/tiffwalk.cpp)
 winnow_test_common(winnow_test_color)
 target_link_libraries(winnow_test_color PUBLIC winnow_test_core)
@@ -508,6 +510,11 @@ target_link_libraries(tst_cameraprofile PRIVATE winnow_test_color)
 # ColorMatrix pair.
 winnow_add_unit_test(tst_greycardstandard  unit/tst_greycardstandard.cpp)
 target_link_libraries(tst_greycardstandard PRIVATE winnow_test_color)
+# tst_gamutop pins greycard trial C3 (Develop/gamutop.h): greycard's own property tests
+# for its Oklab gamut op, with greycard's bounds, run on the port; absent unless the trial
+# is active; an in-gamut scene color renders the same bytes with it on.
+winnow_add_unit_test(tst_gamutop  unit/tst_gamutop.cpp)
+target_link_libraries(tst_gamutop PRIVATE winnow_test_color)
 # tst_heicboxes compiles the HEIC container walk plus the closure it reads Exif with
 # (ifd + exif + gps + metareport). It pins the two box-header defects that made every
 # iPhone HEIC look unreadable: a largesize (size == 1) mdat treated as "rest of file",

@@ -320,12 +320,20 @@ void Preferences::itemChange(QModelIndex idx)
     /* Greycard trials (Develop/greycard.h; isRory only). Nothing in a recipe changes, so
        Develop's in-memory frames are dropped and re-rendered; persisted previews fold
        the trial state into their keys and miss by themselves. */
-    if (source == "greycardEnabled" || source == "greycardStandardColor") {
+    if (source.startsWith("greycard", Qt::CaseInsensitive)) {
         if (source == "greycardEnabled") {
             G::greycard.enabled = v.toBool();
             mw->settings->setValue("Greycard/enabled", G::greycard.enabled);
         }
-        else {
+        else if (source.startsWith("Greycard/")) {
+            /* An on/off trial: the item's name is its settings key (G::greycardFlags). */
+            for (const G::GreycardFlag &f : G::greycardFlags)
+                if (source == QLatin1String(f.setting)) {
+                    G::greycard.*f.field = v.toBool();
+                    mw->settings->setValue(f.setting, v.toBool());
+                }
+        }
+        else if (source == "greycardStandardColor") {
             const int sc = greycardStandardColorLabels().indexOf(v.toString());
             if (sc >= 0) {
                 G::greycard.standardColor = static_cast<G::Greycard::StandardColor>(sc);
@@ -753,6 +761,41 @@ void Preferences::addGreycard()
     i.type = "QString";
     i.dropList = greycardStandardColorLabels();
     addItem(i);
+
+    /* The on/off trials (G::greycardFlags): caption and tooltip by settings key. */
+    struct Caption { const char *setting, *caption, *tooltip; };
+    static const Caption captions[] = {
+        {"Greycard/gamutOp", "Oklab gamut op at output (C3)",
+         "Finish every render through greycard's gamut op: a color outside the output "
+         "is brought in at its Oklab hue and lightness instead of being clipped per "
+         "channel, and bright channels roll toward white. Does not apply under the "
+         "Soft roll-off (AgX) view, which has its own."},
+        {"Greycard/vignetteCorner", "Vignetting held at lens corner (F5)",
+         "Evaluate the lens profile's vignetting at most at the corner it was "
+         "calibrated to, instead of extrapolating past it. Matters only when the frame "
+         "is larger than the lens's calibration (a full-frame lens on medium format)."},
+        {"Greycard/greyEdgeAwb", "Grey-edge Auto white balance (C5)",
+         "Auto white balance reads the color of the light from the edges between "
+         "surfaces (grey-edge), weighted toward the camera's own white, instead of "
+         "averaging the brightest pixels. A large sky, sea or saturated subject no "
+         "longer pulls it."},
+    };
+    for (const G::GreycardFlag &f : G::greycardFlags) {
+        const Caption *c = nullptr;
+        for (const Caption &k : captions)
+            if (qstrcmp(k.setting, f.setting) == 0) c = &k;
+        i.name = QString::fromLatin1(f.setting);        // e.g. "Greycard/gamutOp"
+        i.parentName = "GreycardHeader";
+        i.captionText = c ? c->caption : f.setting;
+        i.tooltip = c ? c->tooltip : "";
+        i.hasValue = true;
+        i.captionIsEditable = false;
+        i.value = G::greycard.*f.field;
+        i.key = i.name;
+        i.delegateType = DT_Checkbox;
+        i.type = "bool";
+        addItem(i);
+    }
 }
 
 QWidget *Preferences::addSlider(ItemInfo &i)

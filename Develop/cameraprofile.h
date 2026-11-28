@@ -98,6 +98,17 @@ bool camToWorking(const Dcp::Profile &p, float kelvin, float tint, float out[3][
 bool resolveAsShot(const Dcp::Profile &p, CameraColor &cam);
 
 /*
+    The white (kelvin, tint) at which this profile renders camera value cam[] with the
+    CHROMATICITY of target[] (a working-space color; only its ratios matter). The skin
+    dropper's solve under a profile (WhiteBalance::solveSkinProfile), where the target is
+    not grey and NeutralToXY does not apply. Gauss-Newton on (mired, tint) over the two
+    log ratios, started from (startK, startTint); converges in a few steps because the
+    matrix varies smoothly with temperature. False if it cannot get within 1e-4.
+*/
+bool solveForTarget(const Dcp::Profile &p, const double cam[3], const double target[3],
+                    float startK, float startTint, float &kelvin, float &tint);
+
+/*
     The profile's baseline HueSatMap resolved for a temperature -- the two illuminants'
     tables blended ONCE, with the same weight the matrices used -- plus the two matrices
     that bracket it.

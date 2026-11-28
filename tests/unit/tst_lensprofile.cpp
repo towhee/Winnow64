@@ -38,6 +38,7 @@ private slots:
     void linearTca();
     void amountsScale();
     void manualWithoutProfile();
+    void vignettingHeldAtCorner();
 };
 
 void TestLensProfile::databaseLoads()
@@ -319,6 +320,45 @@ void TestLensProfile::manualWithoutProfile()
     const size_t corner = 0, centre = (size_t(H / 2) * W + W / 2) * 3;
     QVERIFY(dst[corner] > src[corner] || src[corner] == 0.0f);
     QVERIFY(std::abs(dst[centre] - src[centre]) <= std::abs(src[centre]) * 1e-3f);
+}
+
+/* GREYCARD TRIAL F5: with the trial active, a frame larger than the lens's calibration
+   (a full-frame lens's profile on a 0.79-crop body) takes the calibrated corner's gain
+   past r = 1 instead of the polynomial's extrapolation; inside r = 1 nothing changes,
+   and with the trial off the shipping extrapolation stands. */
+void TestLensProfile::vignettingHeldAtCorner()
+{
+    const bool savedRory = G::isRory;
+    const G::Greycard saved = G::greycard;
+    Coeffs k;
+    k.vig = true;
+    k.v[0] = -0.4f;
+    k.v[1] = 0.1f;
+    k.cameraCrop = 0.79f;                       // medium format
+    k.lensCrop = 1.0f;                          // calibrated on full frame
+    const int W = 800, H = 600;
+    Amounts a;
+    a.vignetting = 1.0f;
+
+    G::isRory = true;
+    G::greycard.enabled = false;
+    const Frame off(k, W, H);
+    QVERIFY(!off.vigHoldAtCorner);
+    G::greycard.enabled = true;
+    G::greycard.vignetteCorner = true;
+    const Frame on(k, W, H);
+    QVERIFY(on.vigHoldAtCorner);
+
+    const double cdx = (W - 1) / 2.0, cdy = (H - 1) / 2.0;
+    QVERIFY(std::hypot(cdx, cdy) * on.pxToVig > 1.0);       // the corner is past r = 1
+    const double held = totalVignettingGain(k, a, on, cdx, cdy);
+    QVERIFY(std::abs(held - vignettingGain(k, 1.0)) < 1e-12);
+    QVERIFY(std::abs(totalVignettingGain(k, a, off, cdx, cdy) - held) > 1e-3);
+    const double mid = 0.4 / on.pxToVig;                    // r = 0.4, inside
+    QCOMPARE(totalVignettingGain(k, a, on, mid, 0.0), totalVignettingGain(k, a, off, mid, 0.0));
+
+    G::greycard = saved;
+    G::isRory = savedRory;
 }
 
 QTEST_GUILESS_MAIN(TestLensProfile)

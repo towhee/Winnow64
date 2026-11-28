@@ -1,5 +1,6 @@
 ﻿#include "Main/mainwindow.h"
 #include "Develop/greycard.h"
+#include "Develop/Scopes/waveformview.h"
 #include "Main/thumbsizecontrol.h"
 #include "Utilities/waitcursor.h"
 #include "Utilities/backgroundpriority.h"
@@ -2536,6 +2537,25 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
         && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress
             || event->type() == QEvent::KeyRelease)) {
         QKeyEvent *e = static_cast<QKeyEvent *>(event);
+        /* GREYCARD TRIAL F3: J toggles the clipping overlay in Develop (isRory, trials
+           on), where it beats Go > Jump to Row; J stays Jump everywhere else. */
+        /* F4: Shift+J toggles focus peaking the same way. */
+        const Qt::KeyboardModifiers jMods = e->modifiers() & ~Qt::KeypadModifier;
+        if (e->key() == Qt::Key_J && event->type() != QEvent::KeyRelease
+            && (jMods == Qt::NoModifier || jMods == Qt::ShiftModifier)
+            && G::greycard.trialsOn() && G::operationMode == G::OperationMode::Develop) {
+            QWidget *fw = QApplication::focusWidget();
+            QWidget *win = fw ? fw->window() : nullptr;
+            const bool inDialog = win && win != this && qobject_cast<QDialog *>(win);
+            if (!inDialog && !isTextEntryWidget(fw)) {
+                if (event->type() == QEvent::ShortcutOverride) event->accept();
+                else if (!e->isAutoRepeat()) {
+                    if (jMods == Qt::ShiftModifier) togglePeakOverlay();
+                    else toggleClipOverlay();
+                }
+                return true;
+            }
+        }
         if (e->key() == Qt::Key_QuoteLeft
             && (e->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
             if (event->type() == QEvent::KeyRelease) {
@@ -15604,8 +15624,16 @@ void MW::setGreycardHold(bool hold)
 
 void MW::updateGreycardBadge()
 {
-    if (!greycardStatusLabel) return;
     const bool on = G::greycard.trialsOn();
+    if (scopesView) {
+        scopesView->setClipLamps(on, on && developClipOverlay);                // F3
+        scopesView->setOfferWaveform(on);                                      // F2
+    }
+    if (!on && (developClipOverlay || developPeakOverlay)) {
+        developClipOverlay = developPeakOverlay = false;
+        if (imageView) imageView->clearClipOverlayImage();
+    }
+    if (!greycardStatusLabel) return;
     greycardStatusLabel->setVisible(on);
     if (!on) return;
     const bool a = G::Greycard::holdA.load();
@@ -15614,6 +15642,94 @@ void MW::updateGreycardBadge()
         a ? "Showing A: the shipping render, while ` is held."
           : "Greycard trials are on (Preferences > Greycard trials). Hold ` in Develop "
             "to compare with the shipping render.");
+}
+
+void MW::toggleClipOverlay()
+{
+    if (G::isLogger) G::log("MW::toggleClipOverlay");
+    developClipOverlay = !developClipOverlay && G::greycard.trialsOn();
+    if (scopesView) scopesView->setClipLamps(G::greycard.trialsOn(), developClipOverlay);
+    G::popup->showPopup(developClipOverlay ? "Clipping shown: black in blue, white in red"
+                                           : "Clipping hidden", 1500);
+    updateClipOverlay(developShownImage);
+}
+
+void MW::togglePeakOverlay()
+{
+    if (G::isLogger) G::log("MW::togglePeakOverlay");
+    developPeakOverlay = !developPeakOverlay && G::greycard.trialsOn();
+    G::popup->showPopup(developPeakOverlay ? "Focus peaking on" : "Focus peaking off", 1500);
+    updateClipOverlay(developShownImage);
+}
+
+void MW::updateClipOverlay(const QImage &shown)
+{
+/*
+    GREYCARD TRIAL F3, the clipping overlay. Built from the frame on screen, so it is in
+    displayed space (post-geometry, oriented) and ImageView draws it straight over the
+    pixmap, as it does the sharpen mask: a pixel with any channel at 255 is painted red,
+    one with any channel at 0 blue, everything else transparent. On the 8-bit picture
+    after the tone curve and the output stage, which is what "clipped" means on screen.
+*/
+    if (!imageView) return;
+    if (!(developClipOverlay || developPeakOverlay) || !G::greycard.trialsOn()
+        || G::operationMode != G::OperationMode::Develop || shown.isNull()) {
+        imageView->clearClipOverlayImage();
+        return;
+    }
+    const QImage src = shown.format() == QImage::Format_RGB888
+                           ? shown : shown.convertToFormat(QImage::Format_RGB888);
+    const int w = src.width(), h = src.height();
+    QImage ov(w, h, QImage::Format_ARGB32_Premultiplied);
+    if (ov.isNull()) { imageView->clearClipOverlayImage(); return; }
+    const QRgb red = qRgba(255, 0, 0, 255), blue = qRgba(0, 90, 255, 255);
+    const QRgb green = qRgba(0, 255, 60, 255);
+    const bool clip = developClipOverlay;
+
+    /* F4 FOCUS PEAKING: the sharpest parts of the picture as shown. The Sobel magnitude
+       of its luma (0..1, the 1/8-normalised pair, as updateSharpenMaskPreview takes it),
+       after a light blur so sensor noise does not light up a flat sky; painted where it
+       clears both an absolute floor (a soft frame lights nothing) and the 97th
+       percentile (a sharp frame lights only its sharpest 3%). Clipping paint wins where
+       both apply. At 1:1 the shown frame is full resolution, so missed focus shows. */
+    cv::Mat grad;
+    float peakT = 0.0f;
+    if (developPeakOverlay && w >= 3 && h >= 3) {
+        QImage gray = src.convertToFormat(QImage::Format_Grayscale8);
+        cv::Mat g8(h, w, CV_8UC1, gray.bits(), size_t(gray.bytesPerLine()));
+        cv::Mat yf, blur, gx, gy;
+        g8.convertTo(yf, CV_32F, 1.0 / 255.0);
+        cv::GaussianBlur(yf, blur, cv::Size(0, 0), 0.8);
+        cv::Sobel(blur, gx, CV_32F, 1, 0, 3, 1.0 / 8.0);
+        cv::Sobel(blur, gy, CV_32F, 0, 1, 3, 1.0 / 8.0);
+        cv::magnitude(gx, gy, grad);
+        std::vector<float> sample;
+        const int stride = qMax(1, int(std::sqrt(double(w) * h / 200000.0)));
+        for (int y = 0; y < h; y += stride) {
+            const float *row = grad.ptr<float>(y);
+            for (int x = 0; x < w; x += stride) sample.push_back(row[x]);
+        }
+        const size_t k = sample.size() * 97 / 100;
+        std::nth_element(sample.begin(), sample.begin() + k, sample.end());
+        constexpr float kPeakFloor = 0.045f;
+        peakT = std::max(kPeakFloor, sample.empty() ? kPeakFloor : sample[k]);
+    }
+    developParallelRows(w, h, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const uchar *in = src.constScanLine(y);
+            const float *gp = grad.empty() ? nullptr : grad.ptr<float>(y);
+            QRgb *out = reinterpret_cast<QRgb *>(ov.scanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const uchar r = in[x * 3], g = in[x * 3 + 1], b = in[x * 3 + 2];
+                QRgb o = 0u;
+                if (clip && (r == 255 || g == 255 || b == 255)) o = red;
+                else if (clip && (r == 0 || g == 0 || b == 0)) o = blue;
+                else if (gp && gp[x] > peakT) o = green;
+                out[x] = o;
+            }
+        }
+    });
+    imageView->setClipOverlayImage(ov);
 }
 
 int MW::developOrientationDegrees(const WorkingImage &work, const QString &fPath) const
@@ -16935,6 +17051,7 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
 */
     if (G::isLogger) G::log("MW::updateDevelopScopes");
     developShownImage = shown;   // cache for the cursor readout (implicitly shared; free)
+    updateClipOverlay(shown);    // greycard F3; no-op unless its overlay is up
 
     /* Verify the Develop display differs from the Preview (embedded) image captured on
        mode entry -- confirms the decode change (demosaic) and/or edits actually altered
@@ -16987,6 +17104,12 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
 
     ScopeData d;
     d.clear();
+    /* GREYCARD TRIAL F2: the waveform / parade, from the same sample, only while shown. */
+    std::unique_ptr<WaveData> wave;
+    if (wantStrip && scopesView->waveformShown()) {
+        wave = std::make_unique<WaveData>();
+        wave->clear();
+    }
     for (int y = 0; y < H; y += step) {
         /* constScanLine: never detaches (src may share `shown`'s buffer), so a 50MP
            full-res `out` is sampled in place rather than deep-copied. */
@@ -17006,9 +17129,17 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
             const int cb = qBound(0, 128 + ((-43 * r - 85 * g + 128 * b) >> 8), 255);
             const int cr = qBound(0, 128 + ((128 * r - 107 * g - 21 * b) >> 8), 255);
             d.vec[(cr * ScopeData::VN) >> 8][(cb * ScopeData::VN) >> 8]++;
+            if (wave) {
+                const int col = int(qint64(x) * WaveData::Cols / W);
+                wave->w[0][col][r >> 1]++;
+                wave->w[1][col][g >> 1]++;
+                wave->w[2][col][b >> 1]++;
+                wave->w[3][col][(luma & 0xff) >> 1]++;
+            }
         }
     }
     if (wantStrip) scopesView->setData(d);
+    if (wave) scopesView->setWaveData(*wave);
     if (wantCurve) developProperties->setScopeData(d);
 }
 

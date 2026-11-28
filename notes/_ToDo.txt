@@ -5,7 +5,7 @@ WHAT'S NEW
 BUGS / TO DO
 - Renaming a keyword in the keyword list does not update the current image in the image tags.
 - Tweak main menu (Library, Develop...) Slideshow
--
+- <- -> also remember lasst folders in Folders mode
 - Redo Develop help
 - Add Actions (record, list, replay a series of steps)
 - Catalog management: import/export, Set catalog location

@@ -1,6 +1,7 @@
 #include "Develop/Scopes/scopesview.h"
 #include "Main/global.h"
 #include "Main/dockwidget.h"       // BarBtn
+#include "Develop/Scopes/waveformview.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QMouseEvent>
@@ -91,11 +92,16 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     rowLay->setSpacing(2);
     rowLay->addLayout(leftCol, 3);      // histogram column left, wider
     rowLay->addWidget(vectorscope, 2);  // vectorscope right
+    waveform = new WaveformView(body);  // greycard F2: in the vectorscope's slot
+    waveform->setVisible(false);
+    rowLay->addWidget(waveform, 0);
 
     /* Each scope builds its own context-menu items and hands the part-built menu up;
        relay it to MW, which appends the shared scopes-layout section and shows it. */
     connect(histogram, &HistogramView::menuRequested, this, &ScopesView::menuRequested);
-    connect(vectorscope, &VectorscopeView::menuRequested, this, &ScopesView::menuRequested);
+    connect(histogram, &HistogramView::clipLampClicked, this, &ScopesView::clipLampClicked);
+    connect(vectorscope, &VectorscopeView::menuRequested, this, &ScopesView::relayMenu);
+    connect(waveform, &WaveformView::menuRequested, this, &ScopesView::relayMenu);
     /* Re-emit the vectorscope's menu choices so MW can persist them. */
     connect(vectorscope, &VectorscopeView::zoomChanged,
             this, &ScopesView::vectorscopeZoomChanged);
@@ -168,9 +174,59 @@ void ScopesView::setScopeLayout(ScopeLayout layout)
     const bool showVec  = (layout != HistogramOnly);
     histogram->setVisible(showHist);
     tone->setVisible(showHist);
-    vectorscope->setVisible(showVec);
+    const bool wave = showVec && offerWaveform && scopeSlot != 0;
+    vectorscope->setVisible(showVec && !wave);
+    waveform->setVisible(wave);
     rowLay->setStretch(0, showHist ? (showVec ? 3 : 1) : 0);   // histogram column
-    rowLay->setStretch(1, showVec ? (showHist ? 2 : 1) : 0);   // vectorscope
+    rowLay->setStretch(1, showVec && !wave ? (showHist ? 2 : 1) : 0);   // vectorscope
+    rowLay->setStretch(2, wave ? (showHist ? 2 : 1) : 0);      // waveform (F2)
+}
+
+void ScopesView::relayMenu(QMenu *menu, QPoint globalPos)
+{
+    /* GREYCARD TRIAL F2: the slot's choices ahead of the scope's own items. */
+    if (offerWaveform) {
+        QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().first();
+        const char *labels[3] = {"Vectorscope", "Waveform", "RGB parade"};
+        QList<QAction *> added;
+        for (int s = 0; s < 3; ++s) {
+            QAction *a = new QAction(labels[s], menu);
+            a->setCheckable(true);
+            a->setChecked(scopeSlot == s);
+            connect(a, &QAction::triggered, this, [this, s] { setScopeSlot(s); });
+            added << a;
+        }
+        menu->insertActions(first, added);
+        if (first) menu->insertSeparator(first);
+    }
+    emit menuRequested(menu, globalPos);
+}
+
+void ScopesView::setScopeSlot(int slot)
+{
+    slot = qBound(0, slot, 2);
+    if (slot == scopeSlot) return;
+    scopeSlot = slot;
+    if (slot) waveform->setMode(slot == 2 ? WaveformView::Parade : WaveformView::Luma);
+    setScopeLayout(curLayout);
+    emit scopeSlotChanged(scopeSlot);
+}
+
+void ScopesView::setOfferWaveform(bool on)
+{
+    if (offerWaveform == on) return;
+    offerWaveform = on;
+    setScopeLayout(curLayout);
+}
+
+bool ScopesView::waveformShown() const
+{
+    return waveform && waveform->isVisible();
+}
+
+void ScopesView::setWaveData(const WaveData &d)
+{
+    if (waveform) waveform->setData(d);
 }
 
 void ScopesView::paintEvent(QPaintEvent *event)
@@ -200,6 +256,7 @@ void ScopesView::clear()
 {
     histogram->clear();
     vectorscope->clear();
+    if (waveform) waveform->clear();
     clearMarker();      // drop any stale cursor readout when the image goes away
 }
 
@@ -213,6 +270,11 @@ void ScopesView::clearMarker()
 {
     histogram->clearMarker();
     vectorscope->clearMarker();
+}
+
+void ScopesView::setClipLamps(bool on, bool overlay)
+{
+    histogram->setClipLamps(on, overlay);
 }
 
 void ScopesView::setVectorscopeZoom(double z)

@@ -1,6 +1,7 @@
 #include "Develop/cameraprofile.h"
 #include "Develop/whitebalance.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace CameraProfile {
@@ -263,6 +264,51 @@ bool resolveAsShot(const Dcp::Profile &p, CameraColor &cam)
 
     cam.asShotK = kelvin;
     cam.asShotTint = tint;
+    return true;
+}
+
+bool solveForTarget(const Dcp::Profile &p, const double cam[3], const double target[3],
+                    float startK, float startTint, float &kelvin, float &tint)
+{
+    if (!(target[0] > 0.0) || !(target[1] > 0.0) || !(target[2] > 0.0)) return false;
+    const double want[2] = {std::log(target[0] / target[1]), std::log(target[2] / target[1])};
+    auto residual = [&](double mired, double t, double f[2]) -> bool {
+        float m[3][3];
+        if (!camToWorking(p, float(1e6 / mired), float(t), m)) return false;
+        double o[3];
+        for (int i = 0; i < 3; ++i) o[i] = m[i][0] * cam[0] + m[i][1] * cam[1] + m[i][2] * cam[2];
+        if (!(o[0] > 0.0) || !(o[1] > 0.0) || !(o[2] > 0.0)) return false;
+        f[0] = std::log(o[0] / o[1]) - want[0];
+        f[1] = std::log(o[2] / o[1]) - want[1];
+        return true;
+    };
+    /* The Temp/Tint ranges the panel offers. */
+    const double kMinMired = 1e6 / 50000.0, kMaxMired = 1e6 / 2000.0;
+    double mired = 1e6 / std::clamp(double(startK > 0 ? startK : 5000.0f), 2000.0, 50000.0);
+    double t = std::clamp(double(startTint), -150.0, 150.0);
+    for (int it = 0; it < 30; ++it) {
+        double f[2];
+        if (!residual(mired, t, f)) return false;
+        if (std::hypot(f[0], f[1]) < 1e-6) break;
+        const double hm = 1.0, ht = 0.5;            // finite-difference steps
+        double fm[2], ft[2];
+        if (!residual(mired + hm, t, fm) || !residual(mired, t + ht, ft)) return false;
+        const double J[2][2] = {{(fm[0] - f[0]) / hm, (ft[0] - f[0]) / ht},
+                                {(fm[1] - f[1]) / hm, (ft[1] - f[1]) / ht}};
+        const double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+        if (!(std::fabs(det) > 1e-12)) return false;
+        double dm = -( J[1][1] * f[0] - J[0][1] * f[1]) / det;
+        double dt = -(-J[1][0] * f[0] + J[0][0] * f[1]) / det;
+        /* Damped: a step is capped so a far start cannot leap off the locus. */
+        const double cap = 40.0;
+        const double scale = std::max(1.0, std::max(std::fabs(dm), std::fabs(dt)) / cap);
+        mired = std::clamp(mired + dm / scale, kMinMired, kMaxMired);
+        t = std::clamp(t + dt / scale, -150.0, 150.0);
+    }
+    double f[2];
+    if (!residual(mired, t, f) || std::hypot(f[0], f[1]) > 1e-4) return false;
+    kelvin = float(1e6 / mired);
+    tint = float(t);
     return true;
 }
 

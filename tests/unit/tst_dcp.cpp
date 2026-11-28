@@ -28,9 +28,11 @@
 #include <QTemporaryDir>
 #include <QDir>
 #include <QDirIterator>
+#include <cmath>
 #include <cstring>
 
 #include "ImageFormats/Dcp/dcp.h"
+#include "ImageFormats/Dcp/dcpwriter.h"
 
 class TstDcp : public QObject
 {
@@ -43,6 +45,8 @@ private slots:
     void rejectsMalformed();
     void illuminantTemperatures();
     void realProfilesParse();
+    void writeThenRead();
+    void writeRefusesMalformed();
 
 private:
     /* ---- a little TIFF writer (little endian, one IFD, values out of line) ---- */
@@ -422,6 +426,118 @@ void TstDcp::realProfilesParse()
     /* Adobe's profiles are two-illuminant by construction; if none are, the illuminant
        tags are being misread. */
     QVERIFY(dual > parsed / 2);
+}
+
+void TstDcp::writeThenRead()
+{
+/*
+    Dcp::serialize (ImageFormats/Dcp/dcpwriter.h, greycard trial C4) is the inverse of
+    the reader: every tag a Profile carries comes back -- matrices to the writer's 1/10000
+    rational step, tables and the tone curve exactly (FLOAT) -- and what is absent stays
+    absent.
+*/
+    Dcp::Profile p;
+    p.uniqueCameraModel = "Sony ILCE-7RM5";
+    p.name = "Camera Match: Standard";
+    p.copyright = "Fitted by Winnow";
+    p.calibrationSignature = "com.winnow.cameramatch";
+    p.embedPolicy = 3;
+    p.baselineExposureOffset = -0.35f;
+    for (int i = 0; i < 2; ++i) {
+        Dcp::Calibration &c = p.cal[i];
+        c.illuminant = i ? 21 : 17;
+        c.haveColor = c.haveForward = true;
+        for (int r = 0; r < 3; ++r)
+            for (int k = 0; k < 3; ++k) {
+                c.color.m[r][k] = (r == k ? 0.9f : -0.1234f) + 0.01f * i;
+                c.forward.m[r][k] = (r == k ? 0.7f : 0.15f) - 0.0021f * (r + k);
+            }
+        c.hueSatMap.hueDivs = 6;
+        c.hueSatMap.satDivs = 2;
+        c.hueSatMap.valDivs = 1;
+        c.hueSatMap.v.resize(6 * 2 * 3);
+        for (size_t k = 0; k < c.hueSatMap.v.size(); ++k)
+            c.hueSatMap.v[k] = 0.001f * float(k) + float(i) * 0.5f + 0.123456789f;
+    }
+    p.lookTable.hueDivs = 36;
+    p.lookTable.satDivs = 8;
+    p.lookTable.valDivs = 8;
+    p.lookTable.encoding = 1;
+    p.lookTable.v.resize(size_t(36 * 8 * 8 * 3));
+    for (size_t k = 0; k < p.lookTable.v.size(); ++k)
+        p.lookTable.v[k] = std::sin(float(k)) * 0.1f + (k % 3 ? 1.0f : 0.0f);
+    p.toneCurve = {0.0f, 0.0f, 0.25f, 0.18f, 0.5f, 0.55f, 1.0f, 1.0f};
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath("match.dcp");
+    QString err;
+    QVERIFY2(Dcp::writeFile(p, path, &err), qPrintable(err));
+
+    QString model, name;
+    QVERIFY(Dcp::peek(path, model, name));
+    QCOMPARE(model, p.uniqueCameraModel);
+    QCOMPARE(name, p.name);
+
+    Dcp::Profile q;
+    QVERIFY2(Dcp::parseFile(path, q, &err), qPrintable(err));
+    QCOMPARE(q.copyright, p.copyright);
+    QCOMPARE(q.calibrationSignature, p.calibrationSignature);
+    QCOMPARE(q.embedPolicy, 3);
+    QVERIFY(std::fabs(q.baselineExposureOffset - p.baselineExposureOffset) < 1e-4f);
+    QVERIFY(q.dual());
+    for (int i = 0; i < 2; ++i) {
+        QCOMPARE(q.cal[i].illuminant, p.cal[i].illuminant);
+        QVERIFY(q.cal[i].haveForward);
+        QVERIFY(!q.cal[i].haveCalibration);
+        for (int r = 0; r < 3; ++r)
+            for (int k = 0; k < 3; ++k) {
+                QVERIFY(std::fabs(q.cal[i].color.m[r][k] - p.cal[i].color.m[r][k]) < 6e-5f);
+                QVERIFY(std::fabs(q.cal[i].forward.m[r][k] - p.cal[i].forward.m[r][k])
+                        < 6e-5f);
+            }
+        QCOMPARE(q.cal[i].hueSatMap.hueDivs, 6);
+        QVERIFY(q.cal[i].hueSatMap.v == p.cal[i].hueSatMap.v);      // FLOAT: exact
+    }
+    QCOMPARE(q.lookTable.encoding, 1);
+    QCOMPARE(q.lookTable.valDivs, 8);
+    QVERIFY(q.lookTable.v == p.lookTable.v);
+    QVERIFY(q.toneCurve == p.toneCurve);
+    for (int c = 0; c < 3; ++c) QCOMPARE(q.analogBalance[c], 1.0f);
+    QCOMPARE(q.baselineExposure, 0.0f);
+
+    /* Single illuminant, no tables: nothing extra comes back. */
+    Dcp::Profile s;
+    s.uniqueCameraModel = "Nikon Z 7";
+    s.cal[0].haveColor = true;
+    s.cal[0].illuminant = 21;
+    QVERIFY2(Dcp::writeFile(s, path, &err), qPrintable(err));
+    Dcp::Profile t;
+    QVERIFY2(Dcp::parseFile(path, t, &err), qPrintable(err));
+    QVERIFY(!t.dual());
+    QVERIFY(!t.cal[1].haveColor);
+    QVERIFY(!t.cal[0].haveForward);
+    QVERIFY(t.lookTable.isEmpty());
+    QVERIFY(t.cal[0].hueSatMap.isEmpty());
+    QVERIFY(t.toneCurve.empty());
+}
+
+void TstDcp::writeRefusesMalformed()
+{
+    QString err;
+    Dcp::Profile p;
+    p.uniqueCameraModel = "X";
+    QVERIFY(Dcp::serialize(p, &err).isEmpty());     // no ColorMatrix1
+    p.cal[0].haveColor = true;
+    QVERIFY(!Dcp::serialize(p, &err).isEmpty());
+    p.lookTable.hueDivs = 4;
+    p.lookTable.satDivs = 4;
+    p.lookTable.valDivs = 1;
+    p.lookTable.v.resize(10);                       // not 4*4*1*3
+    QVERIFY(Dcp::serialize(p, &err).isEmpty());
+    p.lookTable = Dcp::Table3D();
+    p.toneCurve = {0.0f, 0.0f, 1.0f};               // odd
+    QVERIFY(Dcp::serialize(p, &err).isEmpty());
 }
 
 QTEST_MAIN(TstDcp)

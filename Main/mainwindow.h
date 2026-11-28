@@ -1347,6 +1347,14 @@ private slots:
     void setGreycardHold(bool hold);
     /* The status-bar badge: "greycard B" while trials are on, "greycard A" while held. */
     void updateGreycardBadge();
+    /* GREYCARD TRIAL F3: J in Develop (or a histogram lamp) toggles painting black
+       clipping blue and white clipping red over the loupe; rebuilt from each frame
+       shown (updateDevelopScopes calls updateClipOverlay). */
+    void toggleClipOverlay();
+    /* GREYCARD TRIAL F4: Shift+J in Develop toggles focus peaking -- the sharpest parts of
+       the frame shown, painted green -- in the same overlay image as F3. */
+    void togglePeakOverlay();
+    void updateClipOverlay(const QImage &shown);
     /* Refresh the Develop scopes (histogram + vectorscope) from the image currently shown: the
        develop preview after a render, else the decoded image. One strided sample pass feeds both
        scopes; no-op (cheap) while the scopes are hidden. A null image clears the scopes. */
@@ -3199,6 +3207,8 @@ private:
     QScrollArea *developScroll = nullptr;
     int developSwipeAxis = 0;
     bool developScopesVisible = true;
+    bool developClipOverlay = false;            // greycard F3, session only
+    bool developPeakOverlay = false;            // greycard F4, session only
     /* Which scopes the strip shows (ScopesView::ScopeLayout, cycled by "G" and persisted
        in Develop/scopesLayout). Held as an int so mainwindow.h needs no scopes
        include. */

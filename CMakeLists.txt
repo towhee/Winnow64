@@ -148,6 +148,8 @@ set(WINNOW_SOURCES
     Develop/develop.cpp
     Develop/inputtransform.cpp
     Develop/outputtransform.cpp
+    Develop/gamutop.cpp
+    Develop/gamutop.h
     Develop/whitebalance.cpp
     Develop/autotone.cpp
     Develop/workingimagecache.cpp
@@ -169,6 +171,7 @@ set(WINNOW_SOURCES
     Develop/Properties/paneleditor.cpp
     Develop/Scopes/histogramview.cpp
     Develop/Scopes/vectorscopeview.cpp
+    Develop/Scopes/waveformview.cpp
     Develop/Scopes/toneregionslider.cpp
     Develop/Scopes/scopesview.cpp
     Develop/Transform/transformpanel.cpp
@@ -259,6 +262,7 @@ set(WINNOW_SOURCES
     ImageFormats/Canon/crx.cpp
     ImageFormats/Canon/crxcodec.cpp
     ImageFormats/Dcp/dcp.cpp
+    ImageFormats/Dcp/dcpwriter.cpp
     ImageFormats/Dng/dng.cpp
     ImageFormats/Dng/dngjxl.cpp
     ImageFormats/Fuji/fuji.cpp
@@ -569,6 +573,7 @@ set(WINNOW_HEADERS
     Develop/cameraprofile.h
     Develop/cameraprofilestore.h
     Develop/greycard.h
+    Develop/greycardwb.h
     Develop/lensdb.h
     Develop/lensprofile.h
     Develop/develop.h
@@ -610,6 +615,7 @@ set(WINNOW_HEADERS
     Develop/Scopes/scopedata.h
     Develop/Scopes/histogramview.h
     Develop/Scopes/vectorscopeview.h
+    Develop/Scopes/waveformview.h
     Develop/Scopes/toneregionslider.h
     Develop/Scopes/scopesview.h
     Develop/Transform/transformpanel.h
@@ -701,6 +707,7 @@ set(WINNOW_HEADERS
     ImageFormats/Canon/crxcodec.h
     ImageFormats/Canon/canoncr3.h
     ImageFormats/Dcp/dcp.h
+    ImageFormats/Dcp/dcpwriter.h
     ImageFormats/Dng/dng.h
     ImageFormats/Dng/dngjxl.h
     ImageFormats/Fuji/fuji.h

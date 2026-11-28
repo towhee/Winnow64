@@ -1,6 +1,8 @@
 #include <QtTest>
 #include <cmath>
 #include "Develop/whitebalance.h"
+#include "Develop/greycard.h"
+#include "Develop/colorspace.h"
 
 /*
     White balance color science (Develop/whitebalance.h).
@@ -502,6 +504,73 @@ private slots:
         QCOMPARE(WhiteBalance::presetFromName("As Shot"),  WhiteBalance::Preset::AsShot);
         /* Anything unrecognised falls back to the safe, non-destructive default. */
         QCOMPARE(WhiteBalance::presetFromName("nonsense"), WhiteBalance::Preset::AsShot);
+    }
+
+    /*
+        GREYCARD TRIAL C5, grey-edge Auto WB (WhiteBalance::greyEdgeEstimate). A frame
+        that is 85% smooth blue sky plus a small textured patch of greys, all under one
+        light. The bright-pixel average is pulled toward the sky's blue; grey-edge reads
+        the light from the patch's edges and lands on it. And with the trial off,
+        autoWhiteEstimate is the shipping average, bit for bit.
+    */
+    void greyEdgeIgnoresALargeSmoothSky()
+    {
+        const bool savedRory = G::isRory;
+        const G::Greycard saved = G::greycard;
+        WorkingImage img;
+        img.width = 1024;
+        img.height = 768;
+        img.white = 1.0f;
+        img.space = ColorSpaceMath::ColorSpace::CameraNative;
+        img.sceneReferred = true;
+        img.cam = warmShotCam();
+        const float light[3] = {0.55f, 1.0f, 0.80f};         // the light, camera space
+        img.rgb.resize(size_t(img.width) * img.height * 3);
+        uint32_t seed = 12345u;
+        auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+        for (int y = 0; y < img.height; ++y)
+            for (int x = 0; x < img.width; ++x) {
+                float refl[3];
+                if (x < 220 && y > 560) {                   // the grey patch: texture
+                    const float g = 0.08f + 0.5f * rnd();
+                    refl[0] = refl[1] = refl[2] = g;
+                }
+                else {                                      // the sky: smooth, bright, blue
+                    const float t = float(y) / img.height;
+                    refl[0] = 0.25f + 0.05f * t;
+                    refl[1] = 0.45f + 0.05f * t;
+                    refl[2] = 0.85f;
+                }
+                const size_t o = (size_t(y) * img.width + x) * 3;
+                for (int k = 0; k < 3; ++k) img.rgb[o + k] = refl[k] * light[k];
+            }
+        auto ratios = [](const float v[3], float &rg, float &bg) {
+            rg = v[0] / v[1];
+            bg = v[2] / v[1];
+        };
+        const float trg = light[0] / light[1], tbg = light[2] / light[1];
+
+        float ge[3], ba[3], rg, bg;
+        QVERIFY(WhiteBalance::greyEdgeEstimate(img, ge));
+        ratios(ge, rg, bg);
+        QVERIFY2(std::fabs(std::log(rg / trg)) < 0.03f && std::fabs(std::log(bg / tbg)) < 0.03f,
+                 qPrintable(QString("grey-edge r/g %1 b/g %2").arg(rg).arg(bg)));
+        QVERIFY(WhiteBalance::brightAverageEstimate(img, ba));
+        ratios(ba, rg, bg);
+        QVERIFY2(std::fabs(std::log(bg / tbg)) > 0.2f,
+                 qPrintable(QString("average b/g %1 (sky should pull it)").arg(bg)));
+
+        G::isRory = true;
+        G::greycard.enabled = false;
+        float est[3];
+        QVERIFY(WhiteBalance::autoWhiteEstimate(img, est));
+        for (int k = 0; k < 3; ++k) QCOMPARE(est[k], ba[k]);
+        G::greycard.enabled = true;
+        G::greycard.greyEdgeAwb = true;
+        QVERIFY(WhiteBalance::autoWhiteEstimate(img, est));
+        for (int k = 0; k < 3; ++k) QCOMPARE(est[k], ge[k]);
+        G::greycard = saved;
+        G::isRory = savedRory;
     }
 };
 

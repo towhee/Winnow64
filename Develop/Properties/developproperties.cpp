@@ -8,6 +8,7 @@
 #include "ImageFormats/Dng/dng.h"
 #include "Develop/cameraprofile.h"
 #include "Develop/greycard.h"
+#include "Develop/greycardwb.h"
 #include "Cache/devpreviewcache.h"
 #include "Develop/editrotate.h"
 #include "Develop/Properties/scopeheader.h"
@@ -5288,14 +5289,21 @@ void DevelopProperties::onWbSampled(double nx, double ny, bool skin)
        ENDS in the working space, so an unconverted sample would be solved against the
        wrong space and hand back the wrong temperature. Converting the AVERAGE rather than
        each of the 25 samples is exact -- the transform is linear. No-op for non-raw. */
-    const float camR = sr, camG = sg, camB = sb;    // camera-native, for the trial below
+    const float camRgb[3] = {sr, sg, sb};   // camera-native, for the profile solves
     toWorkingColor(*work, sr, sg, sb);
+
+    /* GREYCARD TRIAL C2 (Develop/greycardwb.h): with a trial active, solve against the
+       profile the render uses; nullptr otherwise, and the built-in solves stand. */
+    const EditStack es = stackCache.value(currentImagePath);
+    const auto prof = GreycardWb::profileFor(
+        *work, es.scopes.isEmpty() ? QString() : es.scopes[0].params.cameraProfile);
 
     float k = 0.0f, t = 0.0f;
     if (skin) {
         float hueErr = 0.0f;
         const WhiteBalance::SkinPick res =
-            WhiteBalance::solveSkin(work->cam, sr, sg, sb, k, t, &hueErr);
+            prof ? WhiteBalance::solveSkinProfile(*prof, work->cam, camRgb, k, t, &hueErr)
+                 : WhiteBalance::solveSkin(work->cam, sr, sg, sb, k, t, &hueErr);
         if (res != WhiteBalance::SkinPick::Ok) {
             /* Say WHICH way it failed -- "pick somewhere else" is not actionable. */
             QString msg;
@@ -5321,30 +5329,13 @@ void DevelopProperties::onWbSampled(double nx, double ny, bool skin)
         return;
     }
 
-    /*
-        GREYCARD TRIAL C2 (Develop/greycard.h): solve the neutral against the PROFILE the
-        render uses, not against the built-in D65 chain solve() runs. Under any camera
-        profile -- a DCP, or the trial's synthesised Winnow Standard -- the white balance
-        lives in the profile's matrix, so the answer that makes the picked pixel render
-        neutral is the profile's own NeutralToXY of that pixel's camera value. That is
-        exactly CameraProfile::resolveAsShot with the sample as the "as-shot" neutral.
-        solve() above still runs first: it is what rejects a black or clipped sample.
-    */
-    if (!skin && G::greycard.active() &&
-        work->space == ColorSpaceMath::ColorSpace::CameraNative &&
-        camR > 0.0f && camG > 0.0f && camB > 0.0f) {
-        const EditStack es = stackCache.value(currentImagePath);
-        const QString name = es.scopes.isEmpty() ? QString()
-                                                 : es.scopes[0].params.cameraProfile;
-        if (const auto prof = CameraProfileStore::instance().resolve(work->cam, name)) {
-            CameraColor c = work->cam;
-            c.asShotMul[0] = camG / camR;
-            c.asShotMul[1] = 1.0f;
-            c.asShotMul[2] = camG / camB;
-            if (CameraProfile::resolveAsShot(*prof, c)) {
-                k = c.asShotK;
-                t = c.asShotTint;
-            }
+    /* The neutral under a profile: its own NeutralToXY of the sample. solve() above
+       still ran first -- it is what rejects a black or clipped sample. */
+    if (!skin && prof) {
+        float pk = 0.0f, pt = 0.0f;
+        if (WhiteBalance::solveNeutralProfile(*prof, work->cam, camRgb, pk, pt)) {
+            k = pk;
+            t = pt;
         }
     }
 
@@ -5373,7 +5364,10 @@ void DevelopProperties::setWbPreset(int preset)
     }
     else if (w == WB::Auto) {
         auto work = ensureWorkingImage();
-        if (!work || !WhiteBalance::autoWhiteBalance(*work, k, t)) {
+        const EditStack es = stackCache.value(currentImagePath);
+        const QString prof = es.scopes.isEmpty() ? QString()
+                                                 : es.scopes[0].params.cameraProfile;
+        if (!work || !GreycardWb::autoWhiteBalance(*work, prof, k, t)) {
             if (G::popup)
                 G::popup->showPopup("Auto white balance could not find a neutral "
                                     "reference in this image.", 2000);

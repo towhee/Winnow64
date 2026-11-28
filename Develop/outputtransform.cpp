@@ -1,5 +1,7 @@
 #include "Develop/outputtransform.h"
 #include "Develop/outputlook.h"
+#include "Develop/gamutop.h"
+#include "Develop/greycard.h"
 #include "Main/global.h"
 #include <QtConcurrent>
 #include <QThreadPool>
@@ -882,6 +884,36 @@ void RunRows(int H, RowFn processRows)
     for (QFuture<void> &f : futures) f.waitForFinished();
 }
 
+/*
+    GREYCARD TRIAL C3 (Develop/gamutop.h): with the trial active the output finishes
+    through greycard's Oklab gamut op in place of HighlightRolloff / DisplayGamutClip and
+    the per-channel clamp. Its input is the display-referred WORKING-space color (after
+    the view curve) and its matrix the output-primaries one, so it runs only where enc.m
+    is that matrix alone: not under AgX, whose outset is folded into enc.m and which
+    keeps its own gamut compression (as greycard's AgX keeps its rail). A scene takes
+    greycard's scene thresholds; a picture already rendered for a display takes
+    thresholds of one, so nothing inside its output moves. ProRAW's per-channel curve
+    keeps GamutClip (the callers test cp.perChannel). False: the shipping steps run.
+*/
+bool GamutOpFor(const WorkingImage &img, const Encoding &enc, const ViewMatrices &vm,
+                GamutOp::Op &op)
+{
+    if (!G::greycard.gamutOpActive() || !vm.preIdentity || !vm.postIdentity) return false;
+    GamutOp::M3 m{};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            m.m[i][j] = enc.identity ? (i == j ? 1.0f : 0.0f) : enc.m[i * 3 + j];
+    return op.Init(m, img.space, ClipsGamut(img) ? GamutOp::Params::Edge()
+                                                 : GamutOp::Params::Scene());
+}
+
+/* The op on a working-space color, into the output's linear primaries, clamped. */
+inline void GamutOpApply(const GamutOp::Op &op, float v[3])
+{
+    const float c[3] = {v[0], v[1], v[2]};
+    op.Apply(c, v);
+}
+
 } // namespace
 
 QColorSpace OutputTransform::ColorSpaceOf(Space space)
@@ -930,6 +962,8 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
         for (int i = 0; i < 9; ++i) enc.m[i] = folded[i];
         enc.identity = false;
     }
+    GamutOp::Op gop;
+    const bool useGop = GamutOpFor(img, enc, vm, gop);
 
     /* CAMERA path -- a profile look and/or a camera tone curve (see CameraPath). Tables
        throughout: the view-only table for a per-channel transform, the camera curve's own
@@ -952,10 +986,13 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     float v[3];
                     for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
                     CameraLookAndTone(cp, vt, vm, viewLut, v);
-                    if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
-                    if (cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
-                    else if (displayClip) DisplayGamutClip(outLuma, v[0], v[1], v[2]);
-                    else HighlightRolloff(v[0], v[1], v[2]);
+                    if (useGop && !cp.perChannel) GamutOpApply(gop, v);
+                    else {
+                        if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
+                        if (cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
+                        else if (displayClip) DisplayGamutClip(outLuma, v[0], v[1], v[2]);
+                        else HighlightRolloff(v[0], v[1], v[2]);
+                    }
                     for (int c = 0; c < 3; ++c)
                         line[x * 3 + c] = static_cast<uchar>(
                             std::lround(LutValue(encLut, v[c]) * 255.0f));
@@ -978,7 +1015,8 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
     /* vm.preIdentity is part of the condition: an inset matrix ahead of the curve breaks
        the 1-D chain just as surely as a primaries matrix behind it. (enc.identity has
        already absorbed the outset above.) */
-    if (enc.identity && vm.preIdentity) {
+    /* The gamut op is cross-channel below white (its rail's knee), so it never fuses. */
+    if (enc.identity && vm.preIdentity && !useGop) {
         const TransferLut &lut = LutFor(vt, enc.gammaInv);
         auto processRowsLut = [=, &lut](int y0, int y1) {
             for (int y = y0; y < y1; ++y) {
@@ -1043,9 +1081,12 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                 if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                 if (applyView)
                     for (int c = 0; c < 3; ++c) v[c] = LutValue(viewLut, v[c]);
-                ToPrimaries(enc.m, v[0], v[1], v[2]);
-                if (clipGamut) DisplayGamutClip(lumaOut, v[0], v[1], v[2]);
-                else HighlightRolloff(v[0], v[1], v[2]);
+                if (useGop) GamutOpApply(gop, v);
+                else {
+                    ToPrimaries(enc.m, v[0], v[1], v[2]);
+                    if (clipGamut) DisplayGamutClip(lumaOut, v[0], v[1], v[2]);
+                    else HighlightRolloff(v[0], v[1], v[2]);
+                }
                 for (int c = 0; c < 3; ++c)
                     line[x * 3 + c] = static_cast<uchar>(
                         std::lround(LutValue(encLut, v[c]) * 255.0f));
@@ -1103,6 +1144,8 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
     const bool camActive = CameraPathActive(cp);
     const ColorSpaceMath::Luma outLuma = ColorSpaceMath::lumaWeights(LinearOf(space));
     const bool displayClip = ClipsGamut(img);
+    GamutOp::Op gop;
+    const bool useGop = GamutOpFor(img, enc, vm, gop);
 
     auto processRows = [=](int y0, int y1) {
         for (int y = y0; y < y1; ++y) {
@@ -1119,10 +1162,13 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
                     if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                     for (int c = 0; c < 3; ++c) v[c] = ViewCurve(vt, v[c]);
                 }
-                if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
-                if (camActive && cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
-                else if (displayClip) DisplayGamutClip(outLuma, v[0], v[1], v[2]);
-                else HighlightRolloff(v[0], v[1], v[2]);
+                if (useGop && !(camActive && cp.perChannel)) GamutOpApply(gop, v);
+                else {
+                    if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
+                    if (camActive && cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
+                    else if (displayClip) DisplayGamutClip(outLuma, v[0], v[1], v[2]);
+                    else HighlightRolloff(v[0], v[1], v[2]);
+                }
                 for (int c = 0; c < 3; ++c)
                     line[x * 4 + c] = static_cast<quint16>(
                         std::lround(Transfer(v[c], enc.gammaInv) * 65535.0f));

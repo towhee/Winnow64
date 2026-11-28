@@ -287,7 +287,10 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
     rawInfo) and print the model, the as-shot multipliers and the Kelvin/tint the WB row
     would show. No decode, no window, runs beside an open Winnow. "neutral" in the output
     means the file gave no multipliers and the matrix neutral was used -- the 6500 K tell.
-    Compare the R/G and B/G columns against ExifTool's WB levels. Returns 0.
+    Compare the R/G and B/G columns against ExifTool's WB levels. The last two columns
+    are the picture style and adaptive tone setting (ImageMetadata::pictureStyle /
+    adaptiveTone; "-" where the parser does not read them), the Camera Match survey.
+    Returns 0.
 */
 static int runDumpWb(int argc, char *argv[])
 {
@@ -320,11 +323,14 @@ static int runDumpWb(int argc, char *argv[])
         const float *c = ci.camMul;
         const bool neutral = !ci.asShotStated && c[0] == c[1] && c[1] == c[2];
         std::fprintf(stdout, "%s\t%s\tread=%d matrix=%d\tmul %.1f %.1f %.1f %.1f\t"
-                     "R/G %.4f B/G %.4f\t%s\t%.0f K\ttint %.1f\n",
+                     "R/G %.4f B/G %.4f\t%s\t%.0f K\ttint %.1f\tstyle %s\t"
+                     "adaptive %s\n",
                      qPrintable(raw), qPrintable(m.model), read, ci.hasColorMatrix,
                      c[0], c[1], c[2], c[3], c[1] > 0 ? c[0] / c[1] : 0.0,
                      c[1] > 0 ? c[2] / c[1] : 0.0, neutral ? "neutral" : "as-shot",
-                     cam.asShotK, cam.asShotTint);
+                     cam.asShotK, cam.asShotTint,
+                     m.pictureStyle.isEmpty() ? "-" : qPrintable(m.pictureStyle),
+                     m.adaptiveTone.isEmpty() ? "-" : qPrintable(m.adaptiveTone));
     }
     return 0;
 }
