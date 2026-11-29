@@ -117,6 +117,13 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   with garagecoder and Iain of the G'MIC team). GPL-3.0-or-later, used here under
   GPL-3.0: [GPL-3.0](LICENSE). Its post-demosaic fade is from LightCraft's
   `highlight.rs` (MIT, above).
+  Also the learned highlight fill in `ImageFormats/Raw/highlightfill.cpp`
+  (`crates/greycard-core/src/develop/highlight_fill/` and its reference
+  `scripts/highlight-fill-oracle/`). Its trained weights are compiled in from
+  `ImageFormats/Raw/HighlightFill/hl-1.bin` (`crates/greycard-ai/src/highlight/hl-1.bin`;
+  trained by the author on the author's own photographs). The oracle fixtures are in
+  `tests/fixtures/highlightfill`. Copyright Jess Olmstead. GPL-3.0-or-later, used here
+  under GPL-3.0: [GPL-3.0](LICENSE).
 
 ## Data
 

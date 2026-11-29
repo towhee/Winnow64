@@ -785,6 +785,21 @@ void Preferences::addGreycard()
          "color offset measured at the clip's edge) instead of Winnow's rebuild after "
          "it. Changes the decode, so turning it on or off, or holding ` to compare, "
          "decodes the raw again once. Bayer raws only."},
+        {"Greycard/hlFill", "Learned highlight fill after it (A2)",
+         "After the opposed rebuild, greycard's learned highlight fill: a small network "
+         "reads each clipped area's size, depth and rim color, and lifts and colors its "
+         "inside, so a blown lamp, sun or sky is no longer a flat plateau at the clip. "
+         "Needs the opposed rebuild. Changes the decode."},
+        {"Greycard/hlFillGate", "Learned fill leaves large areas (hl-2)",
+         "greycard's hl-2: clipped areas deeper than about 200 px, and areas near them, "
+         "keep the opposed rebuild, since the network never saw one that large. Off is "
+         "hl-1, the fill everywhere. Changes the decode."},
+        {"Greycard/hlFillFadeFirst", "Fade before the learned fill",
+         "Neutralize bright whites where two channels clipped BEFORE the learned fill "
+         "reads them, so it cannot lift a faint pink into a pink bloom (blown white "
+         "bokeh, skies). Off: the fill reads the opposed rebuild exactly as greycard "
+         "trained it, and the fade covers only what it left alone, which gives a "
+         "softer rim on a rebuilt sun. Changes the decode."},
     };
     for (const G::GreycardFlag &f : G::greycardFlags) {
         const Caption *c = nullptr;

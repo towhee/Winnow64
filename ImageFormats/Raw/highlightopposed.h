@@ -92,8 +92,13 @@ void MeasureLevels(const RawImage &raw, float level[3]);
     white balance wb (green 1). Returns the number of photosites rebuilt (0 when nothing
     clipped), or -1 when it does not apply (not Bayer, invalid white balance) -- then the
     caller keeps ReconstructHighlights.
+
+    ceiling > 0 caps every rebuilt value there, in white-balanced units: greycard's
+    classical fill (opposed, then a cut at the brightest channel's clip), which is what
+    the learned fill (highlightfill.h) was trained on. 0, the default, leaves the
+    fills uncapped for the fade.
 */
-int Apply(RawImage &raw, const float wb[3], Stats *stats = nullptr);
+int Apply(RawImage &raw, const float wb[3], Stats *stats = nullptr, float ceiling = 0.0f);
 
 /*
     THE FADE, after the demosaic. Opposed alone turns bright whites PINK where two
@@ -110,10 +115,12 @@ int Apply(RawImage &raw, const float wb[3], Stats *stats = nullptr);
     where it is real.
 
     rgb is the demosaiced camera RGB (white-normalised, before white balance), wb the
-    as-shot multipliers, level the Stats::level Apply measured. Returns the pixels it
-    changed.
+    as-shot multipliers, level the Stats::level Apply measured. skip, when given, marks
+    pixels to leave alone, one bit each, skipStride 64-bit words a row (the learned
+    fill's HighlightFill::Changes). Returns the pixels it changed.
 */
-int Fade(float *rgb, int w, int h, const float wb[3], const float level[3]);
+int Fade(float *rgb, int w, int h, const float wb[3], const float level[3],
+         const uint64_t *skip = nullptr, int skipStride = 0);
 
 } // namespace HighlightOpposed
 

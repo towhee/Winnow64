@@ -73,6 +73,20 @@ struct Greycard {
        it (developrender refuses it). Bayer raws only. */
     bool hlOpposed = true;
 
+    /* A2, second part: greycard's LEARNED highlight fill (ImageFormats/Raw/
+       highlightfill.h) after the opposed rebuild, on the decode's camera picture. With
+       it on, opposed's fills are capped at the brightest clip (greycard's classical
+       fill, what the network was trained on), and the fade runs only where the fill
+       changed nothing. Needs hlOpposed. hlFillGate picks hl-2 over hl-1: regions deeper
+       than about 200 px, and their neighbors, keep the classical fill.
+       hlFillFadeFirst runs the fade BEFORE the fill instead, over every pixel: opposed's
+       pink two-channel whites reach the fill already neutral, so it cannot lift them
+       into a pink bloom (seen on blown white bokeh), at the cost of a harder rim on a
+       rebuilt sun. Decode stage, all three. */
+    bool hlFill = true;
+    bool hlFillGate = false;
+    bool hlFillFadeFirst = true;
+
     /* The headless tools (Winnow --dumpworking, developrender) are not the Rory build and
        read no settings; they opt in with greycard=1 on their command line, which sets
        this as well as enabled. Never set by the app. */
@@ -101,22 +115,33 @@ struct Greycard {
     bool vignetteCornerActive() const { return active() && vignetteCorner; }
     bool greyEdgeAwbActive() const { return active() && greyEdgeAwb; }
     bool hlOpposedActive() const { return active() && hlOpposed; }
+    bool hlFillActive() const { return hlOpposedActive() && hlFill; }
 
     /* The DECODE part: what the decoded base (WorkingImageCache, PmridCache, MW's
        denoised base) is filed under on top of its renderer, RawRender::Choice::tag().
        Empty when no decode trial is active, so shipping tags are unchanged. A decode
        reads this ONCE at its start and uses that answer throughout (RawFormat::Decode),
        so a hold that flips mid-decode cannot file pixels under the other side's tag. */
-    QString decodeKey() const { return hlOpposedActive() ? QStringLiteral("|hl1") : QString(); }
+    QString decodeKey() const {
+        if (!hlOpposedActive()) return QString();
+        if (!hlFill) return QStringLiteral("|hl1");
+        return QStringLiteral("|hl1:f") + (hlFillGate ? "2" : "1")
+               + (hlFillFadeFirst ? "n" : "");
+    }
 
     /* The render-key part: empty when nothing is active, so every existing key and cache
        entry is unchanged for a user who never turns a trial on. */
     QString key() const {
         if (!active()) return QString();
-        return QString("|greycard=1:sc%1%2%3%4").arg(int(standardColor))
-                                                 .arg(gamutOp ? ":gm1" : "")
-                                                 .arg(vignetteCorner ? ":vc1" : "")
-                                                 .arg(hlOpposed ? ":hl1" : "");
+        const QString fill = !hlOpposed || !hlFill
+                                 ? QString()
+                                 : QString(hlFillGate ? ":hf2" : ":hf1")
+                                       + (hlFillFadeFirst ? "n" : "");
+        return QString("|greycard=1:sc%1%2%3%4%5").arg(int(standardColor))
+                                                   .arg(gamutOp ? ":gm1" : "")
+                                                   .arg(vignetteCorner ? ":vc1" : "")
+                                                   .arg(hlOpposed ? ":hl1" : "")
+                                                   .arg(fill);
     }
 };
 
@@ -140,6 +165,9 @@ inline constexpr GreycardFlag greycardFlags[] = {
     {"gc.vig",   "Greycard/vignetteCorner", &Greycard::vignetteCorner, false},
     {"gc.greyedge", "Greycard/greyEdgeAwb", &Greycard::greyEdgeAwb,    false},
     {"gc.hl",    "Greycard/hlOpposed",      &Greycard::hlOpposed,      true},
+    {"gc.hlfill", "Greycard/hlFill",        &Greycard::hlFill,         true},
+    {"gc.hl2",   "Greycard/hlFillGate",     &Greycard::hlFillGate,     true},
+    {"gc.hlff",  "Greycard/hlFillFadeFirst", &Greycard::hlFillFadeFirst, true},
 };
 
 /*
@@ -153,6 +181,9 @@ inline constexpr GreycardFlag greycardFlags[] = {
         gc.greyedge=0|1     C5 grey-edge Auto white balance (default 1)
         gc.hl=0|1           A2 opposed highlight inpaint on the mosaic (default 1;
                             decode stage, so --dumpworking only)
+        gc.hlfill=0|1       A2 the learned highlight fill after it (default 1; decode)
+        gc.hl2=0|1          A2 the fill's hl-2 size gate (default 0; decode)
+        gc.hlff=0|1         A2 the fade before the fill, not after (default 1; decode)
 
     Returns 1 when it was a greycard argument and was applied, 0 when the key is not a
     greycard one (the caller handles it), -1 when the value is bad (err says why).

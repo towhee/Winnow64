@@ -242,7 +242,7 @@ void MeasureLevels(const RawImage &raw, float level[3])
     }
 }
 
-int Apply(RawImage &raw, const float wb[3], Stats *outStats)
+int Apply(RawImage &raw, const float wb[3], Stats *outStats, float ceiling)
 {
     int colors[4];
     if (!raw.isValid() || raw.white == 0 || !BayerColors(raw.pattern, colors)) return -1;
@@ -257,8 +257,10 @@ int Apply(RawImage &raw, const float wb[3], Stats *outStats)
     const float k[3] = {wb[0] / white, wb[1] / white, wb[2] / white};
 
     Stats stats;
-    const std::vector<Site> sites =
+    std::vector<Site> sites =
         Sites(raw.cfa.data(), raw.width, raw.height, colors, k, clips, stats);
+    if (ceiling > 0.0f)
+        for (Site &st : sites) st.value = std::min(st.value, ceiling);
     for (int c = 0; c < 3; ++c) stats.level[c] = level[c];      // Sites resets stats
     if (sites.empty()) {
         if (outStats) *outStats = stats;
@@ -316,7 +318,8 @@ constexpr float kPale0 = 0.2f, kPale1 = 0.4f;   // HighlightRecon kPale0 / kPale
 
 } // namespace
 
-int Fade(float *rgb, int w, int h, const float wb[3], const float level[3])
+int Fade(float *rgb, int w, int h, const float wb[3], const float level[3],
+         const uint64_t *skip, int skipStride)
 {
     if (!rgb || w <= 0 || h <= 0) return 0;
     float clip[3], maxLevel = 0.0f;
@@ -335,7 +338,10 @@ int Fade(float *rgb, int w, int h, const float wb[3], const float level[3])
     cv::parallel_for_(cv::Range(0, h), [&](const cv::Range &r) {
         for (int y = r.start; y < r.end; ++y) {
             int changed = 0;
+            const uint64_t *skipRow = skip ? skip + static_cast<size_t>(y) * skipStride
+                                           : nullptr;
             for (int x = 0; x < w; ++x) {
+                if (skipRow && ((skipRow[x / 64] >> (x % 64)) & 1u)) continue;
                 float *px = rgb + (static_cast<size_t>(y) * w + x) * 3;
                 bool cl[3];
                 int n = 0;

@@ -293,7 +293,7 @@ def cmd_summary(a, res=None):
 
 # Arguments --dumpworking must take (the input stage: a .wkg is written after it). Every
 # other gc.* trial acts at the develop or output stage and goes to developrender.
-DUMP_KEYS = {'gc.sc', 'gc.hl', 'temp', 'tint', 'engine'}
+DUMP_KEYS = {'gc.sc', 'gc.hl', 'gc.hlfill', 'gc.hl2', 'gc.hlff', 'temp', 'tint', 'engine'}
 
 
 def split_trial_args(args):

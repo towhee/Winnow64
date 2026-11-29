@@ -280,6 +280,7 @@ set(WINNOW_SOURCES
     ImageFormats/Raw/hotpixel.cpp
     ImageFormats/Raw/highlightrecon.cpp
     ImageFormats/Raw/highlightopposed.cpp
+    ImageFormats/Raw/highlightfill.cpp
     ImageFormats/Raw/losslessjpeg.cpp
     ImageFormats/Raw/rawcolor.cpp
     ImageFormats/Raw/pmrid.cpp
@@ -727,6 +728,7 @@ set(WINNOW_HEADERS
     ImageFormats/Raw/hotpixel.h
     ImageFormats/Raw/highlightrecon.h
     ImageFormats/Raw/highlightopposed.h
+    ImageFormats/Raw/highlightfill.h
     ImageFormats/Raw/losslessjpeg.h
     ImageFormats/Raw/rawcolor.h
     ImageFormats/Raw/pmrid.h
@@ -925,7 +927,10 @@ source_group("UI" FILES ${WINNOW_FORMS})
 # lensfun's lens database (Develop/LensDb, CC BY-SA), compiled in as :/lensfun/*.xml.
 # LICENSE, THIRD_PARTY_NOTICES.md and licenses/*, compiled in as :/licenses/* so the
 # About dialog can show them and every build carries its license texts.
-set(WINNOW_RESOURCES winnow.qrc Develop/LensDb/lensfun.qrc licenses/licenses.qrc)
+# greycard's learned highlight fill weights (ImageFormats/Raw/HighlightFill, 232 KB,
+# GPL-3.0-or-later), compiled in as :/highlightfill/hl-1.bin.
+set(WINNOW_RESOURCES winnow.qrc Develop/LensDb/lensfun.qrc licenses/licenses.qrc
+    ImageFormats/Raw/HighlightFill/highlightfill.qrc)
 
 # -----------------------------------------------------------------------------
 # Notes folder — listed so it shows up in the IDE project tree.

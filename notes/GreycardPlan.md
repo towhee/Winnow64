@@ -33,7 +33,8 @@ win. A4 measured: no dots at ISO 4000, nothing to fix. Still to do: C4's fitter,
 and sheet; A1, A3; F1; F2's mask-limited scopes; M1–M5; C6.
 
 **Why those are not built yet (2026-11-28):**
-- A2: BUILT 2026-11-29 (below, and Documentation.md 11.6.11).
+- A2: BUILT 2026-11-29, opposed and the learned fill (below, and Documentation.md
+  11.6.11).
 - M1–M4 need model files Winnow does not host yet. ModelStore's just-in-time download
   (which must ask first, with the size) needs a URL per model; pointing it at a third
   party's release assets is a hosting decision for you, not a code one.
@@ -550,12 +551,28 @@ crop of fine texture and a flat high-ISO patch. Medium effort; mechanical port.
   tone mappers. So LightCraft's fade to neutral (HighlightRecon) is ported to run
   after the demosaic in its place (HighlightOpposed::Fade). With it, at Exposure -1.5
   / Highlights -100: hair speculars a little more natural than shipping, blown sky and
-  a white towel as neutral as shipping. Next: frames where it should matter most --
+  a white towel as neutral as shipping. 2026-11-29, the user, in-app on a sunset
+  frame: "a significant improvement". Next: frames where it should matter most --
   a clipped colored light (stage light, sunset), skin with a clipped channel -- by eye
   with the ` hold and against Lightroom (lrcompare.py).
 - Greycard's learned highlight fill (GPL weights built into the binary, trained only on
   the author's photographs): fields made in the mosaic's frame, two rounds (picture
   first, fill after). Larger; second step.
+  BUILT 2026-11-29 (ImageFormats/Raw/highlightfill.*, gc.hlfill / gc.hl2 / gc.hlff,
+  tst_highlightfill; Documentation.md 11.6.11). hl-1 ported stage by stage. Every stage
+  of eleven oracle scenes is within SPEC.md's tolerances, and the trained weights match
+  the oracle on two scenes. It runs after the demosaic on the camera picture through
+  camToWorking . diag(asShotMul) over the ceiling. Codes come off the mosaic before
+  opposed, and opposed is capped at the ceiling when the fill is on (greycard's
+  classical fill). About 160-360 ms per 24 MP frame at -O2.
+  FINDING: run as trained (fill first, then the fade only where the fill changed
+  nothing), it lifts opposed's faint two-channel pink into a visible pink bloom with a
+  white center on blown white bokeh. hl-2 does not help there (the bokeh discs are under
+  its gate). Fading first removes it and keeps the rebuild, with a slightly harder rim
+  on a sun. So fade-first is the default (gc.hlff=1); hl-1 is the default (gc.hl2=0).
+  Measured at Exposure -1.5 / Highlights -100: on the user's 2004 sunset NEF the sun
+  goes from a flat grey plateau to a yellow-to-white disk with a warm rim. Next: the
+  user in-app, with the ` hold and the three Preferences switches.
 
 **A3. Learned raw denoise (greycard's own network).** (High value; large.)
 - A joint denoise + demosaic network on the variance-stabilized mosaic, three tiers

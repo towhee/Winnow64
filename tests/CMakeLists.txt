@@ -339,6 +339,16 @@ winnow_test_link_opencv(tst_highlightrecon PRIVATE opencv_core)
 winnow_add_unit_test(tst_highlightopposed unit/tst_highlightopposed.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightopposed.cpp)
 winnow_test_link_opencv(tst_highlightopposed PRIVATE opencv_core)
+# tst_highlightfill pins A2's second part (ImageFormats/Raw/highlightfill.cpp, greycard's
+# learned highlight fill): every stage against greycard's oracle fixtures
+# (fixtures/highlightfill, SPEC.md's tolerances), the trained weights against the oracle,
+# the mosaic clip codes, the camera path through the matrix, hl-2's gate, and the thread
+# count. Links the weights resource and opposed (for its clip threshold).
+winnow_add_unit_test(tst_highlightfill unit/tst_highlightfill.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightfill.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightopposed.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/HighlightFill/highlightfill.qrc)
+winnow_test_link_opencv(tst_highlightfill PRIVATE opencv_core)
 # tst_lensprofile tests Develop/lensdb.cpp + Develop/lensprofile.h -- lensfun lens profile
 # correction (distortion, TCA, vignetting) -- against liblensfun's own answers
 # (unit/lensprofile_oracle.h, from fixtures/lensfun_oracle.py): the database loads the

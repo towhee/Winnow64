@@ -5,6 +5,7 @@
 #include "ImageFormats/Raw/pmrid.h"
 #include "ImageFormats/Raw/pmridcache.h"
 #include "ImageFormats/Raw/highlightopposed.h"
+#include "ImageFormats/Raw/highlightfill.h"
 #include "Develop/greycard.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Develop/workingimage.h"
@@ -171,6 +172,10 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        the cache tag, the PmridCache variant and the algorithm all follow decodeKey. */
     const QString decodeKey = choice.apple ? QString() : G::greycard.decodeKey();
     const bool hlOpposed = decodeKey.contains(QLatin1String("|hl1"));
+    const bool hlFill = hlOpposed && decodeKey.contains(QLatin1String(":f"));
+    const bool hlFillGate = hlFill && decodeKey.contains(QLatin1String(":f2"));
+    const bool hlFillFadeFirst = decodeKey.contains(QLatin1String(":f1n"))
+                                 || decodeKey.contains(QLatin1String(":f2n"));
     const QString renderTag = choice.tagWith(decodeKey);
     auto work = std::make_shared<WorkingImage>();
     work->rawRenderTag = renderTag;
@@ -371,23 +376,83 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
            ran -- then the post-demosaic ReconstructHighlights is skipped, since every
            photosite filled here would count as clipped again, and opposedFade runs in
            its place. False (not Bayer, no balance): the shipping rebuild stands. */
-        auto opposedOn = [&](RawImage &mosaic, HighlightOpposed::Stats &st) -> bool {
+        /* With the LEARNED fill on (greycard A2, second part; ImageFormats/Raw/
+           highlightfill.h) opposedOn also reads the fill's clip codes off the mosaic
+           BEFORE opposed rewrites it, and caps opposed's fills at the ceiling, the
+           brightest channel's clip: greycard's classical fill, the fill's input. */
+        struct FillInput {
+            HighlightFill::Codes codes;     // empty: no fill
+            float ceiling = 0.0f;           // white-balanced units
+            float clips[3] = {0, 0, 0};     // each channel's clip over the ceiling
+        };
+        auto opposedOn = [&](RawImage &mosaic, HighlightOpposed::Stats &st,
+                             FillInput &fill) -> bool {
+            fill = FillInput();
             if (!hlOpposed) return false;
             CameraColor cc;
             RawColor::Characterise(mosaic.xyzToCam, mosaic.camMul, cc, mosaic.asShotStated);
-            const int n = HighlightOpposed::Apply(mosaic, cc.asShotMul, &st);
+            if (hlFill) {
+                float level[3];
+                HighlightOpposed::MeasureLevels(mosaic, level);
+                fill.codes = HighlightFill::MosaicCodes(mosaic, level);
+                for (int c = 0; c < 3; ++c)
+                    fill.ceiling = std::max(fill.ceiling, cc.asShotMul[c] * level[c]);
+                for (int c = 0; c < 3; ++c)
+                    fill.clips[c] = cc.asShotMul[c] * level[c]
+                                    * HighlightOpposed::kClipMagic / fill.ceiling;
+            }
+            const float cap = fill.codes.empty() ? 0.0f : fill.ceiling;
+            const int n = HighlightOpposed::Apply(mosaic, cc.asShotMul, &st, cap);
             if (G::isLogger && n >= 0)
                 G::log("RawFormat::Decode opposed",
-                       QString("%1 rebuilt, chroma %2 %3 %4, scale %5")
+                       QString("%1 rebuilt, chroma %2 %3 %4, scale %5, cap %6")
                            .arg(n).arg(st.chrominance[0]).arg(st.chrominance[1])
-                           .arg(st.chrominance[2]).arg(st.scale));
+                           .arg(st.chrominance[2]).arg(st.scale).arg(cap));
+            if (n < 0) fill = FillInput();
             return n >= 0;
         };
-        /* ...and after the demosaic, the fade to neutral where two channels clipped
-           (HighlightOpposed::Fade: opposed alone turns bright whites pink there). */
-        auto opposedFade = [](WorkingImage &img, const HighlightOpposed::Stats &st) {
-            HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
-                                   img.cam.asShotMul, st.level);
+        /* ...and after the demosaic: the learned fill when it is on, then the fade to
+           neutral where two channels clipped (HighlightOpposed::Fade: opposed alone
+           turns bright whites pink there) on every pixel the fill did not change. */
+        auto opposedFade = [hlFillGate, hlFillFadeFirst](WorkingImage &img, const HighlightOpposed::Stats &st,
+                                        const FillInput &fill) {
+            HighlightFill::Changes changes;
+            /* Fade first (the default): the fill reads opposed's pink two-channel whites
+               already neutral, so it cannot lift them into a pink bloom; but a fill's
+               rim then meets a faded neighbor with a harder edge. Fill first: the fill
+               reads greycard's classical fill exactly, as trained, and the fade covers
+               only the pixels it left alone. greycard.h, hlFillFadeFirst. */
+            if (hlFillFadeFirst)
+                HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
+                                       img.cam.asShotMul, st.level);
+            const HighlightFill::Weights *weights =
+                fill.codes.empty() ? nullptr : HighlightFill::BuiltIn();
+            if (!fill.codes.empty() && !weights)
+                G::issueDedup("Warning", "The learned highlight fill's weights are missing "
+                              "from this build; the classical fill stands", "RawFormat");
+            if (weights) {
+                float toWorking[3][3];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        toWorking[i][j] = img.cam.camToWorking[i][j] * img.cam.asShotMul[j];
+                HighlightFill::Stats fs;
+                const int n = HighlightFill::FillCamera(
+                    img.rgb.data(), img.width, img.height, fill.codes, fill.clips, toWorking,
+                    fill.ceiling, *weights,
+                    hlFillGate ? HighlightFill::Hl2() : HighlightFill::Hl1(), 1.0, &changes,
+                    &fs);
+                if (n < 0) changes = HighlightFill::Changes();
+                if (G::isLogger)
+                    G::log("RawFormat::Decode learned fill",
+                           QString("%1: %2 regions, %3 px changed, %4 tiles, %5 ms")
+                               .arg(hlFillGate ? "hl-2" : "hl-1").arg(fs.regions).arg(n)
+                               .arg(fs.tiles).arg(fs.ms, 0, 'f', 1));
+            }
+            if (!hlFillFadeFirst)
+                HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
+                                       img.cam.asShotMul, st.level,
+                                       changes.bits.empty() ? nullptr : changes.bits.data(),
+                                       changes.stride);
         };
 
         /* PMRID pre-demosaic denoise of mosaic (MUTATED in place -- pass a copy if the
@@ -408,14 +473,15 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             dt.pmridMs = lap();
             if (!applied || aborted()) return nullptr;
             HighlightOpposed::Stats hlStats;
-            const bool opposed = opposedOn(mosaic, hlStats);    // after PMRID
+            FillInput hlFillIn;
+            const bool opposed = opposedOn(mosaic, hlStats, hlFillIn);    // after PMRID
             std::vector<float> rgbDen;
             auto den = std::make_shared<WorkingImage>();
             const bool demosaiced =
                 demosaic.Run(mosaic, rgbDen, Demosaic::Ahd, abort, denProg);
             dt.denDemosaicMs = lap();
             if (!demosaiced || !color.ToCameraNative(mosaic, rgbDen, *den)) return nullptr;
-            if (opposed) opposedFade(*den, hlStats);
+            if (opposed) opposedFade(*den, hlStats, hlFillIn);
             else RawColor::ReconstructHighlights(*den);
             dt.denColorMs = lap();
             den->cam.cameraModel = m.model;
@@ -438,9 +504,10 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                sensor's own clipped values. */
             std::optional<RawImage> hl;
             HighlightOpposed::Stats hlStats;
+            FillInput hlFillIn;
             if (hlOpposed) {
                 hl.emplace(raw);
-                if (!opposedOn(*hl, hlStats)) hl.reset();
+                if (!opposedOn(*hl, hlStats, hlFillIn)) hl.reset();
             }
             if (!demosaic.Run(hl ? *hl : raw, rgb, Demosaic::Ahd, abort, demProg)) {
                 errMsg = aborted() ? "Aborted" : "Demosaic failed (unsupported CFA pattern?).";
@@ -451,7 +518,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 errMsg = "Color conversion failed.";
                 return false;
             }
-            if (hl) opposedFade(*work, hlStats);                // greycard A2
+            if (hl) opposedFade(*work, hlStats, hlFillIn);      // greycard A2
             else RawColor::ReconstructHighlights(*work);   // blown highlights rebuilt
             hl.reset();
             dt.cleanColorMs = lap();

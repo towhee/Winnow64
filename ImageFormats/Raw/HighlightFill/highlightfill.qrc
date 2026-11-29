@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/highlightfill">
+        <file>hl-1.bin</file>
+    </qresource>
+</RCC>
