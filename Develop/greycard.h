@@ -96,6 +96,11 @@ struct Greycard {
     enum class DenoiseTier { Off = 0, Fast = 1, Balanced = 2, Best = 3 };
     DenoiseTier denoiseTier = DenoiseTier::Balanced;
 
+    /* M5: the Remove (RORem) replace tool's sampler (Utilities/inference/roremfill.h):
+       LCM over 4 steps (the LoRA UNet, 3 calls) when false, RORem's own Euler over 25
+       (24 calls, about eight times as long) when true. Only Remove spots change. */
+    bool removeEuler = false;
+
     /* The headless tools (Winnow --dumpworking, developrender) are not the Rory build and
        read no settings; they opt in with greycard=1 on their command line, which sets
        this as well as enabled. Never set by the app. */

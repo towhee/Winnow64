@@ -75,7 +75,8 @@ private slots:
     void catalogIsWellFormed()
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
-        QCOMPARE(cat.size(), 14);       // + SkySegFormer, SigLipImage, 3 greycard trial
+        // + SkySegFormer, SigLipImage, 3 greycard A3, 22 greycard M1-M5 files
+        QCOMPARE(cat.size(), 36);
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {
@@ -87,7 +88,17 @@ private slots:
             const QString h = QString::fromLatin1(mi.sha256);
             QCOMPARE(h.size(), 64);
             QVERIFY2(!h.contains(QRegularExpression("[^0-9a-f]")), mi.fileName);
-            QVERIFY2(QString::fromLatin1(mi.fileName).endsWith(".onnx"), mi.fileName);
+            /* A Winnow-hosted model is one flat .onnx; a greycard M1-M5 file keeps the
+               name its graph refers to, in its model's subdirectory. */
+            const QString f = QString::fromLatin1(mi.fileName);
+            if (mi.directUrl) {
+                QVERIFY2(mi.trial, mi.fileName);
+                QVERIFY2(f.contains('/') && !f.startsWith('/') && !f.contains(".."),
+                         mi.fileName);
+            }
+            else {
+                QVERIFY2(f.endsWith(".onnx") && !f.contains('/'), mi.fileName);
+            }
             QVERIFY2(qstrlen(mi.feature) > 0, mi.fileName);
         }
     }
@@ -100,7 +111,7 @@ private slots:
         int trials = 0;
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
             if (mi.trial) ++trials;
-        QCOMPARE(trials, 3);
+        QCOMPARE(trials, 25);
         QVERIFY(ModelStore::info(Model::GreycardDenoiseBest).trial);
         G::isRory = false;
         QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size() - trials);
@@ -111,6 +122,23 @@ private slots:
     }
 
     /* Only the two small models ship inside the app; everything else is on demand. */
+    /* A greycard M1-M5 file resolves inside its model's subdirectory, where its
+       graph's external data sits beside it, and is refused with no provenance like any
+       other. */
+    void trialFilesLiveInTheirModelDirectory()
+    {
+        QCOMPARE(ModelStore::subdir(Model::RoremUnetData), QString("rorem-mixed-fp16"));
+        QCOMPARE(ModelStore::subdir(Model::Sam21Decoder), QString("sam2.1-hiera-small-fp32"));
+        QCOMPARE(ModelStore::subdir(Model::U2Net), QString());
+        QVERIFY(ModelStore::path(Model::Sam3Presets).isEmpty());       // not downloaded
+        QDir().mkpath(QDir(ModelStore::dir()).filePath("sam3-fp16-top16-1"));
+        placeFile("sam3-fp16-top16-1/sam3_presets.bin", "not the phrase table");
+        ModelStore::invalidate(Model::Sam3Presets);
+        QVERIFY(ModelStore::path(Model::Sam3Presets).isEmpty());       // wrong bytes
+        QDir(QDir(ModelStore::dir()).filePath("sam3-fp16-top16-1")).removeRecursively();
+        ModelStore::invalidate(Model::Sam3Presets);
+    }
+
     void bundledSetIsExactlyTwo()
     {
         int bundled = 0;
@@ -129,6 +157,14 @@ private slots:
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog()) {
             const QString u = ModelStore::url(mi.id);
             QVERIFY2(u.startsWith("https://"), qPrintable(u));
+            /* A direct URL is pinned to a commit instead: resolve/<40 hex>/. */
+            if (mi.directUrl) {
+                QVERIFY2(QRegularExpression("/resolve/[0-9a-f]{40}/").match(u).hasMatch(),
+                         qPrintable(u));
+                const QString name = QString::fromLatin1(mi.fileName).section('/', -1);
+                QVERIFY2(u.endsWith("/" + name), qPrintable(u));
+                continue;
+            }
             QString stem = QString::fromLatin1(mi.fileName);
             stem.chop(5);
             const QString expect = stem + "-" + QString::number(mi.version) + ".onnx";

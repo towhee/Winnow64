@@ -52,6 +52,7 @@ void TestMaskTools::everyToolSurvivesTheRoundTrip()
     /* Segmenter by name: the tool that was being dropped. */
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Segmenter));
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Beam));
+    QVERIFY(int(kLastMaskTool) >= int(MaskTool::Model));
 }
 
 void TestMaskTools::aToolPastTheLastIsDropped()

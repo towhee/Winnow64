@@ -20,7 +20,7 @@
     paramsJson schema (opaque in EditStack::FillSpot):
       { "size": <double diameter / long edge, 0..1>,
         "feather": <double 0..100>,
-        "kind": "spot" | "heal" | "clone" | "fill" | "object",  // Replace tool mode
+        "kind": "spot" | "heal" | "clone" | "fill" | "object" | "remove",  // the mode
         "pts": [x0,y0, x1,y1, ...],           // single stroke, output-normalized 0..1
         "strokes": [ { "size": <double>, "erase": <bool>,
                        "pts": [x0,y0, ...] }, ... ],
@@ -41,6 +41,9 @@
       fill   : painted area; chunked exemplar heal, each chunk from its own local
                source, the model as fallback.
       object : painted area; regenerative model fill (an object leaves no clean source).
+      remove : painted area; RORem's generative removal (Greycard trial M5,
+               Utilities/inference/roremfill.h). Routed in MW applySpots, never to
+               the LaMa / MI-GAN engines.
     "src" is the source offset (dx as a fraction of the frame width, dy of the height)
     from the stroke's centroid. Heal/Clone store it once the engine has chosen one
     (DevelopProperties::adoptSpotSources) and when the user drags the source pin; absent
@@ -48,8 +51,9 @@
 */
 namespace FillSpotGeom {
 
-/* Values are the Replace panel / ImageView mode ids; Heal and Clone were appended. */
-enum Kind { Spot = 0, Fill = 1, Object = 2, Heal = 3, Clone = 4 };
+/* Values are the Replace panel / ImageView mode ids; Heal, Clone and Remove were
+   appended. */
+enum Kind { Spot = 0, Fill = 1, Object = 2, Heal = 3, Clone = 4, Remove = 5 };
 
 inline const char *kindName(int k)
 {
@@ -58,12 +62,14 @@ inline const char *kindName(int k)
     case Object: return "object";
     case Heal:   return "heal";
     case Clone:  return "clone";
+    case Remove: return "remove";
     default:     return "fill";
     }
 }
 
-/* Fill and Object accumulate a painted area (Enter commits); the rest commit a stroke. */
-inline bool isPaintArea(int k) { return k == Fill || k == Object; }
+/* Fill, Object and Remove accumulate a painted area (Enter commits); the rest commit a
+   stroke. */
+inline bool isPaintArea(int k) { return k == Fill || k == Object || k == Remove; }
 /* Heal and Clone have one user-movable source. */
 inline bool usesSource(int k) { return k == Heal || k == Clone; }
 
@@ -97,7 +103,8 @@ inline Parsed parse(const QString &paramsJson)
     p.featherPct = o.value("feather").toDouble(p.featherPct);
     const QString k = o.value("kind").toString();
     p.kind = (k == "spot")  ? Spot  : (k == "object") ? Object
-           : (k == "heal")  ? Heal  : (k == "clone")  ? Clone : Fill;
+           : (k == "heal")  ? Heal  : (k == "clone")  ? Clone
+           : (k == "remove") ? Remove : Fill;
     const QJsonArray src = o.value("src").toArray();
     if (src.size() == 2) {
         p.hasSrc = true;

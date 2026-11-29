@@ -354,6 +354,12 @@ void Preferences::itemChange(QModelIndex idx)
                 mw->settings->setValue("Greycard/denoiseTier", dn);
             }
         }
+        else if (source == "greycardRemoveSteps") {
+            /* M5. The kept fills are keyed by the sampler, so the re-render makes new
+               ones (slowly) where a Remove spot is on screen. */
+            G::greycard.removeEuler = greycardRemoveLabels().indexOf(v.toString()) == 1;
+            mw->settings->setValue("Greycard/removeSteps", G::greycard.removeEuler ? 25 : 4);
+        }
         else if (source == "greycardStandardColor") {
             const int sc = greycardStandardColorLabels().indexOf(v.toString());
             if (sc >= 0) {
@@ -739,6 +745,11 @@ QStringList Preferences::greycardDenoiseLabels()
             "Greycard best (20 MB)"};
 }
 
+QStringList Preferences::greycardRemoveLabels()
+{
+    return {"LCM, 4 steps (fast)", "Euler, 25 steps (RORem's own)"};
+}
+
 void Preferences::addGreycard()
 {
 /*
@@ -806,6 +817,22 @@ void Preferences::addGreycard()
     i.delegateType = DT_Combo;
     i.type = "QString";
     i.dropList = greycardDenoiseLabels();
+    addItem(i);
+
+    i.name = "greycardRemoveSteps";
+    i.parentName = "GreycardHeader";
+    i.captionText = "Remove (RORem) sampler (M5)";
+    i.tooltip = "How the Remove replace tool samples RORem: LCM over 4 steps with "
+                "greycard's LCM LoRA (3 UNet calls), or RORem's own Euler over 25 steps "
+                "(24 calls, about eight times as long, a little cleaner on large areas). "
+                "On the CPU, about 2.6 s a call at 512 and four times that at 1024.";
+    i.hasValue = true;
+    i.captionIsEditable = false;
+    i.value = greycardRemoveLabels().value(G::greycard.removeEuler ? 1 : 0);
+    i.key = "greycardRemoveSteps";
+    i.delegateType = DT_Combo;
+    i.type = "QString";
+    i.dropList = greycardRemoveLabels();
     addItem(i);
 
     /* The on/off trials (G::greycardFlags): caption and tooltip by settings key. */

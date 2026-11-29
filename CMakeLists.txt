@@ -461,6 +461,11 @@ set(WINNOW_SOURCES
     Utilities/inference/ortbackend.cpp
     Utilities/inference/miganfill.cpp
     Utilities/inference/lamafill.cpp
+    Utilities/inference/birefnet.cpp
+    Utilities/inference/eomtscene.cpp
+    Utilities/inference/sam21predictor.cpp
+    Utilities/inference/sam3people.cpp
+    Utilities/inference/roremfill.cpp
     Utilities/inference/imageembedder.cpp
     Utilities/subjectpredictor.cpp
     Utilities/objectmaskpredictor.cpp

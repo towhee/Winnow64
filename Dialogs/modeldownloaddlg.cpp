@@ -5,6 +5,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLabel>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
@@ -118,6 +119,8 @@ void ModelDownloadDlg::startNext()
 
     const ModelStore::ModelInfo &mi = ModelStore::info(models.at(index));
     const QString destPath = QDir(ModelStore::dir()).filePath(QString::fromLatin1(mi.fileName));
+    /* A trial model's file lives in its own subdirectory (ModelStore::subdir). */
+    QDir().mkpath(QFileInfo(destPath).absolutePath());
 
     /* QSaveFile writes a temp file beside the target and renames on commit(), so an
        aborted download can never leave a half-written model where a predictor would

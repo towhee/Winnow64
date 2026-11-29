@@ -45,15 +45,15 @@ replacement, so the two can be compared on the same frame.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ A4   │ Done    │ Capture-sharpen dots: measured, no fix needed                                       │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M1   │ To do   │ BiRefNet-lite subject mask (needs a model hosting decision)                         │
+  │ M1   │ Built   │ BiRefNet-lite subject mask: built 2026-11-29 as a Model mask, untested in-app       │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M2   │ To do   │ EoMT sky/landscape masks (needs a model hosting decision)                           │
+  │ M2   │ Built   │ EoMT sky/landscape masks: built 2026-11-29 (+ skyseg+EoMT sky), untested in-app     │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M3   │ To do   │ SAM 2.1 small object mask (needs a model hosting decision)                          │
+  │ M3   │ Built   │ SAM 2.1 small object mask: built 2026-11-29 as an Object variant, untested in-app   │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M4   │ To do   │ SAM 3 people parts (needs a model hosting decision)                                 │
+  │ M4   │ Built   │ SAM 3 people parts: built 2026-11-29 (all people, no one-person choice), untested   │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M5   │ To do   │ RORem removal (replacement)                                                         │
+  │ M5   │ Built   │ RORem removal: built 2026-11-29 as Replace > Remove, CPU, untested in-app           │
   └──────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────┘
 
 

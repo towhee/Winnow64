@@ -134,6 +134,20 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   byte for byte `denoise-v19.onnx`, `denoise-v15.onnx` and `denoise-v20.onnx` from
   [huggingface.co/jessolmstead/greycard-denoise](https://huggingface.co/jessolmstead/greycard-denoise)
   @0b468a8. GPL-3.0: [GPL-3.0](LICENSE).
+  Also the Greycard trial masks and Remove tool (M1-M5, `Develop/modelmask.h`): the
+  BiRefNet, EoMT, SAM 2.1 and SAM 3 pre- and post-processing in
+  `Utilities/inference/birefnet.cpp`, `eomtscene.cpp`, `sam21predictor.cpp` and
+  `sam3people.cpp` (`crates/greycard-ai/src/subject.rs`, `sky.rs`, `landscape.rs`,
+  `sam.rs`, `sam3.rs`), and RORem's sampler, prefill and compositing in
+  `Utilities/inference/roremfill.cpp` (`remove.rs`, `remove/start.rs`, `fill.rs`), from
+  greycard @59c2826. Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
+  [GPL-3.0](LICENSE).
+
+- **[Pillow](https://github.com/python-pillow/Pillow)** bilinear resampling
+  (`src/libImaging/Resample.c`, 12.3), ported through greycard into
+  `Utilities/inference/sam3people.cpp` (`Sam3People::pillowBilinear`) so SAM 3 sees the
+  bytes greycard's trial fed it. Copyright Secret Labs AB, Fredrik Lundh, Jeffrey A. Clark
+  and contributors. MIT-CMU; the notice is reproduced in full in that file.
 
 ## Data
 
@@ -183,6 +197,28 @@ below and keep their upstream licenses.
 - **SigLIP 2**, image tower (Audit Keywords).
   [google-research/big_vision](https://github.com/google-research/big_vision).
   Apache-2.0: [Apache-2.0](licenses/Apache-2.0.txt).
+
+### Greycard trial models (pre-release, not offered to users)
+
+Downloaded on demand, for the developer's evaluation only (Greycard trials, isRory
+builds), from the pinned Hugging Face commits greycard fetches rather than from
+winnow.ca. Their license files are to be added under `licenses/` for any that is kept.
+
+- **BiRefNet lite** (Subject trial M1). [ZhengPeng7/BiRefNet](https://github.com/ZhengPeng7/BiRefNet),
+  the onnx-community fp16 export. MIT.
+- **EoMT-S, COCO panoptic 640** (Scene trial M2).
+  [tue-mps/eomt](https://github.com/tue-mps/eomt), greycard's export. MIT; its DINOv2
+  backbone [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2),
+  Apache-2.0.
+- **SAM 2.1 Hiera small** (Object trial M3).
+  [facebookresearch/sam2](https://github.com/facebookresearch/sam2), the onnx-community
+  export. Apache-2.0: [Apache-2.0](licenses/Apache-2.0.txt).
+- **SAM 3**, image encoder and decoder, and greycard's phrase table (People trial M4).
+  [facebookresearch/sam3](https://github.com/facebookresearch/sam3), greycard's fp16
+  export. The SAM License (Meta).
+- **RORem** on SDXL inpainting, and greycard's LCM LoRA variant (Remove trial M5).
+  [leeruibin/RORem](https://github.com/leeruibin/RORem), greycard's mixed fp16 export.
+  CreativeML Open RAIL++-M, which carries use-based restrictions.
 
 The SegFormer weights may be used **for non-commercial research or evaluation purposes
 only**, under the NVIDIA Source Code License for SegFormer. That restriction applies to

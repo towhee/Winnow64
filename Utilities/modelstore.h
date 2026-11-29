@@ -62,7 +62,35 @@ enum class Model {
     SigLipImage,    // siglip2_image.onnx (Audit Keywords: image embeddings)
     GreycardDenoiseFast,        // greycard_denoise_fast.onnx     (greycard trial A3)
     GreycardDenoiseBalanced,    // greycard_denoise_balanced.onnx (greycard trial A3)
-    GreycardDenoiseBest         // greycard_denoise_best.onnx     (greycard trial A3)
+    GreycardDenoiseBest,        // greycard_denoise_best.onnx     (greycard trial A3)
+    /* Greycard trials M1-M5 (notes/GreycardPlan.md 4.4). Each is one FILE of a model
+       kept in its own subdirectory under the greycard store id, with the names the
+       graphs refer to (an .onnx and its external .onnx_data must sit side by side and
+       keep their names). Downloaded from the pinned Hugging Face commit greycard
+       fetches (ModelInfo::directUrl), not from winnow.ca: a hosting decision deferred
+       until the trials are decided. */
+    BiRefNetLite,               // M1 birefnet-lite-2024-fp16/model_fp16.onnx
+    EomtCoco,                   // M2 eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx
+    Sam21Encoder,               // M3 sam2.1-hiera-small-fp32/vision_encoder.onnx
+    Sam21EncoderData,           //    .../vision_encoder.onnx_data
+    Sam21Decoder,               //    .../prompt_encoder_mask_decoder.onnx
+    Sam21DecoderData,           //    .../prompt_encoder_mask_decoder.onnx_data
+    Sam3Encoder,                // M4 sam3-fp16-top16-1/sam3_image_encoder_fp16.onnx
+    Sam3Decoder,                //    .../sam3_decoder.onnx
+    Sam3Presets,                //    .../sam3_presets.bin (the phrase table)
+    RoremUnet512,               // M5 rorem-mixed-fp16/unet-512.onnx
+    RoremUnet1024,              //    .../unet-1024.onnx
+    RoremUnetData,              //    .../unet.onnx_data (5.1 GB, both graphs' weights)
+    RoremVaeEnc512,             //    .../vae-encoder-512.onnx
+    RoremVaeEnc1024,            //    .../vae-encoder-1024.onnx
+    RoremVaeDec512,             //    .../vae-decoder-512.onnx
+    RoremVaeDec1024,            //    .../vae-decoder-1024.onnx
+    RoremPromptEmbeds,          //    .../prompt_embeds.f16
+    RoremTextEmbeds,            //    .../text_embeds.f16
+    RoremTimeIds,               //    .../time_ids.f16
+    RoremLcmUnet512,            //    .../unet-lcm-512.onnx (the 4-step LoRA graphs)
+    RoremLcmUnet1024,           //    .../unet-lcm-1024.onnx
+    RoremLoraData               //    .../unet-lora.onnx_data
 };
 
 struct ModelInfo {
@@ -76,6 +104,10 @@ struct ModelInfo {
     /* A pre-release trial's model (Develop/greycard.h): in the catalog, so it downloads
        and verifies like any other, but listed (shown()) only for G::isRory. */
     bool        trial = false;
+    /* Where to download it from, when that is not the winnow.ca server: a URL pinned to
+       a commit (Hugging Face resolve/<sha>/), so the bytes cannot move under the hash.
+       Null for every Winnow-hosted model. fileName may then carry a subdirectory. */
+    const char *directUrl = nullptr;
 };
 
 enum class State {
@@ -125,8 +157,13 @@ qint64           orphanBytes();
 bool   remove(Model);        // delete a downloaded model
 qint64 bytesOnDisk();        // total of everything in dir()
 
-/* The append-only download URL for a model: <base>/<stem>-<version>.onnx */
+/* The append-only download URL for a model: <base>/<stem>-<version>.onnx, or its
+   ModelInfo::directUrl when it has one. */
 QString url(Model);
+
+/* A trial model's subdirectory of dir() ("rorem-mixed-fp16"), for the graphs that load
+   their external data by file name from beside themselves. "" for a flat model. */
+QString subdir(Model);
 
 /* Used by ModelDownloadDlg. recordDownloaded() writes the sidecar entry for a model it has
    just verified onto disk, so the next state() sees it without a restart; invalidate()

@@ -2,7 +2,9 @@
 #include "Utilities/waitcursor.h"
 #include "Develop/subjectmask.h"     // autoSubmaskIsNull: the AI refs' "found nothing"
 #include "Develop/skymask.h"
-#include "Develop/embeddedmask.h"   // camera mattes in the file (iPhone ProRAW)
+#include "Develop/embeddedmask.h"
+#include "Develop/modelmask.h"
+#include "Develop/greycard.h"   // camera mattes in the file (iPhone ProRAW)
 #include "Develop/beammask.h"      // kDefaultWidth: the Beam's default + panel sync
 #include "Develop/cameraprofilestore.h"
 #include "ImageFormats/Dng/dng.h"
@@ -1777,6 +1779,10 @@ void DevelopProperties::beginMaskTool(int tool, int op)
     m.paramsJson = defaultMaskParams(tool);
     if (tool == int(MaskTool::Embedded))         // which of the file's mattes
         m.paramsJson = EmbeddedMask::paramsFor(chosenEmbeddedMatte);
+    if (tool == int(MaskTool::Model))            // Greycard trial M1/M2/M4
+        m.paramsJson = chosenModelParams;
+    if (tool == int(MaskTool::Object) && chosenModelParams == ModelMask::kSam21)
+        m.paramsJson = brushWith(m.paramsJson, "model", ModelMask::kSam21);   // M3
     if (tool == int(MaskTool::Brush)) loadBrushSettings(m);   // last-used brush
     /* The AI masks start CRISP: their cutout or matte is the result, and Feather is a
        real spatial blur on top of it (Develop/maskfeather.h) -- at the old default of 50
@@ -1785,7 +1791,8 @@ void DevelopProperties::beginMaskTool(int tool, int op)
        region ends.) */
     if (tool == int(MaskTool::Sky) || tool == int(MaskTool::Segmenter)
         || tool == int(MaskTool::Subject) || tool == int(MaskTool::Background)
-        || tool == int(MaskTool::Object) || tool == int(MaskTool::Embedded))
+        || tool == int(MaskTool::Object) || tool == int(MaskTool::Embedded)
+        || tool == int(MaskTool::Model))
         m.feather = 0.0f;
 
     /* Append the submask; its settings render in the panel's embedded MaskEditor. EVERY
@@ -2847,6 +2854,10 @@ void DevelopProperties::newScope()
     QString autoName = maskToolName(tool);
     if (tool == int(MaskTool::Embedded) && !chosenEmbeddedMatte.isEmpty())
         autoName = "Embedded " + EmbeddedMask::label(chosenEmbeddedMatte);
+    if (tool == int(MaskTool::Model) && !chosenModelParams.isEmpty())
+        autoName = ModelMask::label(chosenModelParams);
+    if (tool == int(MaskTool::Object) && chosenModelParams == ModelMask::kSam21)
+        autoName = "Object (SAM 2.1)";
     if (autoName.endsWith(" Mask")) autoName.chop(5);
 
     /* Adding a scope switches to it, so it leaves any pending submask behind on the
@@ -2937,6 +2948,7 @@ QString DevelopProperties::maskToolName(int tool)
     case MaskTool::Segmenter:       return "Segmenter";
     case MaskTool::Beam:            return "Beam Gradient Mask";
     case MaskTool::Embedded:        return "Embedded Mask";
+    case MaskTool::Model:           return "Model Mask";
     }
     return "Mask";
 }
@@ -2947,6 +2959,9 @@ QString DevelopProperties::maskToolName(const MaskComponent &m)
         const QString urn = EmbeddedMask::urnOf(m.paramsJson);
         if (!urn.isEmpty()) return "Embedded " + EmbeddedMask::label(urn) + " Mask";
     }
+    if (m.tool == int(MaskTool::Model)) return ModelMask::label(m.paramsJson) + " Mask";
+    if (m.tool == int(MaskTool::Object) && ModelMask::isSam21Object(m.paramsJson))
+        return "Object (SAM 2.1) Mask";
     return maskToolName(m.tool);
 }
 
@@ -3836,6 +3851,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask)
     QMenu menu(this);
     menu.setToolTipsVisible(true);
     chosenEmbeddedMatte.clear();
+    chosenModelParams.clear();
     const QStringList mattes = currentImagePath.isEmpty()
         ? QStringList() : EmbeddedMask::list(currentImagePath);
     const QVector<QVector<int>> groups = {
@@ -3857,6 +3873,33 @@ int DevelopProperties::chooseMaskTool(bool firstMask)
                               + urn);
             }
             menu.addSeparator();
+        }
+        /* Greycard trials M1-M4, each model its own section, after the Automatic group.
+           A disabled action heads each: macOS native menus drop a section's text. */
+        if (g == groups.size() - 1 && G::greycard.trialsOn()) {
+            auto heading = [&menu](const QString &text) {
+                QAction *h = menu.addAction(text);
+                h->setEnabled(false);
+            };
+            for (const ModelMask::Section &sec : ModelMask::sections()) {
+                heading(QString("Greycard trial: %1").arg(sec.heading));
+                for (const ModelMask::Entry &e : sec.entries) {
+                    QAction *a = menu.addAction(QString("    ") + e.label);
+                    a->setData(int(MaskTool::Model));
+                    a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
+                    if (*e.tip) a->setToolTip(e.tip);
+                }
+                menu.addSeparator();
+                if (QLatin1String(sec.heading) == QLatin1String("Subject (BiRefNet)")) {
+                    heading("Greycard trial: Object (SAM 2.1)");
+                    QAction *a = menu.addAction("    Object (SAM 2.1)");
+                    a->setData(int(MaskTool::Object));
+                    a->setProperty("modelParams", QString(ModelMask::kSam21));
+                    a->setToolTip("Greycard trial M3: the Object mask on SAM 2.1 small, "
+                                  "drawn as Object is.");
+                    menu.addSeparator();
+                }
+            }
         }
         for (int t : groups.at(g)) {
             // "Linear Gradient Mask" -> "Linear Gradient": every entry here is a mask
@@ -3885,6 +3928,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask)
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return -1;
     chosenEmbeddedMatte = chosen->property("matte").toString();
+    chosenModelParams = chosen->property("modelParams").toString();
     return chosen->data().toInt();
 }
 
@@ -4337,7 +4381,7 @@ void DevelopProperties::updateMaskEdit()
             m.tool == int(MaskTool::Subject) || m.tool == int(MaskTool::Sky) ||
             m.tool == int(MaskTool::Background) || m.tool == int(MaskTool::Depth) ||
             m.tool == int(MaskTool::Object) || m.tool == int(MaskTool::Segmenter) ||
-            m.tool == int(MaskTool::Embedded)) {
+            m.tool == int(MaskTool::Embedded) || m.tool == int(MaskTool::Model)) {
             emit maskEditBegin(m.tool, m.op, m.inverted, m.paramsJson, m.feather);
             return;
         }
@@ -4369,6 +4413,11 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
             .object().value("mode").toString();
         if (!mode.isEmpty()) incoming = brushWith(incoming, "mode", mode);
     }
+    /* Likewise an Object submask's "model" (Greycard trial M3, SAM 2.1): ImageView
+       rewrites Object params as {size, strokes}. */
+    if (scope->components[selectedMaskIndex].tool == int(MaskTool::Object)
+        && ModelMask::isSam21Object(scope->components[selectedMaskIndex].paramsJson))
+        incoming = brushWith(incoming, "model", ModelMask::kSam21);
     if (scope->components[selectedMaskIndex].paramsJson == incoming) {
         /* Nothing new to store -- but the VEIL may still be behind. A gesture that
            pauses before the mouse comes up (paint, stop, let go) has its whole geometry

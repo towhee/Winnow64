@@ -58,13 +58,18 @@ enum class MaskTool {
     Beam,
     /* Embedded: a matte the camera stored in the file -- an iPhone ProRAW semantic mask
        (person, skin, hair, sky, ...; Develop/embeddedmask.h). paramsJson {"name": urn}. */
-    Embedded
+    Embedded,
+    /* Model: a GREYCARD TRIAL mask from a named model and part -- BiRefNet's subject,
+       EoMT's sky / water / foliage / ..., SAM 3's people parts (Develop/modelmask.h).
+       paramsJson {"model": id, "part": id}. Built by MW::ensureModelMask; renders blank
+       (and says so) without the trials or the model. */
+    Model
 };
 /* The last MaskTool. A loaded mask whose tool is past it is dropped as "unknown tool"
    (sanitize). MOVE THIS when appending a tool: it was left at RefineBrush when Segmenter
    was added, so every Segmenter mask was dropped on load -- and a preview top-up then
    wrote the stripped stack back to the sidecar. */
-constexpr MaskTool kLastMaskTool = MaskTool::Embedded;
+constexpr MaskTool kLastMaskTool = MaskTool::Model;
 enum class MaskOp      { Add, Subtract, Intersect };   // APPEND ONLY (serialized as int)
 enum class MaskCombine { Union, Intersect };
 

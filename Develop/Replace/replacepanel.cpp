@@ -27,6 +27,7 @@ QString ReplacePanel::modeName(int mode)
     case FillSpotGeom::Clone:  return tr("Clone");
     case FillSpotGeom::Fill:   return tr("Fill");
     case FillSpotGeom::Object: return tr("Inpaint");
+    case FillSpotGeom::Remove: return tr("Remove (RORem)");
     default:                   return tr("Spot");
     }
 }
@@ -46,6 +47,10 @@ QString ReplacePanel::modeHint(int mode)
     case FillSpotGeom::Object:
         return tr("Paint over an object, with a little margin, to remove it with a "
                   "regenerative (AI) fill.");
+    case FillSpotGeom::Remove:
+        return tr("Greycard trial: paint over an object, its shadow and reflection, to "
+                  "remove it with RORem's generative removal. Slow, on the CPU: the "
+                  "first removal loads a 5 GB model.");
     default:
         return tr("Click a blemish: it is healed from a nearby source picked for you.");
     }
@@ -56,6 +61,7 @@ QString ReplacePanel::panelTitle(int mode)
     switch (mode) {
     case FillSpotGeom::Fill:   return tr("Fill");
     case FillSpotGeom::Object: return tr("Inpaint");
+    case FillSpotGeom::Remove: return tr("Remove");
     default:                   return tr("Replace");
     }
 }

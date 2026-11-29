@@ -1684,7 +1684,7 @@ void ImageView::drawRenderingHint(QPainter &p, const QString &text)
 
 void ImageView::setSpotReplaceMode(int mode)
 {
-    spotReplaceMode = qBound(0, mode, int(FillSpotGeom::Clone));
+    spotReplaceMode = qBound(0, mode, int(FillSpotGeom::Remove));
     spotPainting = false;               // a mode switch cancels any stroke in progress
     spotStrokePts.clear();
     spotPending.clear();                // and discards uncommitted Fill paint

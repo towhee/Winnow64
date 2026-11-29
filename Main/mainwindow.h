@@ -164,6 +164,7 @@ class ThumbSizeControl;
 struct VersionSnapshot;
 struct TrashedImage;
 struct KeywordRewrite;
+struct ModelMaskCache;         // Greycard trial mask models (mainwindow.cpp)
 class QNetworkAccessManager;
 namespace LensDb { struct Shot; }
 namespace Segmenter { class Job; struct Segmentation; }
@@ -3553,9 +3554,10 @@ private:
        that ROI resolves at ~1024 px and only the ROI is encoded -- fine structure needs the
        resolution, and the encoder's input is a fixed 1024^2 either way. Outputs the FULL oriented
        guide dims (gw,gh) plus the encoded sub-rect within them. False + nothing cached on failure. */
+    /* sam21: the Greycard trial M3 encoder (Sam21Predictor, sam21* below) instead. */
     bool ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
                              const EditParams &base, int degrees, const QRectF &normRoi,
-                             int &gw, int &gh, QRect &crop);
+                             int &gw, int &gh, QRect &crop, bool sam21 = false);
     QString developObjectImagePath;   // path whose encoder embedding is cached in objectMaskPredictor
     /* What that cached embedding actually covers, so ensureObjectEncoder can reuse it instead of
        paying the ~1s encode again: the output-normalized region requested, the full guide dims it
@@ -3564,6 +3566,25 @@ private:
     int    developObjectGuideW = 0, developObjectGuideH = 0;
     QRect  developObjectCrop;
     class ObjectMaskPredictor *objectMaskPredictor = nullptr;
+    /* GREYCARD TRIAL M3: an Object submask with "model":"sam2.1s" (Develop/modelmask.h)
+       decodes on SAM 2.1 small instead, with its own cached encode (same fields). */
+    class Sam21Predictor *sam21Predictor = nullptr;
+    QString sam21ImagePath;
+    QRectF  sam21Roi;
+    int     sam21GuideW = 0, sam21GuideH = 0;
+    QRect   sam21Crop;
+    /* GREYCARD TRIALS M1, M2, M4 (MaskTool::Model, Develop/modelmask.h): the coverage of
+       one Model submask -- BiRefNet's subject, an EoMT scene part, a SAM 3 people part --
+       registered in the Object Mask's store under modelRefKey (path + model + part).
+       Each model's per-image answer is kept (modelMaskCache: one image, the last
+       orientation), so a second part of the same model costs no second run. Synchronous
+       on the GUI thread, as ensureSkyMask; the models load on first use. Renders blank,
+       logged, without the trials or the model. */
+    void ensureModelMask(const QString &fPath, const WorkingImage &work,
+                         const EditParams &base, int degrees, const QString &paramsJson);
+    std::shared_ptr<ModelMaskCache> modelMaskCache;      // defined in mainwindow.cpp
+    QHash<QString, int> modelMaskDegrees;       // modelRefKey -> degrees it was built at
+    QSet<QString> modelMaskFailed;              // modelRefKey|degrees that failed to build
     /* SEGMENTER (Utilities/segmenter.h): SAM 2 finds the objects in the image -- a few
        seconds, on segmenterJob's thread, once per image + orientation (segmenterKey) --
        and the result is cached here and handed to ImageView, whose clicks build the

@@ -67,12 +67,65 @@ SkyPredictor::SkyPredictor(const QString &skysegPath, const QString &segformerPa
 {
     if (G::isLogger) G::log("SkyPredictor::SkyPredictor", skysegPath + " | " + segformerPath);
     skyNet = loadNet(skysegPath, "skyseg.onnx");
-    segNet = loadNet(segformerPath, "sky_segformer.onnx");
+    if (!segformerPath.isEmpty())           // empty: the skyseg-only trial (M2)
+        segNet = loadNet(segformerPath, "sky_segformer.onnx");
 }
 
 bool SkyPredictor::isLoaded() const
 {
     return !skyNet.empty() && !segNet.empty();
+}
+
+bool SkyPredictor::rgbOf(const QImage &image, cv::Mat &rgb, int &w, int &h) const
+{
+    if (image.isNull()) return false;
+    const QImage rgb8 = image.convertToFormat(QImage::Format_RGB888);
+    w = rgb8.width();
+    h = rgb8.height();
+    rgb.create(h, w, CV_32FC3);
+    for (int y = 0; y < h; ++y) {
+        const uchar *line = rgb8.constScanLine(y);
+        cv::Vec3f *o = rgb.ptr<cv::Vec3f>(y);
+        for (int x = 0; x < w; ++x)
+            o[x] = cv::Vec3f(line[x * 3] / 255.0f, line[x * 3 + 1] / 255.0f,
+                             line[x * 3 + 2] / 255.0f);
+    }
+    return true;
+}
+
+bool SkyPredictor::skyProb(const cv::Mat &rgb, cv::Mat &pSky)
+{
+    cv::Mat skyOut;
+    try {
+        skyOut = forwardFirst(skyNet, blob(rgb, kSkysegSize));
+    } catch (const cv::Exception &e) {
+        G::issueDedup("Warning", QString("Sky mask failed: ") + e.what(), "SkyPredictor");
+        return false;
+    }
+    if (skyOut.empty() || skyOut.dims < 3) return false;
+    const int sH = skyOut.size[skyOut.dims - 2], sW = skyOut.size[skyOut.dims - 1];
+    pSky = cv::Mat(sH, sW, CV_32F, skyOut.ptr<float>()).clone();
+    return true;
+}
+
+void SkyPredictor::toAlpha(const cv::Mat &a, int w, int h, std::vector<uint8_t> &alpha)
+{
+    alpha.resize(size_t(w) * h);
+    for (int y = 0; y < h; ++y) {
+        const float *ap = a.ptr<float>(y);
+        uint8_t *op = alpha.data() + size_t(y) * w;
+        for (int x = 0; x < w; ++x) op[x] = uint8_t(std::lround(ap[x] * 255.0f));
+    }
+}
+
+bool SkyPredictor::predictWithPrior(const QImage &image, const cv::Mat &pSemantic,
+                                    std::vector<uint8_t> &alpha, int &w, int &h)
+{
+    if (!hasSkySeg() || pSemantic.empty() || pSemantic.type() != CV_32F) return false;
+    cv::Mat rgb, pSky;
+    if (!rgbOf(image, rgb, w, h) || !skyProb(rgb, pSky)) return false;
+    toAlpha(SkyRefine::refine(pSky, pSemantic, rgb), w, h, alpha);
+    return true;
 }
 
 bool SkyPredictor::predict(const QImage &image, std::vector<uint8_t> &alpha, int &w, int &h)

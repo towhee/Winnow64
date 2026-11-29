@@ -63,6 +63,13 @@
 #include "ImageFormats/Raw/pmridcache.h"
 #include "Utilities/inference/miganfill.h"
 #include "Utilities/inference/lamafill.h"
+#include "Utilities/inference/roremfill.h"
+#include "Utilities/inference/birefnet.h"
+#include "Utilities/inference/eomtscene.h"
+#include "Utilities/inference/sam21predictor.h"
+#include "Utilities/inference/sam3people.h"
+#include "Utilities/inference/maskmodelutil.h"
+#include "Develop/modelmask.h"
 #include "Utilities/modelstore.h"
 #include "Dialogs/managemodelsdlg.h"
 #include "Cache/imagedecoder.h"
@@ -11567,6 +11574,15 @@ QString embeddedRefKey(const QString &fPath, const QString &paramsJson)
     return fPath + "|emb|" + EmbeddedMask::urnOf(paramsJson);
 }
 
+/* ObjectRef store key for a Model submask (Greycard trials M1/M2/M4): path + model +
+   part. Registered by MW::ensureModelMask, looked up by buildMaskBuffer. */
+QString modelRefKey(const QString &fPath, const QString &paramsJson)
+{
+    QString model, part;
+    ModelMask::parse(paramsJson, model, part);
+    return fPath + "|mdl|" + model + '|' + part;
+}
+
 /* ---- Mask FOLD-PREFIX cache ----
 
    The component fold is SEQUENTIAL per pixel (m = max(m,c) / m *= 1-c / m *= c), so the
@@ -12266,7 +12282,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             comps.append(d);
         }
         else if (m.tool == int(MaskTool::Object) || m.tool == int(MaskTool::Segmenter)
-                 || m.tool == int(MaskTool::Embedded)) {
+                 || m.tool == int(MaskTool::Embedded) || m.tool == int(MaskTool::Model)) {
             /* A Segmenter with nothing selected has no coverage, and will have none
                until a click: not "a ref still being built", so it must not mark the
                refs unready (that keeps the result out of the fold cache). Skip it. */
@@ -12277,9 +12293,11 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                decoded, or this brush empty) => no effect, like an unbuilt SubjectRef. */
             /* An Embedded submask's ref is the camera's matte (MW::ensureEmbeddedMask),
                full frame, sampled the same way. */
-            auto objRef = ObjectMask::getRef(m.tool == int(MaskTool::Embedded)
-                                             ? embeddedRefKey(fPath, m.paramsJson)
-                                             : objectRefKey(fPath, m.paramsJson));
+            /* A Model submask's ref is a Greycard trial model's (MW::ensureModelMask). */
+            auto objRef = ObjectMask::getRef(
+                m.tool == int(MaskTool::Embedded) ? embeddedRefKey(fPath, m.paramsJson)
+                : m.tool == int(MaskTool::Model)  ? modelRefKey(fPath, m.paramsJson)
+                                                  : objectRefKey(fPath, m.paramsJson));
             if (!objRef || !objRef->valid()) {            // object not ready -> no effect
                 refsHereReady = false;
                 continue;
@@ -12511,11 +12529,31 @@ QMutex g_spotHealMutex;
 void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPath)
 {
     QMutexLocker healLock(&g_spotHealMutex);
-    auto heal = [&spots, &fPath](QImage &target) {
+    auto healRun = [&fPath](QImage &target, const QVector<FillSpot> &run) {
+        if (run.isEmpty()) return;
         if (G::useLamaSpotFill)
-            LamaFill::apply(target, spots, fPath);   // fPath keys the pinned sources
+            LamaFill::apply(target, run, fPath);     // fPath keys the pinned sources
         else
-            MiganFill::apply(target, spots);
+            MiganFill::apply(target, run);
+    };
+    /* Greycard trial M5: a "remove" spot is RORem's (Utilities/inference/roremfill.h),
+       never LaMa's or MI-GAN's. Spots still apply in order, each over what came
+       before, so the others are handed over in runs between the removes. */
+    auto heal = [&spots, &fPath, &healRun](QImage &target) {
+        QVector<FillSpot> run;
+        for (const FillSpot &sp : spots) {
+            if (FillSpotGeom::parse(sp.paramsJson).kind != FillSpotGeom::Remove) {
+                run.append(sp);
+                continue;
+            }
+            healRun(target, run);
+            run.clear();
+            if (!sp.enabled || !G::greycard.trialsOn()) continue;
+            const QImage::Format f = target.format();
+            QImage argb = target.convertToFormat(QImage::Format_ARGB32);
+            if (RoremFill::apply(argb, sp, fPath)) target = argb.convertToFormat(f);
+        }
+        healRun(target, run);
     };
 
     const bool deep = img.format() == QImage::Format_RGBX64 ||
@@ -13528,7 +13566,7 @@ bool stackHasObjectMask(const DevelopProperties::StackRenderJob &job)
     for (const DevelopProperties::StackRenderJob::Scope &L : job.scopes)
         for (const MaskComponent &m : L.components)
             if (m.tool == int(MaskTool::Object) || m.tool == int(MaskTool::Segmenter)
-                || m.tool == int(MaskTool::Embedded))
+                || m.tool == int(MaskTool::Embedded) || m.tool == int(MaskTool::Model))
                 return true;
     return false;
 }
@@ -13944,7 +13982,8 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
     /* Phase 1: lazily load the predictor + encode the ROI (cached; re-encoded only when the
        trace outgrows the encoded region). */
     int gw, gh; QRect crop;
-    if (!ensureObjectEncoder(fPath, work, base, degrees, roi, gw, gh, crop)) return;
+    const bool sam21 = ModelMask::isSam21Object(paramsJson);        // Greycard trial M3
+    if (!ensureObjectEncoder(fPath, work, base, degrees, roi, gw, gh, crop, sam21)) return;
 
     /* Phase 2: decode the brush stroke. No stroke yet -> encoder is warmed, nothing to register. */
     std::vector<float> fillCov, bandCov;
@@ -13957,8 +13996,11 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
 
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     auto r = std::make_shared<ObjectMask::ObjectRef>();
-    const bool ok = objectMaskPredictor->refine(fillCrop, bandCrop, crop.width(), crop.height(),
-                                                r->cov, r->w, r->h);
+    const bool ok = sam21
+        ? sam21Predictor->refine(fillCrop, bandCrop, crop.width(), crop.height(),
+                                 r->cov, r->w, r->h)
+        : objectMaskPredictor->refine(fillCrop, bandCrop, crop.width(), crop.height(),
+                                      r->cov, r->w, r->h);
     QGuiApplication::restoreOverrideCursor();
     if (!ok) return;
 
@@ -13974,7 +14016,7 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
 
 bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
                              const EditParams &base, int degrees, const QRectF &normRoi,
-                             int &gw, int &gh, QRect &crop)
+                             int &gw, int &gh, QRect &crop, bool sam21)
 {
 /*
     Phase 1 shared by the Object Mask and the Brush "AI" auto-mask: lazily load the SAM 2 encoder +
@@ -13996,6 +14038,23 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
     user erased back to a much tighter trace and is now paying for resolution they no longer need).
     objectBrushRoi's outward quantization is what makes a growing trace keep hitting this path.
 */
+    /* Greycard trial M3: the same encode policy on SAM 2.1 small, its own cache. */
+    if (sam21) {
+        if (!G::greycard.trialsOn()) return false;
+        if (!sam21Predictor) {
+            const QString encPath = ModelStore::path(ModelStore::Model::Sam21Encoder);
+            const QString decPath = ModelStore::path(ModelStore::Model::Sam21Decoder);
+            if (encPath.isEmpty() || decPath.isEmpty()
+                || !ModelStore::isAvailable(ModelMask::files(ModelMask::kSam21)))
+                return false;
+            sam21Predictor = new Sam21Predictor(encPath, decPath);
+            if (!sam21Predictor->isLoaded())
+                G::issueDedup("Error", "Object (SAM 2.1) trial unavailable: the encoder or "
+                              "decoder did not load", "MW::ensureObjectMask", -1, encPath);
+        }
+        if (!sam21Predictor->isLoaded()) return false;
+    }
+    else {
     if (!objectMaskPredictor) {             // downloaded on demand -- see ensureSubjectMask
         const QString encPath = ModelStore::path(ModelStore::Model::Sam2Encoder);
         const QString decPath = ModelStore::path(ModelStore::Model::Sam2Decoder);
@@ -14006,17 +14065,24 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
                           "not load", "MW::ensureObjectMask", -1, encPath);
     }
     if (!objectMaskPredictor->isLoaded()) return false;
+    }
+    QString &cachedPath = sam21 ? sam21ImagePath : developObjectImagePath;
+    QRectF  &cachedRoi  = sam21 ? sam21Roi : developObjectRoi;
+    int     &cachedW    = sam21 ? sam21GuideW : developObjectGuideW;
+    int     &cachedH    = sam21 ? sam21GuideH : developObjectGuideH;
+    QRect   &cachedCrop = sam21 ? sam21Crop : developObjectCrop;
+    const bool hasImage = sam21 ? sam21Predictor->hasImage() : objectMaskPredictor->hasImage();
 
     const QRectF roi = normRoi.isEmpty() ? QRectF(0, 0, 1, 1) : normRoi.intersected(QRectF(0, 0, 1, 1));
     if (roi.isEmpty()) return false;
 
     /* Reuse the cached encode when it still covers the request (see CACHING above). */
-    const bool sameImage = (developObjectImagePath == fPath) && objectMaskPredictor->hasImage();
-    const bool covers    = sameImage && developObjectRoi.contains(roi);
-    const bool tooCoarse = covers && (developObjectRoi.width() * developObjectRoi.height()
+    const bool sameImage = (cachedPath == fPath) && hasImage;
+    const bool covers    = sameImage && cachedRoi.contains(roi);
+    const bool tooCoarse = covers && (cachedRoi.width() * cachedRoi.height()
                                       > 2.5 * roi.width() * roi.height());
     if (covers && !tooCoarse) {
-        gw = developObjectGuideW; gh = developObjectGuideH; crop = developObjectCrop;
+        gw = cachedW; gh = cachedH; crop = cachedCrop;
         return true;
     }
 
@@ -14050,15 +14116,16 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
                                         gw, gh);
     if (img.isNull()) return false;
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
-    const bool okEnc = objectMaskPredictor->setImage(crop == QRect(0, 0, gw, gh) ? img
-                                                                                 : img.copy(crop));
+    const QImage encoded = crop == QRect(0, 0, gw, gh) ? img : img.copy(crop);
+    const bool okEnc = sam21 ? sam21Predictor->setImage(encoded)
+                             : objectMaskPredictor->setImage(encoded);
     QGuiApplication::restoreOverrideCursor();
     if (!okEnc) return false;
 
-    developObjectImagePath = fPath;
-    developObjectRoi = roi;
-    developObjectGuideW = gw; developObjectGuideH = gh;
-    developObjectCrop = crop;
+    cachedPath = fPath;
+    cachedRoi = roi;
+    cachedW = gw; cachedH = gh;
+    cachedCrop = crop;
     return true;
 }
 
@@ -14299,6 +14366,194 @@ void MW::ensureEmbeddedMask(const QString &fPath, const QString &paramsJson)
     embeddedMaskDegrees.insert(refKey, degrees);
 }
 
+/* The models behind the Model submasks and each one's answer for ONE image at one
+   orientation (MW::ensureModelMask). */
+struct ModelMaskCache {
+    std::unique_ptr<BiRefNet>     birefnet;
+    std::unique_ptr<EomtScene>    eomt;
+    std::unique_ptr<Sam3People>   sam3;
+    std::unique_ptr<SkyPredictor> skyseg;       // skyseg alone, for "Sky (skyseg + EoMT)"
+    QString key;                                // path | degrees the answers are for
+    bool haveSubject = false;
+    std::vector<float> subject;  int sw = 0, sh = 0;
+    bool haveScene = false;
+    EomtScene::Labels scene;
+    QImage sceneGuide;                          // the guide the labels were made on
+    QImage preview2048, hiRes4096;              // SAM 3's pictures
+};
+
+void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
+                         const EditParams &base, int degrees, const QString &paramsJson)
+{
+/*
+    Greycard trials M1, M2, M4 (Develop/modelmask.h). Built full-frame in the output
+    orientation from the developed GLOBAL scope (as ensureSubjectMask, cached by path and
+    orientation only -- slider drags never re-run a model) and registered in the Object
+    Mask's store under modelRefKey. EoMT's gates can refuse a part ("a mask on a frame
+    with no sky is worse than no mask"): the ref is then registered EMPTY, so the
+    submask shows as nothing rather than being retried on every render, and the reason
+    is logged. A model that is missing or fails registers nothing (the submask has no
+    effect, as an unbuilt AI mask) and is not retried for that image and orientation.
+*/
+    if (G::isLogger) G::log("MW::ensureModelMask");
+    QString model, part;
+    ModelMask::parse(paramsJson, model, part);
+    if (fPath.isEmpty() || model.isEmpty()) return;
+    if (!G::greycard.trialsOn()) {
+        G::issueDedup("Warning", "A Greycard trial mask (" + ModelMask::label(paramsJson) +
+                      ") renders blank with the trials off", "MW::ensureModelMask", -1, fPath);
+        return;
+    }
+    noteLensGeometry(fPath, work, base);
+    const QString refKey = modelRefKey(fPath, paramsJson);
+    if (ObjectMask::getRef(refKey) && modelMaskDegrees.value(refKey, -1) == degrees) return;
+    const QString failKey = refKey + '|' + QString::number(degrees);
+    if (modelMaskFailed.contains(failKey)) return;
+    QVector<ModelStore::Model> need = ModelMask::files(model);
+    if (part == QLatin1String("skyfused")) need << ModelStore::Model::SkySeg;
+    if (need.isEmpty() || !ModelStore::isAvailable(need)) return;   // offered on the gesture
+
+    if (!modelMaskCache) modelMaskCache = std::make_shared<ModelMaskCache>();
+    ModelMaskCache &c = *modelMaskCache;
+    const QString imgKey = fPath + '|' + QString::number(degrees);
+    if (c.key != imgKey) {                          // another image: drop the answers
+        c.key = imgKey;
+        c.haveSubject = c.haveScene = false;
+        c.subject.clear();
+        c.scene = EomtScene::Labels();
+        c.sceneGuide = c.preview2048 = c.hiRes4096 = QImage();
+    }
+
+    std::vector<float> cov;
+    int w = 0, h = 0;
+    QString note;
+    QElapsedTimer clock;
+    clock.start();
+    if (G::popup) G::popup->showPopupNow("Greycard trial: " + ModelMask::label(paramsJson)
+                                         + "...", 0, true, 0.75);
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    auto fail = [&](const QString &why) {
+        QGuiApplication::restoreOverrideCursor();
+        if (G::popup) G::popup->reset();
+        G::issueDedup("Warning", ModelMask::label(paramsJson) + ": " + why,
+                      "MW::ensureModelMask", -1, fPath);
+        modelMaskFailed.insert(failKey);
+    };
+
+    if (model == QLatin1String("birefnet")) {                         // M1
+        if (!c.birefnet) c.birefnet = std::make_unique<BiRefNet>(
+                             ModelStore::path(ModelStore::Model::BiRefNetLite));
+        if (!c.birefnet->isLoaded()) { fail("BiRefNet did not load"); return; }
+        if (!c.haveSubject) {
+            const QImage g = segmenterGuideImage(fPath, work, base, degrees, 2048);
+            if (g.isNull() || !c.birefnet->predict(g, c.subject, c.sw, c.sh)) {
+                fail("BiRefNet failed");
+                return;
+            }
+            c.haveSubject = true;
+        }
+        cov = c.subject;  w = c.sw;  h = c.sh;
+        if (part == QLatin1String("background"))
+            for (float &v : cov) v = 1.0f - v;
+    }
+    else if (model == QLatin1String("eomt")) {                        // M2
+        if (!c.eomt) c.eomt = std::make_unique<EomtScene>(
+                         ModelStore::path(ModelStore::Model::EomtCoco));
+        if (!c.eomt->isLoaded()) { fail("EoMT did not load"); return; }
+        if (!c.haveScene) {
+            c.sceneGuide = segmenterGuideImage(fPath, work, base, degrees,
+                                               EomtScene::kWork);
+            if (c.sceneGuide.isNull() || !c.eomt->run(c.sceneGuide, c.scene)) {
+                fail("EoMT failed");
+                return;
+            }
+            c.haveScene = true;
+        }
+        const EomtScene::Labels &L = c.scene;
+        if (part == QLatin1String("skyfused")) {
+            /* Winnow's sky matte with EoMT's soft sky in SegFormer's place, at the
+               resolution Select Sky builds at. */
+            if (!c.skyseg) c.skyseg = std::make_unique<SkyPredictor>(
+                               ModelStore::path(ModelStore::Model::SkySeg), QString());
+            if (!c.skyseg->hasSkySeg()) { fail("skyseg did not load"); return; }
+            const QImage g = segmenterGuideImage(fPath, work, base, degrees, 4096);
+            const cv::Mat prior(L.h, L.w, CV_32F, const_cast<float *>(L.sky.data()));
+            std::vector<uint8_t> alpha;
+            if (g.isNull() || !c.skyseg->predictWithPrior(g, prior, alpha, w, h)) {
+                fail("the sky matte failed");
+                return;
+            }
+            cov.resize(alpha.size());
+            for (size_t i = 0; i < alpha.size(); ++i) cov[i] = alpha[i] / 255.0f;
+        }
+        else {
+            EomtScene::Group grp = EomtScene::Water;
+            const bool sky = part == QLatin1String("sky");
+            if (!sky && !EomtScene::groupOfName(part, grp)) { fail("unknown part " + part); return; }
+            const EomtScene::Gate gate = sky ? EomtScene::skyGate(L)
+                                             : EomtScene::groupGate(L, grp);
+            w = L.w;  h = L.h;
+            if (!gate.ok) {
+                cov.assign(size_t(w) * h, 0.0f);          // refused: an empty ref
+                note = "refused: " + gate.why;
+            }
+            else {
+                const std::vector<float> outline = sky ? EomtScene::skyOutline(L)
+                                                       : EomtScene::groupOutline(L, grp);
+                const cv::Mat m(h, w, CV_32F, const_cast<float *>(outline.data()));
+                const cv::Mat g = MaskModelUtil::luma(MaskModelUtil::rgb8(c.sceneGuide));
+                cv::Mat gl = g;
+                if (g.cols != w || g.rows != h) cv::resize(g, gl, cv::Size(w, h));
+                const cv::Mat r = MaskModelUtil::refine(m, gl,
+                                                        MaskModelUtil::refineRadius(w), 1e-3);
+                cov = MaskModelUtil::toVector(r);
+                note = QString("area %1% mean %2 core %3%").arg(gate.area * 100.0, 0, 'f', 2)
+                           .arg(gate.mean, 0, 'f', 3).arg(gate.core * 100.0, 0, 'f', 2);
+            }
+        }
+    }
+    else if (model == QLatin1String("sam3")) {                        // M4
+        using M = ModelStore::Model;
+        if (!c.sam3) c.sam3 = std::make_unique<Sam3People>(
+                         ModelStore::path(M::Sam3Encoder), ModelStore::path(M::Sam3Decoder),
+                         ModelStore::path(M::Sam3Presets));
+        if (!c.sam3->isLoaded()) { fail("SAM 3 did not load"); return; }
+        const Sam3People::Route route =
+            part == QLatin1String("iris of the eye") ? Sam3People::Route::Eye
+            : (part == QLatin1String("lips") || part == QLatin1String("teeth"))
+                ? Sam3People::Route::Mouth : Sam3People::Route::Whole;
+        if (c.preview2048.isNull())
+            c.preview2048 = segmenterGuideImage(fPath, work, base, degrees, 2048);
+        if (route != Sam3People::Route::Whole && c.hiRes4096.isNull())
+            c.hiRes4096 = segmenterGuideImage(fPath, work, base, degrees, 4096);
+        if (c.preview2048.isNull()
+            || !c.sam3->find(c.preview2048, c.hiRes4096, imgKey, route, part, cov, w, h,
+                             &note)) {
+            fail("SAM 3 failed" + (note.isEmpty() ? QString() : ": " + note));
+            return;
+        }
+    }
+    else { fail("unknown model " + model); return; }
+    QGuiApplication::restoreOverrideCursor();
+    if (G::popup) G::popup->reset();
+
+    auto r = std::make_shared<ObjectMask::ObjectRef>();
+    r->cov = std::move(cov);
+    r->w = w;
+    r->h = h;
+    r->x0 = 0.0; r->y0 = 0.0; r->x1 = 1.0; r->y1 = 1.0;     // the whole frame
+    if (!r->valid()) { modelMaskFailed.insert(failKey); return; }
+    ObjectMask::putRef(refKey, r);
+    modelMaskDegrees.insert(refKey, degrees);
+    G::log("MW::ensureModelMask", QString("%1: %2x%3 in %4 ms %5")
+           .arg(ModelMask::label(paramsJson)).arg(w).arg(h).arg(clock.elapsed()).arg(note));
+    if (note.startsWith("refused") && G::popup)
+        G::popup->showPopup(ModelMask::label(paramsJson) + " found nothing: " + note.mid(9),
+                            4000);
+    QTimer::singleShot(0, this, [this]{       // queued, as ensureSubjectMask
+        if (developProperties) developProperties->autoMaskResultsChanged(); });
+}
+
 void MW::onSpotEditBegin()
 {
 /*
@@ -14313,9 +14568,13 @@ void MW::onSpotEditBegin()
     with the model absent.
 */
     if (G::isLogger) G::log("MW::onSpotEditBegin");
-    ModelStore::ensure(QVector<ModelStore::Model>()
-                       << (G::useLamaSpotFill ? ModelStore::Model::Lama
-                                              : ModelStore::Model::Migan), this);
+    if (developSpotMode == FillSpotGeom::Remove) {
+        ModelStore::ensure(RoremFill::models(), this);    // Greycard trial M5, 5.5 GB
+    }
+    else
+        ModelStore::ensure(QVector<ModelStore::Model>()
+                           << (G::useLamaSpotFill ? ModelStore::Model::Lama
+                                                  : ModelStore::Model::Migan), this);
     if (imageView) imageView->beginSpotEdit();
 }
 
@@ -14334,6 +14593,24 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
        image needed. Build it now so the veil shows on add/select. */
     if (tool == int(MaskTool::Embedded)) {
         if (!dm->currentKey.isEmpty()) ensureEmbeddedMask(dm->currentKey, paramsJson);
+        imageView->viewport()->update();
+        return;
+    }
+    /* Greycard trials M1/M2/M4: the gesture offers the model's download, then builds. */
+    if (tool == int(MaskTool::Model)) {
+        const QString fPath = dm->currentKey;
+        QString model, part;
+        ModelMask::parse(paramsJson, model, part);
+        QVector<ModelStore::Model> need = ModelMask::files(model);
+        if (part == QLatin1String("skyfused")) need << ModelStore::Model::SkySeg;
+        if (fPath.isEmpty() || need.isEmpty() || !G::greycard.trialsOn()
+            || !ModelStore::ensure(need, this))
+            return;
+        auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
+        if (!work) return;
+        const int degrees = work->sceneReferred ? developOrientationDegrees(*work, fPath) : 0;
+        ensureModelMask(fPath, *work, developProperties->stackJob().global, degrees,
+                        paramsJson);
         imageView->viewport()->update();
         return;
     }
@@ -14379,6 +14656,8 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     if (needsSubject)  need << ModelStore::Model::U2Net;        // Background = inverted subject
     else if (isSky)    need << ModelStore::Model::SkySeg << ModelStore::Model::SkySegFormer;
     else if (isDepth)  need << ModelStore::Model::DepthAnything;
+    else if (isObject && ModelMask::isSam21Object(paramsJson))        // Greycard trial M3
+        need << ModelMask::files(ModelMask::kSam21);
     else if (isObject) need << ModelStore::Model::Sam2Encoder << ModelStore::Model::Sam2Decoder;
     if (!ModelStore::ensure(need, this)) {
         if (!isObject) AiMaskProbe::note(probeTag + "model download declined/failed");
@@ -14607,6 +14886,8 @@ void MW::updateMaskOverlayTint()
             ensureSegmenterMask(fPath, *work, base, degrees, m.paramsJson);
         else if (m.tool == int(MaskTool::Embedded))
             ensureEmbeddedMask(fPath, m.paramsJson);
+        else if (m.tool == int(MaskTool::Model))
+            ensureModelMask(fPath, *work, base, degrees, m.paramsJson);
     }
 
     /* Composite at a capped resolution (geometry is normalized, so any size is faithful) -- the tint
@@ -15202,6 +15483,8 @@ void MW::renderDevelopPreview(bool fullRes)
                     ensureSegmenterMask(fPath, *work, mj.global, degrees, m.paramsJson);
                 else if (m.tool == int(MaskTool::Embedded))
                     ensureEmbeddedMask(fPath, m.paramsJson);
+                else if (m.tool == int(MaskTool::Model))
+                    ensureModelMask(fPath, *work, mj.global, degrees, m.paramsJson);
             }
     /* Brush luminance auto-mask: guarantee the guide is registered (built from the loupe,
        the same one the overlay samples) so proxy and settle confine identically -- else a
@@ -15984,6 +16267,8 @@ void MW::renderDevelopFullResAsync()
                     ensureSegmenterMask(fPath, *work, mj.global, degrees, m.paramsJson);
                 else if (m.tool == int(MaskTool::Embedded))
                     ensureEmbeddedMask(fPath, m.paramsJson);
+                else if (m.tool == int(MaskTool::Model))
+                    ensureModelMask(fPath, *work, mj.global, degrees, m.paramsJson);
             }
     /* Register the brush luminance auto-mask guide (GUI thread) before dispatching the
        worker, so the off-thread render confines the stroke the same as the proxy did. */
@@ -17364,7 +17649,10 @@ void MW::showDevelopReplaceMenu()
                          FillSpotGeom::Fill, FillSpotGeom::Object};
     QMenu menu(this);
     menu.setToolTipsVisible(true);
-    for (const int m : modes) {
+    std::vector<int> shown(std::begin(modes), std::end(modes));
+    if (G::greycard.trialsOn()) shown.push_back(FillSpotGeom::Remove);     // trial M5
+    for (const int m : shown) {
+        if (m == FillSpotGeom::Remove) menu.addSection(tr("Greycard trial"));
         QAction *a = menu.addAction(ReplacePanel::modeName(m));
         a->setData(m);
         a->setCheckable(true);
@@ -17399,6 +17687,8 @@ void MW::showDevelopReplaceMenu()
 
     const int mode = chosen->data().toInt();
     if (armed && mode == developSpotMode) { toggleDevelopReplace(); return; }
+    /* Switching to Remove while the tool is armed skips onSpotEditBegin: gate here. */
+    if (armed && mode == FillSpotGeom::Remove) ModelStore::ensure(RoremFill::models(), this);
     developSpotMode = mode;
     settings->setValue("Develop/Replace/mode", mode);
     if (imageView) imageView->setSpotReplaceMode(mode);
@@ -18387,6 +18677,8 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
                                                 c.paramsJson);
                         else if (c.tool == int(MaskTool::Embedded))
                             ensureEmbeddedMask(fPath, c.paramsJson);
+                        else if (c.tool == int(MaskTool::Model))
+                            ensureModelMask(fPath, *work, mj.global, degrees, c.paramsJson);
                     }
 
             /* A mask whose model failed renders as no mask (0 coverage), and lens blur
@@ -18399,6 +18691,11 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
             if (stackHasSubjectMask(mj) && !SubjectMask::getRef(fPath))
                 missing("Subject/Background mask");
             if (stackHasSkyMask(mj) && !SkyMask::getRef(fPath)) missing("Sky mask");
+            for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
+                for (const MaskComponent &c : L.components)
+                    if (c.tool == int(MaskTool::Model)
+                        && !ObjectMask::getRef(modelRefKey(fPath, c.paramsJson)))
+                        missing("Greycard trial mask");
             if (stackHasDepthMask(mj)) {
                 const auto ref = DepthMask::getRef(fPath);
                 if (!ref || !ref->valid()) missing("depth map (Depth mask, Lens Blur)");

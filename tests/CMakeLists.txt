@@ -367,6 +367,26 @@ if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
     target_link_libraries(tst_greycarddenoise PRIVATE ${ORT_LIB})
     target_compile_definitions(tst_greycarddenoise PRIVATE WINNOW_HAVE_ORT)
 endif()
+# tst_greycardmasks pins greycard trials M2, M4 and M5 without their models: RORem's
+# samplers' schedules, noise, latent hole, window, depth, prefill, level match and
+# plausibility checks (Utilities/inference/roremfill.cpp); EoMT's labeling and gates on
+# synthetic logits (eomtscene.cpp); SAM 3's phrase table, crop square and components
+# (sam3people.cpp); the Model mask table (Develop/modelmask.h) and the Remove spot kind.
+winnow_add_unit_test(tst_greycardmasks unit/tst_greycardmasks.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/roremfill.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/eomtscene.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/sam3people.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/modelstore.cpp
+    ${CMAKE_SOURCE_DIR}/Dialogs/modeldownloaddlg.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
+target_link_libraries(tst_greycardmasks PRIVATE Qt6::Network)
+winnow_test_link_opencv(tst_greycardmasks PRIVATE opencv_core opencv_imgproc)
+if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
+    target_include_directories(tst_greycardmasks PRIVATE ${ORT_INCLUDE_DIR})
+    target_link_libraries(tst_greycardmasks PRIVATE ${ORT_LIB})
+    target_compile_definitions(tst_greycardmasks PRIVATE WINNOW_HAVE_ORT)
+endif()
 # tst_lensprofile tests Develop/lensdb.cpp + Develop/lensprofile.h -- lensfun lens profile
 # correction (distortion, TCA, vignetting) -- against liblensfun's own answers
 # (unit/lensprofile_oracle.h, from fixtures/lensfun_oracle.py): the database loads the

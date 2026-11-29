@@ -1,5 +1,8 @@
 #include "Utilities/inference/ortbackend.h"
 
+#include <algorithm>
+#include <cmath>
+#include <memory>
 #include <QDir>
 #include "Main/global.h"
 
@@ -192,12 +195,65 @@ bool OrtBackend::Run(const std::vector<std::string> &inNames,
         const Ort::MemoryInfo mem =
             Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 
+        /* Wire buffers for the inputs that are not float (ElemType): converted here and
+           kept alive until Run returns. A zero-element input (SAM 2.1's input_boxes with
+           no box) still needs a non-null pointer. */
+        std::vector<std::vector<Ort::Float16_t>> f16s;
+        std::vector<std::vector<int64_t>> i64s;
+        std::vector<std::vector<int32_t>> i32s;
+        std::vector<std::vector<uint8_t>> u8s;
+        std::vector<std::unique_ptr<bool[]>> bools;
+        f16s.reserve(inputs.size()); i64s.reserve(inputs.size());
+        i32s.reserve(inputs.size()); u8s.reserve(inputs.size());
+        static float kEmpty = 0.0f;
+
         std::vector<Ort::Value> inVals;
         inVals.reserve(inputs.size());
         for (const Tensor &t : inputs) {
-            inVals.push_back(Ort::Value::CreateTensor<float>(
-                mem, const_cast<float *>(t.data.data()), t.data.size(),
-                t.shape.data(), t.shape.size()));
+            const size_t n = t.data.size();
+            switch (t.type) {
+            case ElemType::F32:
+                inVals.push_back(Ort::Value::CreateTensor<float>(
+                    mem, n ? const_cast<float *>(t.data.data()) : &kEmpty, n,
+                    t.shape.data(), t.shape.size()));
+                break;
+            case ElemType::F16: {
+                f16s.emplace_back(n ? n : 1);
+                for (size_t i = 0; i < n; ++i) f16s.back()[i] = Ort::Float16_t(t.data[i]);
+                inVals.push_back(Ort::Value::CreateTensor<Ort::Float16_t>(
+                    mem, f16s.back().data(), n, t.shape.data(), t.shape.size()));
+                break;
+            }
+            case ElemType::I64: {
+                i64s.emplace_back(n ? n : 1);
+                for (size_t i = 0; i < n; ++i) i64s.back()[i] = int64_t(std::llround(t.data[i]));
+                inVals.push_back(Ort::Value::CreateTensor<int64_t>(
+                    mem, i64s.back().data(), n, t.shape.data(), t.shape.size()));
+                break;
+            }
+            case ElemType::I32: {
+                i32s.emplace_back(n ? n : 1);
+                for (size_t i = 0; i < n; ++i) i32s.back()[i] = int32_t(std::lround(t.data[i]));
+                inVals.push_back(Ort::Value::CreateTensor<int32_t>(
+                    mem, i32s.back().data(), n, t.shape.data(), t.shape.size()));
+                break;
+            }
+            case ElemType::U8: {
+                u8s.emplace_back(n ? n : 1);
+                for (size_t i = 0; i < n; ++i)
+                    u8s.back()[i] = uint8_t(std::clamp(std::lround(t.data[i]), 0L, 255L));
+                inVals.push_back(Ort::Value::CreateTensor<uint8_t>(
+                    mem, u8s.back().data(), n, t.shape.data(), t.shape.size()));
+                break;
+            }
+            case ElemType::Bool: {
+                bools.emplace_back(new bool[n ? n : 1]);
+                for (size_t i = 0; i < n; ++i) bools.back()[i] = t.data[i] != 0.0f;
+                inVals.push_back(Ort::Value::CreateTensor<bool>(
+                    mem, bools.back().get(), n, t.shape.data(), t.shape.size()));
+                break;
+            }
+            }
         }
 
         std::vector<const char *> inN, outN;
@@ -222,8 +278,48 @@ bool OrtBackend::Run(const std::vector<std::string> &inNames,
             const auto info = outVals[i].GetTensorTypeAndShapeInfo();
             outputs[i].shape = info.GetShape();
             const size_t n = static_cast<size_t>(info.GetElementCount());
-            const float *src = outVals[i].GetTensorData<float>();
-            outputs[i].data.assign(src, src + n);
+            /* Every output comes back as float, whatever its wire type (ElemType). */
+            std::vector<float> &dst = outputs[i].data;
+            switch (info.GetElementType()) {
+            case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16: {
+                const Ort::Float16_t *s = outVals[i].GetTensorData<Ort::Float16_t>();
+                dst.resize(n);
+                for (size_t k = 0; k < n; ++k) dst[k] = s[k].ToFloat();
+                outputs[i].type = ElemType::F16;
+                break;
+            }
+            case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64: {
+                const int64_t *s = outVals[i].GetTensorData<int64_t>();
+                dst.assign(s, s + n);
+                outputs[i].type = ElemType::I64;
+                break;
+            }
+            case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32: {
+                const int32_t *s = outVals[i].GetTensorData<int32_t>();
+                dst.assign(s, s + n);
+                outputs[i].type = ElemType::I32;
+                break;
+            }
+            case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8: {
+                const uint8_t *s = outVals[i].GetTensorData<uint8_t>();
+                dst.assign(s, s + n);
+                outputs[i].type = ElemType::U8;
+                break;
+            }
+            case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL: {
+                const bool *s = outVals[i].GetTensorData<bool>();
+                dst.resize(n);
+                for (size_t k = 0; k < n; ++k) dst[k] = s[k] ? 1.0f : 0.0f;
+                outputs[i].type = ElemType::Bool;
+                break;
+            }
+            default: {
+                const float *src = outVals[i].GetTensorData<float>();
+                dst.assign(src, src + n);
+                outputs[i].type = ElemType::F32;
+                break;
+            }
+            }
         }
         return true;
     } catch (const std::exception &e) {         // Ort::Exception, bad_alloc

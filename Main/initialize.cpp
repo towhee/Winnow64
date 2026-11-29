@@ -3074,6 +3074,7 @@ void MW::createDevelopDock()
     G::greycard.denoiseTier = static_cast<G::Greycard::DenoiseTier>(
         qBound(0, settings->value("Greycard/denoiseTier",
                                   int(G::greycard.denoiseTier)).toInt(), 3));
+    G::greycard.removeEuler = settings->value("Greycard/removeSteps", 4).toInt() == 25;
     for (const G::GreycardFlag &f : G::greycardFlags)
         G::greycard.*f.field = settings->value(f.setting, G::greycard.*f.field).toBool();
     /* The remembered "Denoise raw" amounts.  Factory settings (see MW::loadSettings) for
@@ -3271,7 +3272,10 @@ void MW::createDevelopDock()
     developSpotMode = qBound(int(FillSpotGeom::Spot),
                              settings->value("Develop/Replace/mode",
                                              int(FillSpotGeom::Spot)).toInt(),
-                             int(FillSpotGeom::Clone));
+                             int(FillSpotGeom::Remove));
+    /* Remove is a Greycard trial (M5): without the trials it is not offered. */
+    if (developSpotMode == FillSpotGeom::Remove && !G::greycard.trialsOn())
+        developSpotMode = FillSpotGeom::Spot;
     replacePanel = new ReplacePanel(developContainer);
     replacePanel->setMode(developSpotMode);
     replacePanel->setPreviewShown(developProperties->isSpotsShown());
