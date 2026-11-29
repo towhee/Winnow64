@@ -3071,6 +3071,9 @@ void MW::createDevelopDock()
     G::greycard.standardColor = static_cast<G::Greycard::StandardColor>(
         qBound(0, settings->value("Greycard/standardColor",
                                   int(G::greycard.standardColor)).toInt(), 2));
+    G::greycard.denoiseTier = static_cast<G::Greycard::DenoiseTier>(
+        qBound(0, settings->value("Greycard/denoiseTier",
+                                  int(G::greycard.denoiseTier)).toInt(), 3));
     for (const G::GreycardFlag &f : G::greycardFlags)
         G::greycard.*f.field = settings->value(f.setting, G::greycard.*f.field).toBool();
     /* The remembered "Denoise raw" amounts.  Factory settings (see MW::loadSettings) for

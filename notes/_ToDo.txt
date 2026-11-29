@@ -5,6 +5,9 @@ WHAT'S NEW
 BUGS / TO DO
 - Winnow can start woth filters and the 'Clear folters' button disabled.  Also can start
   with no filters and 'Clear filters' enabled.
+- Rotate in browse, still not rotated in develop for
+  /Users/roryhill/Photos/2000-2009/2004/200408/20040801_Pipers with the Bensons/NEF/Test/20040801_0017.NEF
+- Back not working if pick a colection and then try to <-.
 - Renaming a keyword in the keyword list does not update the current image in the image tags.
 - Tweak main menu (Library, Develop...) Slideshow
 - <- -> also remember last folders in Folders mode

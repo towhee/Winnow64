@@ -87,6 +87,15 @@ struct Greycard {
     bool hlFillGate = false;
     bool hlFillFadeFirst = true;
 
+    /* A3: greycard's learned raw denoise (ImageFormats/Raw/greycarddenoise.h) makes the
+       "Denoise raw" base in place of PMRID + AHD: one network that denoises and
+       demosaics. Off keeps PMRID. The tiers are greycard's: Fast (v19, 1.2 M
+       parameters), Balanced (v15, 2.3 M), Best (v20, 5.3 M), downloaded on demand
+       (ModelStore). Only the denoised base changes; the Denoise raw amounts blend it
+       with the clean one as before. DECODE stage. Bayer raws only. */
+    enum class DenoiseTier { Off = 0, Fast = 1, Balanced = 2, Best = 3 };
+    DenoiseTier denoiseTier = DenoiseTier::Balanced;
+
     /* The headless tools (Winnow --dumpworking, developrender) are not the Rory build and
        read no settings; they opt in with greycard=1 on their command line, which sets
        this as well as enabled. Never set by the app. */
@@ -116,6 +125,9 @@ struct Greycard {
     bool greyEdgeAwbActive() const { return active() && greyEdgeAwb; }
     bool hlOpposedActive() const { return active() && hlOpposed; }
     bool hlFillActive() const { return hlOpposedActive() && hlFill; }
+    DenoiseTier effectiveDenoiseTier() const {
+        return active() ? denoiseTier : DenoiseTier::Off;
+    }
 
     /* The DECODE part: what the decoded base (WorkingImageCache, PmridCache, MW's
        denoised base) is filed under on top of its renderer, RawRender::Choice::tag().
@@ -123,10 +135,16 @@ struct Greycard {
        reads this ONCE at its start and uses that answer throughout (RawFormat::Decode),
        so a hold that flips mid-decode cannot file pixels under the other side's tag. */
     QString decodeKey() const {
-        if (!hlOpposedActive()) return QString();
-        if (!hlFill) return QStringLiteral("|hl1");
-        return QStringLiteral("|hl1:f") + (hlFillGate ? "2" : "1")
-               + (hlFillFadeFirst ? "n" : "");
+        QString k;
+        if (hlOpposedActive()) {
+            k = QStringLiteral("|hl1");
+            if (hlFill)
+                k += QStringLiteral(":f") + (hlFillGate ? "2" : "1")
+                     + (hlFillFadeFirst ? "n" : "");
+        }
+        if (effectiveDenoiseTier() != DenoiseTier::Off)
+            k += QStringLiteral("|dn%1").arg(int(denoiseTier));
+        return k;
     }
 
     /* The render-key part: empty when nothing is active, so every existing key and cache
@@ -137,11 +155,14 @@ struct Greycard {
                                  ? QString()
                                  : QString(hlFillGate ? ":hf2" : ":hf1")
                                        + (hlFillFadeFirst ? "n" : "");
-        return QString("|greycard=1:sc%1%2%3%4%5").arg(int(standardColor))
-                                                   .arg(gamutOp ? ":gm1" : "")
-                                                   .arg(vignetteCorner ? ":vc1" : "")
-                                                   .arg(hlOpposed ? ":hl1" : "")
-                                                   .arg(fill);
+        const QString dn = denoiseTier == DenoiseTier::Off
+                               ? QString()
+                               : QString(":dn%1").arg(int(denoiseTier));
+        return QString("|greycard=1:sc%1%2%3%4%5%6").arg(int(standardColor))
+                                                     .arg(gamutOp ? ":gm1" : "")
+                                                     .arg(vignetteCorner ? ":vc1" : "")
+                                                     .arg(hlOpposed ? ":hl1" : "")
+                                                     .arg(fill, dn);
     }
 };
 
@@ -184,6 +205,9 @@ inline constexpr GreycardFlag greycardFlags[] = {
         gc.hlfill=0|1       A2 the learned highlight fill after it (default 1; decode)
         gc.hl2=0|1          A2 the fill's hl-2 size gate (default 0; decode)
         gc.hlff=0|1         A2 the fade before the fill, not after (default 1; decode)
+        gc.dn=off|fast|balanced|best   A3 greycard's learned raw denoise in place of
+                            PMRID (or 0..3; default balanced; decode, and only where the
+                            decode makes a Denoise raw base: --dumpworking denoise=1)
 
     Returns 1 when it was a greycard argument and was applied, 0 when the key is not a
     greycard one (the caller handles it), -1 when the value is bad (err says why).
@@ -217,6 +241,22 @@ inline int parseToolArg(Greycard &g, const QString &key, const QString &value,
             return -1;
         }
         g.standardColor = static_cast<Greycard::StandardColor>(sc);
+        return 1;
+    }
+    if (key == QLatin1String("gc.dn")) {
+        inputStage = true;
+        static const QStringList names = {"off", "fast", "balanced", "best"};
+        int dn = names.indexOf(value.toLower());
+        if (dn < 0) {
+            bool ok = false;
+            dn = value.toInt(&ok);
+            if (!ok || dn < 0 || dn > 3) dn = -1;
+        }
+        if (dn < 0) {
+            err = QString("gc.dn=%1: expected off, fast, balanced or best").arg(value);
+            return -1;
+        }
+        g.denoiseTier = static_cast<Greycard::DenoiseTier>(dn);
         return 1;
     }
     for (const GreycardFlag &f : greycardFlags) {

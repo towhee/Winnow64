@@ -100,6 +100,9 @@ ReleaseExtras/sam2_encoder.onnx
 ReleaseExtras/migan.onnx
 ReleaseExtras/lama.onnx
 ReleaseExtras/siglip2_image.onnx
+ReleaseExtras/greycard_denoise_fast.onnx
+ReleaseExtras/greycard_denoise_balanced.onnx
+ReleaseExtras/greycard_denoise_best.onnx
 tools/_pmrid_dl/
 tools/_model_catalog_out/
 tools/_kwaudit_venv/

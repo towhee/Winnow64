@@ -10,6 +10,53 @@ Every change below goes in behind **`G::greycard`** (default off) until a final
 decision. Where a change replaces existing behavior, it ships as an A/B choice, not a
 replacement, so the two can be compared on the same frame.
 
+  ┌──────┬─────────┬─────────────────────────────────────────────────────────────────────────────────────┐
+  │ Code │ Status  │                                        Item                                         │                                        
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ C1   │ Done    │ Dual-illuminant Winnow Standard (not a win against Sony's JPEG)                     │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ C2   │ Done    │ White balance inside the camera matrix                                              │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ C3   │ Done    │ Oklab gamut op at output                                                            │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ C4   │ Partial │ Camera Match: DCP writer and Sony style reader done; fitter, runner and sheet to do │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ C5   │ Done    │ Grey-edge Auto white balance                                                        │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ C6   │ To do   │ Per-body baseline from the camera JPEG                                              │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ F1   │ To do   │ Soft proofing and gamut warning                                                     │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ F2   │ Partial │ Waveform and RGB parade done; mask-limited scopes to do                             │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ F3   │ Done    │ Clipping lamps and overlay (J)                                                      │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ F3   │ Done    │ Clipping lamps and overlay (J)                                                      │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ F4   │ Done    │ Focus peaking (Shift+J), thresholds untuned                                         │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ F5   │ Done    │ Vignetting held at lens corner                                                      │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ A1   │ To do   │ RCD, AMaZE and dual demosaic                                                        │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ A2   │ Done    │ Opposed inpaint done; learned highlight fill to do done                             │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ A3   │ To do   │ greycard's learned raw denoise                                                      │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ A4   │ Done    │ Capture-sharpen dots: measured, no fix needed                                       │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ M1   │ To do   │ BiRefNet-lite subject mask (needs a model hosting decision)                         │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ M2   │ To do   │ EoMT sky/landscape masks (needs a model hosting decision)                           │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ M3   │ To do   │ SAM 2.1 small object mask (needs a model hosting decision)                          │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ M4   │ To do   │ SAM 3 people parts (needs a model hosting decision)                                 │
+  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
+  │ M5   │ To do   │ RORem removal (replacement)                                                         │
+  └──────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────┘
+
+
 **Decided 2026-11-28:**
 - Reading and porting GPL code is fine (the old "do not read RawTherapee" rule is lifted;
   Documentation.md §11.6.5 updated). Every port still gets its notice entries.
@@ -27,10 +74,12 @@ the infrastructure and the camera-JPEG harness (§3), C1 + C2 with Auto and both
 droppers on the profile chain, C3 (gamut op), C5 (grey-edge Auto), F3 (clipping lamps
 and overlay), F4 (focus peaking), F5 (vignetting at the corner), and two parts of C4
 (the DCP writer; the Sony style/DRO reader), F2 (waveform, parade), and A2 (opposed
-highlights, 2026-11-29). Documentation.md §11.6.10 and §11.6.11.
+highlights and the learned fill, 2026-11-29), and A3 (greycard's learned denoise through
+the ORT layer, 2026-11-29; built and unit-tested, not yet run on a real raw).
+Documentation.md §11.6.10 and §11.6.11.
 Measured: C1 + C2 against the camera JPEG on warm frames (below, under C1 + C2), not a
 win. A4 measured: no dots at ISO 4000, nothing to fix. Still to do: C4's fitter, runner
-and sheet; A1, A3; F1; F2's mask-limited scopes; M1–M5; C6.
+and sheet; A1; A3's measurement (below); F1; F2's mask-limited scopes; M1–M5; C6.
 
 **Why those are not built yet (2026-11-28):**
 - A2: BUILT 2026-11-29, opposed and the learned fill (below, and Documentation.md
@@ -38,9 +87,9 @@ and sheet; A1, A3; F1; F2's mask-limited scopes; M1–M5; C6.
 - M1–M4 need model files Winnow does not host yet. ModelStore's just-in-time download
   (which must ask first, with the size) needs a URL per model; pointing it at a third
   party's release assets is a hosting decision for you, not a code one.
-- A1 (RCD, AMaZE, dual), A3 (greycard's network) and the C4 fitter are each a large,
-  careful port; each wants its own session with its oracle (tst_demosaic, the PMRID
-  high-ISO pair, camjpeg.py formfit).
+- A1 (RCD, AMaZE, dual) and the C4 fitter are each a large, careful port; each wants
+  its own session with its oracle (tst_demosaic, camjpeg.py formfit). A3: BUILT
+  2026-11-29 (below).
 - F1 and F2 are new UI (proofing badge and paint; waveform and parade scopes).
 
 ## 1. Summary
@@ -588,6 +637,19 @@ crop of fine texture and a flat high-ISO patch. Medium effort; mechanical port.
   (A7R V ISO 100 vs 6400) already used for PMRID.
 - Risk: memory (greycard's notes: 2–5 GB at a 1024 tile on GPU); CoreML EP
   miscompute (validate CPU vs CoreML, as for PMRID).
+- BUILT 2026-11-29 (ImageFormats/Raw/greycarddenoise.*, gc.dn, tst_greycarddenoise;
+  Documentation.md 11.6.11). Bayer tiers only, fp32, greycard's 1024 + 96 tiling at a
+  fixed 608 packed side, greycard's own frame noise estimate (PMRID's tables unused).
+  Replaces makeDenoised's PMRID + AHD when a tier is chosen (Preferences "Raw denoise
+  network (A3)", default balanced); the Denoise raw amounts still blend it. Models in
+  ModelStore as trial rows (isRory-only listing); they still have to be UPLOADED to
+  winnow.ca (greycard_denoise_<tier>-1.onnx) before another machine can fetch them. On
+  Quark they were placed in the Models folder by hand. NOT YET RUN: the Debug and
+  make-debug builds have no ONNX Runtime, so neither the app nor the test's model case
+  has run the network. Next: in a release (ORT) build, tst_greycarddenoise with
+  WINNOW_GREYCARD_DENOISE_MODEL (CPU vs CoreML agreement, timing), then the high-ISO
+  pair headless (--dumpworking denoise=1, gc.dn=off vs each tier) and in-app with the `
+  hold. Not ported: X-Trans tiers, fp16 CoreML files, ISO-ramped default blend.
 
 **A4. Capture sharpen on a pedestal.** Greycard found its RL capture sharpen turned
 near-black noise into magenta/blue/white dots at high ISO, because linear Rec.2020 goes

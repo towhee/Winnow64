@@ -124,6 +124,16 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   trained by the author on the author's own photographs). The oracle fixtures are in
   `tests/fixtures/highlightfill`. Copyright Jess Olmstead. GPL-3.0-or-later, used here
   under GPL-3.0: [GPL-3.0](LICENSE).
+  Also the learned raw denoise in `ImageFormats/Raw/greycarddenoise.cpp`: the tiling and
+  its checks (`crates/greycard-ai/src/denoise.rs`), the variance-stabilizing transform
+  (`crates/greycard-core/src/develop/denoise.rs`, `Vst`, after Makitalo and Foi) and the
+  frame noise estimate (`crates/greycard-core/src/develop/noise.rs`). Copyright Jess
+  Olmstead. GPL-3.0-or-later, used here under GPL-3.0: [GPL-3.0](LICENSE). Its three
+  networks are greycard's own, trained by the author (`tools/denoise`) and downloaded on
+  demand, not shipped: `greycard_denoise_fast.onnx`, `_balanced.onnx` and `_best.onnx` are
+  byte for byte `denoise-v19.onnx`, `denoise-v15.onnx` and `denoise-v20.onnx` from
+  [huggingface.co/jessolmstead/greycard-denoise](https://huggingface.co/jessolmstead/greycard-denoise)
+  @0b468a8. GPL-3.0: [GPL-3.0](LICENSE).
 
 ## Data
 

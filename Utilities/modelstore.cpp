@@ -58,7 +58,16 @@ const QVector<ModelInfo> &table()
         { Model::Sam2Decoder, "sam2_decoder.onnx",      "Object Mask / Segmenter", 1,
           20551111LL,  "f0e30257c95ffb64787018804fe2a96cf35e0ca873a05c4e7545ecb57a584395", false },
         { Model::SigLipImage, "siglip2_image.onnx",     "Audit Keywords",     1,
-          184834856LL, "092d5ea082a7d9d1a00f47b9c5fdee6a559793c1af673d3e2acf6a596970b56b", false }
+          184834856LL, "092d5ea082a7d9d1a00f47b9c5fdee6a559793c1af673d3e2acf6a596970b56b", false },
+        /* Greycard trial A3 (ImageFormats/Raw/greycarddenoise.h): greycard's own Bayer
+           denoisers, GPL-3.0, byte for byte huggingface.co/jessolmstead/greycard-denoise
+           @0b468a8 (denoise-v19 / v15 / v20). trial = true: listed for isRory only. */
+        { Model::GreycardDenoiseFast, "greycard_denoise_fast.onnx", "Greycard denoise trial", 1,
+          4932834LL,   "319d024a39d3e31c95e99c91bb5c089691707cbf13f4f077c1c6e49d10235c49", false, true },
+        { Model::GreycardDenoiseBalanced, "greycard_denoise_balanced.onnx", "Greycard denoise trial", 1,
+          9037296LL,   "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546", false, true },
+        { Model::GreycardDenoiseBest, "greycard_denoise_best.onnx", "Greycard denoise trial", 1,
+          20297204LL,  "c20aed71a45b2a984570e09d8456c54ce8eff43a334b54c7ebb480c21518f9be", false, true }
     };
     return t;
 }
@@ -192,6 +201,14 @@ State computeState(const ModelInfo &mi)     // call with g_mutex held
 }   // namespace
 
 const QVector<ModelInfo> &catalog() { return table(); }
+
+QVector<ModelInfo> shown()
+{
+    QVector<ModelInfo> v;
+    for (const ModelInfo &mi : table())
+        if (!mi.trial || G::isRory) v << mi;
+    return v;
+}
 
 const ModelInfo &info(Model m)
 {

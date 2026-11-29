@@ -41,6 +41,10 @@ MODELS=(
     "sam2_encoder|Object Mask|0"
     "sam2_decoder|Object Mask|0"
     "siglip2_image|Audit Keywords|0"
+    # greycard trial A3: the rows in modelstore.cpp end "false, true" (trial); keep it
+    "greycard_denoise_fast|Greycard denoise trial|0"
+    "greycard_denoise_balanced|Greycard denoise trial|0"
+    "greycard_denoise_best|Greycard denoise trial|0"
 )
 
 ALL=0

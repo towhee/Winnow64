@@ -6,6 +6,7 @@
 #include "ImageFormats/Raw/pmridcache.h"
 #include "ImageFormats/Raw/highlightopposed.h"
 #include "ImageFormats/Raw/highlightfill.h"
+#include "ImageFormats/Raw/greycarddenoise.h"
 #include "Develop/greycard.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Develop/workingimage.h"
@@ -166,8 +167,8 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        when an Apple decode soft-fails over to Winnow below: the tag says what the
        recipe asked for, which is what the next lookup will ask for too. */
     const RawRender::Choice choice = render ? *render : RawRender::defaultChoice();
-    /* GREYCARD DECODE TRIALS (Develop/greycard.h decodeKey; today A2, the opposed
-       highlight rebuild). Read ONCE, here: the hold-to-compare key flips the trial from
+    /* GREYCARD DECODE TRIALS (Develop/greycard.h decodeKey; A2, the opposed highlight
+       rebuild and the learned fill, and A3, the learned denoise). Read ONCE, here: the hold-to-compare key flips the trial from
        the GUI thread, and a decode must make and file its pixels under one answer --
        the cache tag, the PmridCache variant and the algorithm all follow decodeKey. */
     const QString decodeKey = choice.apple ? QString() : G::greycard.decodeKey();
@@ -176,6 +177,11 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     const bool hlFillGate = hlFill && decodeKey.contains(QLatin1String(":f2"));
     const bool hlFillFadeFirst = decodeKey.contains(QLatin1String(":f1n"))
                                  || decodeKey.contains(QLatin1String(":f2n"));
+    /* A3: greycard's learned denoise makes the Denoise raw base ("|dn<tier>"). */
+    GreycardDenoise::Tier dnTier = GreycardDenoise::Tier::Off;
+    if (const qsizetype at = decodeKey.indexOf(QLatin1String("|dn")); at >= 0)
+        dnTier = static_cast<GreycardDenoise::Tier>(
+            qBound(0, decodeKey.mid(at + 3, 1).toInt(), 3));
     const QString renderTag = choice.tagWith(decodeKey);
     auto work = std::make_shared<WorkingImage>();
     work->rawRenderTag = renderTag;
@@ -459,8 +465,71 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
            mosaic is still needed), then demosaic + RawColor: the full-strength base.
            nullptr when PMRID did not run (non-Bayer, no model) or a stage failed; then
            mosaic is unmodified (Apply returns true iff it changed it). */
+        /* GREYCARD TRIAL A3: makeDenoised's twin, greycard's network in place of PMRID
+           and AHD (ImageFormats/Raw/greycarddenoise.h). The noise is measured on the
+           mosaic BEFORE the opposed rebuild and the network reads the rebuilt one, as in
+           greycard. A tier whose model is not downloaded makes nothing (and says so)
+           rather than PMRID's base, which would be filed under the tier's key. mosaic
+           is left as it came (the rebuild is on a copy), so a run that fails leaves it
+           for the clean demosaic as makeDenoised promises. */
+        auto makeLearned = [&](RawImage &mosaic, bool withProgress)
+            -> std::shared_ptr<WorkingImage> {
+            lap();
+            if (!GreycardDenoise::IsSupportedBuild(dnTier)) {
+                G::issueDedup("Warning",
+                              QString("Greycard denoise (%1) is not downloaded: Denoise raw "
+                                      "did nothing. Choose the tier again in Preferences > "
+                                      "Greycard trials to download it.")
+                                  .arg(GreycardDenoise::TierName(dnTier)),
+                              "RawFormat::Decode");
+                return nullptr;
+            }
+            GreycardDenoise::NoiseModel noise;
+            double noiseMs = 0.0;
+            if (!GreycardDenoise::Measure(mosaic, noise, &noiseMs)) return nullptr;
+            HighlightOpposed::Stats hlStats;
+            FillInput hlFillIn;
+            std::optional<RawImage> rebuilt;
+            if (hlOpposed) {
+                rebuilt.emplace(mosaic);
+                if (!opposedOn(*rebuilt, hlStats, hlFillIn)) rebuilt.reset();
+            }
+            const bool opposed = rebuilt.has_value();
+            const RawImage &in = opposed ? *rebuilt : mosaic;
+            CameraColor cc;
+            RawColor::Characterise(in.xyzToCam, in.camMul, cc, in.asShotStated);
+            GreycardDenoise::ProgressFn prog;
+            if (withProgress) prog = [&stage](int d, int t) { stage(250, 750, d, t); };
+            std::vector<float> rgbDen;
+            GreycardDenoise::Stats gs;
+            QString why;
+            const bool ran = GreycardDenoise::Apply(in, cc.asShotMul, noise, dnTier,
+                                                    rgbDen, abort, prog, &gs, &why);
+            dt.pmridMs = lap();
+            if (!ran) {
+                if (!aborted())
+                    G::issueDedup("Error", "Greycard denoise did not run: " + why,
+                                  "RawFormat::Decode", -1, file.fileName());
+                return nullptr;
+            }
+            gs.noiseMs = noiseMs;
+            auto den = std::make_shared<WorkingImage>();
+            if (!color.ToCameraNative(in, std::move(rgbDen), *den)) return nullptr;
+            rebuilt.reset();
+            if (opposed) opposedFade(*den, hlStats, hlFillIn);
+            else RawColor::ReconstructHighlights(*den);
+            dt.denColorMs = lap();
+            den->cam.cameraModel = m.model;
+            StampRenderInfo(file.fileName(), den->cam);
+            if (G::isLogger)
+                G::log("RawFormat::Decode greycard denoise",
+                       QString("%1: %2").arg(GreycardDenoise::TierName(dnTier), gs.Summary()));
+            return den;
+        };
+
         auto makeDenoised = [&](RawImage &mosaic, bool withProgress)
             -> std::shared_ptr<WorkingImage> {
+            if (dnTier != GreycardDenoise::Tier::Off) return makeLearned(mosaic, withProgress);
             lap();
             PMRID::ProgressFn pmridProg;
             std::function<void(int, int)> denProg;

@@ -19,6 +19,8 @@ class QWidget;
 
     Together those nine are ~1.2 GB, and most users never touch the features that need
     them, so bundling them made every DMG and installer that much larger for nothing.
+    Three more (greycard_denoise_*.onnx, 34 MB) are a pre-release trial's (ModelInfo::
+    trial): downloaded the same way, listed only for G::isRory (shown()).
 
     ModelStore is the single seam for "where is model X?". Before it, nine call sites each
     inlined QDir(QCoreApplication::applicationDirPath()).filePath("<x>.onnx").
@@ -57,7 +59,10 @@ enum class Model {
     Lama,           // lama.onnx
     Sam2Encoder,    // sam2_encoder.onnx
     Sam2Decoder,    // sam2_decoder.onnx
-    SigLipImage     // siglip2_image.onnx (Audit Keywords: image embeddings)
+    SigLipImage,    // siglip2_image.onnx (Audit Keywords: image embeddings)
+    GreycardDenoiseFast,        // greycard_denoise_fast.onnx     (greycard trial A3)
+    GreycardDenoiseBalanced,    // greycard_denoise_balanced.onnx (greycard trial A3)
+    GreycardDenoiseBest         // greycard_denoise_best.onnx     (greycard trial A3)
 };
 
 struct ModelInfo {
@@ -68,6 +73,9 @@ struct ModelInfo {
     qint64      bytes;      // expected size
     const char *sha256;     // expected hash, lowercase hex
     bool        bundled;    // ships inside the app -- never downloaded
+    /* A pre-release trial's model (Develop/greycard.h): in the catalog, so it downloads
+       and verifies like any other, but listed (shown()) only for G::isRory. */
+    bool        trial = false;
 };
 
 enum class State {
@@ -79,6 +87,9 @@ enum class State {
 };
 
 const QVector<ModelInfo> &catalog();
+/* The catalog less the trial models another user's build must not list: what the
+   Manage dialog shows. orphans() still reads the whole catalog. */
+QVector<ModelInfo>        shown();
 const ModelInfo          &info(Model);
 
 /* <AppDataLocation>/Models, mkpath'd on demand. */

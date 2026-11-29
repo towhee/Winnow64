@@ -349,6 +349,24 @@ winnow_add_unit_test(tst_highlightfill unit/tst_highlightfill.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightopposed.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/HighlightFill/highlightfill.qrc)
 winnow_test_link_opencv(tst_highlightfill PRIVATE opencv_core)
+# tst_greycarddenoise pins greycard trial A3 (ImageFormats/Raw/greycarddenoise.cpp: the
+# noise estimate, the Vst, the tiling and its checks) without a model. With
+# WINNOW_GREYCARD_DENOISE_MODEL naming one of greycard's .onnx files it also runs the
+# network through Winnow's ORT layer, CPU against the accelerator. Links the ORT backend
+# for real where the app found ONNX Runtime (macOS), else its stub, which skips that case.
+winnow_add_unit_test(tst_greycarddenoise unit/tst_greycarddenoise.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/greycarddenoise.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/modelstore.cpp
+    ${CMAKE_SOURCE_DIR}/Dialogs/modeldownloaddlg.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
+target_link_libraries(tst_greycarddenoise PRIVATE Qt6::Network)
+winnow_test_link_opencv(tst_greycarddenoise PRIVATE opencv_core)
+if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
+    target_include_directories(tst_greycarddenoise PRIVATE ${ORT_INCLUDE_DIR})
+    target_link_libraries(tst_greycarddenoise PRIVATE ${ORT_LIB})
+    target_compile_definitions(tst_greycarddenoise PRIVATE WINNOW_HAVE_ORT)
+endif()
 # tst_lensprofile tests Develop/lensdb.cpp + Develop/lensprofile.h -- lensfun lens profile
 # correction (distortion, TCA, vignetting) -- against liblensfun's own answers
 # (unit/lensprofile_oracle.h, from fixtures/lensfun_oracle.py): the database loads the

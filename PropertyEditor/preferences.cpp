@@ -8,6 +8,7 @@
 #include "Cache/devpreviewcache.h"
 #include "Develop/rawrender.h"
 #include "Develop/greycard.h"
+#include "Utilities/modelstore.h"
 #ifdef Q_OS_MAC
 #include "ImageFormats/Raw/applerawdecode.h"
 #endif
@@ -332,6 +333,26 @@ void Preferences::itemChange(QModelIndex idx)
                     G::greycard.*f.field = v.toBool();
                     mw->settings->setValue(f.setting, v.toBool());
                 }
+        }
+        else if (source == "greycardDenoiseTier") {
+            /* A3. Choosing a tier downloads its model first (ModelStore asks, with the
+               size); declined or failed, the choice goes back to PMRID, since a tier
+               with no model would leave Denoise raw doing nothing. */
+            int dn = greycardDenoiseLabels().indexOf(v.toString());
+            if (dn > 0) {
+                const ModelStore::Model model =
+                    dn == 1 ? ModelStore::Model::GreycardDenoiseFast
+                    : dn == 2 ? ModelStore::Model::GreycardDenoiseBalanced
+                              : ModelStore::Model::GreycardDenoiseBest;
+                if (!ModelStore::ensure({model}, mw)) {
+                    dn = 0;
+                    setItemValue("greycardDenoiseTier", greycardDenoiseLabels().value(0));
+                }
+            }
+            if (dn >= 0) {
+                G::greycard.denoiseTier = static_cast<G::Greycard::DenoiseTier>(dn);
+                mw->settings->setValue("Greycard/denoiseTier", dn);
+            }
         }
         else if (source == "greycardStandardColor") {
             const int sc = greycardStandardColorLabels().indexOf(v.toString());
@@ -711,6 +732,13 @@ QStringList Preferences::greycardStandardColorLabels()
     return {"Off (shipping)", "Camera-space WB, D65 matrix", "Dual illuminant, StdA + D65"};
 }
 
+QStringList Preferences::greycardDenoiseLabels()
+{
+    /* In G::Greycard::DenoiseTier order: the index IS the enum value. */
+    return {"PMRID (shipping)", "Greycard fast (5 MB)", "Greycard balanced (9 MB)",
+            "Greycard best (20 MB)"};
+}
+
 void Preferences::addGreycard()
 {
 /*
@@ -760,6 +788,24 @@ void Preferences::addGreycard()
     i.delegateType = DT_Combo;
     i.type = "QString";
     i.dropList = greycardStandardColorLabels();
+    addItem(i);
+
+    i.name = "greycardDenoiseTier";
+    i.parentName = "GreycardHeader";
+    i.captionText = "Raw denoise network (A3)";
+    i.tooltip = "Which network makes the Denoise raw base. PMRID: the shipping denoiser, "
+                "then Winnow's demosaic. Greycard: greycard's own network, trained on "
+                "raws from five camera makers, which denoises and demosaics in one pass; "
+                "fast, balanced and best trade speed for detail. The Denoise raw amounts "
+                "blend it as before. Choosing a greycard tier downloads its model first. "
+                "Changes the decode. Bayer raws, Winnow engine.";
+    i.hasValue = true;
+    i.captionIsEditable = false;
+    i.value = greycardDenoiseLabels().value(int(G::greycard.denoiseTier));
+    i.key = "greycardDenoiseTier";
+    i.delegateType = DT_Combo;
+    i.type = "QString";
+    i.dropList = greycardDenoiseLabels();
     addItem(i);
 
     /* The on/off trials (G::greycardFlags): caption and tooltip by settings key. */

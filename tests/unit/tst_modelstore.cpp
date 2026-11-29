@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 
 #include "Utilities/modelstore.h"
+#include "Main/global.h"
 
 using ModelStore::Model;
 using ModelStore::State;
@@ -74,7 +75,7 @@ private slots:
     void catalogIsWellFormed()
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
-        QCOMPARE(cat.size(), 11);       // + SkySegFormer (Select Sky), SigLipImage (Audit)
+        QCOMPARE(cat.size(), 14);       // + SkySegFormer, SigLipImage, 3 greycard trial
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {
@@ -89,6 +90,24 @@ private slots:
             QVERIFY2(QString::fromLatin1(mi.fileName).endsWith(".onnx"), mi.fileName);
             QVERIFY2(qstrlen(mi.feature) > 0, mi.fileName);
         }
+    }
+
+    /* A trial model (greycard A3) is in the catalog, so it downloads and verifies like
+       any other, but the Manage dialog's list (shown()) carries it only for isRory. */
+    void trialModelsListedForRoryOnly()
+    {
+        const bool was = G::isRory;
+        int trials = 0;
+        for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
+            if (mi.trial) ++trials;
+        QCOMPARE(trials, 3);
+        QVERIFY(ModelStore::info(Model::GreycardDenoiseBest).trial);
+        G::isRory = false;
+        QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size() - trials);
+        for (const ModelStore::ModelInfo &mi : ModelStore::shown()) QVERIFY(!mi.trial);
+        G::isRory = true;
+        QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size());
+        G::isRory = was;
     }
 
     /* Only the two small models ship inside the app; everything else is on demand. */

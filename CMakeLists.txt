@@ -281,6 +281,7 @@ set(WINNOW_SOURCES
     ImageFormats/Raw/highlightrecon.cpp
     ImageFormats/Raw/highlightopposed.cpp
     ImageFormats/Raw/highlightfill.cpp
+    ImageFormats/Raw/greycarddenoise.cpp
     ImageFormats/Raw/losslessjpeg.cpp
     ImageFormats/Raw/rawcolor.cpp
     ImageFormats/Raw/pmrid.cpp
@@ -729,6 +730,7 @@ set(WINNOW_HEADERS
     ImageFormats/Raw/highlightrecon.h
     ImageFormats/Raw/highlightopposed.h
     ImageFormats/Raw/highlightfill.h
+    ImageFormats/Raw/greycarddenoise.h
     ImageFormats/Raw/losslessjpeg.h
     ImageFormats/Raw/rawcolor.h
     ImageFormats/Raw/pmrid.h

@@ -131,7 +131,7 @@ static void winnowTiffErrorHandler(const char *module, const char *fmt, va_list 
 
 /*
     Winnow --dumpworking <image> <out.wkg> [engine=apple] [temp=<K>] [tint=<t>]
-                         [greycard=1] [gc.<trial>=<value> ...]
+                         [denoise=1] [greycard=1] [gc.<trial>=<value> ...]
 
     HEADLESS CALIBRATION DUMP: decode one raw's sensor image with the in-house decoder
     (the same decodeRawWorking path the export's denoise base uses; engine=apple takes
@@ -152,6 +152,9 @@ static void winnowTiffErrorHandler(const char *module, const char *fmt, va_list 
                          shot). Applied as the app applies it: inside the matrix under a
                          camera profile, else as working-space gains after it
                          (Develop::buildPointCoeffs). Raws only.
+      denoise=1          dump the full-strength "Denoise raw" base instead of the clean
+                         one: PMRID + AHD, or with greycard=1 gc.dn=<tier> greycard's
+                         learned denoise (A3). In-house engine, Bayer raws.
       greycard=1 gc.sc=off|camwb|dual
                          the greycard input-stage trials (Develop/greycard.h,
                          G::parseToolArg), so C1/C2 can be scored headless: dump the
@@ -165,6 +168,7 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
     G::isAutomatedRun = true;
 
     bool appleEngine = false;
+    bool denoise = false;
     float temp = 0.0f, tint = 0.0f;
     for (int i = 4; i < argc; ++i) {
         const QString kv = QString::fromLocal8Bit(argv[i]);
@@ -178,6 +182,7 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
         }
         if (gc > 0) continue;
         if (kv == "engine=apple") { appleEngine = true; continue; }
+        if (kv == "denoise=1") { denoise = true; continue; }
         bool ok = false;
         if (k == "temp") { temp = v.toFloat(&ok); if (ok) continue; }
         if (k == "tint") { tint = v.toFloat(&ok); if (ok) continue; }
@@ -231,8 +236,16 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
     QImage throwaway;
     const EditParams identity;
     std::shared_ptr<const WorkingImage> work;
-    const bool ok = rawFormat->Decode(file, m, throwaway, &identity, nullptr, &work);
+    bool denoised = false;
+    const bool ok = rawFormat->Decode(file, m, throwaway, &identity, nullptr, &work,
+                                      denoise, {}, nullptr, &denoised);
     file.close();
+    if (denoise && !denoised) {
+        std::fprintf(stderr, "dumpworking: denoise=1 but nothing was denoised (not Bayer, "
+                             "the Apple engine, or the model is missing): %s\n",
+                     qPrintable(raw));
+        return 1;
+    }
     if (!ok || !work || !work->isValid()) {
         std::fprintf(stderr, "dumpworking: sensor decode failed: %s\n", qPrintable(raw));
         return 1;
@@ -269,13 +282,19 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
         std::fprintf(stderr, "dumpworking: cannot write %s\n", qPrintable(out));
         return 1;
     }
-    std::fprintf(stdout, "dumpworking: %s -> %s (%dx%d, %d deg%s)\n", qPrintable(raw),
+    const QString dn = !denoise ? QString()
+                       : G::greycard.effectiveDenoiseTier() == G::Greycard::DenoiseTier::Off
+                           ? QString(", denoised by PMRID")
+                           : QString(", denoised by greycard tier %1")
+                                 .arg(int(G::greycard.denoiseTier));
+    std::fprintf(stdout, "dumpworking: %s -> %s (%dx%d, %d deg%s%s)\n", qPrintable(raw),
                  qPrintable(out), w.width, w.height, degrees,
                  G::greycard.active()
                      ? qPrintable(QString(", greycard sc=%1, profile %2")
                                       .arg(int(G::greycard.standardColor))
                                       .arg(w.cam.profile ? "attached" : "none"))
-                     : "");
+                     : "",
+                 qPrintable(dn));
     return 0;
 }
 

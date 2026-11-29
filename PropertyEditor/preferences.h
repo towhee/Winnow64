@@ -49,6 +49,7 @@ private:
     void addUtilities();
     void addGreycard();                         // isRory only
     static QStringList greycardStandardColorLabels();
+    static QStringList greycardDenoiseLabels();
 
     /* items we will want to modify dynamically in itemChange (returned from addItem)
        ie static_cast<LabelEditor*>(availMBMsgWidget)->setValue(availMBMsg);    */

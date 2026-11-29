@@ -112,7 +112,7 @@ ManageModelsDlg::ManageModelsDlg(QWidget *parent) : QDialog(parent)
 
 void ManageModelsDlg::refresh()
 {
-    const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
+    const QVector<ModelStore::ModelInfo> cat = ModelStore::shown();
     table->setRowCount(cat.size());
     bool anyDownloadable = false;
 
@@ -219,7 +219,7 @@ void ManageModelsDlg::onDeleteClicked()
 void ManageModelsDlg::onDownloadAllClicked()
 {
     QVector<Model> want;
-    for (const ModelStore::ModelInfo &mi : ModelStore::catalog()) {
+    for (const ModelStore::ModelInfo &mi : ModelStore::shown()) {
         if (mi.bundled) continue;
         if (ModelStore::state(mi.id) != State::Ready) want << mi.id;
     }
