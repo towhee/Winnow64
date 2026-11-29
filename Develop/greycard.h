@@ -66,6 +66,13 @@ struct Greycard {
        step, so it is not in key(). */
     bool greyEdgeAwb = true;
 
+    /* A2: clipped highlights rebuilt on the MOSAIC by darktable's "inpaint opposed"
+       (ImageFormats/Raw/highlightopposed.h) in place of the post-demosaic LightCraft
+       rebuild (RawColor::ReconstructHighlights). A DECODE-stage trial: it changes the
+       cached base, so it is in decodeKey() as well as key(), and --dumpworking takes
+       it (developrender refuses it). Bayer raws only. */
+    bool hlOpposed = true;
+
     /* The headless tools (Winnow --dumpworking, developrender) are not the Rory build and
        read no settings; they opt in with greycard=1 on their command line, which sets
        this as well as enabled. Never set by the app. */
@@ -93,14 +100,23 @@ struct Greycard {
     bool gamutOpActive() const { return active() && gamutOp; }
     bool vignetteCornerActive() const { return active() && vignetteCorner; }
     bool greyEdgeAwbActive() const { return active() && greyEdgeAwb; }
+    bool hlOpposedActive() const { return active() && hlOpposed; }
+
+    /* The DECODE part: what the decoded base (WorkingImageCache, PmridCache, MW's
+       denoised base) is filed under on top of its renderer, RawRender::Choice::tag().
+       Empty when no decode trial is active, so shipping tags are unchanged. A decode
+       reads this ONCE at its start and uses that answer throughout (RawFormat::Decode),
+       so a hold that flips mid-decode cannot file pixels under the other side's tag. */
+    QString decodeKey() const { return hlOpposedActive() ? QStringLiteral("|hl1") : QString(); }
 
     /* The render-key part: empty when nothing is active, so every existing key and cache
        entry is unchanged for a user who never turns a trial on. */
     QString key() const {
         if (!active()) return QString();
-        return QString("|greycard=1:sc%1%2%3").arg(int(standardColor))
-                                               .arg(gamutOp ? ":gm1" : "")
-                                               .arg(vignetteCorner ? ":vc1" : "");
+        return QString("|greycard=1:sc%1%2%3%4").arg(int(standardColor))
+                                                 .arg(gamutOp ? ":gm1" : "")
+                                                 .arg(vignetteCorner ? ":vc1" : "")
+                                                 .arg(hlOpposed ? ":hl1" : "");
     }
 };
 
@@ -108,18 +124,22 @@ extern Greycard greycard;       // defined in Main/global.cpp
 
 /*
     The on/off trials, one row each: the headless tools' key (gc.<name>=0|1), the
-    QSettings key, the field. parseToolArg, MW::loadSettings and Preferences all read this
-    table, so a new switch is one row here plus its caption in Preferences::addGreycard.
+    QSettings key, the field, and whether it acts at or before the input stage (then
+    --dumpworking takes it and developrender refuses it; see parseToolArg). parseToolArg,
+    MW::loadSettings and Preferences all read this table, so a new switch is one row
+    here plus its caption in Preferences::addGreycard.
 */
 struct GreycardFlag {
     const char *tool;
     const char *setting;
     bool Greycard::*field;
+    bool inputStage;
 };
 inline constexpr GreycardFlag greycardFlags[] = {
-    {"gc.gamut", "Greycard/gamutOp",        &Greycard::gamutOp},
-    {"gc.vig",   "Greycard/vignetteCorner", &Greycard::vignetteCorner},
-    {"gc.greyedge", "Greycard/greyEdgeAwb", &Greycard::greyEdgeAwb},
+    {"gc.gamut", "Greycard/gamutOp",        &Greycard::gamutOp,        false},
+    {"gc.vig",   "Greycard/vignetteCorner", &Greycard::vignetteCorner, false},
+    {"gc.greyedge", "Greycard/greyEdgeAwb", &Greycard::greyEdgeAwb,    false},
+    {"gc.hl",    "Greycard/hlOpposed",      &Greycard::hlOpposed,      true},
 };
 
 /*
@@ -131,11 +151,13 @@ inline constexpr GreycardFlag greycardFlags[] = {
         gc.gamut=0|1        C3 the Oklab gamut op at the output (default 1)
         gc.vig=0|1          F5 vignetting held at the calibration's corner (default 1)
         gc.greyedge=0|1     C5 grey-edge Auto white balance (default 1)
+        gc.hl=0|1           A2 opposed highlight inpaint on the mosaic (default 1;
+                            decode stage, so --dumpworking only)
 
     Returns 1 when it was a greycard argument and was applied, 0 when the key is not a
     greycard one (the caller handles it), -1 when the value is bad (err says why).
-    inputStage is set for a trial that acts on the INPUT stage (the camera matrix and
-    white balance): a .wkg dump is written after that stage, so such a trial has to be
+    inputStage is set for a trial that acts on the INPUT stage or before it (the camera
+    matrix and white balance, the decode): a .wkg dump is written after that stage, so such a trial has to be
     given to --dumpworking, and developrender refuses it.
 */
 inline int parseToolArg(Greycard &g, const QString &key, const QString &value,
@@ -173,6 +195,7 @@ inline int parseToolArg(Greycard &g, const QString &key, const QString &value,
             return -1;
         }
         g.*f.field = value == QLatin1String("1");
+        inputStage = f.inputStage;
         return 1;
     }
     if (key.startsWith(QLatin1String("gc."))) {

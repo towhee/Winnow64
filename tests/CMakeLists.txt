@@ -333,6 +333,12 @@ winnow_test_link_opencv(tst_fslocalalign PRIVATE opencv_core opencv_imgproc)
 winnow_add_unit_test(tst_highlightrecon unit/tst_highlightrecon.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightrecon.cpp)
 winnow_test_link_opencv(tst_highlightrecon PRIVATE opencv_core)
+# tst_highlightopposed pins greycard trial A2 (ImageFormats/Raw/highlightopposed.cpp, the
+# opposed inpaint on the mosaic): greycard's own tests for it, plus a hued clip whose
+# hue must survive, a flat blown sky with no colored lines, and the headroom rescale.
+winnow_add_unit_test(tst_highlightopposed unit/tst_highlightopposed.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightopposed.cpp)
+winnow_test_link_opencv(tst_highlightopposed PRIVATE opencv_core)
 # tst_lensprofile tests Develop/lensdb.cpp + Develop/lensprofile.h -- lensfun lens profile
 # correction (distortion, TCA, vignetting) -- against liblensfun's own answers
 # (unit/lensprofile_oracle.h, from fixtures/lensfun_oracle.py): the database loads the

@@ -38,7 +38,9 @@
     interactive denoise.
 
     KEY: the SOURCE file (a version key maps to its source, like WorkingImageCache) plus
-    ISO, which conditions the noise model. Winnow engine only -- the callers consult it
+    ISO, which conditions the noise model, plus a decode VARIANT: the greycard decode
+    trials (G::Greycard::decodeKey, "" unless one is on), which change the base made
+    from the denoised mosaic. A decode passes the variant it captured at its start. Winnow engine only -- the callers consult it
     only on that engine, since the Apple engine has no mosaic to denoise.
 
     MEMORY: an entry is W*H*12 bytes (~600 MB at 50 MP). Byte-budgeted LRU; the most
@@ -53,40 +55,46 @@ public:
     enum class Result { Hit, Claimed, Waited, Aborted, InFlight };
 
     /* Non-blocking lookup; nullptr on a miss (or while it is still being made). */
-    std::shared_ptr<const WorkingImage> get(const QString &fPath, int iso);
+    std::shared_ptr<const WorkingImage> get(const QString &fPath, int iso,
+                                            const QString &variant = QString());
 
     /* Non-blocking claim: Hit (out set), Claimed, or InFlight -- another decode is making
        it; do other work, then acquire() to wait for it. RawFormat::Decode claims with
        this up front so a second decode overlaps its own clean demosaic with the producer
        instead of waiting before it unpacks. */
-    Result tryAcquire(const QString &fPath, int iso, std::shared_ptr<const WorkingImage> &out);
+    Result tryAcquire(const QString &fPath, int iso, std::shared_ptr<const WorkingImage> &out,
+                      const QString &variant = QString());
 
     /* Blocking: Hit / Claimed as above, else wait until it is published (Waited, out
        set) or abandoned (then Claimed). abort (may be null) is polled while waiting. */
     Result acquire(const QString &fPath, int iso, const QAtomicInt *abort,
-                   std::shared_ptr<const WorkingImage> &out);
+                   std::shared_ptr<const WorkingImage> &out,
+                   const QString &variant = QString());
 
-    void publish(const QString &fPath, int iso, const std::shared_ptr<const WorkingImage> &img);
-    void abandon(const QString &fPath, int iso);
+    void publish(const QString &fPath, int iso, const std::shared_ptr<const WorkingImage> &img,
+                 const QString &variant = QString());
+    void abandon(const QString &fPath, int iso, const QString &variant = QString());
 
     /* RAII for a Claimed acquire: abandons on destruction unless published, so every
        early return of the decode releases the claim. */
     class Claim {
     public:
         Claim() = default;
-        Claim(const QString &fPath, int iso) : path(fPath), iso(iso), held(true) {}
+        Claim(const QString &fPath, int iso, const QString &variant = QString())
+            : path(fPath), variant(variant), iso(iso), held(true) {}
         Claim(const Claim &) = delete;
         Claim &operator=(const Claim &) = delete;
-        ~Claim() { if (held) PmridCache::instance().abandon(path, iso); }
+        ~Claim() { if (held) PmridCache::instance().abandon(path, iso, variant); }
         void publish(const std::shared_ptr<const WorkingImage> &img)
         {
             if (!held) return;
-            PmridCache::instance().publish(path, iso, img);
+            PmridCache::instance().publish(path, iso, img, variant);
             held = false;
         }
         bool isHeld() const { return held; }
     private:
         QString path;
+        QString variant;
         int iso = 0;
         bool held = false;
     };
@@ -98,7 +106,7 @@ public:
 
 private:
     PmridCache() = default;
-    static QString keyOf(const QString &fPath, int iso);
+    static QString keyOf(const QString &fPath, int iso, const QString &variant);
     void evictLocked();
 
     struct Entry {

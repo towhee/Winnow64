@@ -9,15 +9,16 @@ PmridCache &PmridCache::instance()
     return cache;
 }
 
-QString PmridCache::keyOf(const QString &fPath, int iso)
+QString PmridCache::keyOf(const QString &fPath, int iso, const QString &variant)
 {
     // see KEY in the header: the source file, so every version shares one entry
-    return VersionKey::sourceOf(fPath) + "|iso=" + QString::number(iso);
+    return VersionKey::sourceOf(fPath) + "|iso=" + QString::number(iso) + variant;
 }
 
-std::shared_ptr<const WorkingImage> PmridCache::get(const QString &fPath, int iso)
+std::shared_ptr<const WorkingImage> PmridCache::get(const QString &fPath, int iso,
+                                                    const QString &variant)
 {
-    const QString key = keyOf(fPath, iso);
+    const QString key = keyOf(fPath, iso, variant);
     std::lock_guard<std::mutex> lock(mtx);
     for (auto it = lru.begin(); it != lru.end(); ++it) {
         if (it->key != key) continue;
@@ -28,9 +29,10 @@ std::shared_ptr<const WorkingImage> PmridCache::get(const QString &fPath, int is
 }
 
 PmridCache::Result PmridCache::tryAcquire(const QString &fPath, int iso,
-                                          std::shared_ptr<const WorkingImage> &out)
+                                          std::shared_ptr<const WorkingImage> &out,
+                                          const QString &variant)
 {
-    const QString key = keyOf(fPath, iso);
+    const QString key = keyOf(fPath, iso, variant);
     out.reset();
     std::lock_guard<std::mutex> lock(mtx);
     for (auto it = lru.begin(); it != lru.end(); ++it) {
@@ -46,9 +48,10 @@ PmridCache::Result PmridCache::tryAcquire(const QString &fPath, int iso,
 
 PmridCache::Result PmridCache::acquire(const QString &fPath, int iso,
                                        const QAtomicInt *abort,
-                                       std::shared_ptr<const WorkingImage> &out)
+                                       std::shared_ptr<const WorkingImage> &out,
+                                       const QString &variant)
 {
-    const QString key = keyOf(fPath, iso);
+    const QString key = keyOf(fPath, iso, variant);
     out.reset();
     bool waited = false;
     std::unique_lock<std::mutex> lock(mtx);
@@ -73,9 +76,10 @@ PmridCache::Result PmridCache::acquire(const QString &fPath, int iso,
 }
 
 void PmridCache::publish(const QString &fPath, int iso,
-                         const std::shared_ptr<const WorkingImage> &img)
+                         const std::shared_ptr<const WorkingImage> &img,
+                         const QString &variant)
 {
-    const QString key = keyOf(fPath, iso);
+    const QString key = keyOf(fPath, iso, variant);
     {
         std::lock_guard<std::mutex> lock(mtx);
         inFlight.erase(key);
@@ -99,11 +103,11 @@ void PmridCache::publish(const QString &fPath, int iso,
     if (G::isLogger) G::log("PmridCache::publish", key);
 }
 
-void PmridCache::abandon(const QString &fPath, int iso)
+void PmridCache::abandon(const QString &fPath, int iso, const QString &variant)
 {
     {
         std::lock_guard<std::mutex> lock(mtx);
-        inFlight.erase(keyOf(fPath, iso));
+        inFlight.erase(keyOf(fPath, iso, variant));
     }
     cv.notify_all();     // a waiter claims in the producer's place
 }

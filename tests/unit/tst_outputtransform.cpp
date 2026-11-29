@@ -19,6 +19,7 @@
 #include "Develop/outputtransform.h"
 #include "Develop/workingimage.h"
 #include "Develop/colorspace.h"
+#include "Develop/greycard.h"
 
 namespace {
 
@@ -113,6 +114,10 @@ class TestOutputTransform : public QObject
     Q_OBJECT
 
 private slots:
+    /* These pin the SHIPPING output, byte for byte. The greycard trials are on by
+       default for the Rory build (G::Greycard::enabled, G::isRory), and C3 replaces the
+       output's gamut handling, so switch them off for this suite; tst_gamutop tests C3. */
+    void initTestCase() { G::greycard.enabled = false; }
     void sceneReferredMatchesExactWithinOne();
     void displayReferredMatchesExactWithinOne();
     void blackAndWhiteAreExact();

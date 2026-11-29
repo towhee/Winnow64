@@ -779,6 +779,12 @@ void Preferences::addGreycard()
          "surfaces (grey-edge), weighted toward the camera's own white, instead of "
          "averaging the brightest pixels. A large sky, sea or saturated subject no "
          "longer pulls it."},
+        {"Greycard/hlOpposed", "Opposed highlight rebuild on the mosaic (A2)",
+         "Rebuild clipped highlights before the demosaic with darktable's \"inpaint "
+         "opposed\" (each clipped photosite from the other two colors around it, with a "
+         "color offset measured at the clip's edge) instead of Winnow's rebuild after "
+         "it. Changes the decode, so turning it on or off, or holding ` to compare, "
+         "decodes the raw again once. Bayer raws only."},
     };
     for (const G::GreycardFlag &f : G::greycardFlags) {
         const Caption *c = nullptr;

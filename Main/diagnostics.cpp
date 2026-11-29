@@ -13,6 +13,7 @@
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Raw/pmrid.h"
 #include "ImageFormats/Raw/pmridcache.h"
+#include "Develop/greycard.h"
 #include "Cache/devpreviewcache.h"
 #include "Cache/catalog.h"
 #include "Cache/mountsnapshot.h"
@@ -765,7 +766,7 @@ QString MW::developDiagnostics()
     rpt << "\n" << "  PmridCache = " << G::s(PmridCache::instance().count()) << " entries, "
         << G::s(int(PmridCache::instance().currentBytes() / (1024 * 1024))) << " MB"
         << "   this image = "
-        << (PmridCache::instance().get(fPath, currentImageIso()) ? "cached" : "no");
+        << (PmridCache::instance().get(fPath, currentImageIso(), G::greycard.decodeKey()) ? "cached" : "no");
     rpt << "\n" << "  developDenoiseInFlightKey = "
         << (developDenoiseInFlightKey.isEmpty() ? "(idle)" : developDenoiseInFlightKey);
     /* Noise model (k,b): the PMRID::resolveKB tier that produced the CURRENT image's base

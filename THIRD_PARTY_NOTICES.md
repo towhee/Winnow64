@@ -110,6 +110,13 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   (`crates/greycard-core/src/color.rs`, `auto_neutral`, after van de Weijer, Gevers and
   Gijsenij 2007). Copyright Jess Olmstead. GPL-3.0-or-later, used here under
   GPL-3.0: [GPL-3.0](LICENSE).
+  Also the opposed highlight inpaint in `ImageFormats/Raw/highlightopposed.cpp`
+  (`crates/greycard-core/src/develop/highlights.rs`), which greycard ported from
+  [darktable](https://www.darktable.org) (`src/iop/hlreconstruct/opposed.c` and
+  `segbased.c`; copyright the darktable developers; the algorithm by Hanno Schwalm
+  with garagecoder and Iain of the G'MIC team). GPL-3.0-or-later, used here under
+  GPL-3.0: [GPL-3.0](LICENSE). Its post-demosaic fade is from LightCraft's
+  `highlight.rs` (MIT, above).
 
 ## Data
 

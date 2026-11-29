@@ -16387,7 +16387,9 @@ static QString rawDenoiseKey(const QString &fPath, const EditParams &base, int i
    the two amounts only scale the blend). */
 static QString pmridBaseKey(const QString &fPath, int iso)
 {
-    return QString("%1|iso=%2").arg(fPath).arg(iso);
+    /* The greycard decode trials (A2) change the denoised base too: fold the same key
+       PmridCache and WorkingImageCache file it under. */
+    return QString("%1|iso=%2").arg(fPath).arg(iso) + G::greycard.decodeKey();
 }
 
 bool MW::showLoupePlaceholder(const QString &fPath)
@@ -16616,7 +16618,8 @@ void MW::ensureRawDenoise(const QString &fPath, const EditParams &base,
         std::shared_ptr<const WorkingImage> pmrid = pmridCached;
         /* The shared base another decode made -- e.g. the ImageCache decode of this
            image's saved recipe -- so the model does not run a second time. */
-        if (!pmrid) pmrid = PmridCache::instance().get(m.fPath, m.ISONum);
+        if (!pmrid) pmrid = PmridCache::instance().get(m.fPath, m.ISONum,
+                                                           G::greycard.decodeKey());
         std::shared_ptr<const WorkingImage> cached = WorkingImageCache::instance().get(fPath, RawRender::Choice().tag());
         const bool cachedOk = rawDenoiseCleanBaseOk(cached);
         std::shared_ptr<const WorkingImage> cleanBase = src ? src
@@ -18328,7 +18331,8 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
         std::shared_ptr<const WorkingImage> src = work;
         if (wantDenoise) {
             std::shared_ptr<const WorkingImage> pmrid = pmridCached;
-            if (!pmrid) pmrid = PmridCache::instance().get(m.fPath, m.ISONum);
+            if (!pmrid) pmrid = PmridCache::instance().get(m.fPath, m.ISONum,
+                                                           G::greycard.decodeKey());
             bool applied = (pmrid != nullptr);
             if (!pmrid) {
                 ImageDecoder dec(0, dm, metadata);

@@ -279,6 +279,7 @@ set(WINNOW_SOURCES
     ImageFormats/Raw/demosaic.cpp
     ImageFormats/Raw/hotpixel.cpp
     ImageFormats/Raw/highlightrecon.cpp
+    ImageFormats/Raw/highlightopposed.cpp
     ImageFormats/Raw/losslessjpeg.cpp
     ImageFormats/Raw/rawcolor.cpp
     ImageFormats/Raw/pmrid.cpp
@@ -725,6 +726,7 @@ set(WINNOW_HEADERS
     ImageFormats/Raw/demosaic.h
     ImageFormats/Raw/hotpixel.h
     ImageFormats/Raw/highlightrecon.h
+    ImageFormats/Raw/highlightopposed.h
     ImageFormats/Raw/losslessjpeg.h
     ImageFormats/Raw/rawcolor.h
     ImageFormats/Raw/pmrid.h

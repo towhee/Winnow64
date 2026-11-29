@@ -26,19 +26,14 @@ replacement, so the two can be compared on the same frame.
 the infrastructure and the camera-JPEG harness (§3), C1 + C2 with Auto and both
 droppers on the profile chain, C3 (gamut op), C5 (grey-edge Auto), F3 (clipping lamps
 and overlay), F4 (focus peaking), F5 (vignetting at the corner), and two parts of C4
-(the DCP writer; the Sony style/DRO reader), F2 (waveform, parade). Documentation.md §11.6.10 and §11.6.11.
+(the DCP writer; the Sony style/DRO reader), F2 (waveform, parade), and A2 (opposed
+highlights, 2026-11-29). Documentation.md §11.6.10 and §11.6.11.
 Measured: C1 + C2 against the camera JPEG on warm frames (below, under C1 + C2), not a
 win. A4 measured: no dots at ISO 4000, nothing to fix. Still to do: C4's fitter, runner
-and sheet; A1, A2, A3; F1; F2's mask-limited scopes; M1–M5; C6.
+and sheet; A1, A3; F1; F2's mask-limited scopes; M1–M5; C6.
 
 **Why those are not built yet (2026-11-28):**
-- A2 (opposed inpaint) works on the white-balanced MOSAIC before the demosaic, while
-  Winnow's LightCraft reconstruction re-detects clipping after it (RawColor::
-  ReconstructHighlights, clip at 0.97). With both on, the second would rebuild what the
-  first already filled; with the second off, values over white reach a pipeline tuned
-  for its output. The seam needs a decision: opposed replaces LightCraft when on, and
-  NeutraliseClipped's ceiling still applies. Then it is an input-stage trial
-  (gc.hl=opposed, a --dumpworking key).
+- A2: BUILT 2026-11-29 (below, and Documentation.md 11.6.11).
 - M1–M4 need model files Winnow does not host yet. ModelStore's just-in-time download
   (which must ask first, with the size) needs a URL per model; pointing it at a third
   party's release assets is a hosting decision for you, not a code one.
@@ -548,6 +543,16 @@ crop of fine texture and a flat high-ISO patch. Medium effort; mechanical port.
 - Opposed inpaint (darktable 4.x, Hanno Schwalm et al.): a clipped photosite takes the
   cube-root mean of the other two colors in its 3×3, with a chrominance offset measured
   next to the clip. Small, fast, robust. A/B vs Winnow's LightCraft reconstruction.
+  BUILT 2026-11-29 (ImageFormats/Raw/highlightopposed.*, gc.hl, tst_highlightopposed).
+  Replaces RawColor::ReconstructHighlights when on; runs after PMRID, before AHD.
+  FINDING: opposed alone turns bright whites PINK where two channels clip, and draws
+  a pink contour round every blown area; darktable and greycard leave that to their
+  tone mappers. So LightCraft's fade to neutral (HighlightRecon) is ported to run
+  after the demosaic in its place (HighlightOpposed::Fade). With it, at Exposure -1.5
+  / Highlights -100: hair speculars a little more natural than shipping, blown sky and
+  a white towel as neutral as shipping. Next: frames where it should matter most --
+  a clipped colored light (stage light, sunset), skin with a clipped channel -- by eye
+  with the ` hold and against Lightroom (lrcompare.py).
 - Greycard's learned highlight fill (GPL weights built into the binary, trained only on
   the author's photographs): fields made in the mosaic's frame, two rounds (picture
   first, fill after). Larger; second step.

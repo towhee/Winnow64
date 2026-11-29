@@ -4,6 +4,8 @@
 #include "ImageFormats/Raw/rawcolor.h"
 #include "ImageFormats/Raw/pmrid.h"
 #include "ImageFormats/Raw/pmridcache.h"
+#include "ImageFormats/Raw/highlightopposed.h"
+#include "Develop/greycard.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Develop/workingimage.h"
 #include "Develop/develop.h"
@@ -163,8 +165,15 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        when an Apple decode soft-fails over to Winnow below: the tag says what the
        recipe asked for, which is what the next lookup will ask for too. */
     const RawRender::Choice choice = render ? *render : RawRender::defaultChoice();
+    /* GREYCARD DECODE TRIALS (Develop/greycard.h decodeKey; today A2, the opposed
+       highlight rebuild). Read ONCE, here: the hold-to-compare key flips the trial from
+       the GUI thread, and a decode must make and file its pixels under one answer --
+       the cache tag, the PmridCache variant and the algorithm all follow decodeKey. */
+    const QString decodeKey = choice.apple ? QString() : G::greycard.decodeKey();
+    const bool hlOpposed = decodeKey.contains(QLatin1String("|hl1"));
+    const QString renderTag = choice.tagWith(decodeKey);
     auto work = std::make_shared<WorkingImage>();
-    work->rawRenderTag = choice.tag();
+    work->rawRenderTag = renderTag;
     bool decoded = false;
     /* Separate PMRID-denoised base for the DEVELOPED display/export image, built only when a saved
        "Denoise raw" edit is present (below). *work (the cached base) always stays CLEAN; the
@@ -181,7 +190,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         QString aerr;
         if (AppleRawDecode::Decode(file.fileName(), *work, aerr, choice.applePin)
             && work->isValid()) {
-            work->rawRenderTag = choice.tag();      // Decode fills the whole image
+            work->rawRenderTag = renderTag;      // Decode fills the whole image
             decoded = true;
 
             /*
@@ -242,7 +251,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             }
             work->cam.cameraModel = m.model;
             StampRenderInfo(file.fileName(), work->cam);    // DNG: profile, gain map
-            work->rawRenderTag = choice.tag();
+            work->rawRenderTag = renderTag;
             decoded = true;
         }
     }
@@ -284,9 +293,10 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     if (wantPmrid) {
         lap();
         const PmridCache::Result r =
-            PmridCache::instance().tryAcquire(file.fileName(), m.ISONum, pmridHit);
+            PmridCache::instance().tryAcquire(file.fileName(), m.ISONum, pmridHit,
+                                                decodeKey);
         dt.pmridWaitMs += lap();
-        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum);
+        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum, decodeKey);
         else if (r == PmridCache::Result::Hit) dt.pmridReuse = "cached";
         else pmridPending = true;
     }
@@ -295,11 +305,12 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     auto awaitPmrid = [&]() -> bool {
         lap();
         const PmridCache::Result r =
-            PmridCache::instance().acquire(file.fileName(), m.ISONum, abort, pmridHit);
+            PmridCache::instance().acquire(file.fileName(), m.ISONum, abort, pmridHit,
+                                             decodeKey);
         dt.pmridWaitMs += lap();
         pmridPending = false;
         if (r == PmridCache::Result::Aborted) return false;
-        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum);
+        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum, decodeKey);
         else dt.pmridReuse = (r == PmridCache::Result::Hit) ? "cached" : "waited";
         return true;
     };
@@ -355,6 +366,30 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         Demosaic demosaic;
         RawColor color;
 
+        /* GREYCARD TRIAL A2: the opposed rebuild on a mosaic, with the as-shot balance
+           ToCameraNative will use (Characterise is its own first half). True when it
+           ran -- then the post-demosaic ReconstructHighlights is skipped, since every
+           photosite filled here would count as clipped again, and opposedFade runs in
+           its place. False (not Bayer, no balance): the shipping rebuild stands. */
+        auto opposedOn = [&](RawImage &mosaic, HighlightOpposed::Stats &st) -> bool {
+            if (!hlOpposed) return false;
+            CameraColor cc;
+            RawColor::Characterise(mosaic.xyzToCam, mosaic.camMul, cc, mosaic.asShotStated);
+            const int n = HighlightOpposed::Apply(mosaic, cc.asShotMul, &st);
+            if (G::isLogger && n >= 0)
+                G::log("RawFormat::Decode opposed",
+                       QString("%1 rebuilt, chroma %2 %3 %4, scale %5")
+                           .arg(n).arg(st.chrominance[0]).arg(st.chrominance[1])
+                           .arg(st.chrominance[2]).arg(st.scale));
+            return n >= 0;
+        };
+        /* ...and after the demosaic, the fade to neutral where two channels clipped
+           (HighlightOpposed::Fade: opposed alone turns bright whites pink there). */
+        auto opposedFade = [](WorkingImage &img, const HighlightOpposed::Stats &st) {
+            HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
+                                   img.cam.asShotMul, st.level);
+        };
+
         /* PMRID pre-demosaic denoise of mosaic (MUTATED in place -- pass a copy if the
            mosaic is still needed), then demosaic + RawColor: the full-strength base.
            nullptr when PMRID did not run (non-Bayer, no model) or a stage failed; then
@@ -372,13 +407,16 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                                               &dt.pmrid);
             dt.pmridMs = lap();
             if (!applied || aborted()) return nullptr;
+            HighlightOpposed::Stats hlStats;
+            const bool opposed = opposedOn(mosaic, hlStats);    // after PMRID
             std::vector<float> rgbDen;
             auto den = std::make_shared<WorkingImage>();
             const bool demosaiced =
                 demosaic.Run(mosaic, rgbDen, Demosaic::Ahd, abort, denProg);
             dt.denDemosaicMs = lap();
             if (!demosaiced || !color.ToCameraNative(mosaic, rgbDen, *den)) return nullptr;
-            RawColor::ReconstructHighlights(*den);
+            if (opposed) opposedFade(*den, hlStats);
+            else RawColor::ReconstructHighlights(*den);
             dt.denColorMs = lap();
             den->cam.cameraModel = m.model;
             StampRenderInfo(file.fileName(), den->cam);
@@ -396,7 +434,15 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             if (denoiseRaw) demProg = [&stage](int d, int t) { stage(0, 250, d, t); };
             else if (denoiseProgress) demProg = [&stage](int d, int t) { stage(0, 1000, d, t); };
             lap();
-            if (!demosaic.Run(raw, rgb, Demosaic::Ahd, abort, demProg)) {
+            /* A2 on a COPY: raw is still the PMRID input below, which must see the
+               sensor's own clipped values. */
+            std::optional<RawImage> hl;
+            HighlightOpposed::Stats hlStats;
+            if (hlOpposed) {
+                hl.emplace(raw);
+                if (!opposedOn(*hl, hlStats)) hl.reset();
+            }
+            if (!demosaic.Run(hl ? *hl : raw, rgb, Demosaic::Ahd, abort, demProg)) {
                 errMsg = aborted() ? "Aborted" : "Demosaic failed (unsupported CFA pattern?).";
                 return false;
             }
@@ -405,7 +451,9 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 errMsg = "Color conversion failed.";
                 return false;
             }
-            RawColor::ReconstructHighlights(*work);   // blown highlights rebuilt / neutral
+            if (hl) opposedFade(*work, hlStats);                // greycard A2
+            else RawColor::ReconstructHighlights(*work);   // blown highlights rebuilt
+            hl.reset();
             dt.cleanColorMs = lap();
             /* The camera profile a render may later select is found by MODEL, and nothing
                downstream of here knows the file -- WorkingImageCache hands back an image
@@ -415,7 +463,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             /* ...and what the file says about its own rendering (DNG: an embedded
                profile, BaselineExposure, a gain table map -- see CameraColor). */
             StampRenderInfo(file.fileName(), work->cam);
-            work->rawRenderTag = choice.tag();      // whatever ToCameraNative reset
+            work->rawRenderTag = renderTag;      // whatever ToCameraNative reset
             return true;
         };
         if (needClean && !demosaicClean()) return false;
@@ -470,7 +518,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                                          edit->denoiseLumaOr(G::denoiseLumaDefault),
                                          edit->denoiseChromaOr(G::denoiseChromaDefault),
                                          *denoisedBase);
-                denoisedBase->rawRenderTag = choice.tag();
+                denoisedBase->rawRenderTag = renderTag;
                 dt.blendMs = lap();
                 dt.valid = true;
             }

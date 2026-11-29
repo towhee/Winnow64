@@ -1,6 +1,7 @@
 #include "Develop/rawrender.h"
 #include "Develop/editparams.h"
 #include "Develop/editstack.h"
+#include "Develop/greycard.h"
 #include "Main/global.h"
 #ifdef Q_OS_MAC
 #include "ImageFormats/Raw/applerawdecode.h"
@@ -16,6 +17,11 @@ QString Choice::label() const
     if (!apple) return QCoreApplication::translate("RawRender", "Winnow");
     if (applePin <= 0) return QCoreApplication::translate("RawRender", "Apple Raw (newest)");
     return QCoreApplication::translate("RawRender", "Apple Raw %1").arg(applePin);
+}
+
+QString Choice::tag() const
+{
+    return tagWith(apple ? QString() : G::greycard.decodeKey());
 }
 
 Choice defaultChoice()
