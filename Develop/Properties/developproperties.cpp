@@ -7,6 +7,8 @@
 #include "Develop/greycard.h"   // camera mattes in the file (iPhone ProRAW)
 #include "Develop/beammask.h"      // kDefaultWidth: the Beam's default + panel sync
 #include "Develop/cameraprofilestore.h"
+#include "Develop/CameraMatch/cameramatch.h"
+#include "Develop/CameraMatch/cameramatchrunner.h"
 #include "ImageFormats/Dng/dng.h"
 #include "Develop/cameraprofile.h"
 #include "Develop/greycard.h"
@@ -6279,6 +6281,11 @@ static const char *kBuiltInProfileLabel = "Winnow Standard";
    different statement, and the only one of the two the user can act on. */
 static const char *kNoProfilesLabel = "No profiles installed for this camera";
 
+/* GREYCARD TRIAL C4: the action row at the foot of the Profile dropdown, told apart from
+   every profile name by its data (no profile can be called this: a control character). */
+static const char *kFitCameraLookData = "\x01fitcameralook";
+static const char *kFitCameraLookLabel = "Fit camera look\u2026";
+
 /*
     The folders swept, for the tooltip. CameraProfileStore::roots() is public for exactly
     this -- the list is built in one place, so a root added there cannot go unmentioned
@@ -6380,12 +6387,21 @@ void DevelopProperties::addCameraProfileRow(const QModelIndex &parIdx)
                 /* The click ends the hover: the selection becomes the real state, and
                    leaving the override up would make the next render fight it. */
                 endComboHoverPreview();
-                setCameraProfile(combo->itemData(ix).toString());
+                const QString data = combo->itemData(ix).toString();
+                if (data == QLatin1String(kFitCameraLookData)) {
+                    /* An action, not a profile: put the selection back, open the sheet. */
+                    refreshCameraProfileRow();
+                    emit fitCameraLookRequested();
+                    return;
+                }
+                setCameraProfile(data);
             });
     vhb->addWidget(combo);
 
     armComboHover(combo, [this, combo](int ix){
-        previewCameraProfile(combo->itemData(ix).toString());
+        const QString data = combo->itemData(ix).toString();
+        if (data == QLatin1String(kFitCameraLookData)) return;     // an action row
+        previewCameraProfile(data);
     });
 
     setIndexWidget(valIdx, cell);
@@ -6453,8 +6469,17 @@ void DevelopProperties::repopulateCameraProfileCombo()
        guard. */
     if (!found.isEmpty()) {
         cameraProfileCombo->insertSeparator(cameraProfileCombo->count());
-        for (const CameraProfileStore::Entry &e : found)
-            cameraProfileCombo->addItem(e.name, e.name);
+        for (const CameraProfileStore::Entry &e : found) {
+            /* A Camera Match profile fitted under an older develop or fit says so: what
+               it was fitted against has moved (plan 4.1.1, staleness). The DATA stays
+               the bare name, so the stored choice still finds it. */
+            const bool stale = CameraProfileStore::isCameraMatchPath(e.path) &&
+                               CameraMatch::IsStale(e.path);
+            cameraProfileCombo->addItem(stale ? e.name + "  (fitted under an older "
+                                                         "develop: refit)"
+                                              : e.name,
+                                        e.name);
+        }
     }
     else if (CameraProfileStore::instance().indexReady()) {
         /*
@@ -6473,6 +6498,20 @@ void DevelopProperties::repopulateCameraProfileCombo()
         if (auto *m = qobject_cast<QStandardItemModel *>(cameraProfileCombo->model()))
             if (QStandardItem *it = m->item(cameraProfileCombo->count() - 1))
                 it->setFlags(it->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsSelectable));
+    }
+
+    /* GREYCARD TRIAL C4: the Camera Match sheet, at the foot. An action row; choosing
+       it leaves the selection where it was (see the activated handler). */
+    if (G::greycard.trialsOn() && !CameraProfileStore::cameraMatchRoot().isEmpty()) {
+        cameraProfileCombo->insertSeparator(cameraProfileCombo->count());
+        cameraProfileCombo->addItem(QString::fromUtf8(kFitCameraLookLabel),
+                                    QString(kFitCameraLookData));
+        cameraProfileCombo->setItemData(
+            cameraProfileCombo->count() - 1,
+            QString("Fit the camera's own picture style from the JPEGs inside the raw "
+                    "files in view, and save it as a profile for each body and style "
+                    "(greycard trial C4)."),
+            Qt::ToolTipRole);
     }
 
     /* Empty is the image's DEFAULT: Embedded on a gain-map file, else the built-in. The
@@ -6820,6 +6859,15 @@ int DevelopProperties::autoViewTransform() const
     if (currentFileColor().gainMap)
         return profileHasToneCurve() ? int(OutputTransform::ViewTransform::ProfileCurve)
                                      : int(OutputTransform::ViewTransform::None);
+    /* A Camera Match profile's Auto is its own curve (OutputLook::autoProfileCurve). */
+    if (G::greycard.active() && !currentImagePath.isEmpty()) {
+        const EditStack &s = stackCache[currentImagePath];
+        const QString name = s.scopes.isEmpty() ? QString() : s.scopes[0].params.cameraProfile;
+        const auto prof = CameraProfileStore::instance().resolve(currentFileColor(), name);
+        if (prof && !prof->toneCurve.empty() &&
+            prof->calibrationSignature == QLatin1String(CameraMatch::kSignature))
+            return int(OutputTransform::ViewTransform::ProfileCurve);
+    }
     return int(OutputTransform::ViewTransform::Filmic);
 }
 

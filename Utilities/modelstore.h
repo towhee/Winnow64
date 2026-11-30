@@ -68,16 +68,17 @@ enum class Model {
        graphs refer to (an .onnx and its external .onnx_data must sit side by side and
        keep their names). Downloaded from the pinned Hugging Face commit greycard
        fetches (ModelInfo::directUrl), not from winnow.ca: a hosting decision deferred
-       until the trials are decided. */
+       until the trials are decided. The one exception is SAM 3's encoder, converted to
+       fp32 by Winnow and so on winnow.ca as a flat file. */
     BiRefNetLite,               // M1 birefnet-lite-2024-fp16/model_fp16.onnx
     EomtCoco,                   // M2 eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx
     Sam21Encoder,               // M3 sam2.1-hiera-small-fp32/vision_encoder.onnx
     Sam21EncoderData,           //    .../vision_encoder.onnx_data
     Sam21Decoder,               //    .../prompt_encoder_mask_decoder.onnx
     Sam21DecoderData,           //    .../prompt_encoder_mask_decoder.onnx_data
-    Sam3Encoder,                // M4 sam3-fp16-top16-1/sam3_image_encoder_fp16.onnx
-    Sam3Decoder,                //    .../sam3_decoder.onnx
-    Sam3Presets,                //    .../sam3_presets.bin (the phrase table)
+    Sam3Encoder,                // M4 sam3_image_encoder_fp32.onnx (winnow.ca, converted)
+    Sam3Decoder,                //    sam3-fp16-top16-1/sam3_decoder.onnx
+    Sam3Presets,                //    sam3-fp16-top16-1/sam3_presets.bin (phrase table)
     RoremUnet512,               // M5 rorem-mixed-fp16/unet-512.onnx
     RoremUnet1024,              //    .../unet-1024.onnx
     RoremUnetData,              //    .../unet.onnx_data (5.1 GB, both graphs' weights)

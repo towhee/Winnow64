@@ -22,6 +22,9 @@
 #include "Utilities/fileops.h"
 #include "Utilities/panelprobe.h"
 #include "Utilities/displaycolor.h"
+#include "Develop/softproof.h"
+#include <QFileDialog>
+#include <QStandardPaths>
 #include "Metadata/colorspaces.h"
 #include "Utilities/titlebar.h"
 #include "Utilities/panelbuttonbar.h"
@@ -2560,6 +2563,20 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
                     if (jMods == Qt::ShiftModifier) togglePeakOverlay();
                     else toggleClipOverlay();
                 }
+                return true;
+            }
+        }
+        /* F1: Shift+S toggles the soft proof the same way (bare S is the Spot tool in
+           Develop; Shift+S is unbound everywhere). */
+        if (e->key() == Qt::Key_S && event->type() != QEvent::KeyRelease
+            && jMods == Qt::ShiftModifier
+            && G::greycard.trialsOn() && G::operationMode == G::OperationMode::Develop) {
+            QWidget *fw = QApplication::focusWidget();
+            QWidget *win = fw ? fw->window() : nullptr;
+            const bool inDialog = win && win != this && qobject_cast<QDialog *>(win);
+            if (!inDialog && !isTextEntryWidget(fw)) {
+                if (event->type() == QEvent::ShortcutOverride) event->accept();
+                else if (!e->isAutoRepeat()) toggleSoftProof();
                 return true;
             }
         }
@@ -11193,10 +11210,11 @@ QImage developComposite(const WorkingImage &src, const EditParams &edit, int deg
                         WorkingImageCache::Space space =
                             WorkingImageCache::Space::sRGB,
                         bool upscaleToFull = true,
-                        WorkingImage *scratch = nullptr)
+                        WorkingImage *scratch = nullptr,
+                        const OutputTransform::Proof *proof = nullptr)
 {
     QImage out;
-    if (!WorkingImageCache::render(src, edit, out, timings, depth, space, scratch))
+    if (!WorkingImageCache::render(src, edit, out, timings, depth, space, scratch, proof))
         return QImage();
     QElapsedTimer probe;
     if (timings) probe.start();
@@ -12614,6 +12632,10 @@ struct DetailRoiJob {
     int size = 0;                       // patch side, full-res px
     const WorkingImage *fullSrc = nullptr;   // full-res base to cut the patch from
     LensProfileState lens;              // the lens profile the loupe shows, if any
+    /* The loupe's output while soft-proofing (Develop/softproof.h): the patch renders
+       into the same space, with the same gamut warning, so the two agree. */
+    WorkingImageCache::Space space = WorkingImageCache::Space::sRGB;
+    OutputTransform::Proof proof;
     QImage out;                         // the render's product
 };
 
@@ -12726,7 +12748,9 @@ static QImage renderDetailRoiImage(const DetailRoiJob &job,
     }
 
     QImage out;
-    if (!WorkingImageCache::renderStack(roi, stackJob.global, roiScopes, out))
+    if (!WorkingImageCache::renderStack(roi, stackJob.global, roiScopes, out, nullptr,
+                                        WorkingImageCache::OutDepth::Eight, job.space,
+                                        nullptr, job.proof.any() ? &job.proof : nullptr))
         return QImage();
     if (!(rp == r) && !out.isNull())                // the window, out of the padding
         out = out.copy(r.x - rp.x, r.y - rp.y, r.w, r.h);
@@ -13148,7 +13172,8 @@ QImage developCompositeStack(const WorkingImage &src,
                              QSize *displaySize = nullptr,
                              MaskBuildStats *maskStats = nullptr,
                              const QByteArray &baseKey = QByteArray(),
-                             DetailRoiJob *roiJob = nullptr)
+                             DetailRoiJob *roiJob = nullptr,
+                             const OutputTransform::Proof *proof = nullptr)
 {
     /* Effects > Kaleidoscope is a GEOMETRIC op folded after the geometry stage (bottom of
        this function), so the develop never sees it: the job is rendered with every
@@ -13202,7 +13227,7 @@ QImage developCompositeStack(const WorkingImage &src,
         std::shared_ptr<WorkingImage> scratchHold;
         if (cache) scratchHold = cache->accScratch();
         out = developComposite(src, job.global, degrees, fullRes, fullW, fullH, timings,
-                               depth, space, upscale, scratchHold.get());
+                               depth, space, upscale, scratchHold.get(), proof);
         /* Global-only stack: the patch has no masks to sample, just the base params. */
         if (roiJob && roiJob->wanted && roiJob->fullSrc)
             roiJob->out = renderDetailRoiImage(*roiJob, job, {}, src.width, src.height,
@@ -13349,7 +13374,7 @@ QImage developCompositeStack(const WorkingImage &src,
             resumeP = &resume;
         }
         if (!WorkingImageCache::renderStack(src, job.global, sl, out, timings, depth,
-                                           space, resumeP))
+                                           space, resumeP, proof))
             return QImage();
         /* setHot REPLACES the previous tick's prefix/layer, so the shared_ptrs it drops
            free two proxy-resolution WorkingImages here. That is not bookkeeping -- it is
@@ -15580,8 +15605,14 @@ void MW::renderDevelopPreview(bool fullRes)
        recipe, as in the settle path. Marked faithful, it satisfied waitForDevelopFrame
        at once on E and seeded Browse with the UNCROPPED frame, and the devPreview build
        then swapped in the crop (2026-11-16). */
+    /* A soft-proofed frame (greycard F1) is in the proof's space and may carry the gamut
+       warning's grey: never the picture's ordinary rendering. */
+    SoftProof::Spec proof = developProof;
+    proof.preciseRows = G::greycard.proofRows;
+    const OutputTransform::Proof proofStep = SoftProof::OutputStep(proof);  // GUI: builds
     const bool faithful = developProperties && developProperties->renderMatchesStoredRecipe()
-                          && !developCropSuppressesCrop() && !kaleidoSuppressed;
+                          && !developCropSuppressesCrop() && !kaleidoSuppressed
+                          && !proof.active();
     /* Only a faithful frame can ever be cached, so only a faithful one pays for the hash. */
     const QByteArray recipe = faithful ? developRecipeKey(fPath) : QByteArray();
     /* Arm the full-resolution settle render for the callers that re-render WITHOUT going
@@ -15613,6 +15644,8 @@ void MW::renderDevelopPreview(bool fullRes)
             roiJob.size = size;
             roiJob.fullSrc = roiHold.get();
             roiJob.lens = lensProfileState(lensShot, mj.global, base->sceneReferred);
+            roiJob.space = proof.renderSpace();
+            roiJob.proof = proofStep;
         }
     }
 
@@ -15623,7 +15656,7 @@ void MW::renderDevelopPreview(bool fullRes)
                             [this, proxySrc, mj, degrees, fullRes, fw, fh, fPath, cache,
                             reqGen, geomGen, wantTime, tProxyCap, cacheSurvived,
                             baseKey, faithful, recipe, roiJob, roiHold, lensFull,
-                            lensShot]() mutable {
+                            lensShot, proof, proofStep]() mutable {
         QElapsedTimer wt;
         wt.start();
         WorkingImageCache::RenderTimings rt;
@@ -15635,15 +15668,17 @@ void MW::renderDevelopPreview(bool fullRes)
         QImage out = developCompositeStack(*lensSrc, mj, degrees, fullRes, fw, fh, fPath,
                                            wantTime ? &rt : nullptr,
                                            WorkingImageCache::OutDepth::Eight,
-                                           WorkingImageCache::Space::sRGB, cache,
+                                           proof.renderSpace(), cache,
                                            &displaySize,
                                            wantTime ? &ms : nullptr, baseKey,
-                                           roiJob.wanted ? &roiJob : nullptr);
+                                           roiJob.wanted ? &roiJob : nullptr,
+                                           proofStep.any() ? &proofStep : nullptr);
         /* The loupe and the 1:1 patch get display-converted COPIES; out stays sRGB for
            developFrame and the scopes. On the worker, so a drag tick's GUI turn does
-           not pay for it. See Utilities/displaycolor.h. */
-        const QImage shown = DisplayColor::ToDisplay(out);
-        const QImage roiOut = DisplayColor::ToDisplay(roiJob.out);
+           not pay for it. See Utilities/displaycolor.h. While soft-proofing, out is in
+           the proof's space and the copies go through the proof (Develop/softproof.h). */
+        const QImage shown = SoftProof::ToDisplay(out, proof, proofStep);
+        const QImage roiOut = SoftProof::ToDisplay(roiJob.out, proof, proofStep);
         const qint64 tRender = wt.restart();
         const Geometry appliedGeom = mj.geometry;
         const QSize orientedSize(fw, fh);
@@ -15916,6 +15951,12 @@ void MW::updateGreycardBadge()
         developClipOverlay = developPeakOverlay = false;
         if (imageView) imageView->clearClipOverlayImage();
     }
+    if (developSoftProofMenu) developSoftProofMenu->menuAction()->setVisible(on);   // F1
+    if (!on && developProof.on) {
+        SoftProof::Spec off = developProof;
+        off.on = false;
+        setSoftProof(off);
+    }
     if (!greycardStatusLabel) return;
     greycardStatusLabel->setVisible(on);
     if (!on) return;
@@ -15943,6 +15984,187 @@ void MW::togglePeakOverlay()
     developPeakOverlay = !developPeakOverlay && G::greycard.trialsOn();
     G::popup->showPopup(developPeakOverlay ? "Focus peaking on" : "Focus peaking off", 1500);
     updateClipOverlay(developShownImage);
+}
+
+void MW::toggleSoftProof()
+{
+/*
+    GREYCARD TRIAL F1: Shift+S in Develop (S is the Spot tool there), the Soft Proof item
+    of the Develop menu. A printer target with no profile yet asks for one first.
+*/
+    if (G::isLogger) G::log("MW::toggleSoftProof");
+    if (!G::greycard.trialsOn()) return;
+    SoftProof::Spec spec = developProof;
+    if (!spec.on && spec.target == SoftProof::Target::Printer
+        && spec.printerProfile.isEmpty()) {
+        chooseSoftProofProfile();               // turns the proof on when one is chosen
+        return;
+    }
+    spec.on = !spec.on;
+    setSoftProof(spec);
+    G::popup->showPopup(spec.on ? "Soft proof: " + spec.name()
+                                       + (spec.gamutWarning ? ", gamut warning in grey" : "")
+                                : QString("Soft proof off"),
+                        1500);
+}
+
+void MW::setSoftProof(const SoftProof::Spec &specIn)
+{
+/*
+    Apply a whole proof spec (Develop/softproof.h). The target, intent, warning and
+    printer profile are remembered; whether the proof is on is not. A change that moves
+    what the loupe renders re-renders it: the proof's space and warning are chosen per
+    render (MW::renderDevelopPreview, MW::renderDevelopFullResAsync), so nothing cached
+    needs clearing -- the stack's intermediates are scene-linear, before the output step.
+*/
+    if (G::isLogger) G::log("MW::setSoftProof");
+    SoftProof::Spec spec = specIn;
+    if (!G::greycard.trialsOn()) spec.on = false;
+    const SoftProof::Spec was = developProof;
+    developProof = spec;
+    settings->setValue("Greycard/proofTarget", int(spec.target));
+    settings->setValue("Greycard/proofIntent", int(spec.intent));
+    settings->setValue("Greycard/proofGamutWarning", spec.gamutWarning);
+    settings->setValue("Greycard/proofPrinterProfile", spec.printerProfile);
+    updateSoftProofBadge();
+    const bool renderMoves =
+        was.active() != spec.active()
+        || (spec.active() && (was.renderSpace() != spec.renderSpace()
+                              || was.renderAlarm() != spec.renderAlarm()
+                              || (spec.usesPrinter() && was != spec)));
+    if (renderMoves && G::operationMode == G::OperationMode::Develop && developProperties)
+        developParamsChange();
+}
+
+void MW::updateSoftProofBadge()
+{
+    if (!imageView) return;
+    imageView->setProofBadge(developProof.active() ? developProof.badge() : QString());
+}
+
+void MW::chooseSoftProofProfile()
+{
+/*
+    Pick a printer (or any device) ICC profile to proof against. Opens where the
+    system keeps them, or beside the last one chosen. A file lcms cannot use is refused
+    with the reason; a chosen one becomes the target and turns the proof on.
+*/
+    if (G::isLogger) G::log("MW::chooseSoftProofProfile");
+    QString dir;
+    if (!developProof.printerProfile.isEmpty())
+        dir = QFileInfo(developProof.printerProfile).absolutePath();
+    else {
+        QStringList candidates;
+#if defined(Q_OS_MAC)
+        candidates << QDir::homePath() + "/Library/ColorSync/Profiles"
+                   << "/Library/ColorSync/Profiles";
+#elif defined(Q_OS_WIN)
+        candidates << QDir::fromNativeSeparators(qEnvironmentVariable("SystemRoot",
+                                                                      "C:/Windows"))
+                          + "/System32/spool/drivers/color";
+#elif defined(Q_OS_LINUX)
+        candidates << QDir::homePath() + "/.local/share/icc" << "/usr/share/color/icc";
+#endif
+        for (const QString &c : candidates)
+            if (QDir(c).exists()) { dir = c; break; }
+        if (dir.isEmpty()) dir = QDir::homePath();
+    }
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Choose a printer profile to proof against"), dir,
+        tr("ICC profiles (*.icc *.icm *.ICC *.ICM);;All files (*)"));
+    if (path.isEmpty()) return;
+    QString why;
+    if (!SoftProof::UsableProfile(path, &why)) {
+        G::popup->showPopup(tr("Cannot proof against %1: %2")
+                                .arg(QFileInfo(path).fileName(), why), 3000);
+        return;
+    }
+    SoftProof::Spec spec = developProof;
+    spec.target = SoftProof::Target::Printer;
+    spec.printerProfile = path;
+    spec.on = true;
+    setSoftProof(spec);
+}
+
+void MW::buildDevelopSoftProofMenu()
+{
+/*
+    Develop > Soft Proof, rebuilt as it opens (like the Export with preset submenu). The
+    targets are radio items; picking one turns the proof on. The intent applies only to
+    a printer profile (Winnow's own output step renders the matrix spaces), so it is
+    greyed with that reason otherwise.
+*/
+    if (G::isLogger) G::log("MW::buildDevelopSoftProofMenu");
+    QMenu *m = developSoftProofMenu;
+    if (!m) return;
+    m->clear();
+    const SoftProof::Spec cur = developProof;
+    const bool can = G::greycard.trialsOn()
+                     && G::operationMode == G::OperationMode::Develop;
+
+    QAction *onA = m->addAction(tr("Soft Proof") + "\tShift+S");
+    onA->setCheckable(true);
+    onA->setChecked(cur.active());
+    onA->setEnabled(can);
+    connect(onA, &QAction::triggered, this, [this] { toggleSoftProof(); });
+    m->addSeparator();
+
+    auto *targets = new QActionGroup(m);
+    auto addTarget = [&](SoftProof::Target t, const QString &label) {
+        QAction *a = m->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(cur.target == t);
+        a->setEnabled(can);
+        targets->addAction(a);
+        connect(a, &QAction::triggered, this, [this, t] {
+            SoftProof::Spec s = developProof;
+            s.target = t;
+            s.on = true;
+            setSoftProof(s);
+        });
+    };
+    addTarget(SoftProof::Target::sRGB,      tr("Proof as sRGB"));
+    addTarget(SoftProof::Target::DisplayP3, tr("Proof as Display P3"));
+    addTarget(SoftProof::Target::AdobeRGB,  tr("Proof as Adobe RGB"));
+    addTarget(SoftProof::Target::Rec2020,   tr("Proof as Rec.2020"));
+    if (!cur.printerProfile.isEmpty()) {
+        SoftProof::Spec named = cur;
+        named.target = SoftProof::Target::Printer;
+        addTarget(SoftProof::Target::Printer, tr("Proof as printer: %1").arg(named.name()));
+    }
+    QAction *choose = m->addAction(tr("Choose Printer Profile..."));
+    choose->setEnabled(can);
+    connect(choose, &QAction::triggered, this, &MW::chooseSoftProofProfile);
+    m->addSeparator();
+
+    const bool printer = cur.target == SoftProof::Target::Printer
+                         && !cur.printerProfile.isEmpty();
+    auto *intents = new QActionGroup(m);
+    auto addIntent = [&](SoftProof::Intent i, const QString &label) {
+        QAction *a = m->addAction(printer ? label : label + tr(" (printer profiles only)"));
+        a->setCheckable(true);
+        a->setChecked(cur.intent == i);
+        a->setEnabled(can && printer);
+        intents->addAction(a);
+        connect(a, &QAction::triggered, this, [this, i] {
+            SoftProof::Spec s = developProof;
+            s.intent = i;
+            setSoftProof(s);
+        });
+    };
+    addIntent(SoftProof::Intent::Perceptual, tr("Perceptual"));
+    addIntent(SoftProof::Intent::Relative,   tr("Relative Colorimetric"));
+    m->addSeparator();
+
+    QAction *warn = m->addAction(tr("Gamut Warning (grey)"));
+    warn->setCheckable(true);
+    warn->setChecked(cur.gamutWarning);
+    warn->setEnabled(can);
+    connect(warn, &QAction::toggled, this, [this](bool on) {
+        SoftProof::Spec s = developProof;
+        s.gamutWarning = on;
+        setSoftProof(s);
+    });
 }
 
 void MW::updateClipOverlay(const QImage &shown)
@@ -16219,8 +16441,11 @@ void MW::renderDevelopFullResAsync()
        the render is in flight (same reason as the proxy path). Suppressing the crop for an
        interactive crop drag also makes the frame the wrong SHAPE for the stored recipe, so
        it cannot be cached either. Only a faithful frame may become a devPreview. */
+    SoftProof::Spec proof = developProof;            // greycard F1: see the proxy path
+    proof.preciseRows = G::greycard.proofRows;
+    const OutputTransform::Proof proofStep = SoftProof::OutputStep(proof);
     const bool faithful = developProperties && developProperties->renderMatchesStoredRecipe()
-                          && !cropSuppressed && !kaleidoSuppressed;
+                          && !cropSuppressed && !kaleidoSuppressed && !proof.active();
     /* The recipe this render depicts, captured with the job (see MW::developFrameRecipe).
        gen alone cannot stand in for it: the crop / warp / level callers re-render without
        bumping developParamsGen, so a gen match does not mean the recipe has not moved. */
@@ -16282,7 +16507,7 @@ void MW::renderDevelopFullResAsync()
     developRenderPool->start(guardedJob(this, "Develop render",
                                         "MW::renderDevelopFullResAsync", fPath,
                              [this, src, clean, mj, degrees, fPath, gen, faithful,
-                              recipe, lensShot]() {
+                              recipe, lensShot, proof, proofStep]() {
         QElapsedTimer t;
         WorkingImageCache::RenderTimings rt;
         const bool probe = G::isReportDevelopTime;
@@ -16290,10 +16515,15 @@ void MW::renderDevelopFullResAsync()
         const std::shared_ptr<const WorkingImage> lensSrc =
             lensCorrectedSource(fPath, src, mj.global, src.get(), lensShot);
         const QImage out = developCompositeStack(*lensSrc, mj, degrees, /*fullRes*/true, 0, 0,
-                                                 fPath, probe ? &rt : nullptr);
+                                                 fPath, probe ? &rt : nullptr,
+                                                 WorkingImageCache::OutDepth::Eight,
+                                                 proof.renderSpace(), nullptr, nullptr,
+                                                 nullptr, QByteArray(), nullptr,
+                                                 proofStep.any() ? &proofStep : nullptr);
         const qint64 ms = probe ? t.elapsed() : 0;
-        /* The loupe's display-converted copy; out stays sRGB (devPreview, scopes). */
-        const QImage shown = DisplayColor::ToDisplay(out);
+        /* The loupe's display-converted copy; out stays sRGB (devPreview, scopes) --
+           unless soft-proofing, when it is in the proof's space and not faithful. */
+        const QImage shown = SoftProof::ToDisplay(out, proof, proofStep);
 
         /* Cheap pixel-change verification (developVerifyMaxAbs): at a small fixed size,
            render the CLEAN base with identity params (the un-developed original) vs the

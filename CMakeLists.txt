@@ -148,8 +148,13 @@ set(WINNOW_SOURCES
     Develop/develop.cpp
     Develop/inputtransform.cpp
     Develop/outputtransform.cpp
+    Develop/softproof.cpp
+    Develop/softproof.h
     Develop/gamutop.cpp
     Develop/gamutop.h
+    Develop/CameraMatch/cameramatch.cpp
+    Develop/CameraMatch/cameramatchrunner.cpp
+    Develop/CameraMatch/cameramatchsheet.cpp
     Develop/whitebalance.cpp
     Develop/autotone.cpp
     Develop/workingimagecache.cpp
@@ -582,6 +587,9 @@ set(WINNOW_HEADERS
     Develop/cameraprofilestore.h
     Develop/greycard.h
     Develop/greycardwb.h
+    Develop/CameraMatch/cameramatch.h
+    Develop/CameraMatch/cameramatchrunner.h
+    Develop/CameraMatch/cameramatchsheet.h
     Develop/lensdb.h
     Develop/lensprofile.h
     Develop/develop.h

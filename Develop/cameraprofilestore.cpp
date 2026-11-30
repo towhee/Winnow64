@@ -78,6 +78,35 @@ QString CameraProfileStore::ownRoot()
     return app.isEmpty() ? QString() : app + "/CameraProfiles";
 }
 
+QString CameraProfileStore::cameraMatchRoot()
+{
+    const QString own = ownRoot();
+    return own.isEmpty() ? QString() : own + QStringLiteral("/Winnow Camera Match");
+}
+
+bool CameraProfileStore::isCameraMatchPath(const QString &path)
+{
+    const QString root = cameraMatchRoot();
+    return !root.isEmpty() && path.startsWith(root + QLatin1Char('/'));
+}
+
+void CameraProfileStore::rescan()
+{
+    {
+        QMutexLocker lock(&mutex);
+        /* Nothing is mid-sweep to collide with: the first sweep set started and ran;
+           a second one only replaces the index wholesale at its end. */
+        started = true;
+        bases.clear();
+        const QString own = ownRoot();
+        for (auto it = parsed.begin(); it != parsed.end();) {
+            if (!own.isEmpty() && it.key().startsWith(own)) it = parsed.erase(it);
+            else ++it;
+        }
+    }
+    (void)QtConcurrent::run([this] { scan(); });
+}
+
 QString CameraProfileStore::key(const QString &model)
 {
     static const QRegularExpression ws("\\s+");
@@ -269,6 +298,8 @@ QList<CameraProfileStore::Entry> CameraProfileStore::deriveBases(const QList<Ent
     QMap<QString, QString> source;          // signature -> a member's path
     for (const Entry &e : real) {
         if (e.isBase) continue;
+        /* A Camera Match profile's base is Winnow Standard, not a maker's. */
+        if (isCameraMatchPath(e.path)) continue;
         Dcp::Profile p;
         if (!Dcp::parseFile(e.path, p)) continue;
         if (p.toneCurve.empty()) continue;  // no tone curve -> no base worth offering
@@ -300,6 +331,16 @@ QList<CameraProfileStore::Entry> CameraProfileStore::deriveBases(const QList<Ent
 }
 
 QList<CameraProfileStore::Entry> CameraProfileStore::forModel(const QString &cameraModel)
+{
+    QList<Entry> out = forModelAll(cameraModel);
+    /* Camera Match (greycard trial C4) is behind the trial switch: off, its profiles are
+       not offered, and a recipe naming one renders as a profile not installed. */
+    if (!G::greycard.trialsOn())
+        out.removeIf([](const Entry &e) { return isCameraMatchPath(e.path); });
+    return out;
+}
+
+QList<CameraProfileStore::Entry> CameraProfileStore::forModelAll(const QString &cameraModel)
 {
     QList<Entry> real;
     QString matchedKey;
@@ -444,8 +485,14 @@ std::shared_ptr<const Dcp::Profile> CameraProfileStore::winnowStandard(const Cam
 */
     using SC = G::Greycard::StandardColor;
     const SC mode = G::greycard.effectiveStandardColor();
-    if (mode == SC::Off || !cam.valid) return nullptr;
-    const bool dual = mode == SC::DualIlluminant;
+    if (mode == SC::Off) return nullptr;
+    return synthesizeStandard(cam, mode == SC::DualIlluminant);
+}
+
+std::shared_ptr<const Dcp::Profile> CameraProfileStore::synthesizeStandard(
+    const CameraColor &cam, bool dual)
+{
+    if (!cam.valid) return nullptr;
 
     auto p = std::make_shared<Dcp::Profile>();
     p->uniqueCameraModel = cam.cameraModel;

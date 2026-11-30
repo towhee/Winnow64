@@ -107,6 +107,29 @@ public:
        and for a camera with no matrix. What resolve() returns for Winnow Standard. */
     static std::shared_ptr<const Dcp::Profile> winnowStandard(const CameraColor &cam);
 
+    /* The same profile built whatever the trial switch says: ColorMatrix only, two
+       illuminants when dual and the camera has a StdA partner. What winnowStandard()
+       returns while C1/C2 is on, and the base a Camera Match fit (C4) is fitted against
+       and composed onto (Develop/CameraMatch). nullptr for a camera with no matrix. */
+    static std::shared_ptr<const Dcp::Profile> synthesizeStandard(const CameraColor &cam,
+                                                                  bool dual);
+
+    /*
+        GREYCARD TRIAL C4 (Camera Match): the folder fitted profiles are written to, inside
+        ownRoot() so the ordinary sweep finds them. Empty when ownRoot() is. A profile in
+        it is listed only while the greycard trials are on (G::Greycard::trialsOn), and
+        never contributes a "Camera Base": its matrices are Winnow Standard's, not a
+        maker's.
+    */
+    static QString cameraMatchRoot();
+    static bool isCameraMatchPath(const QString &path);
+
+    /* Sweep the roots again (on a worker, like the first sweep) and forget what was
+       parsed from Winnow's own folder, so a profile written or rewritten this session
+       is listed and read afresh. indexChanged follows. The Camera Match sheet calls it
+       after a fit writes its files. */
+    void rescan();
+
     /* The folders swept, in order. Public so the preferences page and a diagnostic can
        show the user where profiles are looked for. */
     static QStringList roots();
@@ -164,6 +187,9 @@ private:
     /* By name, so a synthesised base sits where the user expects to find it rather than
        tacked on after the real profiles. */
     static QList<Entry> sorted(QList<Entry> list);
+
+    /* forModel() without the Camera Match filter. */
+    QList<Entry> forModelAll(const QString &cameraModel);
 
     void scan();                            // runs on the worker thread
 

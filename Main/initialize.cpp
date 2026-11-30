@@ -1,5 +1,7 @@
 #include "Main/mainwindow.h"
 #include "Develop/greycard.h"
+#include "Develop/CameraMatch/cameramatchsheet.h"
+#include "Utilities/versionkey.h"
 #include "Main/thumbsizecontrol.h"
 #ifdef Q_OS_LINUX
 #include "Utilities/linux.h"
@@ -1153,6 +1155,10 @@ void MW::createImageView()
     }
 
     connect(imageView, &ImageView::togglePick, this, &MW::togglePick);
+    /* Greycard F1: a click on the soft proof badge turns the proof off. */
+    connect(imageView, &ImageView::proofBadgeClicked, this, [this] {
+        if (developProof.on) toggleSoftProof();
+    });
     connect(imageView, &ImageView::updateStatus, this, &MW::updateStatus);
     /* Live "Cropped: WxH" in the status bar while a crop frame is dragged. cropChanged
        fires on every mouse move, so coalesce to one status refresh per ~30 ms. */
@@ -2788,6 +2794,19 @@ void MW::createDevelopDock()
     connect(developProperties, &DevelopProperties::devPreviewUpdated,
             this, &MW::devPreviewUpdated);
 
+    /* GREYCARD TRIAL C4: "Fit camera look..." in the Profile row. The sheet surveys the
+       raws in view (the filtered thumbnails), each file once. */
+    connect(developProperties, &DevelopProperties::fitCameraLookRequested, this, [this] {
+        QStringList paths;
+        for (int r = 0; r < dm->sf->rowCount(); ++r) {
+            const QString p = VersionKey::sourceOf(
+                dm->sf->index(r, G::PathColumn).data().toString());
+            if (!p.isEmpty()) paths << p;
+        }
+        paths.removeDuplicates();
+        CameraMatchSheet::Open(this, paths);
+    });
+
     connect(developProperties, &DevelopProperties::paramsChanged, this, &MW::developParamsChange);
     /* History hover preview: PROXY render only. developParamsChange would also arm the
        full-res settle render, and a cursor passing down the History list must not queue
@@ -3077,6 +3096,19 @@ void MW::createDevelopDock()
     G::greycard.removeEuler = settings->value("Greycard/removeSteps", 4).toInt() == 25;
     for (const G::GreycardFlag &f : G::greycardFlags)
         G::greycard.*f.field = settings->value(f.setting, G::greycard.*f.field).toBool();
+    /* Greycard F1, the soft proof: the target, intent and warning are remembered, the
+       proof itself always starts off (Develop/softproof.h). */
+    developProof.target = SoftProof::TargetFromInt(
+        settings->value("Greycard/proofTarget", 0).toInt());
+    developProof.intent = settings->value("Greycard/proofIntent", 0).toInt() == 1
+                              ? SoftProof::Intent::Relative
+                              : SoftProof::Intent::Perceptual;
+    developProof.gamutWarning = settings->value("Greycard/proofGamutWarning", false).toBool();
+    developProof.printerProfile =
+        settings->value("Greycard/proofPrinterProfile", QString()).toString();
+    if (!developProof.printerProfile.isEmpty()
+        && !QFileInfo::exists(developProof.printerProfile))
+        developProof.printerProfile.clear();      // moved or deleted since
     /* The remembered "Denoise raw" amounts.  Factory settings (see MW::loadSettings) for
        a NEW user, written at once: an existing user without the key keeps the legacy
        EditParams::kDefaultDenoise* amounts instead, because every image they never

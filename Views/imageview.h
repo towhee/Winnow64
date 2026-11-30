@@ -328,6 +328,9 @@ public slots:
        chip also labels the scaled-up thumbnail a cache miss shows (renderingChipText). */
     void setRenderingHint(const QString &msg);
     void clearRenderingHint();
+    /* Greycard F1: the soft proof's badge, bottom left of the loupe in Develop ("Proof:
+       sRGB · gamut"). Empty hides it. A click on it emits proofBadgeClicked. */
+    void setProofBadge(const QString &text);
     /* Op-indicator content for the on-canvas chip, pushed by MW when it rebuilds the
        tint: the submask being defined and the op the veil is previewing (-1 = none, so
        the chip is skipped). showHint adds the modifier reminder (2nd+ submask only).
@@ -516,6 +519,7 @@ public slots:
            { return maskEditMode || spotEditMode || (scopeHasMask && maskTintShown()); }
 
 signals:
+    void proofBadgeClicked();               // greycard F1: MW turns the proof off
     void togglePick();
     void updateStatus(bool, QString, QString);
     void setCentralMessage(QString msg);
@@ -1095,6 +1099,8 @@ private:
     QString maskRangeParams;                       // lo/hi/hue/samples JSON, active tool
     QImage  maskRangePreview;                       // coverage tint (output-oriented), like the brush
     QString renderingHint;                          // non-empty => chip shown
+    QString proofBadge;                             // non-empty => soft proof badge shown
+    QRect   proofBadgeRect;                         // where it was last drawn (viewport)
     QImage  scopeMaskTint;                          // whole-mask composite coverage tint (output-oriented), all tools
     QImage  scopeMaskOutline;                       // focus submask boundary, same space as the tint
     qreal   scopeMaskOutlineOpacity = 0.0;          // 0 = not drawn; driven by outlineFade
@@ -1122,6 +1128,7 @@ private:
     bool    maskLegendHint = false;                 // show the Opt/Shift+Opt reminder
     void    drawMaskLegend(QPainter *painter);
     void    drawRenderingHint(QPainter &painter, const QString &text);   // chip (viewport)
+    void    drawProofBadge(QPainter &painter);
     QString renderingChipText() const;              // MW hint, else the placeholder label
     void    placeholderChipCheck(LoupeShown::Kind before);   // repaint if Placeholder came/went
     void    drawRangeMask(QPainter *p, const QRectF &br, bool drawTint = true);   // paint the tint + color swatches

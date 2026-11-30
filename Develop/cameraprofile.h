@@ -165,6 +165,11 @@ bool tables(const Dcp::Profile &p, float kelvin, Tables &out);
    ProPhoto's own -- see tables()). False only if a matrix is singular. */
 bool workingToProPhoto(float to[3][3], float from[3][3]);
 
+/* Linear ProPhoto (ROMM) -> XYZ, white D50 as ProPhoto's own row sums give it: the
+   matrix workingToProPhoto() is built from. Public for the Camera Match fit (C4), which
+   composes a ProPhoto-space matrix into a ForwardMatrix. */
+ColorSpaceMath::Matrix3 proPhotoToXyz();
+
 } // namespace CameraProfile
 
 #endif // CAMERAPROFILE_H

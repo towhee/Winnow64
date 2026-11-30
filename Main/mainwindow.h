@@ -71,6 +71,7 @@ class TitleBarStrip;
 #include "Develop/Properties/developproperties.h"
 #include "Undo/undocommands.h"
 #include "Develop/workingimage.h"
+#include "Develop/softproof.h"               // MW::developProof (greycard F1)
 #include "Develop/developstackcache.h"   // MW::developStackCache (interactive proxy)
 #include "Develop/Scopes/scopesview.h"
 #include "Develop/Transform/transformpanel.h"
@@ -1356,6 +1357,15 @@ private slots:
        the frame shown, painted green -- in the same overlay image as F3. */
     void togglePeakOverlay();
     void updateClipOverlay(const QImage &shown);
+    /* GREYCARD TRIAL F1, soft proofing (Develop/softproof.h): Shift+S in Develop, the
+       Develop > Soft Proof submenu, or a click on the loupe's proof badge (which turns
+       it off). setSoftProof applies a whole spec: persists the target, intent and
+       warning, updates the badge and re-renders. */
+    void toggleSoftProof();
+    void setSoftProof(const SoftProof::Spec &spec);
+    void buildDevelopSoftProofMenu();
+    void chooseSoftProofProfile();
+    void updateSoftProofBadge();
     /* Refresh the Develop scopes (histogram + vectorscope) from the image currently shown: the
        develop preview after a render, else the decoded image. One strided sample pass feeds both
        scopes; no-op (cheap) while the scopes are hidden. A null image clears the scopes. */
@@ -3210,6 +3220,9 @@ private:
     bool developScopesVisible = true;
     bool developClipOverlay = false;            // greycard F3, session only
     bool developPeakOverlay = false;            // greycard F4, session only
+    /* Greycard F1. on is session only; the rest is Greycard/proof* in the settings. */
+    SoftProof::Spec developProof;
+    QMenu *developSoftProofMenu = nullptr;
     /* Which scopes the strip shows (ScopesView::ScopeLayout, cycled by "G" and persisted
        in Develop/scopesLayout). Held as an int so mainwindow.h needs no scopes
        include. */

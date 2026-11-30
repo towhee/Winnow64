@@ -95,9 +95,12 @@ const QVector<ModelInfo> &table()
           20958208LL,  "f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864", false, true,
           GC_SAM21("onnx/prompt_encoder_mask_decoder.onnx_data") },
 #define GC_SAM3(path) GC_HF("jessolmstead/greycard-sam3", "1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3", path)
-        { Model::Sam3Encoder, "sam3-fp16-top16-1/sam3_image_encoder_fp16.onnx", "People (SAM 3) trial", 1,
-          908762234LL, "dd4733a6882264d0ab00599acd6ece3dd700f9b61b7976369b956ce41d88c23d", false, true,
-          GC_SAM3("sam3_image_encoder_fp16.onnx") },
+        /* SAM 3's encoder is the exception: greycard's fp16 file converted to fp32 by
+           tools/export_sam3_fp32.py (7.3 s an encoding on the CPU against 10.5 s, and
+           Homebrew's ORT cannot load the fp16 graph), so Winnow hosts it, flat, through
+           tools/gen_model_catalog.sh. The decoder and phrase table stay greycard's. */
+        { Model::Sam3Encoder, "sam3_image_encoder_fp32.onnx", "People (SAM 3) trial", 1,
+          1945019569LL, "16f46cb3f3542eee6c43e31315f2193e2ff78dc8ae4877379dd802487c3a6c72", false, true },
         { Model::Sam3Decoder, "sam3-fp16-top16-1/sam3_decoder.onnx", "People (SAM 3) trial", 1,
           129854990LL, "7c205232b0698d532731fd5fa206cdea694717de69c0d8e88997a14027425564", false, true,
           GC_SAM3("sam3_decoder.onnx") },

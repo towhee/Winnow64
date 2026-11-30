@@ -435,6 +435,16 @@ winnow_add_unit_test(tst_displaycolor unit/tst_displaycolor.cpp
     ${WINNOW_LCMS_SOURCES})
 winnow_test_link_opencv(tst_displaycolor PRIVATE opencv_core)
 
+# tst_softproof guards greycard F1 (Develop/softproof.h): the output stage's gamut
+# warning against each matrix space, and the printer chain's lcms GAMUTCHECK marking
+# exactly the colors outside the proof profile (profiles synthesised with lcms).
+winnow_add_unit_test(tst_softproof unit/tst_softproof.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/softproof.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/displaycolor.cpp
+    ${WINNOW_LCMS_SOURCES})
+target_link_libraries(tst_softproof PRIVATE winnow_test_color)
+winnow_test_link_opencv(tst_softproof PRIVATE opencv_core)
+
 # tst_inputtransform pins the non-raw Develop input: a file is read through its EMBEDDED
 # profile (Adobe RGB keeps its gamut), unusable profiles fall back to sRGB.
 winnow_add_unit_test(tst_inputtransform unit/tst_inputtransform.cpp
@@ -569,6 +579,13 @@ target_link_libraries(tst_greycardstandard PRIVATE winnow_test_color)
 # is active; an in-gamut scene color renders the same bytes with it on.
 winnow_add_unit_test(tst_gamutop  unit/tst_gamutop.cpp)
 target_link_libraries(tst_gamutop PRIVATE winnow_test_color)
+# tst_cameramatch pins greycard trial C4 (Develop/CameraMatch/cameramatch.h): synthetic
+# frames rendered through a known style; the fit renders them, held out, far closer than
+# Winnow Standard; ForwardMatrix rows hold D50; identity look keeps the input matrix; .dcp
+# round trip; monochrome; Auto takes a Camera Match profile's curve only with trials on.
+winnow_add_unit_test(tst_cameramatch  unit/tst_cameramatch.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/CameraMatch/cameramatch.cpp)
+target_link_libraries(tst_cameramatch PRIVATE winnow_test_develop)
 # tst_heicboxes compiles the HEIC container walk plus the closure it reads Exif with
 # (ifd + exif + gps + metareport). It pins the two box-header defects that made every
 # iPhone HEIC look unreadable: a largesize (size == 1) mdat treated as "rest of file",

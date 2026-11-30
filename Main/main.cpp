@@ -6,6 +6,8 @@
 #include "qtsingleapplication.h"
 #include <QMediaPlayer>
 #include <QStandardPaths>
+#include <QDir>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QAccessible>
 #include <tiffio.h>
@@ -20,6 +22,7 @@
 #include "Develop/greycard.h"
 #include "Develop/whitebalance.h"
 #include "Develop/workingimagecache.h"
+#include "Develop/CameraMatch/cameramatchrunner.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Raw/rawcolor.h"
 #include "Metadata/metadata.h"
@@ -354,6 +357,90 @@ static int runDumpWb(int argc, char *argv[])
     return 0;
 }
 
+/*
+    Winnow --cameramatch [--dry] [greycard=1 gc.<trial>=<v> ...] <raw|folder> ...
+
+    HEADLESS CAMERA MATCH (greycard trial C4, Develop/CameraMatch): survey the raws (a
+    folder contributes the files directly inside it), group them by body and picture
+    style, and fit every group with enough frames whose style is read, writing
+    "<Body> <Style>.dcp" and its .json into CameraProfileStore::cameraMatchRoot() -- the
+    same files the sheet writes, so the app lists them. --dry surveys and prints the
+    groups without fitting. Per group: frames used, Winnow Standard's dE against the
+    camera JPEG, the fit's in-sample and held-out dE, the exposure offset and the light
+    left at the corner. Beside an open Winnow is fine; a run takes seconds a frame.
+*/
+static int runCameraMatch(int argc, char *argv[])
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    G::isAutomatedRun = true;
+    G::greycard.enabled = G::greycard.allowHeadless = true;
+
+    bool dry = false;
+    QStringList paths;
+    for (int i = 2; i < argc; ++i) {
+        const QString a = QString::fromLocal8Bit(argv[i]);
+        if (a == "--dry") { dry = true; continue; }
+        if (a.contains('=') && !QFileInfo::exists(a)) {
+            QString err;
+            bool inputStage = false;
+            if (G::parseToolArg(G::greycard, a.section('=', 0, 0), a.section('=', 1), err,
+                                inputStage) <= 0) {
+                std::fprintf(stderr, "cameramatch: %s\n",
+                             qPrintable(err.isEmpty() ? "unknown option " + a : err));
+                return 2;
+            }
+            continue;
+        }
+        const QFileInfo fi(a);
+        if (fi.isDir()) {
+            for (const QFileInfo &f : QDir(a).entryInfoList(QDir::Files, QDir::Name))
+                paths << f.absoluteFilePath();
+        }
+        else if (fi.exists()) paths << fi.absoluteFilePath();
+        else std::fprintf(stderr, "cameramatch: no such file %s\n", qPrintable(a));
+    }
+    const auto items = CameraMatch::Survey(paths, {}, {});
+    const QList<CameraMatch::Group> groups = CameraMatch::Groups(items);
+    std::fprintf(stdout, "%d raws, %d groups\n", int(items.size()), int(groups.size()));
+    for (const CameraMatch::Group &g : groups)
+        std::fprintf(stdout, "  %s | %s | %d usable, %d adaptive on%s\n",
+                     qPrintable(g.model),
+                     g.styleRead ? qPrintable(g.style) : "(style not read)",
+                     int(g.usable.size()), g.adaptiveOn,
+                     g.existing.isEmpty() ? "" : g.stale ? " | fitted, stale" : " | fitted");
+    std::fflush(stdout);
+    if (dry) return 0;
+
+    for (const CameraMatch::Group &g : groups) {
+        if (!g.styleRead || int(g.usable.size()) < CameraMatch::kMinFrames) continue;
+        std::fprintf(stdout, "\n== %s %s\n", qPrintable(g.model),
+                     qPrintable(CameraMatch::StyleName(g)));
+        std::fflush(stdout);
+        auto progress = [](int d, int t, const QString &w) {
+            if (w.isEmpty()) return;
+            std::fprintf(stdout, "  [%d/%d] %s\n", d, t, qPrintable(w));
+            std::fflush(stdout);
+        };
+        const CameraMatch::Outcome o = CameraMatch::RunGroup(g, progress, {});
+        for (const QString &s : o.skipped)
+            std::fprintf(stdout, "  skipped %s\n", qPrintable(s));
+        std::fprintf(stdout, "  %s\n", qPrintable(o.line));
+        if (o.ok) {
+            const CameraMatch::GroupResult &r = o.result;
+            std::fprintf(stdout, "  frames %d blocks %d folds %d | dE Winnow %.4f fit %.4f "
+                         "held %.4f | chroma Winnow %.4f fit %.4f held %.4f | offset "
+                         "%+.2f EV | corner dL %+.4f%s\n  %s\n",
+                         r.frames, r.blocks, r.folds, r.dEWinnow, r.dEFit, r.dEHeld,
+                         r.dCWinnow, r.dCFit, r.dCHeld, double(r.look.exposureOffset),
+                         r.radialDL, r.look.mono ? " | monochrome" : "",
+                         qPrintable(o.dcpPath));
+        }
+        std::fflush(stdout);
+    }
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
     /* SET, NOT DERIVED. Every settings, cache and model path is keyed on the application
@@ -367,6 +454,8 @@ int main(int argc, char *argv[])
                               QString::fromLocal8Bit(argv[3]));
     if (argc >= 3 && QString::fromLocal8Bit(argv[1]) == "--dumpwb")
         return runDumpWb(argc, argv);
+    if (argc >= 3 && QString::fromLocal8Bit(argv[1]) == "--cameramatch")
+        return runCameraMatch(argc, argv);
 
 #ifdef Q_OS_LINUX
     Linux::useBradientDecoration();         // title bar in the Winnow background

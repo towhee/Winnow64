@@ -45,6 +45,8 @@ MODELS=(
     "greycard_denoise_fast|Greycard denoise trial|0"
     "greycard_denoise_balanced|Greycard denoise trial|0"
     "greycard_denoise_best|Greycard denoise trial|0"
+    # greycard trial M4: tools/export_sam3_fp32.py; its row also ends "false, true"
+    "sam3_image_encoder_fp32|People (SAM 3) trial|0"
 )
 
 ALL=0

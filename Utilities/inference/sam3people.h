@@ -18,7 +18,8 @@ class InferenceSession;
     sam3.rs (crates/greycard-ai/src, GPL-3.0-or-later), with its Pillow resampler (see
     the notice in the .cpp, MIT-CMU).
 
-    Three files, greycard's export: the image encoder (fp16 inside; input "image"
+    Three files, greycard's export: the image encoder (greycard's fp16 graph converted
+    to fp32 by tools/export_sam3_fp32.py and hosted on winnow.ca; input "image"
     [3,1008,1008] uint8, the photo squashed to the square by Pillow's bilinear filter,
     exactly the bytes greycard's trial fed it), the decoder (once a phrase on an
     encoding: the four maps vision_pos_enc_2 and backbone_fpn_0..2, the phrase's
@@ -47,6 +48,8 @@ class InferenceSession;
     all the hair.
 
     CPU (InferenceDevice::CPU), as greycard runs SAM 3. About 117 MB per kept encoding.
+    An encoding takes 7.3 s on Quark (8.0 s under Homebrew's ORT); greycard's fp16 file
+    took 10.5 s, 32 s under ORT 1.29 and would not load under Homebrew's. A decode 0.75 s.
 */
 class Sam3People
 {

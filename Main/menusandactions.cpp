@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Develop/greycard.h"
 #include "Cache/devpreviewcache.h"
 #include "Utilities/panelbuttonbar.h"
 #include "Undo/undomanager.h"
@@ -3164,6 +3165,11 @@ void MW::createDevelopMenu()
     developScopesMenu->addSeparator();
     developScopesMenu->addAction(developScopesHideAction);
     connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
+    /* Greycard F1: Soft Proof, built as it opens; shown only with greycard trials on
+       (MW::updateGreycardBadge). */
+    developSoftProofMenu = developMenu->addMenu(tr("Soft Proof"));
+    connect(developSoftProofMenu, &QMenu::aboutToShow, this, &MW::buildDevelopSoftProofMenu);
+    developSoftProofMenu->menuAction()->setVisible(G::greycard.trialsOn());
     developMenu->addAction(exportDevelopedAction);
     /* Export with preset: the same batch as exportDevelopedAction but with no dialog, one
        item per saved export preset. Rebuilt from the store on every show, the way
@@ -4568,6 +4574,7 @@ void MW::syncDevelopMenuEnabled()
        QMenu (no action of its own), and it is meaningless with no saved presets. */
     /* The Scopes submenu is Develop-local too (it drives the Develop dock's strip). */
     if (developScopesMenu) developScopesMenu->setEnabled(inDevelop);
+    if (developSoftProofMenu) developSoftProofMenu->setEnabled(inDevelop);   // greycard F1
 
     if (developExportPresetMenu) {
         if (!exportPresets) exportPresets = new ExportPresets(settings, this);

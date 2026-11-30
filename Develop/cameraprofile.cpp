@@ -379,6 +379,8 @@ bool tables(const Dcp::Profile &p, float kelvin, Tables &out)
     return true;
 }
 
+Matrix3 proPhotoToXyz() { return kProPhotoToXyzD50; }
+
 bool workingToProPhoto(float toOut[3][3], float fromOut[3][3])
 {
     double workWhite[3];

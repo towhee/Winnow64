@@ -1602,6 +1602,47 @@ void ImageView::paintEvent(QPaintEvent *event)
         QPainter p(viewport());
         drawRenderingHint(p, chip);
     }
+    /* Greycard F1: the soft proof badge, also last for the same reason. */
+    proofBadgeRect = QRect();
+    if (!proofBadge.isEmpty() && G::operationMode == G::OperationMode::Develop) {
+        QPainter p(viewport());
+        drawProofBadge(p);
+    }
+}
+
+void ImageView::setProofBadge(const QString &text)
+{
+    if (proofBadge == text) return;
+    proofBadge = text;
+    viewport()->update();
+}
+
+void ImageView::drawProofBadge(QPainter &p)
+{
+/*
+    BOTTOM LEFT: the top corners belong to the mask legend (left) and the rendering chip
+    (right). Greycard learned to put it on the picture the hard way: a stray proof with
+    its gamut warning turned the saturated parts of every frame flat grey and nothing on
+    screen said why. It is the one part of the proof that takes the pointer, and a click
+    turns the proof off -- the shortest way out of an accidental Shift+S.
+*/
+    p.setRenderHint(QPainter::Antialiasing, true);
+    QFont f = p.font();
+    f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() : 10.0);
+    p.setFont(f);
+    const QFontMetrics fm(f);
+    const int pad = 8;
+    const int textW = fm.horizontalAdvance(proofBadge);
+    const int h = fm.height() + pad * 2 - 2;
+    const QRect panel(12, viewport()->height() - h - 12, textW + pad * 2, h);
+    proofBadgeRect = panel;
+
+    p.setPen(QPen(QColor(235, 190, 90), 1.0));
+    p.setBrush(QColor(0, 0, 0, 170));
+    p.drawRoundedRect(QRectF(panel).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
+    p.setPen(QColor(235, 235, 235));
+    p.drawText(panel.adjusted(pad, 0, -pad, 0), Qt::AlignVCenter | Qt::AlignLeft,
+               proofBadge);
 }
 
 void ImageView::setRenderingHint(const QString &msg)
@@ -6816,6 +6857,16 @@ void ImageView::mousePressEvent(QMouseEvent *event)
     }
 
     applyDeferredSpacePan();    // a Space change stashed mid-gesture takes effect here
+
+    /* Greycard F1: a click on the soft proof badge turns the proof off, ahead of every
+       tool, and is not also a click on the picture (no zoom on the release). */
+    if (event->button() == Qt::LeftButton && !proofBadgeRect.isNull()
+        && proofBadgeRect.contains(event->position().toPoint())) {
+        suppressClickZoom = true;
+        emit proofBadgeClicked();
+        event->accept();
+        return;
+    }
 
     /* White-balance dropper: a left click reports the normalized point and consumes the
        event so the canvas cannot pan. Checked FIRST -- while the dropper is armed it owns

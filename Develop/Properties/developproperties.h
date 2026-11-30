@@ -884,6 +884,9 @@ public slots:
 
 signals:
     void paramsChanged();           // a develop value changed (decode hook; deferred)
+    /* "Fit camera look..." chosen at the foot of the Profile row (greycard trial C4):
+       MW opens the Camera Match sheet (Develop/CameraMatch/cameramatchsheet.h). */
+    void fitCameraLookRequested();
     /* kaleidoToolWanted() may have flipped (effect chosen, section folded, scope or
        image changed, Effects eye): MW re-evaluates the canvas handles. */
     void kaleidoToolChanged();

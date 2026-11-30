@@ -3,6 +3,7 @@
 
 #include <QImage>
 #include <QColorSpace>
+#include <memory>
 #include "Develop/workingimage.h"
 
 /*
@@ -24,6 +25,10 @@
                   (which is what the Display P3 spec uses).
       AdobeRGB    3x3 to Adobe RGB (1998) primaries in linear, then its gamma 563/256
                   (~2.2) curve.
+      Rec2020     Rec.2020 primaries (the working space's own, so no matrix), then the
+                  sRGB piecewise transfer. Not an export space: the loupe renders into
+                  it while soft-proofing against a printer profile (Develop/softproof.h),
+                  so the proof starts from every color the develop holds.
 
     Both matrices are non-negative with rows summing to 1, so white stays white and an
     in-gamut sRGB input cannot leave 0..1: the wider spaces simply do not use their extra
@@ -46,7 +51,7 @@ public:
     /* Output color space. Deliberately NOT Export/exportsettings.h's OutputSpace: that
        one is a published preset key owned by the export layer, and Develop must not
        depend on Export. ImageExporter maps between them. */
-    enum class Space { sRGB, DisplayP3, AdobeRGB };
+    enum class Space { sRGB, DisplayP3, AdobeRGB, Rec2020 };
 
     /*
         THE VIEW TRANSFORM -- how scene-linear data is mapped to a displayable range.
@@ -134,11 +139,52 @@ public:
     /* The QColorSpace to TAG output produced for space with. */
     static QColorSpace ColorSpaceOf(Space space);
 
+    /*
+        THE SOFT PROOF'S PART OF THE OUTPUT STEP (Develop/softproof.h), for ToImage.
+
+        gamutAlarm (matrix targets): paint kGamutAlarmLevel grey wherever the color,
+        after the view transform and in space's linear primaries, falls outside what
+        space can hold -- the colors the output step is about to compress or clip. Tested
+        HERE because this is the last place the color is known: the 8-bit result is in
+        gamut by construction. Over-range brightness (luminance at or past white) is
+        clipping, not gamut, and is left to the clipping overlay.
+
+        rows (a printer proof, "16-bit proof rows"): each row is encoded at 16 bits in
+        space and handed to rows->Row, which writes the 8-bit row of the output itself
+        -- Little CMS's proof to the printer and on to the display. So the frame comes
+        back ALREADY FOR THE DISPLAY, and the proof reads 16-bit input instead of an
+        8-bit frame in a wide space, whose levels the conversion stretches (up to ~9
+        output levels in the small channel of a saturated color near the edge). The
+        16-bit row lives only for the row: no frame-sized buffer, nothing downstream
+        sees anything but RGB888. An interface so OutputTransform needs no lcms.
+
+        Neither set (or no Proof): no cost, the fast paths are unchanged.
+    */
+    struct ProofStep {
+        virtual ~ProofStep() = default;
+        /* w pixels of 16-bit RGB (3 quint16 each) in the render space -> w pixels of
+           RGB888 for the display. Called on many threads at once. */
+        virtual void Row(const quint16 *in, uchar *out, int w) const = 0;
+    };
+    struct Proof {
+        bool gamutAlarm = false;
+        std::shared_ptr<const ProofStep> rows;
+        bool any() const { return gamutAlarm || rows; }
+    };
+
     /* Scene-linear float -> 8-bit QImage (Format_RGB888) in space.
        view defaults to None: the identity, so a caller that does not carry a recipe
-       renders the pixels as they are rather than imposing a look of its own. */
+       renders the pixels as they are rather than imposing a look of its own.
+       proof: the soft proof's part (above); null for every ordinary render. */
     bool ToImage(const WorkingImage &img, QImage &out, Space space = Space::sRGB,
-                 ViewTransform view = ViewTransform::None);
+                 ViewTransform view = ViewTransform::None, const Proof *proof = nullptr);
+
+    /* The encoded level the gamut warning paints (all three channels): mid grey. */
+    static constexpr uchar kGamutAlarmLevel = 128;
+
+    /* Is a linear color in an output space's primaries outside that space? lw is the
+       space's luma weights. Exposed for the tests; Proof::gamutAlarm uses it. */
+    static bool OutOfGamut(float r, float g, float b, float lr, float lg, float lb);
 
     /*
         WHERE A PERCEPTUAL TONE LANDS ON THE DISPLAY, as a 0..1 position on the axis the

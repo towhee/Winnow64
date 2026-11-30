@@ -53,6 +53,7 @@ ColorSpaceMath::ColorSpace LinearOf(OutputTransform::Space space)
     switch (space) {
     case OutputTransform::Space::DisplayP3: return CS::LinearP3;
     case OutputTransform::Space::AdobeRGB:  return CS::LinearAdobeRGB;
+    case OutputTransform::Space::Rec2020:   return CS::LinearRec2020;
     case OutputTransform::Space::sRGB:      break;
     }
     return CS::LinearSRGB;
@@ -317,7 +318,8 @@ inline bool ViewClampsToWhite(OutputTransform::ViewTransform vt)
                                Apple's own rendering of an iPhone ProRAW
                                (WorkingImage::decoderToneMapped).
       Auto                     the image's default: Profile curve (or None) when the file's
-                               gain table map has already tone-mapped it, else Filmic.
+                               gain table map has already tone-mapped it, Profile curve
+                               for a Camera Match profile (greycard C4), else Filmic.
       Profile curve, no curve  the selected profile carries no ProfileToneCurve (Adobe
                                Standard, a Camera Base, Winnow's own matrix), so there is
                                nothing to apply; it renders as Standard roll-off, the
@@ -340,6 +342,10 @@ inline OutputTransform::ViewTransform EffectiveView(OutputTransform::ViewTransfo
         if (img.cam.gainMap)
             return hasCurve ? OutputTransform::ViewTransform::ProfileCurve
                             : OutputTransform::ViewTransform::None;
+        /* A Camera Match profile (greycard trial C4) carries the camera's tone in its
+           curve: OutputLook::autoProfileCurve. */
+        if (hasCurve && img.look->autoProfileCurve)
+            return OutputTransform::ViewTransform::ProfileCurve;
         return OutputTransform::ViewTransform::Filmic;
     }
     if (vt == OutputTransform::ViewTransform::ProfileCurve && !hasCurve)
@@ -914,6 +920,16 @@ inline void GamutOpApply(const GamutOp::Op &op, float v[3])
     op.Apply(c, v);
 }
 
+/* The soft proof's gamut warning (ToImage's gamutAlarm): v is the display-referred
+   working color after the view curve; enc.m (the outset folded in) takes it to the
+   output's linear primaries, as every output step does. */
+inline bool AlarmAt(const Encoding &enc, const ColorSpaceMath::Luma &lw, const float v[3])
+{
+    float q[3] = {v[0], v[1], v[2]};
+    if (!enc.identity) ToPrimaries(enc.m, q[0], q[1], q[2]);
+    return OutputTransform::OutOfGamut(q[0], q[1], q[2], lw.r, lw.g, lw.b);
+}
+
 } // namespace
 
 QColorSpace OutputTransform::ColorSpaceOf(Space space)
@@ -921,13 +937,37 @@ QColorSpace OutputTransform::ColorSpaceOf(Space space)
     switch (space) {
     case Space::DisplayP3: return QColorSpace(QColorSpace::DisplayP3);
     case Space::AdobeRGB:  return QColorSpace(QColorSpace::AdobeRgb);
+    case Space::Rec2020:
+        return QColorSpace(QColorSpace::Primaries::Bt2020, QColorSpace::TransferFunction::SRgb);
     case Space::sRGB:      break;
     }
     return QColorSpace(QColorSpace::SRgb);
 }
 
+bool OutputTransform::OutOfGamut(float r, float g, float b, float lr, float lg, float lb)
+{
+/*
+    The soft proof's gamut test, on a linear color in the output's primaries after the
+    view transform. Out when a channel is below 0, or above 1 while the luminance is
+    still below white (a bright color the space cannot hold, not over-exposure).
+
+    The tolerances keep matrix rounding and the chroma noise of near-black raw shadows
+    from lighting up: a negative channel has to clear a small absolute floor (about two
+    sRGB levels at black) plus 1% of the luminance. UNTUNED, like focus peaking's
+    thresholds: tune them against Lightroom's warning on the same frames.
+*/
+    constexpr float kTolAbs = 0.0015f;
+    constexpr float kTolRel = 0.01f;
+    constexpr float kTolHigh = 0.01f;
+    const float y = lr * r + lg * g + lb * b;
+    const float mn = qMin(r, qMin(g, b));
+    if (mn < -(kTolAbs + kTolRel * qMax(0.0f, y))) return true;
+    const float mx = qMax(r, qMax(g, b));
+    return mx > 1.0f + kTolHigh && y < 1.0f;
+}
+
 bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
-                              ViewTransform view)
+                              ViewTransform view, const Proof *proof)
 {
     if (!img.isValid()) return false;
 
@@ -969,6 +1009,54 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
        throughout: the view-only table for a per-channel transform, the camera curve's own
        log-axis table, the transfer table. */
     const CameraPath cp = CameraPathFor(vt, img);
+    const bool gamutAlarm = proof && proof->gamutAlarm;
+
+    /* SOFT PROOF ROWS (Proof::rows, a printer proof): the same per-pixel chain as the
+       camera and split paths below (and ToImage16), encoded at 16 bits into a row
+       scratch, then the proof step writes the 8-bit row for the display. Tables, as the
+       split path: the 16-bit quantisation sits far below the tables' error. */
+    if (proof && proof->rows) {
+        const OutputTransform::ProofStep *step = proof->rows.get();
+        const bool camActive = CameraPathActive(cp);
+        const TransferLut *camViewLut =
+            (cp.curve || vt == OutputTransform::ViewTransform::None) ? nullptr
+                                                                     : &ViewOnlyLut(vt);
+        const bool applyView = vt != OutputTransform::ViewTransform::None;
+        const TransferLut &viewLut = ViewOnlyLut(vt);
+        const TransferLut &encLut = LutFor(OutputTransform::ViewTransform::None,
+                                           enc.gammaInv);
+        auto processRowsProof = [=, &viewLut, &encLut](int y0, int y1) {
+            std::vector<quint16> row(static_cast<size_t>(W) * 3);
+            for (int y = y0; y < y1; ++y) {
+                uchar *line = bits + static_cast<qsizetype>(y) * bpl;
+                const size_t base = static_cast<size_t>(y) * W * 3;
+                for (int x = 0; x < W; ++x) {
+                    const size_t o = base + static_cast<size_t>(x) * 3;
+                    float v[3];
+                    for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
+                    if (camActive) CameraLookAndTone(cp, vt, vm, camViewLut, v);
+                    else {
+                        if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
+                        if (applyView)
+                            for (int c = 0; c < 3; ++c) v[c] = LutValue(viewLut, v[c]);
+                    }
+                    if (useGop && !(camActive && cp.perChannel)) GamutOpApply(gop, v);
+                    else {
+                        if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
+                        if (camActive && cp.perChannel) GamutClip(lumaOut, v[0], v[1], v[2]);
+                        else if (clipGamut) DisplayGamutClip(lumaOut, v[0], v[1], v[2]);
+                        else HighlightRolloff(v[0], v[1], v[2]);
+                    }
+                    for (int c = 0; c < 3; ++c)
+                        row[size_t(x) * 3 + c] = static_cast<quint16>(
+                            std::lround(LutValue(encLut, v[c]) * 65535.0f));
+                }
+                step->Row(row.data(), line, W);
+            }
+        };
+        RunRows(H, processRowsProof);
+        return true;
+    }
     if (CameraPathActive(cp)) {
         const TransferLut *viewLut =
             (cp.curve || vt == OutputTransform::ViewTransform::None) ? nullptr
@@ -977,6 +1065,7 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                                            enc.gammaInv);
         const ColorSpaceMath::Luma outLuma = ColorSpaceMath::lumaWeights(LinearOf(space));
         const bool displayClip = ClipsGamut(img);
+        constexpr uchar kAlarm = OutputTransform::kGamutAlarmLevel;
         auto processRowsCam = [=, &encLut](int y0, int y1) {
             for (int y = y0; y < y1; ++y) {
                 uchar *line = bits + static_cast<qsizetype>(y) * bpl;
@@ -986,6 +1075,10 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     float v[3];
                     for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
                     CameraLookAndTone(cp, vt, vm, viewLut, v);
+                    if (gamutAlarm && AlarmAt(enc, outLuma, v)) {
+                        line[x * 3] = line[x * 3 + 1] = line[x * 3 + 2] = kAlarm;
+                        continue;
+                    }
                     if (useGop && !cp.perChannel) GamutOpApply(gop, v);
                     else {
                         if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
@@ -1015,8 +1108,9 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
     /* vm.preIdentity is part of the condition: an inset matrix ahead of the curve breaks
        the 1-D chain just as surely as a primaries matrix behind it. (enc.identity has
        already absorbed the outset above.) */
-    /* The gamut op is cross-channel below white (its rail's knee), so it never fuses. */
-    if (enc.identity && vm.preIdentity && !useGop) {
+    /* The gamut op is cross-channel below white (its rail's knee), so it never fuses.
+       Nor does the gamut warning: it needs the color after the view curve. */
+    if (enc.identity && vm.preIdentity && !useGop && !gamutAlarm) {
         const TransferLut &lut = LutFor(vt, enc.gammaInv);
         auto processRowsLut = [=, &lut](int y0, int y1) {
             for (int y = y0; y < y1; ++y) {
@@ -1069,6 +1163,7 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
     const bool applyView = (vt != OutputTransform::ViewTransform::None);
     const TransferLut &viewLut = ViewOnlyLut(vt);
     const TransferLut &encLut  = LutFor(OutputTransform::ViewTransform::None, enc.gammaInv);
+    constexpr uchar kAlarm = OutputTransform::kGamutAlarmLevel;
     auto processRows = [=, &viewLut, &encLut](int y0, int y1) {
         for (int y = y0; y < y1; ++y) {
             uchar *line = bits + static_cast<qsizetype>(y) * bpl;
@@ -1081,6 +1176,10 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                 if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                 if (applyView)
                     for (int c = 0; c < 3; ++c) v[c] = LutValue(viewLut, v[c]);
+                if (gamutAlarm && AlarmAt(enc, lumaOut, v)) {
+                    line[x * 3] = line[x * 3 + 1] = line[x * 3 + 2] = kAlarm;
+                    continue;
+                }
                 if (useGop) GamutOpApply(gop, v);
                 else {
                     ToPrimaries(enc.m, v[0], v[1], v[2]);

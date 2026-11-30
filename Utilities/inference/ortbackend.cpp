@@ -16,6 +16,7 @@
 #ifdef WINNOW_HAVE_ORT
 
 #include <onnxruntime_cxx_api.h>
+#include <onnxruntime_session_options_config_keys.h>
 #ifdef Q_OS_MAC
 #include <coreml_provider_factory.h>
 #endif
@@ -144,7 +145,23 @@ void OrtBackend::Impl::load(const QString &onnxPath, InferenceDevice pref,
 
     try {
         const auto p = nativePath(onnxPath);
-        session = Ort::Session(env, p.c_str(), so);
+        try {
+            session = Ort::Session(env, p.c_str(), so);
+        } catch (const Ort::Exception &e) {
+            /* Homebrew's ORT (1.29, the Qt Creator builds' runtime) throws a non-standard
+               exception from ConstantFolding as it inlines an If node's branch -- SAM 3's
+               image encoder -- which ORT reports only as "unknown exception in
+               Initialize()". Microsoft's builds (the release dylib, the Python wheels)
+               load the same model. Once more without that one pass: the If then runs as
+               a node, a little slower (SAM 3's encoder: 42 s against 32 s on Quark). */
+            if (!QString::fromUtf8(e.what()).contains("unknown exception in Initialize"))
+                throw;
+            so.AddConfigEntry(kOrtSessionOptionsDisableSpecifiedOptimizers, "ConstantFolding");
+            session = Ort::Session(env, p.c_str(), so);
+            G::issueDedup("Info", QString("Model loaded with constant folding off, which "
+                          "failed in this ONNX Runtime: ") + e.what(), "OrtBackend", -1,
+                          onnxPath);
+        }
 
         Ort::AllocatorWithDefaultOptions alloc;
         const size_t nIn = session.GetInputCount();

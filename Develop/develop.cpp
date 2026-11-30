@@ -16,6 +16,8 @@
 #include "Develop/localcontrast.h"
 #include "Develop/artblur.h"
 #include "Develop/areashrink.h"
+#include "Develop/greycard.h"
+#include "Develop/CameraMatch/cameramatch.h"
 #include "Main/global.h"
 #include <QtConcurrent>
 #include <QThreadPool>
@@ -976,6 +978,9 @@ void Develop::ApplyProfileTables(WorkingImage &img, const EditParams &p)
         look->profileCurve = t.toneCurve;
         look->curvePerChannel = img.cam.gainMap &&
                                 img.cam.profile == img.cam.embeddedProfile;
+        look->autoProfileCurve =
+            G::greycard.active() &&
+            img.cam.profile->calibrationSignature == QLatin1String(CameraMatch::kSignature);
         /* ...and hands over to the roll-off later (CameraCurve::kProRawKneeY). */
         if (look->curvePerChannel)
             CameraCurve::BuildFromPairs(img.cam.profile->toneCurve, 1.0f,

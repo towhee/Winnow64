@@ -873,6 +873,11 @@ void Preferences::addGreycard()
          "bokeh, skies). Off: the fill reads the opposed rebuild exactly as greycard "
          "trained it, and the fade covers only what it left alone, which gives a "
          "softer rim on a rebuilt sun. Changes the decode."},
+        {"Greycard/proofRows", "16-bit printer proof rows (F1)",
+         "Soft proofing against a printer profile converts each row of the render at "
+         "16 bits, inside the output step. Off: the 8-bit frame is converted at the "
+         "display instead, which can band a smooth saturated gradient a little. "
+         "Matrix proofs (sRGB, P3, Adobe RGB, Rec.2020) are unaffected."},
     };
     for (const G::GreycardFlag &f : G::greycardFlags) {
         const Caption *c = nullptr;

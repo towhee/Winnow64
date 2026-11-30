@@ -101,6 +101,12 @@ struct Greycard {
        (24 calls, about eight times as long) when true. Only Remove spots change. */
     bool removeEuler = false;
 
+    /* F1: a PRINTER soft proof runs inside the output step on 16-bit rows (true), or at
+       the display boundary on the 8-bit Rec.2020 frame (false, which bands saturated
+       gradients a little). See Develop/softproof.h. Not a render key: a proof frame is
+       never cached. Not touched by the hold. */
+    bool proofRows = true;
+
     /* The headless tools (Winnow --dumpworking, developrender) are not the Rory build and
        read no settings; they opt in with greycard=1 on their command line, which sets
        this as well as enabled. Never set by the app. */
@@ -194,6 +200,7 @@ inline constexpr GreycardFlag greycardFlags[] = {
     {"gc.hlfill", "Greycard/hlFill",        &Greycard::hlFill,         true},
     {"gc.hl2",   "Greycard/hlFillGate",     &Greycard::hlFillGate,     true},
     {"gc.hlff",  "Greycard/hlFillFadeFirst", &Greycard::hlFillFadeFirst, true},
+    {"gc.proof16", "Greycard/proofRows",    &Greycard::proofRows,      false},
 };
 
 /*
@@ -210,6 +217,8 @@ inline constexpr GreycardFlag greycardFlags[] = {
         gc.hlfill=0|1       A2 the learned highlight fill after it (default 1; decode)
         gc.hl2=0|1          A2 the fill's hl-2 size gate (default 0; decode)
         gc.hlff=0|1         A2 the fade before the fill, not after (default 1; decode)
+        gc.proof16=0|1      F1 printer soft proof on 16-bit rows (default 1; the app
+                            only -- no headless tool proofs)
         gc.dn=off|fast|balanced|best   A3 greycard's learned raw denoise in place of
                             PMRID (or 0..3; default balanced; decode, and only where the
                             decode makes a Denoise raw base: --dumpworking denoise=1)

@@ -249,7 +249,7 @@ void WorkingImageCache::setPinned(const QString &key)
 
 bool WorkingImageCache::render(const WorkingImage &work, const EditParams &edit, QImage &out,
                                RenderTimings *timings, OutDepth depth, Space space,
-                               WorkingImage *scratch)
+                               WorkingImage *scratch, const OutputTransform::Proof *proof)
 {
     if (!work.isValid()) return false;
 
@@ -259,9 +259,10 @@ bool WorkingImageCache::render(const WorkingImage &work, const EditParams &edit,
        params being rendered rather than from any per-mask scope. */
     const OutputTransform::ViewTransform view =
         OutputTransform::ViewFromInt(edit.viewTransform);
-    auto toImage = [&output, depth, space, view](const WorkingImage &src, QImage &dst) {
+    auto toImage = [&output, depth, space, view, proof](const WorkingImage &src,
+                                                        QImage &dst) {
         return depth == OutDepth::Sixteen ? output.ToImage16(src, dst, space, view)
-                                          : output.ToImage(src, dst, space, view);
+                                          : output.ToImage(src, dst, space, view, proof);
     };
 
     /* Identity edit: no Develop, no copy -- transform the cached image straight to
@@ -364,7 +365,8 @@ inline float maskDec(float y) { return y <= 0.0f ? 0.0f : std::pow(y, 2.2f); }  
 bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &base,
                                     const std::vector<StackScope> &scopes,
                                     QImage &out, RenderTimings *timings, OutDepth depth,
-                                    Space space, StackResume *resume)
+                                    Space space, StackResume *resume,
+                                    const OutputTransform::Proof *proof)
 {
     if (!work.isValid()) return false;
     const size_t n = size_t(work.width) * size_t(work.height);
@@ -564,8 +566,9 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
        per-scope value would mean different looks in different parts of one picture. */
     const OutputTransform::ViewTransform view =
         OutputTransform::ViewFromInt(base.viewTransform);
-    const bool ok = depth == OutDepth::Sixteen ? output.ToImage16(acc, out, space, view)
-                                               : output.ToImage(acc, out, space, view);
+    const bool ok = depth == OutDepth::Sixteen
+                        ? output.ToImage16(acc, out, space, view)
+                        : output.ToImage(acc, out, space, view, proof);
     if (timings) timings->toImageMs = t.restart();
 
     /* Same reason: a locally-allocated accumulator is ~w*h*12 bytes and dies on return,

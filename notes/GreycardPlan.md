@@ -19,13 +19,13 @@ replacement, so the two can be compared on the same frame.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ C3   │ Done    │ Oklab gamut op at output                                                            │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C4   │ Partial │ Camera Match: DCP writer and Sony style reader done; fitter, runner and sheet to do │
+  │ C4   │ Built   │ Camera Match: fitter, runner, sheet; unit-tested, not yet run on real frames         │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ C5   │ Done    │ Grey-edge Auto white balance                                                        │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ C6   │ To do   │ Per-body baseline from the camera JPEG                                              │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F1   │ To do   │ Soft proofing and gamut warning                                                     │
+  │ F1   │ Built   │ Soft proofing and gamut warning: built 2026-11-30 (Shift+S), untested in-app        │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ F2   │ Partial │ Waveform and RGB parade done; mask-limited scopes to do                             │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
@@ -78,8 +78,10 @@ highlights and the learned fill, 2026-11-29), and A3 (greycard's learned denoise
 the ORT layer, 2026-11-29; built and unit-tested, not yet run on a real raw).
 Documentation.md §11.6.10 and §11.6.11.
 Measured: C1 + C2 against the camera JPEG on warm frames (below, under C1 + C2), not a
-win. A4 measured: no dots at ISO 4000, nothing to fix. Still to do: C4's fitter, runner
-and sheet; A1; A3's measurement (below); F1; F2's mask-limited scopes; M1–M5; C6.
+win. A4 measured: no dots at ISO 4000, nothing to fix. C4 BUILT 2026-11-29 (fitter,
+runner, sheet, `Winnow --cameramatch`; tst_cameramatch on synthetic frames; not yet run
+on real frames nor held to camjpeg.py formfit's numbers). Still to do: C4 on real
+frames; A1; A3's measurement (below); F2's mask-limited scopes; M1–M5; C6. F1 BUILT 2026-11-30.
 
 **Why those are not built yet (2026-11-28):**
 - A2: BUILT 2026-11-29, opposed and the learned fill (below, and Documentation.md
@@ -87,10 +89,9 @@ and sheet; A1; A3's measurement (below); F1; F2's mask-limited scopes; M1–M5; 
 - M1–M4 need model files Winnow does not host yet. ModelStore's just-in-time download
   (which must ask first, with the size) needs a URL per model; pointing it at a third
   party's release assets is a hosting decision for you, not a code one.
-- A1 (RCD, AMaZE, dual) and the C4 fitter are each a large, careful port; each wants
-  its own session with its oracle (tst_demosaic, camjpeg.py formfit). A3: BUILT
-  2026-11-29 (below).
-- F1 and F2 are new UI (proofing badge and paint; waveform and parade scopes).
+- A1 (RCD, AMaZE, dual) is a large, careful port; it wants its own session with its
+  oracle (tst_demosaic). A3: BUILT 2026-11-29 (below). C4's fitter: BUILT 2026-11-29.
+- F1 and F2 are new UI (proofing badge and paint; waveform and parade scopes). Both built.
 
 ## 1. Summary
 
@@ -543,10 +544,16 @@ Camera Standard on the same frame, by hover.
    frames to test). Sony BUILT 2026-11-28 (0xB020 / 0xB025 into
    ImageMetadata::pictureStyle / adaptiveTone; `Winnow --dumpwb` prints them).
 3. The fitter as a C++ module (`Develop/CameraMatch/`), held to the harness's Python
-   as its oracle, as greycard's crate is held to fit.py.
+   as its oracle, as greycard's crate is held to fit.py. BUILT 2026-11-29
+   (cameramatch.*, tst_cameramatch: synthetic frames through a known style, held out
+   0.0062 against Winnow Standard's 0.0726, slider 0 within 0.04 EV). NOT YET held to
+   formfit's numbers on the same real frames: run `Winnow --cameramatch` and
+   `camjpeg.py formfit` on one folder and compare held-out dE before trusting it.
 4. The DCP writer (TiffWalk has the reader; the writer is new) and the round trip:
    tst_dcp reads back what was written. BUILT 2026-11-28 (ImageFormats/Dcp/dcpwriter.*).
-5. The sheet and the in-process runner.
+5. The sheet and the in-process runner. BUILT 2026-11-29 (cameramatchrunner.*,
+   cameramatchsheet.*; Profile row "Fit camera look…"; Auto = the profile's own curve
+   for a Camera Match profile; staleness from the JSON beside the DCP). Untested in-app.
 6. Only if form A falls short on some style, form B behind the flag for an in-app A/B.
 
 ### 4.2 Missing Develop functions
@@ -555,6 +562,13 @@ Camera Standard on the same frame, by hover.
 Rec.2020, Adobe RGB or an ICC file (perceptual or relative), with an optional grey
 paint where colors fall outside; a badge names the proof. Winnow has lcms2 vendored.
 Medium effort. Not an A/B: a new feature under the flag.
+BUILT 2026-11-30 (Develop/softproof.*, tst_softproof; Documentation.md 11.6.11). Shift+S
+(S is Spot in Develop), Develop > Soft Proof, a badge bottom left that turns it off.
+Matrix spaces render INTO the target through Winnow's own output step (the proof is
+the export) and the warning is painted there; a printer profile proofs from a Rec.2020
+render through lcms with GAMUTCHECK, inside the output step on 16-bit rows (preference
+"16-bit printer proof rows", default on; off = 8-bit frame at the display boundary).
+Proof frames are never cached. Untested in-app; warning tolerances untuned.
 
 **F2. Waveform and RGB parade scopes; scopes limited to a mask.** Waveform and parade
 BUILT 2026-11-28 (vectorscope slot's menu); the mask-limited scopes and pointer readout

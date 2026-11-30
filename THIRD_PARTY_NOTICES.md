@@ -215,7 +215,8 @@ winnow.ca. Their license files are to be added under `licenses/` for any that is
   export. Apache-2.0: [Apache-2.0](licenses/Apache-2.0.txt).
 - **SAM 3**, image encoder and decoder, and greycard's phrase table (People trial M4).
   [facebookresearch/sam3](https://github.com/facebookresearch/sam3), greycard's fp16
-  export. The SAM License (Meta).
+  export; Winnow converts the image encoder to fp32 (`tools/export_sam3_fp32.py`) and
+  hosts that file. The SAM License (Meta).
 - **RORem** on SDXL inpainting, and greycard's LCM LoRA variant (Remove trial M5).
   [leeruibin/RORem](https://github.com/leeruibin/RORem), greycard's mixed fp16 export.
   CreativeML Open RAIL++-M, which carries use-based restrictions.

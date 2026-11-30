@@ -170,11 +170,14 @@ public:
        that runs Develop::Apply on a raw calls this first. */
     static void AttachProfile(WorkingImage &img, const EditParams &p);
 
+    /* proof: the soft proof's part of the output step (OutputTransform::Proof). 8-bit
+       only; the Develop loupe passes it while proofing, everything else null. */
     static bool render(const WorkingImage &work, const EditParams &edit, QImage &out,
                        RenderTimings *timings = nullptr,
                        OutDepth depth = OutDepth::Eight,
                        Space space = Space::sRGB,
-                       WorkingImage *scratch = nullptr);
+                       WorkingImage *scratch = nullptr,
+                       const OutputTransform::Proof *proof = nullptr);
 
     /* One scope of a stack composite: its develop params and a 0..1 mask (row-major
        width*height, matching work; null or empty => the scope applies globally).
@@ -280,7 +283,8 @@ public:
                             QImage &out, RenderTimings *timings = nullptr,
                             OutDepth depth = OutDepth::Eight,
                             Space space = Space::sRGB,
-                            StackResume *resume = nullptr);
+                            StackResume *resume = nullptr,
+                            const OutputTransform::Proof *proof = nullptr);
 
     /* Area-downsampled copy of src whose longest edge is <= targetLongEdge (white /
        sceneReferred carried through). Used to build the interactive develop PROXY so a slider
