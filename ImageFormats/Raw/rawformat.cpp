@@ -126,7 +126,8 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                        const std::function<void(int, int)> &denoiseProgress,
                        std::shared_ptr<const WorkingImage> *outClean,
                        bool *outDenoiseApplied,
-                       const RawRender::Choice *render)
+                       const RawRender::Choice *render,
+                       TrialRun *trial)
 {
 /*
     Shared, camera-agnostic pipeline:
@@ -171,7 +172,9 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        rebuild and the learned fill, and A3, the learned denoise). Read ONCE, here: the hold-to-compare key flips the trial from
        the GUI thread, and a decode must make and file its pixels under one answer --
        the cache tag, the PmridCache variant and the algorithm all follow decodeKey. */
-    const QString decodeKey = choice.apple ? QString() : G::greycard.decodeKey();
+    const QString decodeKey = choice.apple ? QString()
+                              : trial      ? trial->decodeKey
+                                           : G::greycard.decodeKey();
     const bool hlOpposed = decodeKey.contains(QLatin1String("|hl1"));
     const bool hlFill = hlOpposed && decodeKey.contains(QLatin1String(":f"));
     const bool hlFillGate = hlFill && decodeKey.contains(QLatin1String(":f2"));
@@ -182,7 +185,17 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     if (const qsizetype at = decodeKey.indexOf(QLatin1String("|dn")); at >= 0)
         dnTier = static_cast<GreycardDenoise::Tier>(
             qBound(0, decodeKey.mid(at + 3, 1).toInt(), 3));
-    const QString renderTag = choice.tagWith(decodeKey);
+    /* A1: the Bayer demosaic. */
+    const G::Greycard::DemosaicAlgo dmAlgo = G::Greycard::demosaicOf(decodeKey);
+    Demosaic::Algorithm demAlgo = Demosaic::Ahd;
+    if (dmAlgo == G::Greycard::DemosaicAlgo::Rcd) demAlgo = Demosaic::Rcd;
+    else if (dmAlgo == G::Greycard::DemosaicAlgo::Dual) demAlgo = Demosaic::Dual;
+    dt.demosaic = G::Greycard::demosaicName(dmAlgo);
+    /* Each base filed under what it depends on (G::Greycard::cleanPart / denoisedPart):
+       the clean one not under the denoiser, greycard's denoised one not under the
+       demosaic. */
+    const QString renderTag = choice.tagWith(G::Greycard::cleanPart(decodeKey));
+    const QString pmridVariant = G::Greycard::denoisedPart(decodeKey);
     auto work = std::make_shared<WorkingImage>();
     work->rawRenderTag = renderTag;
     bool decoded = false;
@@ -301,13 +314,15 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     std::shared_ptr<const WorkingImage> pmridHit;
     std::optional<PmridCache::Claim> pmridClaim;
     bool pmridPending = false;          // InFlight elsewhere: awaitPmrid() before use
-    if (wantPmrid) {
+    /* A compare decode (trial) runs the denoiser itself, to time it, and keeps out of
+       the cache: it neither reuses nor publishes. */
+    if (wantPmrid && !trial) {
         lap();
         const PmridCache::Result r =
             PmridCache::instance().tryAcquire(file.fileName(), m.ISONum, pmridHit,
-                                                decodeKey);
+                                                pmridVariant);
         dt.pmridWaitMs += lap();
-        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum, decodeKey);
+        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum, pmridVariant);
         else if (r == PmridCache::Result::Hit) dt.pmridReuse = "cached";
         else pmridPending = true;
     }
@@ -317,11 +332,11 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         lap();
         const PmridCache::Result r =
             PmridCache::instance().acquire(file.fileName(), m.ISONum, abort, pmridHit,
-                                             decodeKey);
+                                             pmridVariant);
         dt.pmridWaitMs += lap();
         pmridPending = false;
         if (r == PmridCache::Result::Aborted) return false;
-        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum, decodeKey);
+        if (r == PmridCache::Result::Claimed) pmridClaim.emplace(file.fileName(), m.ISONum, pmridVariant);
         else dt.pmridReuse = (r == PmridCache::Result::Hit) ? "cached" : "waited";
         return true;
     };
@@ -376,6 +391,27 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
 
         Demosaic demosaic;
         RawColor color;
+
+        /* GREYCARD TRIAL A1: Dual's threshold follows the noise of the mosaic it is
+           about to demosaic -- the sensor's for the clean base, PMRID's output for the
+           denoised one -- measured before the opposed rebuild rewrites the clipped
+           photosites (greycard measures there too). */
+        auto prepareDemosaic = [&](const RawImage &mosaic) {
+            demosaic.clearNoiseModel();
+            if (demAlgo != Demosaic::Dual) return;
+            GreycardDenoise::NoiseModel nm;
+            double ms = 0.0;
+            if (GreycardDenoise::Measure(mosaic, nm, &ms)) demosaic.setNoiseModel(nm.a, nm.b);
+            dt.dualNoiseMs += ms;
+        };
+        auto logDual = [&](const char *which) {
+            if (demAlgo != Demosaic::Dual || !G::isLogger) return;
+            const Demosaic::DualInfo d = demosaic.lastDual();
+            G::log("RawFormat::Decode dual",
+                   QString("%1: threshold %2 (%3), %4% VNG4").arg(which)
+                       .arg(d.threshold, 0, 'f', 2).arg(d.fromNoise ? "noise" : "tiles")
+                       .arg(d.flatShare * 100.0, 0, 'f', 1));
+        };
 
         /* GREYCARD TRIAL A2: the opposed rebuild on a mosaic, with the as-shot balance
            ToCameraNative will use (Characterise is its own first half). True when it
@@ -541,14 +577,18 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                                               &dt.pmrid);
             dt.pmridMs = lap();
             if (!applied || aborted()) return nullptr;
+            prepareDemosaic(mosaic);                                       // A1 Dual
+            lap();
             HighlightOpposed::Stats hlStats;
             FillInput hlFillIn;
             const bool opposed = opposedOn(mosaic, hlStats, hlFillIn);    // after PMRID
+            lap();          // the demosaic alone, for the A1 compare's timings
             std::vector<float> rgbDen;
             auto den = std::make_shared<WorkingImage>();
             const bool demosaiced =
-                demosaic.Run(mosaic, rgbDen, Demosaic::Ahd, abort, denProg);
+                demosaic.Run(mosaic, rgbDen, demAlgo, abort, denProg);
             dt.denDemosaicMs = lap();
+            logDual("denoised");
             if (!demosaiced || !color.ToCameraNative(mosaic, rgbDen, *den)) return nullptr;
             if (opposed) opposedFade(*den, hlStats, hlFillIn);
             else RawColor::ReconstructHighlights(*den);
@@ -571,6 +611,8 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             lap();
             /* A2 on a COPY: raw is still the PMRID input below, which must see the
                sensor's own clipped values. */
+            prepareDemosaic(raw);                                          // A1 Dual
+            lap();
             std::optional<RawImage> hl;
             HighlightOpposed::Stats hlStats;
             FillInput hlFillIn;
@@ -578,11 +620,13 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 hl.emplace(raw);
                 if (!opposedOn(*hl, hlStats, hlFillIn)) hl.reset();
             }
-            if (!demosaic.Run(hl ? *hl : raw, rgb, Demosaic::Ahd, abort, demProg)) {
+            lap();          // the demosaic alone, for the A1 compare's timings
+            if (!demosaic.Run(hl ? *hl : raw, rgb, demAlgo, abort, demProg)) {
                 errMsg = aborted() ? "Aborted" : "Demosaic failed (unsupported CFA pattern?).";
                 return false;
             }
             dt.cleanDemosaicMs = lap();
+            logDual("clean");
             if (!color.ToCameraNative(raw, rgb, *work)) {
                 errMsg = "Color conversion failed.";
                 return false;
@@ -614,10 +658,11 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 dt.valid = true;
                 if (outDenoiseApplied) *outDenoiseApplied = true;
             }
-            else if (pmridClaim) {
-                /* raw's last use, so denoise it in place -- no copy. */
+            else if (pmridClaim || trial) {
+                /* raw's last use, so denoise it in place -- no copy. A compare decode
+                   (trial) holds no claim: it publishes nothing. */
                 if (auto den = makeDenoised(raw, true)) {
-                    pmridClaim->publish(den);
+                    if (pmridClaim) pmridClaim->publish(den);
                     resultBase = den;
                     dt.valid = true;
                     if (outDenoiseApplied) *outDenoiseApplied = true;
@@ -663,7 +708,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     }
     if (dt.valid) {
         dt.totalMs = totalT.nsecsElapsed() / 1e6;
-        PublishDenoiseTiming(dt);
+        if (!trial) PublishDenoiseTiming(dt);
     }
     if (aborted()) { errMsg = "Aborted"; return false; }
 
@@ -673,6 +718,12 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        non-identity render below runs on a private copy so the cached image is never mutated. */
     if (!resultBase) resultBase = work;
     if (outWork) *outWork = resultBase;
+    /* A compare decode wants the base only: no identity render. */
+    if (trial) {
+        dt.totalMs = totalT.nsecsElapsed() / 1e6;
+        trial->timing = dt;
+        return true;
+    }
 
     /* RAW develops in its native linear float (better than an 8-bit round trip), so the develop
        stage runs here rather than in ImageDecoder for raw files. This is the NON-interactive path

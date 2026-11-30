@@ -21,7 +21,8 @@ QString Choice::label() const
 
 QString Choice::tag() const
 {
-    return tagWith(apple ? QString() : G::greycard.decodeKey());
+    /* The CLEAN base's key: the denoiser does not change it (G::Greycard::cleanPart). */
+    return tagWith(apple ? QString() : G::Greycard::cleanPart(G::greycard.decodeKey()));
 }
 
 Choice defaultChoice()

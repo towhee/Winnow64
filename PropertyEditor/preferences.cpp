@@ -353,6 +353,18 @@ void Preferences::itemChange(QModelIndex idx)
                 G::greycard.denoiseTier = static_cast<G::Greycard::DenoiseTier>(dn);
                 mw->settings->setValue("Greycard/denoiseTier", dn);
             }
+            /* The Raw panel's Network radio follows the tier last chosen (A1). */
+            if (dn > 0) {
+                G::greycard.denoiseNetTier = static_cast<G::Greycard::DenoiseTier>(dn);
+                mw->settings->setValue("Greycard/denoiseNetTier", dn);
+            }
+        }
+        else if (source == "greycardDemosaic") {
+            const int d = greycardDemosaicLabels().indexOf(v.toString());
+            if (d >= 0) {
+                G::greycard.demosaicAlgo = static_cast<G::Greycard::DemosaicAlgo>(d);
+                mw->settings->setValue("Greycard/demosaic", d);
+            }
         }
         else if (source == "greycardRemoveSteps") {
             /* M5. The kept fills are keyed by the sampler, so the re-render makes new
@@ -745,6 +757,12 @@ QStringList Preferences::greycardDenoiseLabels()
             "Greycard best (20 MB)"};
 }
 
+QStringList Preferences::greycardDemosaicLabels()
+{
+    /* In G::Greycard::DemosaicAlgo order: the index IS the enum value. */
+    return {"AHD (shipping)", "RCD", "Dual (RCD + VNG4)"};
+}
+
 QStringList Preferences::greycardRemoveLabels()
 {
     return {"LCM, 4 steps (fast)", "Euler, 25 steps (RORem's own)"};
@@ -819,6 +837,24 @@ void Preferences::addGreycard()
     i.dropList = greycardDenoiseLabels();
     addItem(i);
 
+    i.name = "greycardDemosaic";
+    i.parentName = "GreycardHeader";
+    i.captionText = "Demosaic (A1)";
+    i.tooltip = "How Winnow's raw engine turns the color mosaic into full color. AHD: "
+                "the shipping demosaic. RCD: darktable's default, sharp and clean on "
+                "round edges and points of light. Dual: RCD where there is detail and "
+                "VNG4 where the picture is flat, against the image's measured noise, so "
+                "noisy skies do not turn into a maze. Also the Raw panel's Demosaic "
+                "radios. Changes the decode. Bayer raws, Winnow engine.";
+    i.hasValue = true;
+    i.captionIsEditable = false;
+    i.value = greycardDemosaicLabels().value(int(G::greycard.demosaicAlgo));
+    i.key = "greycardDemosaic";
+    i.delegateType = DT_Combo;
+    i.type = "QString";
+    i.dropList = greycardDemosaicLabels();
+    addItem(i);
+
     i.name = "greycardRemoveSteps";
     i.parentName = "GreycardHeader";
     i.captionText = "Remove (RORem) sampler (M5)";
@@ -873,6 +909,13 @@ void Preferences::addGreycard()
          "bokeh, skies). Off: the fill reads the opposed rebuild exactly as greycard "
          "trained it, and the fade covers only what it left alone, which gives a "
          "softer rim on a rebuilt sun. Changes the decode."},
+        {"Greycard/decodeCompare", "Decode compare (A1)",
+         "In Develop, decode the open raw once with each demosaic (AHD, RCD, Dual) and, "
+         "when it is denoised, each denoiser (PMRID, the greycard network), in the "
+         "background, and show how long each took in the loupe's bottom right corner. "
+         "The Raw panel's Demosaic and Denoiser radios then switch between them without "
+         "decoding, and once each has been shown at full resolution, at once. Uses about "
+         "seven decodes' worth of memory: some 2 GB for a 24 MP raw, 5 GB for 61 MP."},
         {"Greycard/proofRows", "16-bit printer proof rows (F1)",
          "Soft proofing against a printer profile converts each row of the render at "
          "16 bits, inside the output step. Off: the 8-bit frame is converted at the "

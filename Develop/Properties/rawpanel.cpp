@@ -211,6 +211,74 @@ void RawPanel::buildUi()
     dl->addWidget(engineCombo, 1);
     eb->addWidget(demRow);
 
+    /* GREYCARD TRIAL A1: which demosaic and which raw denoiser Winnow's engine uses.
+       App-wide trial settings, not this image's (Develop/greycard.h); hidden unless
+       greycard trials are on, and on the Apple engine, which has neither. With
+       Preferences > Greycard trials > Decode compare on, every choice is decoded in
+       the background and a click shows it without decoding. */
+    trialBlock = new QWidget(rawBlock);
+    trialBlock->setAttribute(Qt::WA_TranslucentBackground);
+    QVBoxLayout *tb = new QVBoxLayout(trialBlock);
+    tb->setContentsMargins(0, 0, 0, 0);
+    tb->setSpacing(4);
+    const QString radioCss = "QRadioButton { background: transparent; color: "
+                             + G::textColor.name() + "; }"
+                             "QRadioButton:disabled { color: "
+                             + G::disabledColor.name() + "; }";
+    auto radioRow = [&](const QString &caption, const QString &tip,
+                        const QList<QRadioButton **> &buttons, const QStringList &names,
+                        const QStringList &tips) -> QLabel * {
+        QWidget *row = new QWidget(trialBlock);
+        row->setAttribute(Qt::WA_TranslucentBackground);
+        QHBoxLayout *hl = new QHBoxLayout(row);
+        hl->setContentsMargins(10, 0, 10, 0);
+        hl->setSpacing(12);
+        QLabel *lbl = new QLabel(caption, row);
+        lbl->setStyleSheet(capCss);
+        lbl->setToolTip(tip);
+        hl->addWidget(lbl);
+        QButtonGroup *g = new QButtonGroup(row);
+        g->setExclusive(true);
+        for (int k = 0; k < buttons.size(); ++k) {
+            QRadioButton *r = new QRadioButton(names.at(k), row);
+            r->setStyleSheet(radioCss);
+            r->setToolTip(tips.at(k));
+            g->addButton(r);
+            hl->addWidget(r);
+            *buttons.at(k) = r;
+            /* clicked, not toggled: only the user's click is a choice. */
+            connect(r, &QRadioButton::clicked, this, [this]{ emitGreycardDecode(); });
+        }
+        hl->addStretch(1);
+        tb->addWidget(row);
+        return lbl;
+    };
+    QLabel *dmLbl = radioRow(
+        tr("Demosaic:"),
+        tr("Greycard trial A1: how the raw's color mosaic is turned into full color."),
+        {&dmRadio[0], &dmRadio[1], &dmRadio[2]}, {tr("AHD"), tr("RCD"), tr("Dual")},
+        {tr("Adaptive Homogeneity-Directed: Winnow's shipping demosaic."),
+         tr("Ratio Corrected Demosaicing, darktable's default: sharp, and clean on round "
+            "edges and points of light. Can turn heavy noise in flat areas into a maze."),
+         tr("RCD where there is detail, VNG4 where the picture is flat, blended by local "
+            "contrast against the image's measured noise (RawTherapee's dual demosaic). "
+            "Calm in noisy skies and walls, sharp elsewhere.")});
+    QLabel *dnLbl = radioRow(
+        tr("Denoiser:"),
+        tr("Greycard trial A3: what makes the Denoise raw base."),
+        {&pmridRadio, &netRadio}, {tr("PMRID"), tr("Network")},
+        {tr("PMRID on the raw mosaic, then the demosaic chosen above: the shipping "
+            "denoiser."),
+         tr("greycard's denoise network, which denoises and demosaics in one pass (so "
+            "the Demosaic choice does not change it). The tier is set in Preferences > "
+            "Greycard trials; choosing it the first time downloads the model.")});
+    const int trialCapW = qMax(dmLbl->sizeHint().width(), dnLbl->sizeHint().width());
+    dmLbl->setFixedWidth(trialCapW);
+    dnLbl->setFixedWidth(trialCapW);
+    trialBlock->setVisible(false);
+    /* In rawBlock, not engineBlock: off macOS the engine row hides (one choice). */
+    rb->addWidget(trialBlock);
+
     /* "Apply:" -- a develop preset merged into every raw that has no edits yet, once its
        raw render (and raw denoise, when it gets one) has landed. An APP-WIDE choice, not
        this image's: DevelopProperties::maybeApplyRawPreset does the merge. */
@@ -490,9 +558,36 @@ void RawPanel::rebuildEngineCombo()
     if (engineBlock) engineBlock->setVisible(engineCombo->count() > 1);
 }
 
+void RawPanel::setGreycardDecode(bool shown, int demosaic, bool network,
+                                 const QString &netLabel)
+{
+    trialsShown = shown;
+    if (!trialBlock) return;
+    trialBlock->setVisible(shown && !engineApple);
+    if (!shown) return;
+    for (int k = 0; k < 3; ++k) {
+        QSignalBlocker b(dmRadio[k]);
+        dmRadio[k]->setChecked(k == qBound(0, demosaic, 2));
+    }
+    {
+        QSignalBlocker b1(pmridRadio), b2(netRadio);
+        (network ? netRadio : pmridRadio)->setChecked(true);
+    }
+    netRadio->setText(netLabel.isEmpty() ? tr("Network") : netLabel);
+}
+
+void RawPanel::emitGreycardDecode()
+{
+    int dm = 0;
+    for (int k = 0; k < 3; ++k)
+        if (dmRadio[k] && dmRadio[k]->isChecked()) dm = k;
+    emit greycardDecodeChanged(dm, netRadio && netRadio->isChecked());
+}
+
 void RawPanel::setEngine(bool apple)
 {
     engineApple = apple;
+    if (trialBlock) trialBlock->setVisible(trialsShown && !apple);
     rebuildEngineCombo();
     /* PMRID denoise needs the CFA mosaic -> only meaningful on the Winnow engine. */
     if (denoiseBlock) denoiseBlock->setVisible(!apple);

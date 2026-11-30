@@ -42,6 +42,7 @@ private slots:
     void resolveRoutesWinnowStandard();
     void holdShowsShipping();
     void toolArgs();
+    void decodeKeysSplitByBase();
     void profileSolvesRoundTrip_data();
     void profileSolvesRoundTrip();
 
@@ -360,6 +361,61 @@ void TstGreycardStandard::toolArgs()
     QCOMPARE(G::parseToolArg(g, "greycard", "yes", err, input), -1);
     QCOMPARE(G::parseToolArg(g, "greycard", "0", err, input), 1);
     QVERIFY(!g.active());
+}
+
+void TstGreycardStandard::decodeKeysSplitByBase()
+{
+/*
+    A1 (the demosaic) and A3 (the denoiser) fold into the decode key, and each base is
+    filed under only what it depends on: the clean base not under the denoiser, the
+    network's denoised base not under the demosaic (it demosaics itself), PMRID's
+    denoised base under both. AHD adds nothing, so shipping keys are unchanged.
+*/
+    using GC = G::Greycard;
+    G::isRory = true;
+    GC g;
+    g.enabled = true;
+    g.hlOpposed = true;
+    g.hlFill = false;
+    g.denoiseTier = GC::DenoiseTier::Off;
+    g.demosaicAlgo = GC::DemosaicAlgo::Ahd;
+    QCOMPARE(g.decodeKey(), QString("|hl1"));
+    QVERIFY(!g.key().contains(":dm"));
+
+    g.demosaicAlgo = GC::DemosaicAlgo::Rcd;
+    QCOMPARE(g.decodeKey(), QString("|hl1|dm1"));
+    QVERIFY(g.key().contains(":dm1"));
+    QCOMPARE(int(GC::demosaicOf(g.decodeKey())), int(GC::DemosaicAlgo::Rcd));
+
+    g.demosaicAlgo = GC::DemosaicAlgo::Dual;
+    g.denoiseTier = GC::DenoiseTier::Balanced;
+    const QString k = g.decodeKey();
+    QCOMPARE(k, QString("|hl1|dm2|dn2"));
+    QCOMPARE(GC::cleanPart(k), QString("|hl1|dm2"));            // denoiser irrelevant
+    QCOMPARE(GC::denoisedPart(k), QString("|hl1|dn2"));         // network: demosaic too
+    QCOMPARE(GC::denoisedPart("|hl1|dm2"), QString("|hl1|dm2"));   // PMRID keeps it
+    QCOMPARE(int(GC::demosaicOf(k)), int(GC::DemosaicAlgo::Dual));
+    QCOMPARE(int(GC::demosaicOf(QString())), int(GC::DemosaicAlgo::Ahd));
+
+    /* decodeKeyWith ignores the stored choices (the compare makes every variant). */
+    QCOMPARE(g.decodeKeyWith(GC::DemosaicAlgo::Rcd, GC::DenoiseTier::Off),
+             QString("|hl1|dm1"));
+
+    /* The hold shows shipping: AHD and PMRID. */
+    GC::holdA.store(true);
+    QCOMPARE(g.decodeKey(), QString());
+    QCOMPARE(int(g.effectiveDemosaic()), int(GC::DemosaicAlgo::Ahd));
+    GC::holdA.store(false);
+
+    /* Headless: gc.dm. */
+    QString err;
+    bool input = false;
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "rcd", err, input), 1);
+    QVERIFY(input);
+    QCOMPARE(int(g.demosaicAlgo), int(GC::DemosaicAlgo::Rcd));
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "2", err, input), 1);
+    QCOMPARE(int(g.demosaicAlgo), int(GC::DemosaicAlgo::Dual));
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "amaze", err, input), -1);
 }
 
 void TstGreycardStandard::profileSolvesRoundTrip_data()

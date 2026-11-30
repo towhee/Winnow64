@@ -1,5 +1,6 @@
 #include "Main/mainwindow.h"
 #include "Develop/greycard.h"
+#include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
 #include "Main/thumbsizecontrol.h"
@@ -3094,6 +3095,16 @@ void MW::createDevelopDock()
         qBound(0, settings->value("Greycard/denoiseTier",
                                   int(G::greycard.denoiseTier)).toInt(), 3));
     G::greycard.removeEuler = settings->value("Greycard/removeSteps", 4).toInt() == 25;
+    /* A1: the demosaic, and the tier the Raw panel's Network radio picks (the last one
+       chosen; a stored greycard tier seeds it). */
+    G::greycard.demosaicAlgo = static_cast<G::Greycard::DemosaicAlgo>(
+        qBound(0, settings->value("Greycard/demosaic", 0).toInt(), 2));
+    {
+        const int tier = int(G::greycard.denoiseTier);
+        const int net = settings->value("Greycard/denoiseNetTier",
+                                        tier > 0 ? tier : int(G::greycard.denoiseNetTier)).toInt();
+        G::greycard.denoiseNetTier = static_cast<G::Greycard::DenoiseTier>(qBound(1, net, 3));
+    }
     for (const G::GreycardFlag &f : G::greycardFlags)
         G::greycard.*f.field = settings->value(f.setting, G::greycard.*f.field).toBool();
     /* Greycard F1, the soft proof: the target, intent and warning are remembered, the
@@ -3354,6 +3365,13 @@ void MW::createDevelopDock()
     rawPanel->setVisible(false);                 // syncRawPanel reveals it for raw
     developScrollLayout->addWidget(rawPanel);
     developProperties->bindRawPanel(rawPanel);
+    /* Greycard A1: the Demosaic / Denoiser radios, and the decode compare behind them. */
+    developRawPanel = rawPanel;
+    connect(rawPanel, &RawPanel::greycardDecodeChanged, this, &MW::setDecodeTrial);
+    decodeCompare = new DecodeCompare(this);
+    connect(decodeCompare, &DecodeCompare::changed, this,
+            [this]{ updateDecodeCompareTable(); }, Qt::QueuedConnection);
+    syncGreycardDecodeUi();
 
     ScopeHeader *developScopeHeader = new ScopeHeader(developContainer);
     developProperties->bindScopeHeader(developScopeHeader);
@@ -4533,6 +4551,10 @@ void MW::setOperationMode(G::OperationMode mode)
     if (developProperties && mode != G::OperationMode::Develop) {
         developProperties->flushAll();
         WorkingImageCache::instance().setPinned(QString());   // no edit session now
+        /* Greycard A1: the compare's bases and frames are for the edit session. */
+        if (decodeCompare) decodeCompare->stop();
+        clearCompareFrames();
+        updateDecodeCompareTable();
         /* The devPreviews the session's flushes asked for (startDevPreviewBuild holds
            them while Develop is open). Re-keyed here, so a path edited again after
            its flush builds its latest recipe; one already current is filtered out. */

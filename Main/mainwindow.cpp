@@ -23,6 +23,8 @@
 #include "Utilities/panelprobe.h"
 #include "Utilities/displaycolor.h"
 #include "Develop/softproof.h"
+#include "Develop/decodecompare.h"                 // greycard A1
+#include "ImageFormats/Raw/greycarddenoise.h"       // TierName, IsSupportedBuild
 #include <QFileDialog>
 #include <QStandardPaths>
 #include "Metadata/colorspaces.h"
@@ -15455,6 +15457,7 @@ void MW::renderDevelopPreview(bool fullRes)
        is set and ready, else the clean cached image. The heavy denoise runs on settle (see
        renderDevelopFullResAsync -> ensureRawDenoise), so a slider tick never blocks on it. */
     const std::shared_ptr<const WorkingImage> base = developRawDenoisedBase(fPath, mj.global, work);
+    ensureDecodeCompare(fPath);                 // greycard A1; a no-op unless it is on
 
     QElapsedTimer probe;
     if (G::isReportDevelopTime) probe.start();
@@ -15590,6 +15593,9 @@ void MW::renderDevelopPreview(bool fullRes)
     const std::shared_ptr<const WorkingImage> proxySrc =
         fullRes ? base : std::static_pointer_cast<const WorkingImage>(developProxy);
     const quint64 reqGen = ++developProxyReqGen;
+    /* The decode variant (greycard A1/A2/A3) this frame is of: a radio flip or the `
+       hold that lands while it renders must not let it paint the other variant. */
+    const QString variant = G::greycard.decodeKey();
     /* Bump only when the geometry actually MOVES, so a frame superseded by later requests
        that share its geometry is still safe to show (see developProxyGeomGen). */
     if (!developProxyHaveLastGeom || !sameDevelopGeometry(mj.geometry, developProxyLastGeom)) {
@@ -15656,7 +15662,7 @@ void MW::renderDevelopPreview(bool fullRes)
                             [this, proxySrc, mj, degrees, fullRes, fw, fh, fPath, cache,
                             reqGen, geomGen, wantTime, tProxyCap, cacheSurvived,
                             baseKey, faithful, recipe, roiJob, roiHold, lensFull,
-                            lensShot, proof, proofStep]() mutable {
+                            lensShot, proof, proofStep, variant]() mutable {
         QElapsedTimer wt;
         wt.start();
         WorkingImageCache::RenderTimings rt;
@@ -15685,7 +15691,7 @@ void MW::renderDevelopPreview(bool fullRes)
         QMetaObject::invokeMethod(this, [this, out, shown, displaySize, fPath, fullRes, reqGen,
                                          geomGen, rt, ms, tProxyCap, tRender, wantTime,
                                          proxySrc, appliedGeom, orientedSize, faithful,
-                                         recipe, roiOut] {
+                                         recipe, roiOut, variant] {
             developProxyInFlight = false;
             /* Show it if we are still on this image AND its geometry still applies.
                Being SUPERSEDED is no longer a reason to drop it: a drag delivers events
@@ -15698,7 +15704,8 @@ void MW::renderDevelopPreview(bool fullRes)
                reads as a glitch -- and developProxyGeomGen is what catches exactly that.
                The re-arm below still renders the newest state either way. */
             const bool current = (dm && fPath == dm->currentKey)
-                                 && geomGen == developProxyGeomGen;
+                                 && geomGen == developProxyGeomGen
+                                 && variant == G::greycard.decodeKey();
             /* The Opt+"\" camera preview is latched over this image: keep the frame (the
                devPreview and the Detail patch still want it) but leave the loupe alone. */
             const bool cameraUp = developCameraShown && developCameraPath == fPath;
@@ -15888,7 +15895,7 @@ void MW::invalidateDevelopAfterRotation(const QString &fPath)
        paint the old recipe on the new frame for one pass. */
 }
 
-void MW::invalidateDevelopRenderer()
+void MW::invalidateDevelopRenderer(bool keepCompareFrames)
 {
 /*
     Something that changes HOW every recipe renders changed while no recipe did -- today a
@@ -15900,6 +15907,10 @@ void MW::invalidateDevelopRenderer()
     sharpening preview and devPreview encode derive from. Then re-render.
 */
     if (G::isLogger) G::log("MW::invalidateDevelopRenderer");
+    /* Greycard A1's kept frames are of the trial settings they were rendered under:
+       anything else that changes how a recipe renders makes them stale. A radio flip
+       or the ` hold keeps them -- they are filed by decode variant. */
+    if (!keepCompareFrames) clearCompareFrames();
     developStackCache.clear();
     developFrame = QImage();
     developFramePath.clear();
@@ -15934,7 +15945,8 @@ void MW::setGreycardHold(bool hold)
     if (G::isLogger) G::log("MW::setGreycardHold", hold ? "A" : "B");
     G::Greycard::holdA.store(hold);
     updateGreycardBadge();
-    invalidateDevelopRenderer();
+    /* Releasing onto a variant the A1 compare has a frame of: swap it in. */
+    if (hold || !showCompareFrame()) invalidateDevelopRenderer(true);
     if (G::popup)
         G::popup->showPopup(hold ? "greycard A  (shipping)" : "greycard B  (trials)", 500,
                             true, 0.75, Qt::AlignHCenter, Qt::AlignBottom | Qt::AlignRight);
@@ -15943,6 +15955,7 @@ void MW::setGreycardHold(bool hold)
 void MW::updateGreycardBadge()
 {
     const bool on = G::greycard.trialsOn();
+    syncGreycardDecodeUi();                                                // A1
     if (scopesView) {
         scopesView->setClipLamps(on, on && developClipOverlay);                // F3
         scopesView->setOfferWaveform(on);                                      // F2
@@ -15966,6 +15979,238 @@ void MW::updateGreycardBadge()
         a ? "Showing A: the shipping render, while ` is held."
           : "Greycard trials are on (Preferences > Greycard trials). Hold ` in Develop "
             "to compare with the shipping render.");
+}
+
+void MW::syncGreycardDecodeUi()
+{
+/*
+    GREYCARD A1: the Raw panel's Demosaic / Denoiser radios show the trial settings
+    (shown only with trials on), and the decode compare stops -- dropping its bases and
+    the kept frames -- when it is no longer wanted.
+*/
+    using GC = G::Greycard;
+    if (developRawPanel) {
+        const QString net = tr("Network (%1)").arg(GreycardDenoise::TierName(
+            static_cast<GreycardDenoise::Tier>(G::greycard.denoiseNetTier)));
+        developRawPanel->setGreycardDecode(G::greycard.trialsOn(),
+                                           int(G::greycard.demosaicAlgo),
+                                           G::greycard.denoiseTier != GC::DenoiseTier::Off,
+                                           net);
+    }
+    if (!G::greycard.decodeCompareActive()) {
+        if (decodeCompare && !decodeCompare->path().isEmpty()) decodeCompare->stop();
+        clearCompareFrames();
+    }
+    updateDecodeCompareTable();
+}
+
+void MW::setDecodeTrial(int demosaic, bool network)
+{
+/*
+    GREYCARD A1: a Raw panel Demosaic or Denoiser radio was clicked. Persisted like the
+    Preferences items for the same trials. The Network radio takes the tier last chosen
+    (G::Greycard::denoiseNetTier); its model is downloaded first, as Preferences does,
+    and a declined download leaves PMRID.
+
+    Then the picture: the kept full-resolution frame of the new variant if the compare
+    has one that still applies (instant), else a re-render, which finds the variant's
+    base already decoded when the compare made it.
+*/
+    if (G::isLogger) G::log("MW::setDecodeTrial");
+    using GC = G::Greycard;
+    if (!G::greycard.trialsOn()) return;
+    const GC::DemosaicAlgo d = static_cast<GC::DemosaicAlgo>(qBound(0, demosaic, 2));
+    GC::DenoiseTier t = network ? G::greycard.denoiseNetTier : GC::DenoiseTier::Off;
+    if (t != GC::DenoiseTier::Off
+        && !GreycardDenoise::IsSupportedBuild(static_cast<GreycardDenoise::Tier>(t))) {
+        const ModelStore::Model model =
+            t == GC::DenoiseTier::Fast       ? ModelStore::Model::GreycardDenoiseFast
+            : t == GC::DenoiseTier::Balanced ? ModelStore::Model::GreycardDenoiseBalanced
+                                             : ModelStore::Model::GreycardDenoiseBest;
+        if (!ModelStore::ensure({model}, this)) t = GC::DenoiseTier::Off;
+    }
+    if (d == G::greycard.demosaicAlgo && t == G::greycard.denoiseTier) {
+        syncGreycardDecodeUi();                 // a declined download: radios back
+        return;
+    }
+    G::greycard.demosaicAlgo = d;
+    G::greycard.denoiseTier = t;
+    settings->setValue("Greycard/demosaic", int(d));
+    settings->setValue("Greycard/denoiseTier", int(t));
+    /* No popup: it would sit over the picture being compared. The radios and the
+       compare table say what is showing. */
+    if (!showCompareFrame()) invalidateDevelopRenderer(true);
+    syncGreycardDecodeUi();
+}
+
+void MW::ensureDecodeCompare(const QString &fPath)
+{
+/*
+    GREYCARD A1: start (or continue) the decode compare of the image open in Develop.
+    Called from every render, so it is a cheap no-op once the image's variants are
+    made or being made (DecodeCompare::ensure). Waits for the image's own decode and
+    denoise, which are what is on screen -- and a time taken alongside them reads high.
+*/
+    if (!decodeCompare) return;
+    const bool want = G::greycard.decodeCompareActive()
+                      && G::operationMode == G::OperationMode::Develop
+                      && G::useRaw && isFileRaw(fPath) && !rawRenderFor(fPath).apple;
+    if (!want) {
+        if (!decodeCompare->path().isEmpty()) decodeCompare->stop();
+        clearCompareFrames();
+        updateDecodeCompareTable();
+        return;
+    }
+    if (!developWorkInFlight.isEmpty() || !developDenoiseInFlightKey.isEmpty()) return;
+    ImageMetadata m;
+    m.fPath = fPath;
+    m.ISONum = currentImageIso();
+    m.model = cameraModelFor(fPath);
+    dm->fPathRawInfoGet(fPath, m.rawInfo);
+    const EditParams g = developProperties ? developProperties->stackJob().global
+                                           : EditParams();
+    const bool denoise = g.wantsDenoiseRaw(G::autoRunDenoise)
+                         && (g.denoiseLumaOr(G::denoiseLumaDefault) > 0.0f
+                             || g.denoiseChromaOr(G::denoiseChromaDefault) > 0.0f);
+    if (decodeCompare->path() != fPath) clearCompareFrames();
+    decodeCompare->ensure(m, denoise);
+}
+
+void MW::updateDecodeCompareTable()
+{
+/*
+    GREYCARD A1: the compare's timings in the loupe's bottom right corner. Each row is
+    a radio; the selected ones are marked. A row shows its time, its progress while it
+    decodes, or why it has none.
+*/
+    if (!imageView) return;
+    const bool show = decodeCompare && G::greycard.decodeCompareActive()
+                      && G::operationMode == G::OperationMode::Develop && dm
+                      && !decodeCompare->path().isEmpty()
+                      && decodeCompare->path() == dm->currentKey;
+    if (!show) {
+        imageView->setCompareTable(QString(), {});
+        return;
+    }
+    QList<ImageView::CompareRow> rows;
+    for (const DecodeCompare::Row &r : decodeCompare->rows()) {
+        ImageView::CompareRow c;
+        if (r.variant == DecodeCompare::Variant::Ahd) c.group = tr("Demosaic");
+        if (r.variant == DecodeCompare::Variant::Pmrid) c.group = tr("Denoiser");
+        c.label = r.label;
+        c.current = r.current;
+        switch (r.state) {
+        case DecodeCompare::State::Done:
+            c.value = tr("%1 ms").arg(qRound(r.ms));
+            break;
+        case DecodeCompare::State::Running:
+            c.value = tr("%1%").arg(r.percent);
+            break;
+        case DecodeCompare::State::Pending:
+            c.value = tr("waiting");
+            c.dim = true;
+            break;
+        case DecodeCompare::State::Failed:
+        case DecodeCompare::State::Skipped:
+            c.value = r.note.isEmpty() ? (r.state == DecodeCompare::State::Failed
+                                              ? tr("failed") : QString("-"))
+                                       : r.note.left(28);
+            c.dim = true;
+            break;
+        }
+        rows.append(c);
+    }
+    imageView->setCompareTable(decodeCompare->isRunning() ? tr("Decode compare: decoding")
+                                                          : tr("Decode compare"),
+                               rows);
+}
+
+bool MW::showCompareFrame()
+{
+/*
+    GREYCARD A1: swap in the kept full-resolution frame of the variant now selected, if
+    it still depicts what a render would make now: same image, same recipe and
+    geometry, and nothing overriding the view (a History hover, the Transform or
+    Replace eye, a soft proof, the hold, a crop drag). Refused while a render is in
+    flight -- it would land on top. False: the caller re-renders.
+*/
+    if (!G::greycard.decodeCompareActive() || G::Greycard::holdA.load()) return false;
+    if (!dm || !imageView || !developProperties) return false;
+    if (G::operationMode != G::OperationMode::Develop) return false;
+    const QString fPath = dm->currentKey;
+    if (fPath.isEmpty() || fPath != developCompareFramesPath) return false;
+    const auto it = developCompareFrames.constFind(G::greycard.decodeKey());
+    if (it == developCompareFrames.constEnd()) return false;
+    if (developProxyInFlight || developFullResInFlight) return false;
+    if (!developProperties->renderMatchesStoredRecipe() || developProof.active()) return false;
+    if (developCropEditing && !developCropShowResult) return false;
+    if (developCameraShown) return false;
+    const auto job = developProperties->stackJob();
+    if (jobHasKaleido(job) && developKaleidoSuppressed()) return false;
+    if (it->recipe != developRecipeKey(fPath)) return false;
+    if (!sameDevelopGeometry(it->geom, developRenderGeometry())) return false;
+
+    if (G::isLogger) G::log("MW::showCompareFrame", G::greycard.decodeKey());
+    const CompareFrame f = *it;
+    ++developParamsGen;                 // a settle of the other variant is stale now
+    developFullResTimer->stop();
+    developStackCache.clear();          // the base changed under the intermediates
+    developFrame = QImage();
+    developFramePath.clear();
+    developFrameFaithful = false;
+    developFrameRecipe.clear();
+    developFullFrame = f.out;
+    developFullFramePath = fPath;
+    developFullFrameFaithful = true;
+    developFullFrameRecipe = f.recipe;
+    pushDevelopGeometryToView();
+    imageView->setDevelopPreview(f.shown);
+    updateDevelopScopes(f.out);
+    return true;
+}
+
+void MW::rememberCompareFrame(const QString &fPath, const QImage &out, const QImage &shown,
+                              const QByteArray &recipe, const Geometry &geom)
+{
+    if (!G::greycard.decodeCompareActive() || G::Greycard::holdA.load()) return;
+    if (recipe.isEmpty() || developProof.active()) return;
+    if (developCompareFramesPath != fPath) {
+        developCompareFrames.clear();
+        developCompareFramesPath = fPath;
+    }
+    developCompareFrames.insert(G::greycard.decodeKey(), {out, shown, recipe, geom});
+}
+
+void MW::clearCompareFrames()
+{
+    developCompareFrames.clear();
+    developCompareFramesPath.clear();
+}
+
+static QString rawDenoiseKey(const QString &fPath, const EditParams &base, int iso);
+static QString pmridBaseKey(const QString &fPath, int iso);
+
+std::shared_ptr<const WorkingImage> MW::adoptCompareDenoised(
+    const QString &fPath, const EditParams &base,
+    const std::shared_ptr<const WorkingImage> &clean)
+{
+    if (!decodeCompare || !G::greycard.decodeCompareActive()) return nullptr;
+    if (!base.wantsDenoiseRaw(G::autoRunDenoise) || !rawDenoiseCleanBaseOk(clean))
+        return nullptr;
+    const int iso = currentImageIso();
+    const auto full = decodeCompare->denoised(
+        fPath, iso, G::Greycard::denoisedPart(G::greycard.decodeKey()));
+    if (!full || full->width != clean->width || full->height != clean->height)
+        return nullptr;
+    auto blended = std::make_shared<WorkingImage>();
+    Develop::BlendRawDenoise(*clean, *full, base.denoiseLumaOr(G::denoiseLumaDefault),
+                             base.denoiseChromaOr(G::denoiseChromaDefault), *blended);
+    developDenoised = blended;
+    developDenoisedKey = rawDenoiseKey(fPath, base, iso);
+    developPmridFull = full;
+    developPmridKey = pmridBaseKey(fPath, iso);
+    if (developProperties) developProperties->updateDenoiseRunState(true);
+    return blended;
 }
 
 void MW::toggleClipOverlay()
@@ -16870,6 +17115,7 @@ void MW::onDevelopFullResReady(const QImage &out, const QImage &shown,
         developFullFramePath = fPath;
         developFullFrameFaithful = faithful;
         developFullFrameRecipe = recipe;
+        if (faithful) rememberCompareFrame(fPath, out, shown, recipe, appliedGeom);  // A1
     }
     /* A Heal / Clone source the engine chose (see the proxy completion). After the
        frame is retained, so it is re-keyed to the adopted recipe. */
@@ -16890,12 +17136,16 @@ void MW::onDevelopFullResReady(const QImage &out, const QImage &shown,
         developFullResTimer->start(kDevelopSettleMs);
 }
 
-/* Cache key for the raw-denoised base: image path + the two Global "Denoise raw" amounts + ISO. */
+/* Cache key for the raw-denoised base: image path + the two Global "Denoise raw" amounts
+   + ISO, plus the greycard decode trials (A1 demosaic, A2, A3 denoiser): the blend is of
+   a clean and a denoised base that both follow them, so without it a demosaic or
+   denoiser flip -- or the ` hold -- went on serving the blend of the other variant. */
 static QString rawDenoiseKey(const QString &fPath, const EditParams &base, int iso)
 {
     return QString("%1|dnL=%2|dnC=%3|iso=%4")
         .arg(fPath).arg(base.denoiseLumaOr(G::denoiseLumaDefault))
-        .arg(base.denoiseChromaOr(G::denoiseChromaDefault)).arg(iso);
+        .arg(base.denoiseChromaOr(G::denoiseChromaDefault)).arg(iso)
+        + G::greycard.decodeKey();
 }
 
 /* Cache key for the FULL-strength PMRID base (amount-independent -- the model runs once per image;
@@ -16904,7 +17154,8 @@ static QString pmridBaseKey(const QString &fPath, int iso)
 {
     /* The greycard decode trials (A2) change the denoised base too: fold the same key
        PmridCache and WorkingImageCache file it under. */
-    return QString("%1|iso=%2").arg(fPath).arg(iso) + G::greycard.decodeKey();
+    return QString("%1|iso=%2").arg(fPath).arg(iso)
+           + G::Greycard::denoisedPart(G::greycard.decodeKey());
 }
 
 bool MW::showLoupePlaceholder(const QString &fPath)
@@ -17066,6 +17317,9 @@ std::shared_ptr<const WorkingImage> MW::developRawDenoisedBase(
         return clean;
     const QString key = rawDenoiseKey(fPath, base, currentImageIso());
     if (developDenoisedKey == key && developDenoised) return developDenoised;
+    /* Greycard A1: the decode compare kept this variant's base -- blend it now rather
+       than show the clean picture while a job does it. */
+    if (auto adopted = adoptCompareDenoised(fPath, base, clean)) return adopted;
     return clean;   // not ready yet -> serve clean; ensureRawDenoise() fills it in
 }
 
@@ -17123,9 +17377,11 @@ void MW::ensureRawDenoise(const QString &fPath, const EditParams &base,
        the color state the PMRID base will be in. See rawDenoiseCleanBaseOk. */
     std::shared_ptr<const WorkingImage> src = rawDenoiseCleanBaseOk(clean) ? clean : nullptr;
     const EditParams b = base;
+    /* Greycard A1's compare: owned by MW and alive for the app's life. */
+    DecodeCompare *compare = G::greycard.decodeCompareActive() ? decodeCompare : nullptr;
     developRenderPool->start(guardedJob(this, "Raw denoise",
                                         "MW::ensureRawDenoise", fPath,
-                             [this, src, b, key, pkey, fPath, m, pmridCached]() {
+                             [this, src, b, key, pkey, fPath, m, pmridCached, compare]() {
         /* Resolve both bases. The PMRID base and the clean base come from ONE decode
            (shared UnpackCfa) when either is missing; a pure amount change (both cached)
            skips the decode and just re-blends. clean is taken from the caller, else
@@ -17134,7 +17390,11 @@ void MW::ensureRawDenoise(const QString &fPath, const EditParams &base,
         /* The shared base another decode made -- e.g. the ImageCache decode of this
            image's saved recipe -- so the model does not run a second time. */
         if (!pmrid) pmrid = PmridCache::instance().get(m.fPath, m.ISONum,
-                                                           G::greycard.decodeKey());
+                                     G::Greycard::denoisedPart(G::greycard.decodeKey()));
+        /* ...or the one greycard A1's decode compare made (thread-safe lookup). */
+        if (!pmrid && compare)
+            pmrid = compare->denoised(fPath, m.ISONum,
+                                      G::Greycard::denoisedPart(G::greycard.decodeKey()));
         std::shared_ptr<const WorkingImage> cached = WorkingImageCache::instance().get(fPath, RawRender::Choice().tag());
         const bool cachedOk = rawDenoiseCleanBaseOk(cached);
         std::shared_ptr<const WorkingImage> cleanBase = src ? src
@@ -18852,7 +19112,7 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
         if (wantDenoise) {
             std::shared_ptr<const WorkingImage> pmrid = pmridCached;
             if (!pmrid) pmrid = PmridCache::instance().get(m.fPath, m.ISONum,
-                                                           G::greycard.decodeKey());
+                                     G::Greycard::denoisedPart(G::greycard.decodeKey()));
             bool applied = (pmrid != nullptr);
             if (!pmrid) {
                 ImageDecoder dec(0, dm, metadata);

@@ -1608,6 +1608,86 @@ void ImageView::paintEvent(QPaintEvent *event)
         QPainter p(viewport());
         drawProofBadge(p);
     }
+    /* Greycard A1: the decode compare's timings. */
+    if (!compareRows.isEmpty() && G::operationMode == G::OperationMode::Develop) {
+        QPainter p(viewport());
+        drawCompareTable(p);
+    }
+}
+
+void ImageView::setCompareTable(const QString &title, const QList<CompareRow> &rows)
+{
+    bool same = title == compareTitle && rows.size() == compareRows.size();
+    for (int k = 0; same && k < rows.size(); ++k) {
+        const CompareRow &a = rows.at(k), &b = compareRows.at(k);
+        same = a.group == b.group && a.label == b.label && a.value == b.value
+               && a.current == b.current && a.dim == b.dim;
+    }
+    if (same) return;
+    compareTitle = title;
+    compareRows = rows;
+    viewport()->update();
+}
+
+void ImageView::drawCompareTable(QPainter &p)
+{
+/*
+    BOTTOM RIGHT, the corner nothing else uses (the proof badge is bottom left, the
+    rendering chip and mask legend are along the top). Three columns -- the group on
+    its first row, the choice, its time right-aligned -- in the proof badge's dark
+    panel. The selected choice of each group is bright with a dot; the rest grey.
+    Transparent to the pointer: it is a readout, the radios are in the Raw panel.
+*/
+    p.setRenderHint(QPainter::Antialiasing, true);
+    QFont f = p.font();
+    f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() : 10.0);
+    p.setFont(f);
+    const QFontMetrics fm(f);
+    const int pad = 8, gap = 12, lineH = fm.height() + 2;
+    const QString dot = QString::fromUtf8("● ");
+    int groupW = 0, labelW = 0, valueW = 0;
+    for (const CompareRow &r : compareRows) {
+        groupW = qMax(groupW, fm.horizontalAdvance(r.group));
+        labelW = qMax(labelW, fm.horizontalAdvance(dot + r.label));
+        valueW = qMax(valueW, fm.horizontalAdvance(r.value));
+    }
+    const int titleW = fm.horizontalAdvance(compareTitle);
+    const int bodyW = groupW + gap + labelW + gap + valueW;
+    const int w = qMax(bodyW, titleW) + pad * 2;
+    const int h = pad * 2 + lineH * (compareRows.size() + 1) + 4;
+    const QRect panel(viewport()->width() - w - 12, viewport()->height() - h - 12, w, h);
+
+    p.setPen(QPen(QColor(120, 120, 120), 1.0));
+    p.setBrush(QColor(0, 0, 0, 170));
+    p.drawRoundedRect(QRectF(panel).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
+
+    int y = panel.top() + pad;
+    p.setPen(QColor(200, 200, 200));
+    p.drawText(QRect(panel.left() + pad, y, w - 2 * pad, lineH),
+               Qt::AlignVCenter | Qt::AlignLeft, compareTitle);
+    y += lineH + 4;
+    const int xGroup = panel.left() + pad;
+    const int xLabel = xGroup + groupW + gap;
+    const int xValue = panel.right() - pad - valueW;
+    for (const CompareRow &r : compareRows) {
+        if (!r.group.isEmpty()) {
+            p.setPen(QColor(150, 150, 150));
+            p.drawText(QRect(xGroup, y, groupW, lineH), Qt::AlignVCenter | Qt::AlignLeft,
+                       r.group);
+        }
+        const QColor c = r.current ? QColor(235, 190, 90)
+                         : r.dim   ? QColor(120, 120, 120)
+                                   : QColor(220, 220, 220);
+        p.setPen(c);
+        const int dotW = fm.horizontalAdvance(dot);
+        if (r.current)
+            p.drawText(QRect(xLabel, y, dotW, lineH), Qt::AlignVCenter | Qt::AlignLeft, dot);
+        p.drawText(QRect(xLabel + dotW, y, labelW - dotW, lineH),
+                   Qt::AlignVCenter | Qt::AlignLeft, r.label);
+        p.drawText(QRect(xValue, y, valueW, lineH), Qt::AlignVCenter | Qt::AlignRight,
+                   r.value);
+        y += lineH;
+    }
 }
 
 void ImageView::setProofBadge(const QString &text)

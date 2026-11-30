@@ -1,5 +1,6 @@
 /*
-    Demosaic -- Bilinear, PPG and AHD on synthetic Bayer mosaics.
+    Demosaic -- Bilinear, PPG and AHD, and the greycard A1 trial's RCD, VNG4 and Dual, on
+    synthetic Bayer mosaics.
 
     The demosaicer sees only a mosaic and its CFA pattern, so each test samples a known RGB
     scene through the pattern (MosaicFromRgb), demosaics it, and compares against the
@@ -21,7 +22,11 @@
       o X-Trans: Bilinear gives the 5x5 window, Ppg / Ahd give XTransDirectional, which
         is exact on a constant color at every pattern offset, keeps its samples, beats
         the window on edges, and whose interior fast path matches a plain per-pixel
-        reference (reflection at every access) bit for bit.
+        reference (reflection at every access) bit for bit;
+      o A1 (RCD, VNG4, Dual): the white balance they run under is divided back out
+        exactly; RCD beats bilinear on edges like PPG and AHD; on flat noise VNG4 and
+        Dual are calmer than RCD (the reason Dual exists), and on a clean scene Dual is
+        as sharp as RCD (its threshold falls to almost nothing).
 
     Set WINNOW_DEMOSAIC_BENCH=1 to also print 24 MP throughput.
 */
@@ -239,7 +244,8 @@ std::vector<float> XTransReference(const RawImage &raw)
 }
 
 const CfaPattern kPhases[] = { CfaPattern::RGGB, CfaPattern::BGGR, CfaPattern::GRBG, CfaPattern::GBRG };
-const Demosaic::Algorithm kAlgos[] = { Demosaic::Bilinear, Demosaic::Ppg, Demosaic::Ahd };
+const Demosaic::Algorithm kAlgos[] = { Demosaic::Bilinear, Demosaic::Ppg, Demosaic::Ahd,
+                                       Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual };
 
 } // namespace
 
@@ -252,6 +258,7 @@ private slots:
     void knownSamplesArePreserved();
     void psnrThresholdsAndRanking();
     void flatNoiseDoesNotTurnIntoAMaze();
+    void whiteBalanceIsDividedBackOut();
     void resultIsIndependentOfThreadCount();
     void tinyMosaicsFallBackAndStayFinite();
     void abortStopsTheRun();
@@ -295,6 +302,11 @@ void TestDemosaic::knownSamplesArePreserved()
         for (int y = 0; y < 32; ++y)
             for (int x = 0; x < 40; ++x) {
                 const int c = Demosaic::BayerColorAt(CfaPattern::GRBG, y, x);
+                /* VNG4 by design does not keep green: dcraw's four-color mode treats
+                   the two greens as different colors and averages each with the other
+                   interpolated (it is why it never mazes). Its border is bilinear. */
+                if (a == Demosaic::Vng4 && c == 1 && x >= 3 && x < 37 && y >= 3 && y < 29)
+                    continue;
                 const float v = raw.cfa[y * 40 + x] / float(kWhite);
                 QVERIFY2(std::fabs(out.at(x, y, c) - v) < 1e-6f, qPrintable(QString("algo %1").arg(int(a))));
             }
@@ -313,12 +325,23 @@ void TestDemosaic::psnrThresholdsAndRanking()
                      sa = p(smooth, Demosaic::Ahd);
         const double eb = p(edgy, Demosaic::Bilinear), ep = p(edgy, Demosaic::Ppg),
                      ea = p(edgy, Demosaic::Ahd);
-        qInfo("pattern %d  smooth: bilinear %.1f ppg %.1f ahd %.1f   edgy: bilinear %.1f ppg %.1f ahd %.1f",
-              int(pat), sb, sp, sa, eb, ep, ea);
+        const double sr = p(smooth, Demosaic::Rcd), sv = p(smooth, Demosaic::Vng4),
+                     sd = p(smooth, Demosaic::Dual);
+        const double er = p(edgy, Demosaic::Rcd), ev = p(edgy, Demosaic::Vng4),
+                     ed = p(edgy, Demosaic::Dual);
+        qInfo("pattern %d  smooth: bilinear %.1f ppg %.1f ahd %.1f rcd %.1f vng4 %.1f dual %.1f",
+              int(pat), sb, sp, sa, sr, sv, sd);
+        qInfo("pattern %d  edgy:   bilinear %.1f ppg %.1f ahd %.1f rcd %.1f vng4 %.1f dual %.1f",
+              int(pat), eb, ep, ea, er, ev, ed);
         QVERIFY(sb > 38.0 && sp > 38.0 && sa > 38.0);
+        QVERIFY(sr > 38.0 && sv > 38.0 && sd > 38.0);
         QVERIFY(eb > 20.0);
         QVERIFY2(ep > eb + 6.0, "PPG should beat bilinear by > 6 dB on edges");
         QVERIFY2(ea > eb + 6.0, "AHD should beat bilinear by > 6 dB on edges");
+        QVERIFY2(er > eb + 6.0, "RCD should beat bilinear by > 6 dB on edges");
+        QVERIFY2(ev > eb, "VNG4 should beat bilinear on edges");
+        /* A clean scene has no flat noise for the threshold to find: Dual is RCD. */
+        QVERIFY2(ed > er - 0.5, "Dual should be as sharp as RCD on a clean scene");
     }
 }
 
@@ -345,9 +368,60 @@ void TestDemosaic::flatNoiseDoesNotTurnIntoAMaze()
     }
     const double ahd = Anisotropy(Run(raw, Demosaic::Ahd));
     const double bil = Anisotropy(Run(raw, Demosaic::Bilinear));
+    const double rcd = Anisotropy(Run(raw, Demosaic::Rcd));
+    const double vng = Anisotropy(Run(raw, Demosaic::Vng4));
+    /* Dual WITH the noise model the decode measures (GreycardDenoise::Measure): the
+       noise here is level-independent, variance = sigma^2 = 4 * (1/12) * 0.035^2. A
+       frame this noisy holds no flat tile, so without the model RawTherapee's search
+       gives up and Dual is RCD -- pinned too. */
+    const float a0[3] = {0, 0, 0};
+    const float b0 = 4.0f / 12.0f * 0.035f * 0.035f;
+    const float bv[3] = {b0, b0, b0};
+    Rgb dualOut{w, h, {}};
+    Demosaic dm;
+    dm.setNoiseModel(a0, bv);
+    QVERIFY(dm.Run(raw, dualOut.d, Demosaic::Dual));
+    const Demosaic::DualInfo info = dm.lastDual();
+    const double dual = Anisotropy(dualOut);
+    const double dualTiles = Anisotropy(Run(raw, Demosaic::Dual));
+    qInfo("dual: threshold %.2f from %s, %.0f%% VNG4", info.threshold,
+          info.fromNoise ? "noise" : "tiles", info.flatShare * 100.0);
     qInfo("anisotropy: ahd %.3e bilinear %.3e (ratio %.1f)", ahd, bil, ahd / bil);
+    qInfo("anisotropy / bilinear: rcd %.2f vng4 %.2f dual %.2f", rcd / bil, vng / bil,
+          dual / bil);
     /* LightCraft measured ~11x for the outright pick, ~7.5x with the blend. */
     QVERIFY2(ahd < 9.0 * bil, "AHD turned flat noise into a maze");
+    /* Dual exists to be calmer than RCD on flat noise; VNG4 is its flat half. */
+    QVERIFY2(vng < rcd, "VNG4 should be calmer than RCD on flat noise");
+    QVERIFY2(dual < 0.8 * rcd, "Dual should be calmer than RCD on flat noise");
+    QVERIFY2(info.fromNoise && info.flatShare > 0.5f, "Dual should take VNG4 on flat noise");
+    QVERIFY2(std::fabs(dualTiles - rcd) < 1e-9 * rcd + 1e-12,
+             "with no model, Dual on a frame with no flat tile should be RCD");
+}
+
+void TestDemosaic::whiteBalanceIsDividedBackOut()
+{
+/*
+    RCD, VNG4 and Dual run on the mosaic scaled by the as-shot multipliers and divide
+    them back out: a constant camera-native color must come back as itself, and every
+    photosite keeps its own sample, whatever the balance.
+*/
+    const Rgb img = Filled(40, 36, 0.21f, 0.47f, 0.33f);
+    for (CfaPattern pat : kPhases) {
+        RawImage raw = MosaicFromRgb(img, pat);
+        raw.camMul[0] = 2.1f; raw.camMul[1] = 1.0f; raw.camMul[2] = 1.6f; raw.camMul[3] = 1.0f;
+        float want[3];
+        for (int c = 0; c < 3; ++c) want[c] = std::lround(img.d[c] * kWhite) / float(kWhite);
+        for (auto a : { Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual }) {
+            const Rgb out = Run(raw, a);
+            QCOMPARE(out.d.size(), img.d.size());
+            for (size_t i = 0; i < out.d.size(); ++i)
+                QVERIFY2(std::fabs(out.d[i] - want[i % 3]) < 1e-5f,
+                         qPrintable(QString("pattern %1 algo %2 pixel %3 got %4")
+                                        .arg(int(pat)).arg(Demosaic::Name(a)).arg(i / 3)
+                                        .arg(out.d[i])));
+        }
+    }
 }
 
 void TestDemosaic::resultIsIndependentOfThreadCount()
@@ -356,7 +430,8 @@ void TestDemosaic::resultIsIndependentOfThreadCount()
        corners are all exercised; the single-threaded run is the reference. */
     const RawImage raw = MosaicFromRgb(EdgyScene(300, 270), CfaPattern::GBRG);
     const int saved = cv::getNumThreads();
-    for (auto a : { Demosaic::Ppg, Demosaic::Ahd }) {
+    for (auto a : { Demosaic::Ppg, Demosaic::Ahd, Demosaic::Rcd, Demosaic::Vng4,
+                    Demosaic::Dual }) {
         cv::setNumThreads(1);
         const Rgb one = Run(raw, a);
         cv::setNumThreads(saved);

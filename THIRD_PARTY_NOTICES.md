@@ -142,6 +142,19 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   `Utilities/inference/roremfill.cpp` (`remove.rs`, `remove/start.rs`, `fill.rs`), from
   greycard @59c2826. Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
   [GPL-3.0](LICENSE).
+  Also the float-mosaic demosaics of trial A1, from greycard's Rust ports @6986f89
+  (`crates/greycard-core/src/develop/rcd.rs`, `vng4.rs`, `dual.rs`): RCD in
+  `ImageFormats/Raw/demosaicrcd.cpp`, and VNG4 and the dual demosaic in
+  `ImageFormats/Raw/demosaicdual.cpp`. Copyright Jess Olmstead. GPL-3.0-or-later, used
+  here under GPL-3.0: [GPL-3.0](LICENSE). Their sources:
+  - **[RCD](https://github.com/LuisSR/RCD-Demosaicing)**, Ratio Corrected Demosaicing
+    (`rcd_demosaicing.c`, release 2.3). Copyright Luis Sanz Rodríguez.
+    GPL-3.0-or-later, used here under GPL-3.0: [GPL-3.0](LICENSE).
+  - **[RawTherapee](https://www.rawtherapee.com)** VNG4 (`rtengine/vng4_demosaic_RT.cc`,
+    after the VNG interpolation in Dave Coffin's dcraw) and the dual demosaic
+    (`rtengine/dual_demosaic_RT.cc`, and the blend mask in `rtengine/rt_algo.cc`).
+    Copyright Ingo Weyrich and the RawTherapee developers. GPL-3.0-or-later, used here
+    under GPL-3.0: [GPL-3.0](LICENSE).
 
 - **[Pillow](https://github.com/python-pillow/Pillow)** bilinear resampling
   (`src/libImaging/Resample.c`, 12.3), ported through greycard into

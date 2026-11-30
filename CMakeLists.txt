@@ -150,6 +150,8 @@ set(WINNOW_SOURCES
     Develop/outputtransform.cpp
     Develop/softproof.cpp
     Develop/softproof.h
+    Develop/decodecompare.cpp
+    Develop/decodecompare.h
     Develop/gamutop.cpp
     Develop/gamutop.h
     Develop/CameraMatch/cameramatch.cpp
@@ -282,6 +284,8 @@ set(WINNOW_SOURCES
     ImageFormats/Raw/cameramatrixa.cpp
     ImageFormats/Raw/cameramodel.cpp
     ImageFormats/Raw/demosaic.cpp
+    ImageFormats/Raw/demosaicrcd.cpp
+    ImageFormats/Raw/demosaicdual.cpp
     ImageFormats/Raw/hotpixel.cpp
     ImageFormats/Raw/highlightrecon.cpp
     ImageFormats/Raw/highlightopposed.cpp
@@ -739,6 +743,7 @@ set(WINNOW_HEADERS
     ImageFormats/Raw/cameramatrix.h
     ImageFormats/Raw/cameramodel.h
     ImageFormats/Raw/demosaic.h
+    ImageFormats/Raw/demosaicfloat.h
     ImageFormats/Raw/hotpixel.h
     ImageFormats/Raw/highlightrecon.h
     ImageFormats/Raw/highlightopposed.h

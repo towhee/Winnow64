@@ -1,4 +1,5 @@
 #include "ImageFormats/Raw/demosaic.h"
+#include "ImageFormats/Raw/demosaicfloat.h"
 #include <opencv2/core.hpp>
 #include <algorithm>
 #include <atomic>
@@ -110,8 +111,49 @@ bool Demosaic::Run(const RawImage &raw, std::vector<float> &rgb, Algorithm algo,
     case Bilinear: return Bilinear3x3(raw, rgb, abort, progress);
     case Ppg:      return PpgBayer(raw, rgb, abort, progress);
     case Ahd:      return AhdBayer(raw, rgb, abort, progress);
+    case Rcd:
+    case Vng4:
+    case Dual: {
+        /* Greycard A1: on a white-balanced float plane, balance divided out after. */
+        DemosaicFloat::Plane plane;
+        if (!DemosaicFloat::MakePlane(raw, plane)) return false;
+        DemosaicFloat::Progress prog;
+        prog.fn = progress;
+        const DemosaicFloat::Progress *pp = progress ? &prog : nullptr;
+        bool ok = false;
+        if (algo == Rcd)       ok = DemosaicFloat::Rcd(plane, rgb, abort, pp, 0, 1000);
+        else if (algo == Vng4) ok = DemosaicFloat::Vng4Run(plane, rgb, abort, pp, 0, 1000);
+        else {
+            DemosaicFloat::DualStats ds;
+            ok = DemosaicFloat::Dual(plane, rgb, abort, pp, haveNoise ? noiseA : nullptr,
+                                     haveNoise ? noiseB : nullptr, &ds);
+            dualInfo = {ds.threshold, ds.fromNoise, ds.flatShare};
+        }
+        if (!ok) return false;
+        DemosaicFloat::Unscale(rgb, plane.mul);
+        return true;
+    }
     }
     return false;
+}
+
+void Demosaic::setNoiseModel(const float a[3], const float b[3])
+{
+    for (int c = 0; c < 3; ++c) { noiseA[c] = a[c]; noiseB[c] = b[c]; }
+    haveNoise = true;
+}
+
+const char *Demosaic::Name(Algorithm a)
+{
+    switch (a) {
+    case Bilinear: return "Bilinear";
+    case Ppg:      return "PPG";
+    case Ahd:      return "AHD";
+    case Rcd:      return "RCD";
+    case Vng4:     return "VNG4";
+    case Dual:     return "Dual";
+    }
+    return "?";
 }
 
 bool Demosaic::XTransWindow(const RawImage &raw, std::vector<float> &rgb,

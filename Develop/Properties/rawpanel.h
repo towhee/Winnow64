@@ -68,6 +68,11 @@ public:
        and the Scope row. setCollapsed is programmatic (persists, no signal). */
     void setCollapsed(bool collapsed);
     bool isCollapsed() const { return collapsed; }
+    /* GREYCARD A1 (isRory, trials on): the Demosaic (AHD / RCD / Dual) and Denoiser
+       (PMRID / Network) radios under "Render using", Winnow engine only. shown false
+       hides them. demosaic: G::Greycard::DemosaicAlgo; network: the denoise network,
+       not PMRID; netLabel names its tier ("Network (balanced)"). Silent. */
+    void setGreycardDecode(bool shown, int demosaic, bool network, const QString &netLabel);
 
 signals:
     void tipsRequested();                         // [?]
@@ -80,6 +85,8 @@ signals:
     void applyPresetChanged(const QString &name); // "Apply:" preset; empty = No preset
     void denoiseLumaChanged(int value0to100);
     void denoiseChromaChanged(int value0to100);
+    /* Greycard A1: a Demosaic or Denoiser radio was clicked. */
+    void greycardDecodeChanged(int demosaic, bool network);
 
 protected:
     void paintEvent(QPaintEvent *) override;      // gradient behind the header band
@@ -105,6 +112,12 @@ private:
     QRadioButton *prevRadio    = nullptr;
     QWidget      *rawBlock     = nullptr;         // Demosaic + Denoise (Embedded hides)
     QWidget      *engineBlock  = nullptr;         // the "Render using" row
+    QWidget      *trialBlock   = nullptr;         // greycard A1 radios (Winnow only)
+    QRadioButton *dmRadio[3]   = {nullptr, nullptr, nullptr};   // AHD, RCD, Dual
+    QRadioButton *pmridRadio   = nullptr;
+    QRadioButton *netRadio     = nullptr;
+    bool          trialsShown  = false;
+    void          emitGreycardDecode();
     QComboBox    *engineCombo  = nullptr;
     QComboBox    *presetCombo  = nullptr;         // "Apply:"
     QList<int>    appleVersions;                  // this image's, newest first

@@ -39,12 +39,13 @@ struct Choice
     bool operator!=(const Choice &o) const { return !(*this == o); }
 
     /* WorkingImageCache's tag: "w", or "a" + the pin ("a0" = newest), then for Winnow the
-       decode trials active NOW (G::Greycard::decodeKey, empty unless a greycard decode
-       trial is on: "w|hl1"). Defined in rawrender.cpp, so this header does not pull in
-       Develop/greycard.h. */
+       decode trials active NOW that change the CLEAN base (G::Greycard::cleanPart of
+       decodeKey, empty unless a greycard decode trial is on: "w|hl1|dm1"; the A3
+       denoiser part is left out, since the clean base does not depend on it). Defined
+       in rawrender.cpp, so this header does not pull in Develop/greycard.h. */
     QString tag() const;
-    /* The same with a decode key captured earlier: RawFormat::Decode reads the key once
-       at its start and files everything it makes under that answer. */
+    /* The same with a (clean-part) decode key captured earlier: RawFormat::Decode reads
+       the key once at its start and files everything it makes under that answer. */
     QString tagWith(const QString &decodeKey) const {
         return apple ? "a" + QString::number(applePin) : "w" + decodeKey;
     }

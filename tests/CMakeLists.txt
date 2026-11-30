@@ -313,13 +313,17 @@ winnow_test_link_opencv(tst_lenscorrect PRIVATE opencv_core opencv_imgproc)
 # Bayer mosaics (exact constant color, PSNR ranking, no AHD maze, thread-count
 # independence). demosaic.cpp needs only RawImage and OpenCV core's thread pool.
 winnow_add_unit_test(tst_demosaic unit/tst_demosaic.cpp
-    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp)
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicrcd.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicdual.cpp)
 winnow_test_link_opencv(tst_demosaic PRIVATE opencv_core)
 # tst_hotpixel tests ImageFormats/Raw/hotpixel.cpp -- hot photosites found in the mosaic
 # and replaced, real light (stars, speculars) kept, the share limit honoured.
 winnow_add_unit_test(tst_hotpixel unit/tst_hotpixel.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/hotpixel.cpp
-    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp)
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicrcd.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicdual.cpp)
 winnow_test_link_opencv(tst_hotpixel PRIVATE opencv_core)
 # tst_fslocalalign tests FocusStack/fslocalalign.cpp -- the focus stacker's tile flow
 # after the ECC fit: a parallax shift found and undone, flat/clipped frames left alone,

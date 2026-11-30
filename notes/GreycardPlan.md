@@ -37,7 +37,7 @@ replacement, so the two can be compared on the same frame.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ F5   │ Done    │ Vignetting held at lens corner                                                      │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ A1   │ To do   │ RCD, AMaZE and dual demosaic                                                        │
+  │ A1   │ Built   │ RCD + dual demosaic, decode compare; AMaZE not ported, X-Trans to do                │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ A2   │ Done    │ Opposed inpaint done; learned highlight fill to do done                             │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
@@ -81,7 +81,8 @@ Measured: C1 + C2 against the camera JPEG on warm frames (below, under C1 + C2),
 win. A4 measured: no dots at ISO 4000, nothing to fix. C4 BUILT 2026-11-29 (fitter,
 runner, sheet, `Winnow --cameramatch`; tst_cameramatch on synthetic frames; not yet run
 on real frames nor held to camjpeg.py formfit's numbers). Still to do: C4 on real
-frames; A1; A3's measurement (below); F2's mask-limited scopes; M1–M5; C6. F1 BUILT 2026-11-30.
+frames; A3's measurement (below); F2's mask-limited scopes; M1–M5; C6. F1 BUILT 2026-11-30.
+A1 BUILT 2026-11-30 (RCD, Dual, the decode compare; not yet run in the app).
 
 **Why those are not built yet (2026-11-28):**
 - A2: BUILT 2026-11-29, opposed and the learned fill (below, and Documentation.md
@@ -602,6 +603,12 @@ entries rise past r = 1. One line plus a test; A/B under the flag.
 flat, so noise does not turn to mazes), each a Rust port of GPL code. Add to the
 Demosaic combo as "(greycard)" entries. Score: tst_demosaic synthetic mosaics, plus a
 crop of fine texture and a flat high-ISO patch. Medium effort; mechanical port.
+BUILT 2026-11-30: RCD and Dual (RCD + VNG4, threshold from the frame's noise model),
+not AMaZE. Not a combo: the Raw panel's greycard radios (Demosaic AHD / RCD / Dual,
+Denoiser PMRID / Network) plus Preferences "Decode compare (A1)", which decodes every
+variant of the open raw in the background, times each stage (table bottom right of the
+loupe) and makes a radio flip a swap. Bayer only; X-Trans next session. Details:
+Documentation.md 11.6.11, A1.
 
 **A2. Highlight reconstruction: opposed inpaint, and the learned fill.**
 - Opposed inpaint (darktable 4.x, Hanno Schwalm et al.): a clipped photosite takes the

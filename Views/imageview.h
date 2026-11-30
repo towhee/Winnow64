@@ -331,6 +331,11 @@ public slots:
     /* Greycard F1: the soft proof's badge, bottom left of the loupe in Develop ("Proof:
        sRGB · gamut"). Empty hides it. A click on it emits proofBadgeClicked. */
     void setProofBadge(const QString &text);
+    /* Greycard A1: the decode compare's timing table, bottom right of the loupe in
+       Develop. group starts a block ("Demosaic", "Denoiser") on its first row; current
+       marks the selected radio; dim a row with nothing to show. Empty hides it. */
+    struct CompareRow { QString group, label, value; bool current = false, dim = false; };
+    void setCompareTable(const QString &title, const QList<CompareRow> &rows);
     /* Op-indicator content for the on-canvas chip, pushed by MW when it rebuilds the
        tint: the submask being defined and the op the veil is previewing (-1 = none, so
        the chip is skipped). showHint adds the modifier reminder (2nd+ submask only).
@@ -1101,6 +1106,8 @@ private:
     QString renderingHint;                          // non-empty => chip shown
     QString proofBadge;                             // non-empty => soft proof badge shown
     QRect   proofBadgeRect;                         // where it was last drawn (viewport)
+    QString compareTitle;                           // greycard A1 compare table
+    QList<CompareRow> compareRows;                  // empty => table hidden
     QImage  scopeMaskTint;                          // whole-mask composite coverage tint (output-oriented), all tools
     QImage  scopeMaskOutline;                       // focus submask boundary, same space as the tint
     qreal   scopeMaskOutlineOpacity = 0.0;          // 0 = not drawn; driven by outlineFade
@@ -1129,6 +1136,7 @@ private:
     void    drawMaskLegend(QPainter *painter);
     void    drawRenderingHint(QPainter &painter, const QString &text);   // chip (viewport)
     void    drawProofBadge(QPainter &painter);
+    void    drawCompareTable(QPainter &painter);
     QString renderingChipText() const;              // MW hint, else the placeholder label
     void    placeholderChipCheck(LoupeShown::Kind before);   // repaint if Placeholder came/went
     void    drawRangeMask(QPainter *p, const QRectF &br, bool drawTint = true);   // paint the tint + color swatches

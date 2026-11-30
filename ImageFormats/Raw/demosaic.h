@@ -30,17 +30,37 @@ public:
                   horizontal and vertical candidates chosen per pixel by CIELab
                   homogeneity. The quality default.
 
+        GREYCARD TRIAL A1 (Develop/greycard.h, G::Greycard::demosaic; isRory only):
+        Rcd       Ratio Corrected Demosaicing (Luis Sanz Rodriguez): green by ratio-
+                  corrected, gradient-weighted estimates blended by a directional
+                  statistic. darktable's default. Sharp, clean on round edges and point
+                  lights; can maze in flat noise.
+        Vng4      dcraw's Variable Number of Gradients, the two greens kept apart
+                  (RawTherapee). Never mazes; soft. The flat half of Dual.
+        Dual      RCD where there is detail, VNG4 where flat, by a blurred sigmoid mask
+                  in local L* contrast, the threshold found from the frame's flattest
+                  mid-tone tile (RawTherapee's dual demosaic, automatic contrast).
+        These three run on a WHITE-BALANCED float copy of the mosaic, as their
+        references assume, and divide the balance back out (demosaicfloat.h). Ported
+        from greycard (GPL-3.0-or-later), demosaicrcd.cpp / demosaicdual.cpp.
+
         PPG and AHD are ported from LightCraft (crates/raw/src/demosaic/{ppg,ahd}.rs, MIT,
         see THIRD_PARTY_NOTICES.md), which implemented them from the published papers;
         XTransDirectional from its xtrans.rs, LightCraft's own design.
         Every algorithm reproduces a constant-color mosaic exactly and keeps each
-        photosite's own channel as measured.
+        photosite's own channel as measured. On X-Trans every algorithm but Bilinear is
+        XTransDirectional.
     */
     enum Algorithm {
         Bilinear,
         Ppg,
-        Ahd
+        Ahd,
+        Rcd,
+        Vng4,
+        Dual
     };
+
+    static const char *Name(Algorithm a);
 
     Demosaic() = default;
 
@@ -54,10 +74,24 @@ public:
              const QAtomicInt *abort = nullptr,
              const std::function<void(int, int)> &progress = {});
 
+    /* Dual's noise model (GreycardDenoise::Measure: variance = a * level + b per
+       channel, white = 1, before the white balance). Set before Run; without one Dual
+       falls back to RawTherapee's tile search for its threshold. */
+    void setNoiseModel(const float a[3], const float b[3]);
+    void clearNoiseModel() { haveNoise = false; }
+    /* What the last Dual run decided (logging): its threshold at mid grey (0 = RCD
+       alone), whether it came from the noise model, and the share taken from VNG4. */
+    struct DualInfo { float threshold = 0.0f; bool fromNoise = false; float flatShare = 0.0f; };
+    DualInfo lastDual() const { return dualInfo; }
+
     /* Color of photosite (row,col) for a Bayer pattern: 0=R, 1=G, 2=B. */
     static int BayerColorAt(CfaPattern pattern, int row, int col);
 
 private:
+    bool haveNoise = false;
+    float noiseA[3] = {0, 0, 0}, noiseB[3] = {0, 0, 0};
+    DualInfo dualInfo;
+
     bool PpgBayer(const RawImage &raw, std::vector<float> &rgb,
              const QAtomicInt *abort,
              const std::function<void(int, int)> &progress);

@@ -57,6 +57,8 @@
 #include "Main/keywordauditjob.h"
 #include "Dialogs/keywordauditdlg.h"
 class KeywordSuggester;
+class DecodeCompare;          // greycard A1 (Develop/decodecompare.h)
+class RawPanel;
 #include "Cache/cachedb.h"
 #include "Dialogs/catalogrootsdlg.h"
 #include "Views/infostring.h"
@@ -1343,11 +1345,13 @@ private slots:
     void invalidateDevelopAfterRotation(const QString &fPath);
     /* A renderer-wide setting changed without any recipe changing (a greycard trial):
        drop Develop's in-memory frames and intermediates, then re-render. */
-    void invalidateDevelopRenderer();
+    void invalidateDevelopRenderer(bool keepCompareFrames = false);
     /* Greycard hold-to-compare (`, Develop, isRory with trials on): true renders every
        trial as A (shipping) until released; see G::Greycard::holdA. */
     void setGreycardHold(bool hold);
-    /* The status-bar badge: "greycard B" while trials are on, "greycard A" while held. */
+    /* The status-bar badge: "greycard B" while trials are on, "greycard A" while held.
+       Also brings the Raw panel's greycard radios and the decode compare in step with
+       the trial settings (syncGreycardDecodeUi), so a Preferences change shows there. */
     void updateGreycardBadge();
     /* GREYCARD TRIAL F3: J in Develop (or a histogram lamp) toggles painting black
        clipping blue and white clipping red over the loupe; rebuilt from each frame
@@ -3223,6 +3227,36 @@ private:
     /* Greycard F1. on is session only; the rest is Greycard/proof* in the settings. */
     SoftProof::Spec developProof;
     QMenu *developSoftProofMenu = nullptr;
+
+    /* GREYCARD TRIAL A1, the Raw panel's Demosaic / Denoiser radios and the decode
+       compare (Develop/decodecompare.h). setDecodeTrial applies a radio click: sets
+       the trial, then shows the kept frame of that variant if there is one
+       (showCompareFrame), else re-renders -- from a kept base when the compare made
+       it. Each faithful full-resolution frame is kept per variant while the compare is
+       on (rememberCompareFrame), so a second visit is a swap, not a render. */
+    RawPanel *developRawPanel = nullptr;
+    DecodeCompare *decodeCompare = nullptr;
+    struct CompareFrame {
+        QImage out, shown;          // as onDevelopFullResReady had them
+        QByteArray recipe;          // developRecipeKey when rendered
+        Geometry geom;              // the geometry applied
+    };
+    QHash<QString, CompareFrame> developCompareFrames;  // by G::greycard.decodeKey()
+    QString developCompareFramesPath;                   // the image they are of
+    void setDecodeTrial(int demosaic, bool network);
+    void syncGreycardDecodeUi();
+    void ensureDecodeCompare(const QString &fPath);
+    void updateDecodeCompareTable();
+    bool showCompareFrame();
+    void rememberCompareFrame(const QString &fPath, const QImage &out, const QImage &shown,
+                              const QByteArray &recipe, const Geometry &geom);
+    void clearCompareFrames();
+    /* With the compare on: the Denoise raw base for this variant blended NOW from the
+       full-strength base the compare kept, so a flip never shows the clean picture
+       while a blend runs. Null when there is none (the ordinary path then applies). */
+    std::shared_ptr<const WorkingImage> adoptCompareDenoised(
+        const QString &fPath, const EditParams &base,
+        const std::shared_ptr<const WorkingImage> &clean);
     /* Which scopes the strip shows (ScopesView::ScopeLayout, cycled by "G" and persisted
        in Develop/scopesLayout). Held as an int so mainwindow.h needs no scopes
        include. */
