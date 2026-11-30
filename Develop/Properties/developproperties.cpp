@@ -2,6 +2,7 @@
 #include "Utilities/waitcursor.h"
 #include "Develop/subjectmask.h"     // autoSubmaskIsNull: the AI refs' "found nothing"
 #include "Develop/skymask.h"
+#include "Develop/bodybaseline.h"
 #include "Develop/embeddedmask.h"
 #include "Develop/modelmask.h"
 #include "Develop/greycard.h"   // camera mattes in the file (iPhone ProRAW)
@@ -9851,7 +9852,12 @@ DevelopProperties::StackRenderJob DevelopProperties::stackJob()
     if (currentImagePath.isEmpty()) return job;
     /* A hovered History row overrides what renders, without disturbing the stored stack
        or the sliders (see previewHistoryEntry). */
+    if (stackCache.contains(currentImagePath))
+        resolveBaselinePin(currentImagePath, stackCache[currentImagePath]);
     EditStack s = previewActive ? previewStack : stackCache.value(currentImagePath);
+    /* A hovered History row is a snapshot from before or after a pin: settle it the
+       same way, so the hover renders at the baseline that step would. */
+    if (previewActive) resolveBaselinePin(currentImagePath, s);
     /* PREVIEW THE PENDING OP. The submask being defined carries op = Add in the stack
        until it settles (or Return lands it) -- the real op is MOMENTARY, held in
        pendingOp by the modifier the user is pressing. The veil already composites with it
@@ -11508,6 +11514,8 @@ void DevelopProperties::applyLastWhole()
 
     isRestoringHistory = true;          // suppress recording while the panel repopulates
     stackCache[currentImagePath] = srcStack;
+    // The recipe travels; the baseline pin stays this file's (EditParams::baselinePin).
+    keepBaselinePin(stackCache[currentImagePath], before);
     activeScopeIndex = 0;
     refreshScopeList();
     buildTree();
@@ -11532,7 +11540,9 @@ void DevelopProperties::applyLastWhole()
             if (p == src) continue;     // already holds this recipe
             EditStack &t = stackFor(p);
             if (history) history->seed(p, t);
+            const EditStack own = t;
             t = srcStack;
+            keepBaselinePin(t, own);
             dirty.insert(p);
             if (history) history->record(p, QString(), label, QString(), QString(), t, syncId);
             ++n;
@@ -11988,6 +11998,7 @@ void DevelopProperties::flushImage(const QString &fPath)
     if (fPath.isEmpty() || !dirty.contains(fPath)) return;
     dirty.remove(fPath);
     repairedStacks.remove(fPath);   // an edit: the user's stack now replaces the sidecar's
+    resolveBaselinePin(fPath, stackCache[fPath]);   // the recipe carries its pin
     const EditStack &s = stackCache[fPath];
     /* Identity => write "" so writeDevelopSidecar clears the attribute (or skips if
        there is no sidecar), rather than persisting an empty edit. */
@@ -12340,7 +12351,49 @@ EditStack &DevelopProperties::stackFor(const QString &fPath)
     EditStack &s = stackCache[fPath];
     if (s.scopes.isEmpty()) s.scopes.append(EditScope());
     s.scopes[0].name = "Global";      // index 0 is the (un-removable) Global scope
+    resolveBaselinePin(fPath, s);
     return s;
+}
+
+void DevelopProperties::resolveBaselinePin(const QString &fPath, EditStack &s)
+{
+/*
+    The Global scope's baseline pin (EditParams::baselinePin) for a body Adobe's table
+    does not list: an unedited image follows the body (its learned value once there is
+    one), an edited one is pinned to what it is being edited under, and a recipe saved
+    before pins keeps BaselineExposure::kUnlistedEv. BodyBaseline::ResolvePin has the
+    rule; this is called wherever a stack is about to render or be written (stackFor,
+    stackJob, flushImage), so whatever replaced the stack -- a History step, a preset,
+    a reset -- is settled before it matters. A listed body's stack is left alone.
+*/
+    if (s.scopes.isEmpty()) return;
+    EditParams &g = s.scopes[0].params;
+    g.baselinePin = BodyBaseline::ResolvePin(fPath, g.baselinePin, s.isIdentity());
+}
+
+void DevelopProperties::keepBaselinePin(EditStack &dst, const EditStack &own)
+{
+    /* A whole recipe copied from ANOTHER image ("Last settings + masks") must not bring
+       that image's pin: it is the other file's body and history. */
+    if (dst.scopes.isEmpty()) return;
+    dst.scopes[0].params.baselinePin = own.scopes.isEmpty()
+                                           ? EditParams::kBaselineFollow
+                                           : own.scopes[0].params.baselinePin;
+}
+
+void DevelopProperties::onBodyBaselineLearned(const QString &model)
+{
+/*
+    A body's baseline was just learned (BodyBaselineLearner). Its unedited images now
+    render brighter or darker: their devPreview keys moved (Metadata::defaultRenderKey)
+    so the caches rebuild lazily, and the image in the panel re-renders here if it is
+    one of them. Edited images are pinned and do not move.
+*/
+    if (currentImagePath.isEmpty()) return;
+    if (BodyBaseline::UnlistedModelOf(currentImagePath) != model) return;
+    if (!stackCache.contains(currentImagePath)) return;
+    if (!stackCache.value(currentImagePath).isIdentity()) return;
+    emit paramsChanged();
 }
 
 QStringList DevelopProperties::otherSelectedPaths() const

@@ -169,17 +169,21 @@ def measure_one(raw, outdir, group, a):
         _, corr = register(cam, ren0)
         if corr < 0.85:
             return {'raw': raw, 'skip': f'registration corr {corr:.3f}'}
-        evs, meds, target = [-1.0, -0.5, 0.0, 0.5, 1.0], [], None
+        # The clip cuts keep a different block set at each EV (a bright render clips
+        # its highlight blocks), so compare camera and render on the SAME blocks at
+        # each EV and find where their median-L difference crosses zero. Taking the
+        # camera's target from one EV's set and the render's medians from others
+        # clamped a frame that matched at 0 EV to -1 EV (GFX 50S II, 2026-11-30).
+        evs, diffs = [-1.0, -0.5, 0.0, 0.5, 1.0], []
         for ev in evs:
             ren = ren0 if ev == 0 else render(a.render, wkg, tif, ev, extra)
             r, _ = register(cam, ren)
             c, w_, _ = blocks(cam, np.clip(r, 0, 1))
-            meds.append(np.median(oklab(w_)[:, 0]))
-            target = np.median(oklab(c)[:, 0])
-        if meds[0] < target < meds[-1]:
-            ev_match = float(np.interp(target, meds, evs))
+            diffs.append(np.median(oklab(w_)[:, 0]) - np.median(oklab(c)[:, 0]))
+        if diffs[0] < 0 < diffs[-1]:
+            ev_match = float(np.interp(0.0, diffs, evs))
         else:
-            ev_match = evs[0] if target <= meds[0] else evs[-1]
+            ev_match = evs[0] if diffs[0] >= 0 else evs[-1]
         ren = render(a.render, wkg, tif, ev_match, extra)
     finally:
         for p in (wkg, tif):

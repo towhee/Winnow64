@@ -14,6 +14,7 @@
 #include "Utilities/ingestprobe.h"
 #include "Utilities/rowtrail.h"
 #include "Metadata/indexmetadata.h"
+#include "Develop/bodybaseline.h"
 
 /*
 The datamodel (dm thoughout app) contains information about each eligible image
@@ -4637,6 +4638,15 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
     search += m.make;
     setData(index(row, G::CameraModelColumn), m.model);
     search += m.model;
+    /* A raw from a body Adobe's baseline table does not list: remembered, and its
+       baseline learned in the background (Develop/bodybaseline.h). A hash lookup for
+       every other row. */
+    {
+        const QString src = index(row, G::PathColumn).data(G::SourcePathRole).toString();
+        const QString ext = QFileInfo(src).suffix().toLower();
+        if (!m.model.isEmpty() && metadata && metadata->hasJpg.contains(ext))
+            BodyBaseline::Notice(src, m.model, ext);
+    }
     setData(index(row, G::ShutterspeedColumn), m.exposureTimeNum);
     setData(index(row, G::ApertureColumn), m.apertureNum);
     setData(index(row, G::ISOColumn), m.ISONum);

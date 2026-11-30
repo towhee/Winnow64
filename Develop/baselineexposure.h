@@ -35,17 +35,30 @@ constexpr float kUnlistedEv = 0.35f;
     spells newer Olympus bodies "OM Digital Solutions"; the canonical model follows
     libraw's "Olympus", so the two prefixes are tried both ways.
 */
-inline float ForModel(const QString &model)
+/* Adobe's value for a canonical model: true and ev set when the table lists the body.
+   An unlisted body's value can be LEARNED (Develop/bodybaseline.h); Develop::BaselineEv
+   applies the precedence. */
+inline bool Lookup(const QString &model, float &ev)
 {
-    if (model.isEmpty()) return 0.0f;
+    if (model.isEmpty()) return false;
     QStringList keys{model};
     const QString om = QStringLiteral("OM Digital Solutions "), oly = QStringLiteral("Olympus ");
     if (model.startsWith(oly, Qt::CaseInsensitive)) keys << om + model.mid(oly.size());
     if (model.startsWith(om, Qt::CaseInsensitive))  keys << oly + model.mid(om.size());
     for (const QString &k : keys)
         for (const auto &e : BaselineExposureData::kTable)
-            if (k.compare(QLatin1String(e.model), Qt::CaseInsensitive) == 0) return e.ev;
-    return kUnlistedEv;
+            if (k.compare(QLatin1String(e.model), Qt::CaseInsensitive) == 0) {
+                ev = e.ev;
+                return true;
+            }
+    return false;
+}
+
+inline float ForModel(const QString &model)
+{
+    if (model.isEmpty()) return 0.0f;
+    float ev = 0.0f;
+    return Lookup(model, ev) ? ev : kUnlistedEv;
 }
 
 } // namespace BaselineExposure

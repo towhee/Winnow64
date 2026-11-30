@@ -138,6 +138,8 @@ add_library(winnow_test_color STATIC
     ${CMAKE_SOURCE_DIR}/Develop/gamutop.cpp
     ${CMAKE_SOURCE_DIR}/Develop/cameraprofile.cpp
     ${CMAKE_SOURCE_DIR}/Develop/cameraprofilestore.cpp
+    # develop.cpp's BaselineEv asks the learned per-body baselines (Qt Core only)
+    ${CMAKE_SOURCE_DIR}/Develop/bodybaseline.cpp
     # the store synthesises the greycard trial's Winnow Standard from the matrix tables
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramatrix.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramatrixa.cpp

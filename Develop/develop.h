@@ -80,6 +80,13 @@ public:
     */
     static bool InputMatrix(const WorkingImage &img, const EditParams *p,
                             float m[3][3], bool &wbIncluded);
+    /*
+        The camera's BaselineExposure (EV) InputMatrix applies, first that applies of:
+        the file's own (a DNG); Adobe's table; the recipe's pin (EditParams::baselinePin,
+        an edited image of an unlisted body); the body's learned value
+        (Develop/bodybaseline.h); BaselineExposure::kUnlistedEv. 0 with no model.
+    */
+    static float BaselineEv(const CameraColor &cam, const EditParams *p);
     /* InputMatrix without the camera's BaselineExposure -- the color transform alone. */
     static bool InputMatrixUnexposed(const WorkingImage &img, const EditParams *p,
                                      float m[3][3], bool &wbIncluded);

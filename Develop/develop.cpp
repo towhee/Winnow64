@@ -3,6 +3,7 @@
 #include "Develop/huesatmap.h"
 #include "Develop/outputlook.h"
 #include "Develop/baselineexposure.h"
+#include "Develop/bodybaseline.h"
 #include "Develop/gaintablemap.h"
 #include "Develop/colorspace.h"
 #include "Develop/whitebalance.h"
@@ -895,15 +896,28 @@ bool Develop::InputMatrix(const WorkingImage &img, const EditParams *p,
        commutes with the white balance in the matrix. See Develop/baselineexposure.h.
        A DNG STATES ITS OWN (CameraColor::baselineExposure) and that wins: the table is
        what Adobe's converter writes for a proprietary raw, so for a DNG the file IS the
-       authority -- and a gain table map's input weights assume exactly that value. */
-    const float ev = img.cam.hasBaselineExposure
-                         ? img.cam.baselineExposure
-                         : BaselineExposure::ForModel(img.cam.cameraModel);
+       authority -- and a gain table map's input weights assume exactly that value.
+       An unlisted body's value is learned or pinned: see BaselineEv. */
+    const float ev = BaselineEv(img.cam, p);
     const float k = std::exp2(ev);
     if (ok && k != 1.0f)
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j) m[i][j] *= k;
     return ok;
+}
+
+float Develop::BaselineEv(const CameraColor &cam, const EditParams *p)
+{
+    if (cam.hasBaselineExposure) return cam.baselineExposure;
+    if (cam.cameraModel.isEmpty()) return 0.0f;
+    float ev = 0.0f;
+    if (BaselineExposure::Lookup(cam.cameraModel, ev)) return ev;
+    /* Unlisted. An edited image keeps the value it was edited under -- a learned value
+       arriving later, or a different one on another machine, must not move it. */
+    if (p && p->hasBaselinePin()) return p->baselinePin;
+    if (p && p->baselinePin == EditParams::kBaselineLegacy)
+        return BaselineExposure::kUnlistedEv;
+    return BodyBaseline::Current(cam.cameraModel);
 }
 
 bool Develop::InputMatrixUnexposed(const WorkingImage &img, const EditParams *p,

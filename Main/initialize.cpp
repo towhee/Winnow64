@@ -1,5 +1,6 @@
 #include "Main/mainwindow.h"
 #include "Develop/greycard.h"
+#include "Develop/bodybaselinelearner.h"
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
@@ -2611,6 +2612,24 @@ void MW::createDevelopDock()
 {
     if (G::isLogger) G::log("MW::createDevelopDock");
     developProperties = new DevelopProperties(this, settings);
+    /* A camera body Adobe's baseline table does not list gets its brightness learned
+       from its own JPEGs in the background (Develop/bodybaseline.h, greycard plan C6).
+       Started here because the panel is what re-renders when a body is learned. */
+    {
+        BodyBaselineLearner *learner = BodyBaselineLearner::instance();
+        connect(learner, &BodyBaselineLearner::learned, developProperties,
+                &DevelopProperties::onBodyBaselineLearned);
+        connect(learner, &BodyBaselineLearner::learned, this,
+                [](const QString &model, float ev, int frames) {
+            if (G::popup)
+                G::popup->showPopup(QString("Winnow learned the brightness of the %1 from "
+                                            "%2 of its own JPEGs (baseline %3%4 EV).")
+                                        .arg(model).arg(frames)
+                                        .arg(ev >= 0.0f ? "+" : "")
+                                        .arg(double(ev), 0, 'f', 2), 4000);
+        });
+        learner->startLearning();
+    }
     /* Edit > Undo in Develop follows the current image's History (Main/mwundo.cpp). */
     if (DevelopHistory *h = developProperties->historyModel())
         connect(h, &DevelopHistory::changed, this, &MW::refreshUndoActions);

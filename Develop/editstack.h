@@ -416,6 +416,9 @@ struct EditStack {
         if (p.rawEngine >= 0) o["rawEngine"] = p.rawEngine;
         if (p.rawEngine == 1 && p.appleRawVersion > 0)
             o["appleRawVersion"] = p.appleRawVersion;
+        /* Only a real pin (an unlisted body's edited image): Follow and Legacy are
+           absent, so every recipe that existed before pins keeps its JSON and hash. */
+        if (p.hasBaselinePin()) o["baselineExposure"] = p.baselinePin;
         /* Lens corrections: also written only when SET, for the same reason. */
         if (p.removeCA >= 0)          o["removeCA"]       = p.removeCA;
         if (p.defringePurple > 0.0f)  o["defringePurple"] = p.defringePurple;
@@ -553,6 +556,10 @@ struct EditStack {
         p.denoiseRaw      = o.value("denoiseRaw").toInt(p.denoiseRaw);   // absent = unset
         p.rawEngine       = o.value("rawEngine").toInt(p.rawEngine);     // absent = unset
         p.appleRawVersion = o.value("appleRawVersion").toInt(p.appleRawVersion);
+        /* Absent stays Follow here: fromJson, which knows this is a SAVED recipe, is
+           what turns an absent pin into Legacy. */
+        if (o.contains("baselineExposure"))
+            p.baselinePin = static_cast<float>(o.value("baselineExposure").toDouble());
         p.removeCA        = o.value("removeCA").toInt(p.removeCA);       // absent = unset
         p.defringePurple  = static_cast<float>(o.value("defringePurple").toDouble(p.defringePurple));
         p.defringeGreen   = static_cast<float>(o.value("defringeGreen").toDouble(p.defringeGreen));
@@ -784,6 +791,11 @@ struct EditStack {
             l.params  = paramsFromJson(lo.value("params").toObject());
             s.scopes.append(l);
         }
+        /* A saved Global with no baseline pin was edited before pins existed, so under
+           BaselineExposure::kUnlistedEv: Legacy keeps it there if its body is later
+           learned (EditParams::baselinePin). Inert for a listed body or a DNG. */
+        if (!s.scopes.isEmpty() && !s.scopes[0].params.hasBaselinePin())
+            s.scopes[0].params.baselinePin = EditParams::kBaselineLegacy;
         return s;
     }
 
@@ -954,6 +966,13 @@ struct EditStack {
         if (p.rawEngine < -1 || p.rawEngine > 1)   { p.rawEngine = def.rawEngine; ++fixed; }
         if (p.appleRawVersion < 0 || p.appleRawVersion > 99) {
             p.appleRawVersion = def.appleRawVersion; ++fixed;
+        }
+        /* A pin is a sentinel or a plausible EV (Adobe's table spans -0.78..+1.15).
+           Damage falls back to Legacy: the EV every pre-pin recipe rendered at. */
+        if (p.baselinePin != EditParams::kBaselineFollow &&
+            p.baselinePin != EditParams::kBaselineLegacy &&
+            !(p.baselinePin >= -5.0f && p.baselinePin <= 5.0f)) {
+            p.baselinePin = EditParams::kBaselineLegacy; ++fixed;
         }
         if (p.removeCA < -1 || p.removeCA > 1)     { p.removeCA = def.removeCA; ++fixed; }
         if (clampF(p.defringePurple, 0.0f, 1.0f, 0.0f)) ++fixed;

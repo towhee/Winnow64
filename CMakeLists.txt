@@ -144,6 +144,8 @@ set(WINNOW_SOURCES
     # Develop
     Develop/cameraprofile.cpp
     Develop/cameraprofilestore.cpp
+    Develop/bodybaseline.cpp
+    Develop/bodybaselinelearner.cpp
     Develop/lensdb.cpp
     Develop/develop.cpp
     Develop/inputtransform.cpp
@@ -587,6 +589,8 @@ set(WINNOW_HEADERS
 
     Develop/baselineexposure.h
     Develop/baselineexposuredata.h
+    Develop/bodybaseline.h
+    Develop/bodybaselinelearner.h
     Develop/cameracurve.h
     Develop/cameracurvedata.h
     Develop/cameraprofile.h

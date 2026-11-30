@@ -398,6 +398,31 @@ struct EditParams {
     int appleRawVersion = 0;
 
     /*
+        BASELINE PIN, Global scope only, NOT AN ADJUSTMENT: the per-camera baseline
+        exposure (EV) this recipe was edited under, for a body Adobe's table does not
+        list. Such a body starts at BaselineExposure::kUnlistedEv and later gets a value
+        learned from its own camera JPEGs (Develop/bodybaseline.h); the pin keeps an
+        edited image's brightness from moving when that happens, or when the sidecar is
+        opened on a machine that learned a different value.
+
+          kBaselineFollow  no pin: follow the body (learned, else kUnlistedEv). An
+                           unedited image, and every recipe of a listed body.
+          kBaselineLegacy  a recipe saved before pins existed: it was edited under
+                           kUnlistedEv, so it renders there. Set by EditStack::fromJson
+                           only; never written.
+          >= -100          the pinned EV. Written as "baselineExposure".
+
+        Ignored whenever the file states its own BaselineExposure (a DNG) or the body is
+        in the table: those win (Develop::BaselineEv). Not in isIdentity, presets, Paste,
+        the multi-image diff (diffParamFields' tables) or Reset: it belongs to the FILE.
+        DevelopProperties::resolveBaselinePin sets it; nothing else should.
+    */
+    static constexpr float kBaselineFollow = -1000.0f;
+    static constexpr float kBaselineLegacy = -1001.0f;
+    float baselinePin = kBaselineFollow;
+    bool hasBaselinePin() const { return baselinePin > -100.0f; }
+
+    /*
         LENS CORRECTIONS (Develop/lenscorrect.h, Develop/lensprofile.h), Global scope
         only, applied to the BASE image before any scope develops -- so every mask, guide
         and scope sees corrected edges. Set from the Global scope's Lens section.

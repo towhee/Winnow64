@@ -1,5 +1,6 @@
 ﻿#include "Main/mainwindow.h"
 #include "Develop/greycard.h"
+#include "Develop/bodybaselinelearner.h"
 #include "Develop/Scopes/waveformview.h"
 #include "Main/thumbsizecontrol.h"
 #include "Utilities/waitcursor.h"
@@ -1714,6 +1715,9 @@ void MW::closeEvent(QCloseEvent *event)
     // metaRead->stopReaders();
     metaRead->stop();
     imageCache->stop();
+    /* Aborts a body-baseline decode in flight and waits for the thread: exit() must not
+       destroy globals under it (Develop/bodybaselinelearner.h). */
+    BodyBaselineLearner::instance()->stopLearning();
 
     /* End the background catalog scan, and WAIT for it -- see CatalogScanner::shutdown:
        a quit from the Dock, logout or shutdown goes straight on to exit(), and a scanner

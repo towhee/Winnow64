@@ -15,6 +15,7 @@
 #include "Utilities/versionkey.h"
 #include "ImageFormats/Raw/decoderrevision.h"
 #include "Develop/developrevision.h"
+#include "Develop/bodybaseline.h"
 #include "Develop/greycard.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Metadata/versions.h"
@@ -853,7 +854,12 @@ QString Metadata::defaultRenderKey(const QString &fPath)
                     + (G::autoRunDenoise ? denoiseAmountsKeyPart() : QString())
                     + denoiserKeyPart(render, QString())
                     + demosaicKeyPart(render)
-                    + RawRender::appleKeyPart(render);
+                    + RawRender::appleKeyPart(render)
+                    /* A body Adobe's table does not list renders at its LEARNED baseline
+                       once there is one (Develop/bodybaseline.h): its unedited previews
+                       must miss then. Empty for every other file, so no key moves. An
+                       edited image carries its own pin in the recipe instead. */
+                    + BodyBaseline::KeyPart(fPath);
     const QByteArray h = QCryptographicHash::hash(d.toLatin1(), QCryptographicHash::Sha1);
     return renderKey("R" + QString::fromLatin1(h.toHex().left(11)), fPath);
 }

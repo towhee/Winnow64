@@ -23,7 +23,7 @@ replacement, so the two can be compared on the same frame.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ C5   │ Done    │ Grey-edge Auto white balance                                                        │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C6   │ To do   │ Per-body baseline from the camera JPEG                                              │
+  │ C6   │ Built   │ Per-body baseline: learned automatically for unlisted bodies, untested in-app       │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ F1   │ Built   │ Soft proofing and gamut warning: built 2026-11-30 (Shift+S), untested in-app        │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
@@ -414,6 +414,18 @@ a toggle rather than a WB-dropdown entry; not yet scored against LR's Auto).
 **C6. Per-body baseline from the camera's JPEG.** (Low; small.) Winnow already applies
 Adobe's per-camera BaselineExposure table, which greycard does not have. Only useful for
 bodies Adobe lacks; the harness's `ev_match` per body is the measurement.
+Measured 2026-11-30 on the `_ThumbTest` Canon/Fuji samples (one frame each, all bodies
+in Adobe's table): R5 -0.09, 7D II +0.02, X-T2 -0.04, GFX 50S II 0.00 EV. The two
+outliers are camera adaptive settings, not a body offset: R6 II +0.74 (Auto Lighting
+Optimizer Standard, snow) and X-T50 about -0.36 (DR200; whole-image median, since the
+camera's lens-corrected JPEG will not register). No evidence C6 is needed. The run
+also fixed an `ev_match` bug in camjpeg.py: the camera's target came from the +1 EV
+block set (clipping changes the set), which had clamped the GFX to -1 EV.
+BUILT 2026-11-30, for everyone (not behind G::greycard), applying only to bodies the
+table lacks: a background learner measures 8 frames per such body with Camera Match's
+PrepareFrame + SolveExposure and stores the median; unedited images follow it, edited
+ones are pinned in the recipe. Design: notes/Documentation.md 11.2.2.2. Untested in-app
+(no unlisted body was on hand: every sample tried is in Adobe's table).
 
 ### 4.1.1 Camera Match in Winnow: Design and the LUT Question
 

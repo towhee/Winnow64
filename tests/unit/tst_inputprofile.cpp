@@ -38,6 +38,9 @@
 #include "Develop/workingimage.h"
 #include "Develop/editparams.h"
 #include "Develop/editstack.h"
+#include "Develop/bodybaseline.h"
+#include "Develop/baselineexposure.h"
+#include <QTemporaryDir>
 #include "Develop/colorspace.h"
 #include "Develop/outputtransform.h"
 #include "Develop/outputlook.h"
@@ -128,6 +131,10 @@ private slots:
     void profileCurveRollsOffAPushedExposure();
     void lookSurvivesACopy();
     void baselineExposureAppliesOncePerBody();
+    void learnedBaselineOnceAndPersisted();
+    void baselinePrecedence();
+    void baselinePinResolvesPerImage();
+    void baselinePinSerialisation();
 };
 
 /*
@@ -836,6 +843,182 @@ void TestInputProfile::baselineExposureAppliesOncePerBody()
     double a = 0, b = 0;
     for (size_t i = 0; i < layer.rgb.size(); ++i) { a += layer.rgb[i]; b += layerRef.rgb[i]; }
     QVERIFY2(a / b < std::exp2(0.25), "BaselineExposure applied twice on a scope layer");
+}
+
+/*
+    GREYCARD C6: A BODY ADOBE'S TABLE DOES NOT LIST IS LEARNED ONCE, FROM kFrames, AND
+    THE VALUE OUTLIVES THE SESSION (Develop/bodybaseline.h). The median, rounded to 0.01;
+    a try after that changes nothing; a fresh load of the store file reads it back.
+    Short of kFrames it is learned from kMinFrames once kMaxTries are spent.
+*/
+void TestInputProfile::learnedBaselineOnceAndPersisted()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString store = dir.filePath("BodyBaselines.json");
+    BodyBaseline::ResetForTest(store);
+    const QString body = "Acme Nonesuch 9";
+    float ev = 0.0f;
+    QVERIFY(!BodyBaseline::Learned(body, ev));
+    QCOMPARE(BodyBaseline::Current(body), BaselineExposure::kUnlistedEv);
+
+    const float evs[] = {0.50f, 0.70f, 0.55f, 0.61f, 0.58f, 2.0f, 0.40f};
+    int i = 0;
+    for (float e : evs)
+        QVERIFY(!BodyBaseline::RecordTry(body, QString("/a/%1.ARW").arg(i++), true, e));
+    QVERIFY(!BodyBaseline::RecordTry(body, "/a/skip.ARW", false, 0.0f));   // a skip
+    int frames = 0;
+    QVERIFY(BodyBaseline::RecordTry(body, "/a/last.ARW", true, 0.60f, &frames));
+    QCOMPARE(frames, BodyBaseline::kFrames);
+    QVERIFY(BodyBaseline::Learned(body, ev));
+    QCOMPARE(ev, 0.59f);    // median of the 8 measured: (0.58 + 0.60) / 2
+    QVERIFY(!BodyBaseline::RecordTry(body, "/a/more.ARW", true, 3.0f));
+    QVERIFY(BodyBaseline::Learned(body, ev));
+    QCOMPARE(ev, 0.59f);    // never moves once learned
+
+    BodyBaseline::ResetForTest(store);   // a new session reading the same file
+    QVERIFY(BodyBaseline::Learned(body, ev));
+    QCOMPARE(ev, 0.59f);
+
+    /* Few usable frames: learned from kMinFrames only after kMaxTries. */
+    const QString thin = "Acme Thin 1";
+    int t = 0;
+    for (; t < BodyBaseline::kMinFrames; ++t)
+        QVERIFY(!BodyBaseline::RecordTry(thin, QString("/t/%1").arg(t), true, 0.2f));
+    for (; t < BodyBaseline::kMaxTries - 1; ++t)
+        QVERIFY(!BodyBaseline::RecordTry(thin, QString("/t/%1").arg(t), false, 0.0f));
+    QVERIFY(BodyBaseline::RecordTry(thin, QString("/t/%1").arg(t), false, 0.0f, &frames));
+    QCOMPARE(frames, BodyBaseline::kMinFrames);
+    QVERIFY(BodyBaseline::Learned(thin, ev));
+    QCOMPARE(ev, 0.2f);
+    BodyBaseline::ResetForTest(QString());
+}
+
+/*
+    Develop::BaselineEv's order: the file's own (a DNG), Adobe's table, the recipe's pin,
+    Legacy (= kUnlistedEv), the learned value, kUnlistedEv. A listed body ignores a pin.
+*/
+void TestInputProfile::baselinePrecedence()
+{
+    BodyBaseline::ResetForTest(QString());
+    CameraColor cam;
+    cam.cameraModel = "Acme Nonesuch 9";
+    EditParams follow, pinned, legacy;
+    pinned.baselinePin = 0.12f;
+    legacy.baselinePin = EditParams::kBaselineLegacy;
+    QCOMPARE(Develop::BaselineEv(cam, nullptr), BaselineExposure::kUnlistedEv);
+    QCOMPARE(Develop::BaselineEv(cam, &follow), BaselineExposure::kUnlistedEv);
+    QCOMPARE(Develop::BaselineEv(cam, &pinned), 0.12f);
+    QCOMPARE(Develop::BaselineEv(cam, &legacy), BaselineExposure::kUnlistedEv);
+
+    for (int i = 0; i < BodyBaseline::kFrames; ++i)
+        BodyBaseline::RecordTry(cam.cameraModel, QString("/p/%1").arg(i), true, 0.8f);
+    QCOMPARE(Develop::BaselineEv(cam, &follow), 0.8f);      // unedited follows the body
+    QCOMPARE(Develop::BaselineEv(cam, &pinned), 0.12f);     // edited keeps its pin
+    QCOMPARE(Develop::BaselineEv(cam, &legacy), BaselineExposure::kUnlistedEv);
+
+    CameraColor sony;
+    sony.cameraModel = "Sony ILCE-1";
+    QCOMPARE(Develop::BaselineEv(sony, &pinned), 0.15f);    // the table wins
+    CameraColor dng = cam;
+    dng.hasBaselineExposure = true;
+    dng.baselineExposure = -0.25f;
+    QCOMPARE(Develop::BaselineEv(dng, &pinned), -0.25f);    // the file wins
+    CameraColor none;
+    QCOMPARE(Develop::BaselineEv(none, &pinned), 0.0f);     // no camera: nothing
+
+    /* And through the render: a learned body develops 2^(0.8 - 0.35) brighter than the
+       same pixels pinned at kUnlistedEv. */
+    WorkingImage a = makeCameraNative(10, 8), b = makeCameraNative(10, 8);
+    a.cam.cameraModel = b.cam.cameraModel = cam.cameraModel;
+    EditParams pa, pb;
+    pa.exposure = pb.exposure = 0.3f;
+    pb.baselinePin = BaselineExposure::kUnlistedEv;
+    Develop d1, d2;
+    QVERIFY(d1.Apply(a, pa));
+    QVERIFY(d2.Apply(b, pb));
+    const float k = std::exp2(0.8f - BaselineExposure::kUnlistedEv);
+    for (size_t i = 0; i < a.rgb.size(); ++i) {
+        if (std::fabs(b.rgb[i]) < 1e-4f) continue;
+        QVERIFY2(std::fabs(a.rgb[i] / b.rgb[i] - k) < 1e-3f,
+                 "the learned baseline was not applied at stage 0");
+    }
+    BodyBaseline::ResetForTest(QString());
+}
+
+/*
+    BodyBaseline::ResolvePin, which DevelopProperties applies wherever a stack renders or
+    is written: unedited follows the body; edited with no pin takes the CURRENT value
+    (kUnlistedEv, or the learned one); Legacy and a pin stay (Legacy renders at
+    kUnlistedEv, and rewriting it would orphan the image's saved History). A file of a
+    listed body, a DNG, or a file never noticed is left alone.
+*/
+void TestInputProfile::baselinePinResolvesPerImage()
+{
+    BodyBaseline::ResetForTest(QString());
+    const QString body = "Acme Nonesuch 9";
+    BodyBaseline::Notice("/r/a.ARW", body, "arw");
+    BodyBaseline::Notice("/r/s.ARW", "Sony ILCE-1", "arw");
+    BodyBaseline::Notice("/r/d.DNG", body, "dng");
+    QCOMPARE(BodyBaseline::UnlistedModelOf("/r/a.ARW"), body);
+    QVERIFY(BodyBaseline::UnlistedModelOf("/r/s.ARW").isEmpty());
+    QVERIFY(BodyBaseline::UnlistedModelOf("/r/d.DNG").isEmpty());
+    QCOMPARE(BodyBaseline::PendingModels(), QStringList{body});
+    QCOMPARE(BodyBaseline::NextCandidate(body), QString("/r/a.ARW"));
+
+    const float F = EditParams::kBaselineFollow, L = EditParams::kBaselineLegacy;
+    QCOMPARE(BodyBaseline::ResolvePin("/r/a.ARW", 0.4f, true), F);
+    QCOMPARE(BodyBaseline::ResolvePin("/r/a.ARW", F, false), BaselineExposure::kUnlistedEv);
+    QCOMPARE(BodyBaseline::ResolvePin("/r/a.ARW", L, false), L);   // renders kUnlistedEv
+    QCOMPARE(BodyBaseline::ResolvePin("/r/a.ARW", 0.4f, false), 0.4f);
+    QCOMPARE(BodyBaseline::ResolvePin("/r/s.ARW", L, false), L);
+    QCOMPARE(BodyBaseline::ResolvePin("/r/never.ARW", F, false), F);
+    QVERIFY(BodyBaseline::KeyPart("/r/a.ARW").isEmpty());
+
+    for (int i = 0; i < BodyBaseline::kFrames; ++i)
+        BodyBaseline::RecordTry(body, QString("/p/%1").arg(i), true, 0.9f);
+    QCOMPARE(BodyBaseline::ResolvePin("/r/a.ARW", F, false), 0.9f);
+    QCOMPARE(BodyBaseline::ResolvePin("/r/a.ARW", L, false), L);
+    QCOMPARE(BodyBaseline::KeyPart("/r/a.ARW"), QString("|bl=0.90"));
+    QVERIFY(BodyBaseline::PendingModels().isEmpty());       // learned: nothing to do
+    BodyBaseline::ResetForTest(QString());
+}
+
+/*
+    The pin in the sidecar: written only when real, so no recipe from before pins
+    changes its JSON (and devPreview key); a SAVED Global without it loads as Legacy; a
+    pin alone does not make an image edited; a damaged pin falls back to Legacy.
+*/
+void TestInputProfile::baselinePinSerialisation()
+{
+    EditParams p;
+    QVERIFY(!EditStack::paramsToJson(p).contains("baselineExposure"));
+    p.baselinePin = EditParams::kBaselineLegacy;
+    QVERIFY(!EditStack::paramsToJson(p).contains("baselineExposure"));
+    p.baselinePin = 0.47f;
+    QCOMPARE(float(EditStack::paramsToJson(p).value("baselineExposure").toDouble()), 0.47f);
+
+    EditStack s;
+    s.scopes.append(EditScope());
+    s.scopes[0].params.exposure = 0.5f;
+    EditStack old = EditStack::fromJson(s.toJson());        // saved without a pin
+    QCOMPARE(old.scopes[0].params.baselinePin, EditParams::kBaselineLegacy);
+    s.scopes[0].params.baselinePin = 0.47f;
+    EditStack back = EditStack::fromJson(s.toJson());
+    QCOMPARE(back.scopes[0].params.baselinePin, 0.47f);
+
+    EditStack id;
+    id.scopes.append(EditScope());
+    id.scopes[0].params.baselinePin = 0.47f;
+    QVERIFY(id.isIdentity());
+    QVERIFY(id.scopes[0].params.isIdentity());
+
+    EditParams bad;
+    bad.baselinePin = 40.0f;
+    QStringList issues;
+    EditStack::sanitizeParams(bad, "Global", &issues);
+    QCOMPARE(issues.size(), 1);
+    QCOMPARE(bad.baselinePin, EditParams::kBaselineLegacy);
 }
 
 QTEST_APPLESS_MAIN(TestInputProfile)

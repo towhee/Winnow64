@@ -593,6 +593,9 @@ protected:
 
 public slots:
     void itemChange(QModelIndex idx) override;
+    /* BodyBaselineLearner::learned: re-render the panel's image if it is an unedited
+       image of that body (Develop/bodybaseline.h). */
+    void onBodyBaselineLearned(const QString &model);
     /*
         The image's scene-linear WorkingImage (and with it its color characterisation,
         WorkingImage::cam) has landed in WorkingImageCache.
@@ -1604,6 +1607,11 @@ private:
     /* stackCache entry for any image, loading it from the sidecar on first touch. The
        propagation path needs stacks for images the user has never visited. */
     EditStack &stackFor(const QString &fPath);
+    /* The Global scope's baseline pin for an unlisted body (EditParams::baselinePin),
+       settled before a stack renders or is written. */
+    void resolveBaselinePin(const QString &fPath, EditStack &s);
+    /* A recipe copied from another image keeps dst's own pin (taken from `own`). */
+    static void keepBaselinePin(EditStack &dst, const EditStack &own);
 
     /* The compositing rules shared by stackJob() and stackJobFor(): which scopes and mask
        components survive into a render job. The callers differ only in which EditStack
