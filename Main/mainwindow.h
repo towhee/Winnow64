@@ -3228,12 +3228,12 @@ private:
     SoftProof::Spec developProof;
     QMenu *developSoftProofMenu = nullptr;
 
-    /* GREYCARD TRIAL A1, the Raw panel's Demosaic / Denoiser radios and the decode
-       compare (Develop/decodecompare.h). setDecodeTrial applies a radio click: sets
-       the trial, then shows the kept frame of that variant if there is one
-       (showCompareFrame), else re-renders -- from a kept base when the compare made
-       it. Each faithful full-resolution frame is kept per variant while the compare is
-       on (rememberCompareFrame), so a second visit is a swap, not a render. */
+    /* GREYCARD TRIALS A1 + A3, the Raw panel's Faster / Better radios and Assess
+       checkbox (Develop/decodecompare.h). setDecodeChoice applies a radio click: sets
+       the demosaic and denoiser, then shows the kept frame of that choice if there is
+       one (showCompareFrame), else re-renders -- from a kept base when Assess made it.
+       Each faithful full-resolution frame is kept per decode key while Assess is on
+       (rememberCompareFrame), so a second visit is a swap, not a render. */
     RawPanel *developRawPanel = nullptr;
     DecodeCompare *decodeCompare = nullptr;
     struct CompareFrame {
@@ -3243,7 +3243,8 @@ private:
     };
     QHash<QString, CompareFrame> developCompareFrames;  // by G::greycard.decodeKey()
     QString developCompareFramesPath;                   // the image they are of
-    void setDecodeTrial(int demosaic, bool network);
+    void setDecodeChoice(bool better);
+    void setDecodeAssess(bool on);
     void syncGreycardDecodeUi();
     void ensureDecodeCompare(const QString &fPath);
     void updateDecodeCompareTable();

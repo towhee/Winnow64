@@ -113,7 +113,9 @@ bool Demosaic::Run(const RawImage &raw, std::vector<float> &rgb, Algorithm algo,
     case Ahd:      return AhdBayer(raw, rgb, abort, progress);
     case Rcd:
     case Vng4:
-    case Dual: {
+    case Dual:
+    case Amaze:
+    case DualAmaze: {
         /* Greycard A1: on a white-balanced float plane, balance divided out after. */
         DemosaicFloat::Plane plane;
         if (!DemosaicFloat::MakePlane(raw, plane)) return false;
@@ -121,12 +123,16 @@ bool Demosaic::Run(const RawImage &raw, std::vector<float> &rgb, Algorithm algo,
         prog.fn = progress;
         const DemosaicFloat::Progress *pp = progress ? &prog : nullptr;
         bool ok = false;
-        if (algo == Rcd)       ok = DemosaicFloat::Rcd(plane, rgb, abort, pp, 0, 1000);
-        else if (algo == Vng4) ok = DemosaicFloat::Vng4Run(plane, rgb, abort, pp, 0, 1000);
+        if (algo == Rcd)        ok = DemosaicFloat::Rcd(plane, rgb, abort, pp, 0, 1000);
+        else if (algo == Vng4)  ok = DemosaicFloat::Vng4Run(plane, rgb, abort, pp, 0, 1000);
+        else if (algo == Amaze) ok = DemosaicFloat::Amaze(plane, rgb, abort, pp, 0, 1000);
         else {
             DemosaicFloat::DualStats ds;
+            const DemosaicFloat::Detail detail = algo == DualAmaze
+                                                     ? DemosaicFloat::Detail::Amaze
+                                                     : DemosaicFloat::Detail::Rcd;
             ok = DemosaicFloat::Dual(plane, rgb, abort, pp, haveNoise ? noiseA : nullptr,
-                                     haveNoise ? noiseB : nullptr, &ds);
+                                     haveNoise ? noiseB : nullptr, &ds, detail);
             dualInfo = {ds.threshold, ds.fromNoise, ds.flatShare};
         }
         if (!ok) return false;
@@ -152,6 +158,8 @@ const char *Demosaic::Name(Algorithm a)
     case Rcd:      return "RCD";
     case Vng4:     return "VNG4";
     case Dual:     return "Dual";
+    case Amaze:    return "AMaZE";
+    case DualAmaze: return "Dual AMaZE";
     }
     return "?";
 }

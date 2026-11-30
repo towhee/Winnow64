@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QLabel>
 #include <QScreen>
 #include <QTextDocument>
@@ -69,9 +70,19 @@ bool TipWrap::eventFilter(QObject *obj, QEvent *event)
 
     - New: the label is created hidden, sized and placed (Resize/Move are only pending),
       then shown.  The Show event arrives before the window maps, but after placement
-      was computed for the wide size, so the tip is re-placed here: it keeps its left
-      edge (or right edge, if Qt flipped it to the left of the cursor) and its top edge
-      (or bottom edge, if Qt flipped it above the cursor), then is kept on screen.
+      was computed for the WIDE size, so the tip is placed again here for the narrow
+      one, by Qt's own rule (QTipLabel::placeTip): from its anchor beside the cursor,
+      flipped left of the cursor if it would pass the screen's right edge, above it if
+      it would pass the bottom, then kept on the screen.
+
+      Keeping an edge of Qt's wide placement instead is wrong whenever Qt had to pin it:
+      a tip wider than the room on either side of the cursor (the Raw panel's, in the
+      right dock) is flipped left, runs off the screen and is pinned to its left edge,
+      and the narrowed tip then opened at the far left of the screen.
+
+    The anchor is recovered from Qt's placement: where it put the tip's left (top) edge
+    when it did not flip, else the cursor plus Qt's usual offset (2 across; down, the
+    cursor's height, 16 by default).
 */
 {
     const QEvent::Type type = event->type();
@@ -91,12 +102,16 @@ bool TipWrap::eventFilter(QObject *obj, QEvent *event)
     }
     else {
         const QPoint cursor = QCursor::pos();
-        int x = old.x();
-        int y = old.y();
-        if (old.right() < cursor.x()) x = old.right() + 1 - size.width();
-        if (old.bottom() < cursor.y()) y = old.bottom() + 1 - size.height();
-        if (const QScreen *screen = tip->screen()) {
+        const int anchorX = old.left() > cursor.x() ? old.left() : cursor.x() + 2;
+        const int anchorY = old.top() > cursor.y() ? old.top() : cursor.y() + 16;
+        int x = anchorX;
+        int y = anchorY;
+        const QScreen *screen = QGuiApplication::screenAt(cursor);
+        if (!screen) screen = tip->screen();
+        if (screen) {
             const QRect s = screen->geometry();
+            if (x + size.width() > s.right() + 1) x -= 4 + size.width();
+            if (y + size.height() > s.bottom() + 1) y -= 24 + size.height();
             x = qBound(s.left(), x, qMax(s.left(), s.right() + 1 - size.width()));
             y = qBound(s.top(), y, qMax(s.top(), s.bottom() + 1 - size.height()));
         }

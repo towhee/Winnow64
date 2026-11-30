@@ -415,7 +415,36 @@ void TstGreycardStandard::decodeKeysSplitByBase()
     QCOMPARE(int(g.demosaicAlgo), int(GC::DemosaicAlgo::Rcd));
     QCOMPARE(G::parseToolArg(g, "gc.dm", "2", err, input), 1);
     QCOMPARE(int(g.demosaicAlgo), int(GC::DemosaicAlgo::Dual));
-    QCOMPARE(G::parseToolArg(g, "gc.dm", "amaze", err, input), -1);
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "amaze", err, input), 1);
+    QCOMPARE(int(g.demosaicAlgo), int(GC::DemosaicAlgo::Amaze));
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "dualamaze", err, input), 1);
+    QCOMPARE(int(g.demosaicAlgo), int(GC::DemosaicAlgo::DualAmaze));
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "5", err, input), -1);
+    QCOMPARE(G::parseToolArg(g, "gc.dm", "lmmse", err, input), -1);
+
+    /* AMaZE and Dual AMaZE: appended values, so the stored ones keep their meaning. */
+    QCOMPARE(g.decodeKeyWith(GC::DemosaicAlgo::Amaze, GC::DenoiseTier::Off),
+             QString("|hl1|dm3"));
+    QCOMPARE(g.decodeKeyWith(GC::DemosaicAlgo::DualAmaze, GC::DenoiseTier::Off),
+             QString("|hl1|dm4"));
+    QCOMPARE(int(GC::demosaicOf("|hl1|dm4")), int(GC::DemosaicAlgo::DualAmaze));
+    QCOMPARE(GC::denoisedPart("|hl1|dm4|dn2"), QString("|hl1|dn2"));
+    QVERIFY(GC::isDual(GC::DemosaicAlgo::DualAmaze) && GC::isDual(GC::DemosaicAlgo::Dual));
+    QVERIFY(!GC::isDual(GC::DemosaicAlgo::Amaze));
+
+    /* The Raw panel's two choices. */
+    g.demosaicAlgo = GC::DemosaicAlgo::Ahd;
+    g.denoiseTier = GC::DenoiseTier::Off;
+    QCOMPARE(int(g.decodeChoice()), int(GC::DecodeChoice::Faster));
+    QCOMPARE(g.decodeKey(), QString("|hl1"));
+    g.demosaicAlgo = GC::kBetterDemosaic;
+    g.denoiseTier = GC::kBetterDenoise;
+    QCOMPARE(int(g.decodeChoice()), int(GC::DecodeChoice::Better));
+    QCOMPARE(g.decodeKey(), QString("|hl1|dm4|dn2"));
+    QCOMPARE(GC::cleanPart(g.decodeKey()), QString("|hl1|dm4"));     // Dual AMaZE
+    QCOMPARE(GC::denoisedPart(g.decodeKey()), QString("|hl1|dn2"));  // the network's
+    g.demosaicAlgo = GC::DemosaicAlgo::Rcd;                  // a Preferences mix
+    QCOMPARE(int(g.decodeChoice()), int(GC::DecodeChoice::Other));
 }
 
 void TstGreycardStandard::profileSolvesRoundTrip_data()

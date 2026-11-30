@@ -15984,19 +15984,14 @@ void MW::updateGreycardBadge()
 void MW::syncGreycardDecodeUi()
 {
 /*
-    GREYCARD A1: the Raw panel's Demosaic / Denoiser radios show the trial settings
-    (shown only with trials on), and the decode compare stops -- dropping its bases and
-    the kept frames -- when it is no longer wanted.
+    GREYCARD A1 + A3: the Raw panel's Faster / Better radios and Assess checkbox show
+    the trial settings (shown only with trials on), and Assess stops -- dropping its
+    bases and the kept frames -- when it is no longer wanted.
 */
-    using GC = G::Greycard;
-    if (developRawPanel) {
-        const QString net = tr("Network (%1)").arg(GreycardDenoise::TierName(
-            static_cast<GreycardDenoise::Tier>(G::greycard.denoiseNetTier)));
+    if (developRawPanel)
         developRawPanel->setGreycardDecode(G::greycard.trialsOn(),
-                                           int(G::greycard.demosaicAlgo),
-                                           G::greycard.denoiseTier != GC::DenoiseTier::Off,
-                                           net);
-    }
+                                           int(G::greycard.decodeChoice()),
+                                           G::greycard.decodeCompare);
     if (!G::greycard.decodeCompareActive()) {
         if (decodeCompare && !decodeCompare->path().isEmpty()) decodeCompare->stop();
         clearCompareFrames();
@@ -16004,43 +15999,62 @@ void MW::syncGreycardDecodeUi()
     updateDecodeCompareTable();
 }
 
-void MW::setDecodeTrial(int demosaic, bool network)
+void MW::setDecodeChoice(bool better)
 {
 /*
-    GREYCARD A1: a Raw panel Demosaic or Denoiser radio was clicked. Persisted like the
-    Preferences items for the same trials. The Network radio takes the tier last chosen
-    (G::Greycard::denoiseNetTier); its model is downloaded first, as Preferences does,
-    and a declined download leaves PMRID.
+    GREYCARD A1 + A3: Faster or Better was clicked in the Raw panel. Each sets the
+    demosaic and the raw denoiser together (G::Greycard::DecodeChoice), persisted like
+    the Preferences items for the same trials. Better's network is downloaded first, as
+    Preferences does; a declined or failed download leaves the decode as it was.
 
-    Then the picture: the kept full-resolution frame of the new variant if the compare
-    has one that still applies (instant), else a re-render, which finds the variant's
-    base already decoded when the compare made it.
+    Then the picture: the kept full-resolution frame of the choice if Assess has one
+    that still applies (instant), else a re-render, which finds the choice's base
+    already decoded when Assess made it.
 */
-    if (G::isLogger) G::log("MW::setDecodeTrial");
+    if (G::isLogger) G::log("MW::setDecodeChoice", better ? "better" : "faster");
     using GC = G::Greycard;
     if (!G::greycard.trialsOn()) return;
-    const GC::DemosaicAlgo d = static_cast<GC::DemosaicAlgo>(qBound(0, demosaic, 2));
-    GC::DenoiseTier t = network ? G::greycard.denoiseNetTier : GC::DenoiseTier::Off;
-    if (t != GC::DenoiseTier::Off
-        && !GreycardDenoise::IsSupportedBuild(static_cast<GreycardDenoise::Tier>(t))) {
-        const ModelStore::Model model =
-            t == GC::DenoiseTier::Fast       ? ModelStore::Model::GreycardDenoiseFast
-            : t == GC::DenoiseTier::Balanced ? ModelStore::Model::GreycardDenoiseBalanced
-                                             : ModelStore::Model::GreycardDenoiseBest;
-        if (!ModelStore::ensure({model}, this)) t = GC::DenoiseTier::Off;
+    const GC::DemosaicAlgo d = better ? GC::kBetterDemosaic : GC::DemosaicAlgo::Ahd;
+    const GC::DenoiseTier t = better ? GC::kBetterDenoise : GC::DenoiseTier::Off;
+    if (better
+        && !GreycardDenoise::IsSupportedBuild(static_cast<GreycardDenoise::Tier>(t))
+        && !ModelStore::ensure({ModelStore::Model::GreycardDenoiseBalanced}, this)) {
+        syncGreycardDecodeUi();                 // declined: the radios go back
+        return;
     }
     if (d == G::greycard.demosaicAlgo && t == G::greycard.denoiseTier) {
-        syncGreycardDecodeUi();                 // a declined download: radios back
+        syncGreycardDecodeUi();
         return;
     }
     G::greycard.demosaicAlgo = d;
     G::greycard.denoiseTier = t;
     settings->setValue("Greycard/demosaic", int(d));
     settings->setValue("Greycard/denoiseTier", int(t));
+    if (better) {
+        /* Preferences' network tier follows, as it does when the tier is chosen there. */
+        G::greycard.denoiseNetTier = t;
+        settings->setValue("Greycard/denoiseNetTier", int(t));
+    }
     /* No popup: it would sit over the picture being compared. The radios and the
-       compare table say what is showing. */
+       Assess table say what is showing. */
     if (!showCompareFrame()) invalidateDevelopRenderer(true);
     syncGreycardDecodeUi();
+}
+
+void MW::setDecodeAssess(bool on)
+{
+/*
+    GREYCARD: the Raw panel's Assess checkbox (G::Greycard::decodeCompare, persisted).
+    On: a render, with nothing cleared, so ensureDecodeCompare starts the background
+    decodes and the settle that follows is kept as the current choice's frame. Off:
+    syncGreycardDecodeUi stops it and drops what it kept.
+*/
+    if (G::isLogger) G::log("MW::setDecodeAssess", on ? "on" : "off");
+    G::greycard.decodeCompare = on;
+    settings->setValue("Greycard/decodeCompare", on);
+    syncGreycardDecodeUi();
+    if (on && developProperties && G::operationMode == G::OperationMode::Develop)
+        emit developProperties->paramsChanged();
 }
 
 void MW::ensureDecodeCompare(const QString &fPath)
@@ -16079,9 +16093,16 @@ void MW::ensureDecodeCompare(const QString &fPath)
 void MW::updateDecodeCompareTable()
 {
 /*
-    GREYCARD A1: the compare's timings in the loupe's bottom right corner. Each row is
-    a radio; the selected ones are marked. A row shows its time, its progress while it
-    decodes, or why it has none.
+    GREYCARD: Assess's timings in the loupe's bottom right corner, a row per choice:
+
+        Assess:
+        Faster    xxx ms
+        Better    xxx ms
+
+    Each time is the choice's demosaic plus, when the image is denoised, its raw
+    denoise: what the choice costs over the decode both share. While a choice is being
+    decoded its row shows the stage's progress; a choice that cannot be made says why,
+    in grey. The selected choice is amber with a bullet.
 */
     if (!imageView) return;
     const bool show = decodeCompare && G::greycard.decodeCompareActive()
@@ -16092,37 +16113,49 @@ void MW::updateDecodeCompareTable()
         imageView->setCompareTable(QString(), {});
         return;
     }
+    using S = DecodeCompare::State;
     QList<ImageView::CompareRow> rows;
-    for (const DecodeCompare::Row &r : decodeCompare->rows()) {
+    const QList<DecodeCompare::Row> rs = decodeCompare->rows();
+    for (const bool better : {false, true}) {
         ImageView::CompareRow c;
-        if (r.variant == DecodeCompare::Variant::Ahd) c.group = tr("Demosaic");
-        if (r.variant == DecodeCompare::Variant::Pmrid) c.group = tr("Denoiser");
-        c.label = r.label;
-        c.current = r.current;
-        switch (r.state) {
-        case DecodeCompare::State::Done:
-            c.value = tr("%1 ms").arg(qRound(r.ms));
-            break;
-        case DecodeCompare::State::Running:
-            c.value = tr("%1%").arg(r.percent);
-            break;
-        case DecodeCompare::State::Pending:
-            c.value = tr("waiting");
-            c.dim = true;
-            break;
-        case DecodeCompare::State::Failed:
-        case DecodeCompare::State::Skipped:
-            c.value = r.note.isEmpty() ? (r.state == DecodeCompare::State::Failed
-                                              ? tr("failed") : QString("-"))
-                                       : r.note.left(28);
-            c.dim = true;
-            break;
+        c.label = better ? tr("Better") : tr("Faster");
+        double total = 0.0;
+        QString wait, why;
+        for (const DecodeCompare::Row &r : rs) {
+            if (r.better != better) continue;
+            c.current = r.current;
+            switch (r.state) {
+            case S::Done:
+                total += r.ms;
+                break;
+            case S::Running:
+                wait = tr("%1%").arg(r.percent);
+                break;
+            case S::Pending:
+                if (wait.isEmpty()) wait = tr("waiting");
+                break;
+            case S::Skipped:
+                /* Denoise raw off: the demosaic is the whole cost. */
+                if (r.denoise && r.note == "Denoise raw off") break;
+                [[fallthrough]];
+            case S::Failed:
+                if (why.isEmpty())
+                    why = r.note.isEmpty() ? tr("failed") : r.note.left(28);
+                break;
+            }
         }
+        if (!why.isEmpty()) {
+            c.value = why;
+            c.dim = true;
+        }
+        else if (!wait.isEmpty()) {
+            c.value = wait;
+            c.dim = wait == tr("waiting");
+        }
+        else c.value = tr("%1 ms").arg(qRound(total));
         rows.append(c);
     }
-    imageView->setCompareTable(decodeCompare->isRunning() ? tr("Decode compare: decoding")
-                                                          : tr("Decode compare"),
-                               rows);
+    imageView->setCompareTable(tr("Assess:"), rows);
 }
 
 bool MW::showCompareFrame()

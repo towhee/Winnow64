@@ -91,7 +91,7 @@ void RawPanel::buildUi()
     hb->setContentsMargins(G::headerLeftInset, 0, 6, G::headerCaptionTrim);
     hb->setSpacing(0);
     collapseBtn = new BarBtn();
-    collapseBtn->setToolTip("Hide or show the raw decode controls");
+    collapseBtn->setToolTip(tr("Show or hide the raw controls."));
     collapseBtn->setIconSize(QSize(9, 9));
     collapseBtn->setFixedSize(9, 16);
     collapseBtn->setStyleSheet("QToolButton { border: none; padding: 0; background: transparent; }");
@@ -99,7 +99,7 @@ void RawPanel::buildUi()
     titleLabel = new QLabel(tr("Raw"), headerBand);
     titleLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
     tipBtn = new BarBtn();
-    tipBtn->setToolTip("About the raw decode controls");
+    tipBtn->setToolTip(tr("About the Raw panel."));
     tipBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
     connect(tipBtn, &BarBtn::clicked, this, [this]{ emit tipsRequested(); });
     hb->addWidget(collapseBtn);
@@ -190,13 +190,13 @@ void RawPanel::buildUi()
     demLbl->setStyleSheet(capCss);
     engineCombo = new QComboBox(demRow);
 #ifdef Q_OS_MAC
-    engineCombo->setToolTip("Which decoder turns this raw file into a picture: Apple's, "
-                            "or Winnow's own. Saved with this image's edits, so each "
-                            "image -- and each version -- keeps its own. Images you have "
-                            "not set follow the default in Preferences.");
+    engineCombo->setToolTip(tr("What turns this raw file into a picture: Apple's raw "
+                               "converter or Winnow's own. Each image, and each version "
+                               "of it, keeps its own choice. Images you have not set use "
+                               "the default in Preferences."));
 #else
-    engineCombo->setToolTip("The decoder that turns this raw file into a picture. "
-                            "Apple's decoder is only available on macOS.");
+    engineCombo->setToolTip(tr("What turns this raw file into a picture. Apple's raw "
+                               "converter is only available on macOS."));
 #endif
     rebuildEngineCombo();
     /*  The TOP Apple entry means "newest" (pin 0), not "this number": it keeps following
@@ -211,70 +211,60 @@ void RawPanel::buildUi()
     dl->addWidget(engineCombo, 1);
     eb->addWidget(demRow);
 
-    /* GREYCARD TRIAL A1: which demosaic and which raw denoiser Winnow's engine uses.
-       App-wide trial settings, not this image's (Develop/greycard.h); hidden unless
-       greycard trials are on, and on the Apple engine, which has neither. With
-       Preferences > Greycard trials > Decode compare on, every choice is decoded in
-       the background and a click shows it without decoding. */
+    /* GREYCARD TRIALS A1 + A3: how Winnow's engine decodes, as two choices (the same
+       app-wide trial settings Preferences > Greycard trials sets item by item; see
+       G::Greycard::DecodeChoice):
+         Faster  AHD + PMRID, the shipping decode
+         Better  Dual AMaZE (AMaZE + VNG4) + greycard's balanced denoise network
+       Hidden unless greycard trials are on, and on the Apple engine, which has
+       neither. "Assess" decodes the image both ways in the background, times each
+       stage (a table in the loupe's bottom right corner) and makes a flip a swap. */
     trialBlock = new QWidget(rawBlock);
     trialBlock->setAttribute(Qt::WA_TranslucentBackground);
-    QVBoxLayout *tb = new QVBoxLayout(trialBlock);
-    tb->setContentsMargins(0, 0, 0, 0);
-    tb->setSpacing(4);
+    /* Laid out as the "Render using" row (margins, caption width, 6 px to the first
+       control) so Faster lines up with the combo's left edge. */
+    QHBoxLayout *tl = new QHBoxLayout(trialBlock);
+    tl->setContentsMargins(10, 0, 10, 0);
+    tl->setSpacing(6);
+    QLabel *decodeLbl = new QLabel(tr("Decode:"), trialBlock);
+    decodeLbl->setStyleSheet(capCss);
+    decodeLbl->setToolTip(tr("How Winnow turns raw files into pictures. Applies to "
+                             "every raw file, not just this one."));
+    tl->addWidget(decodeLbl);
     const QString radioCss = "QRadioButton { background: transparent; color: "
                              + G::textColor.name() + "; }"
                              "QRadioButton:disabled { color: "
                              + G::disabledColor.name() + "; }";
-    auto radioRow = [&](const QString &caption, const QString &tip,
-                        const QList<QRadioButton **> &buttons, const QStringList &names,
-                        const QStringList &tips) -> QLabel * {
-        QWidget *row = new QWidget(trialBlock);
-        row->setAttribute(Qt::WA_TranslucentBackground);
-        QHBoxLayout *hl = new QHBoxLayout(row);
-        hl->setContentsMargins(10, 0, 10, 0);
-        hl->setSpacing(12);
-        QLabel *lbl = new QLabel(caption, row);
-        lbl->setStyleSheet(capCss);
-        lbl->setToolTip(tip);
-        hl->addWidget(lbl);
-        QButtonGroup *g = new QButtonGroup(row);
-        g->setExclusive(true);
-        for (int k = 0; k < buttons.size(); ++k) {
-            QRadioButton *r = new QRadioButton(names.at(k), row);
-            r->setStyleSheet(radioCss);
-            r->setToolTip(tips.at(k));
-            g->addButton(r);
-            hl->addWidget(r);
-            *buttons.at(k) = r;
-            /* clicked, not toggled: only the user's click is a choice. */
-            connect(r, &QRadioButton::clicked, this, [this]{ emitGreycardDecode(); });
-        }
-        hl->addStretch(1);
-        tb->addWidget(row);
-        return lbl;
-    };
-    QLabel *dmLbl = radioRow(
-        tr("Demosaic:"),
-        tr("Greycard trial A1: how the raw's color mosaic is turned into full color."),
-        {&dmRadio[0], &dmRadio[1], &dmRadio[2]}, {tr("AHD"), tr("RCD"), tr("Dual")},
-        {tr("Adaptive Homogeneity-Directed: Winnow's shipping demosaic."),
-         tr("Ratio Corrected Demosaicing, darktable's default: sharp, and clean on round "
-            "edges and points of light. Can turn heavy noise in flat areas into a maze."),
-         tr("RCD where there is detail, VNG4 where the picture is flat, blended by local "
-            "contrast against the image's measured noise (RawTherapee's dual demosaic). "
-            "Calm in noisy skies and walls, sharp elsewhere.")});
-    QLabel *dnLbl = radioRow(
-        tr("Denoiser:"),
-        tr("Greycard trial A3: what makes the Denoise raw base."),
-        {&pmridRadio, &netRadio}, {tr("PMRID"), tr("Network")},
-        {tr("PMRID on the raw mosaic, then the demosaic chosen above: the shipping "
-            "denoiser."),
-         tr("greycard's denoise network, which denoises and demosaics in one pass (so "
-            "the Demosaic choice does not change it). The tier is set in Preferences > "
-            "Greycard trials; choosing it the first time downloads the model.")});
-    const int trialCapW = qMax(dmLbl->sizeHint().width(), dnLbl->sizeHint().width());
-    dmLbl->setFixedWidth(trialCapW);
-    dnLbl->setFixedWidth(trialCapW);
+    QButtonGroup *choiceGroup = new QButtonGroup(trialBlock);
+    choiceGroup->setExclusive(true);
+    fasterRadio = new QRadioButton(tr("Faster"), trialBlock);
+    fasterRadio->setToolTip(tr("Opens raw files and removes noise quickly. Winnow's "
+                               "standard choice."));
+    betterRadio = new QRadioButton(tr("Better (subtle)"), trialBlock);
+    betterRadio->setToolTip(tr("A little finer detail, and smoother skies and other "
+                               "plain areas in noisy photos. Slower. The difference is "
+                               "small: compare at 100% zoom. The first time you choose "
+                               "it, Winnow downloads what it needs (9 MB)."));
+    for (QRadioButton *r : {fasterRadio, betterRadio}) {
+        r->setStyleSheet(radioCss);
+        choiceGroup->addButton(r);
+        if (r == betterRadio) tl->addSpacing(6);        // 12 between the two choices
+        tl->addWidget(r);
+        /* clicked, not toggled: only the user's click is a choice. */
+        connect(r, &QRadioButton::clicked, this, [this, r]{
+            emit greycardDecodeChanged(r == betterRadio);
+        });
+    }
+    tl->addStretch(1);
+    assessCheck = new QCheckBox(tr("Assess"), trialBlock);
+    assessCheck->setStyleSheet("QCheckBox { background: transparent; }");
+    assessCheck->setToolTip(tr("Prepare this image both ways in the background, so "
+                               "Faster and Better switch quickly, and show how long each "
+                               "takes in the corner of the picture. Uses extra memory "
+                               "(about 1.2 GB for a 24-megapixel image) while the image "
+                               "is open in Develop."));
+    connect(assessCheck, &QCheckBox::clicked, this, &RawPanel::greycardAssessChanged);
+    tl->addWidget(assessCheck);
     trialBlock->setVisible(false);
     /* In rawBlock, not engineBlock: off macOS the engine row hides (one choice). */
     rb->addWidget(trialBlock);
@@ -290,10 +280,10 @@ void RawPanel::buildUi()
     QLabel *applyLbl = new QLabel(tr("Apply:"), applyRow);
     applyLbl->setStyleSheet(capCss);
     presetCombo = new QComboBox(applyRow);
-    presetCombo->setToolTip("A develop preset applied to each raw you open in Develop "
-                            "that has no edits yet, after it is rendered (and denoised, "
-                            "when it is). Applies to every raw, not just this one; images "
-                            "you have already edited are left alone.");
+    presetCombo->setToolTip(tr("A develop preset applied automatically to each raw file "
+                               "you open in Develop that has no edits yet. Applies to "
+                               "every raw file; images you have already edited are left "
+                               "alone."));
     setApplyPresets(QStringList(), QString());
     connect(presetCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx){
         emit applyPresetChanged(presetCombo->itemData(idx).toString());
@@ -302,9 +292,11 @@ void RawPanel::buildUi()
     al->addWidget(presetCombo, 1);
     rb->addWidget(applyRow);
     /* One caption column, so the two combos line up. */
-    const int capW = qMax(demLbl->sizeHint().width(), applyLbl->sizeHint().width());
+    const int capW = qMax(qMax(demLbl->sizeHint().width(), applyLbl->sizeHint().width()),
+                          decodeLbl->sizeHint().width());
     demLbl->setFixedWidth(capW);
     applyLbl->setFixedWidth(capW);
+    decodeLbl->setFixedWidth(capW);     // the greycard row: Faster under the combo
 
     /* Apple block: shown only while an Apple decoder renders -- the counterpart of the
        Winnow-only denoise block below. A rule, then "View cameras supported". */
@@ -327,8 +319,8 @@ void RawPanel::buildUi()
     camBtn->setStyleSheet(
         "QPushButton { background: transparent; min-width: 0; }"
         "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }");
-    camBtn->setToolTip(tr("List the cameras Apple supports for each Apple Raw decoder "
-                          "version."));
+    camBtn->setToolTip(tr("Show which cameras each version of Apple's raw converter "
+                          "supports."));
     connect(camBtn, &QPushButton::clicked, this, [this]{
         /* Open on the version this image renders with, else the newest it supports. */
         const int v = appleUsed > 0 ? appleUsed : appleVersions.value(0);
@@ -375,15 +367,16 @@ void RawPanel::buildUi()
     nl->setContentsMargins(10, 0, 10, 0);
     nl->setSpacing(20);
     autoRunCheck = new QCheckBox(tr("Auto run"), runRow);
-    autoRunCheck->setToolTip("On: every raw image is denoised as you come to it.\n"
-                             "Off: choose per image with \"Run on this image\".");
+    autoRunCheck->setToolTip(tr("On: noise is removed from every raw image as you come "
+                                "to it. Off: choose image by image with \"Run on this "
+                                "image\"."));
     connect(autoRunCheck, &QCheckBox::toggled, this, [this](bool on){
         updateRunOnImageVisible();
         emit autoRunToggled(on);
     });
     denoiseCheck = new QCheckBox(tr("Run on this image"), runRow);
-    denoiseCheck->setToolTip("Denoise this image. Lum and Color can be used once it is "
-                             "ready.");
+    denoiseCheck->setToolTip(tr("Remove noise from this image. The Lum and Color "
+                                "sliders become available when it is done."));
     connect(denoiseCheck, &QCheckBox::toggled, this,
             [this](bool on){ emit denoiseRunToggled(on); });
     for (QCheckBox *c : {autoRunCheck, denoiseCheck})
@@ -403,7 +396,7 @@ void RawPanel::buildUi()
     denoiseEditor->addSlider("denoiseLuma", "Lum",
                              "Reduce grainy noise.", 0, 100);
     denoiseEditor->addSlider("denoiseChroma", "Color",
-                             "Raw color (chroma) noise reduction.", 0, 100);
+                             "Reduce blotchy color noise.", 0, 100);
     denoiseEditor->fitHeight();
     connect(denoiseEditor, &PanelEditor::settingChanged, this,
             [this](const QString &key, const QVariant &v){
@@ -529,21 +522,23 @@ void RawPanel::rebuildEngineCombo()
     const QString appleName = tr("Apple Raw");
     if (appleVersions.isEmpty()) {
         engineCombo->addItem(appleName, 0);
-        engineCombo->setItemData(0, tr("Apple's decoder. Checking which versions "
-                                       "support this image..."),
+        engineCombo->setItemData(0, tr("Apple's raw converter. Checking which "
+                                       "versions can open this image..."),
                                  Qt::ToolTipRole);
     }
     for (int i = 0; i < appleVersions.size(); ++i) {
         const int v = appleVersions.at(i);
         engineCombo->addItem(QString("%1 %2").arg(appleName).arg(v), v);
         engineCombo->setItemData(i, i == 0
-            ? tr("Apple's newest decoder (version %1). Always uses the newest version "
-                 "each image supports.").arg(v)
-            : tr("Apple's decoder version %1 for this image (if the image does not "
-                 "support it, the newest version it does support).").arg(v), Qt::ToolTipRole);
+            ? tr("Apple's newest raw converter (version %1). Always uses the newest "
+                 "version that can open each image.").arg(v)
+            : tr("Apple's raw converter, version %1. If it cannot open this image, the "
+                 "newest version that can is used.").arg(v), Qt::ToolTipRole);
     }
 #endif
     engineCombo->addItem(tr("Winnow"), -1);
+    engineCombo->setItemData(engineCombo->count() - 1, tr("Winnow's own raw converter."),
+                             Qt::ToolTipRole);
 
     int sel = engineCombo->count() - 1;                 // Winnow
 #ifdef Q_OS_MAC
@@ -558,30 +553,21 @@ void RawPanel::rebuildEngineCombo()
     if (engineBlock) engineBlock->setVisible(engineCombo->count() > 1);
 }
 
-void RawPanel::setGreycardDecode(bool shown, int demosaic, bool network,
-                                 const QString &netLabel)
+void RawPanel::setGreycardDecode(bool shown, int choice, bool assess)
 {
     trialsShown = shown;
     if (!trialBlock) return;
     trialBlock->setVisible(shown && !engineApple);
     if (!shown) return;
-    for (int k = 0; k < 3; ++k) {
-        QSignalBlocker b(dmRadio[k]);
-        dmRadio[k]->setChecked(k == qBound(0, demosaic, 2));
-    }
-    {
-        QSignalBlocker b1(pmridRadio), b2(netRadio);
-        (network ? netRadio : pmridRadio)->setChecked(true);
-    }
-    netRadio->setText(netLabel.isEmpty() ? tr("Network") : netLabel);
-}
-
-void RawPanel::emitGreycardDecode()
-{
-    int dm = 0;
-    for (int k = 0; k < 3; ++k)
-        if (dmRadio[k] && dmRadio[k]->isChecked()) dm = k;
-    emit greycardDecodeChanged(dm, netRadio && netRadio->isChecked());
+    /* Other (a mix set in Preferences): neither radio. An exclusive group will not
+       uncheck its checked button, so it is opened for the moment. */
+    QButtonGroup *g = fasterRadio->group();
+    QSignalBlocker b1(fasterRadio), b2(betterRadio), b3(assessCheck);
+    g->setExclusive(false);
+    fasterRadio->setChecked(choice == 1);
+    betterRadio->setChecked(choice == 2);
+    g->setExclusive(true);
+    assessCheck->setChecked(assess);
 }
 
 void RawPanel::setEngine(bool apple)

@@ -14,48 +14,49 @@
 #include "Metadata/imagemetadata.h"
 
 /*
-    GREYCARD TRIAL A1 -- THE DECODE COMPARE (Preferences > Greycard trials > "Decode
-    compare", G::Greycard::decodeCompare; notes/Documentation.md 11.6.11).
+    GREYCARD TRIAL A1 -- ASSESS (the Raw panel's checkbox, G::Greycard::decodeCompare;
+    notes/Documentation.md 11.6.11).
 
-    While it is on, Develop decodes the current raw once per choice the Raw panel's
-    greycard radios offer, in the background, one after another:
+    While it is on, Develop decodes the current raw as each of the Raw panel's two
+    choices, in the background, one after another:
 
-        Demosaic   AHD (shipping)   RCD   Dual (RCD + VNG4)    -> the clean base
-        Denoiser   PMRID            Network (greycard A3)      -> the Denoise raw base
+                  clean base       Denoise raw base (only when the image is denoised)
+        Faster    AHD              PMRID, then AHD
+        Better    Dual AMaZE       greycard's balanced network (it demosaics itself)
 
     Each clean base goes into WorkingImageCache under its own tag (the image is pinned
-    there while it is open in Develop, so all three stay), and each denoised one is kept
-    here (PmridCache holds about one 50 MP base, so it cannot). PMRID's base depends on
-    the demosaic that follows it, so it is made once per demosaic; greycard's network
-    demosaics itself, so it is made once. Flipping a radio then renders from a kept base
-    with no decode, and MW keeps each variant's full-resolution frame once seen, so a
-    second visit is instant (MW::setDecodeTrial).
+    there while it is open in Develop, so both stay), and each denoised one is kept
+    here (PmridCache holds about one 50 MP base, so it cannot). Flipping the radio then
+    renders from a kept base with no decode, and MW keeps each choice's full-resolution
+    frame once seen, so a second visit is instant (MW::setDecodeChoice).
 
     TIMINGS. Each row's time is the stage that differs, measured in that decode
-    (RawFormat::TrialRun): the demosaic alone for AHD / RCD / Dual (Dual including its
-    noise measurement); PMRID's model plus the demosaic after it; the network's whole
-    run. The decodes run one at a time on their own thread, but share the CPU with
-    whatever Develop is rendering, so a time taken during an edit reads high.
+    (RawFormat::TrialRun): the demosaic alone (Dual's noise measurement included);
+    PMRID's model plus the demosaic after it; the network's whole run. The decodes run
+    one at a time on their own thread, but share the CPU with whatever Develop is
+    rendering, so a time taken during an edit reads high.
 
-    MEMORY. About seven full decodes of the image with denoise on (three without), each
-    W*H*12 bytes: ~2 GB for 24 MP, ~5 GB for 61 MP. Dropped when the image changes or the
-    compare goes off.
+    MEMORY. Four full decodes of the image with denoise on (two without), each
+    W*H*12 bytes: ~1.2 GB for 24 MP, ~3 GB for 61 MP. Dropped when the image changes,
+    Develop is left or Assess goes off.
 */
 class DecodeCompare : public QObject
 {
     Q_OBJECT
 public:
-    enum class Variant { Ahd, Rcd, Dual, Pmrid, Network };
+    enum class Variant { FasterDemosaic, FasterDenoise, BetterDemosaic, BetterDenoise };
     enum class State { Pending, Running, Done, Failed, Skipped };
     struct Row
     {
-        Variant variant = Variant::Ahd;
-        QString label;              // "AHD", ..., "Network (balanced)"
+        Variant variant = Variant::FasterDemosaic;
+        bool better = false;        // a Better row, else Faster
+        bool denoise = false;       // the Denoise raw stage, else the demosaic
+        QString label;              // "AHD", "PMRID", "Dual AMaZE", "Network (balanced)"
         State state = State::Pending;
         double ms = 0.0;            // the stage time (Done)
         int percent = 0;            // Running
         QString note;               // why Failed / Skipped
-        bool current = false;       // the radio this row stands for is selected
+        bool current = false;       // the choice this row is part of is selected
     };
 
     explicit DecodeCompare(QObject *parent = nullptr);
@@ -64,8 +65,8 @@ public:
     /*
         Make sure every variant of this image exists or is being made. m: fPath (a
         version key is fine: the source file is decoded), ISONum, model and rawInfo, read
-        on the GUI thread. denoise: the image wants Denoise raw, so the denoisers are
-        compared too. A no-op while the same image and variant set is done or running;
+        on the GUI thread. denoise: the image wants Denoise raw, so the denoised bases
+        are made too. A no-op while the same image and variant set is done or running;
         a different image drops the old one's bases first.
     */
     void ensure(const ImageMetadata &m, bool denoise);
@@ -73,8 +74,7 @@ public:
     QString path() const;           // the image compared, empty when none
     bool isRunning() const;
 
-    /* The table, in display order, for the radios as they are now (the PMRID row shows
-       the time with the selected demosaic). */
+    /* The table, in display order: Faster's demosaic and denoise, Better's. */
     QList<Row> rows() const;
 
     /* A kept DENOISED base: variant = G::Greycard::denoisedPart of the decode key.
@@ -97,6 +97,8 @@ private:
     struct Task { bool denoise; QString key; };     // key: the full decode key
 
     static QString resultKey(bool denoised, const QString &decodeKey);
+    static QString fasterKey();     // the full decode keys of the two choices
+    static QString betterKey();
     QList<Task> tasksFor(bool denoise) const;
     void run(quint64 gen, ImageMetadata m, QList<Task> tasks,
              std::shared_ptr<QAtomicInt> abort);

@@ -3098,7 +3098,8 @@ void MW::createDevelopDock()
     /* A1: the demosaic, and the tier the Raw panel's Network radio picks (the last one
        chosen; a stored greycard tier seeds it). */
     G::greycard.demosaicAlgo = static_cast<G::Greycard::DemosaicAlgo>(
-        qBound(0, settings->value("Greycard/demosaic", 0).toInt(), 2));
+        qBound(0, settings->value("Greycard/demosaic", 0).toInt(),
+               G::Greycard::kDemosaicCount - 1));
     {
         const int tier = int(G::greycard.denoiseTier);
         const int net = settings->value("Greycard/denoiseNetTier",
@@ -3365,9 +3366,10 @@ void MW::createDevelopDock()
     rawPanel->setVisible(false);                 // syncRawPanel reveals it for raw
     developScrollLayout->addWidget(rawPanel);
     developProperties->bindRawPanel(rawPanel);
-    /* Greycard A1: the Demosaic / Denoiser radios, and the decode compare behind them. */
+    /* Greycard A1 + A3: Faster / Better and Assess, and the decode compare behind them. */
     developRawPanel = rawPanel;
-    connect(rawPanel, &RawPanel::greycardDecodeChanged, this, &MW::setDecodeTrial);
+    connect(rawPanel, &RawPanel::greycardDecodeChanged, this, &MW::setDecodeChoice);
+    connect(rawPanel, &RawPanel::greycardAssessChanged, this, &MW::setDecodeAssess);
     decodeCompare = new DecodeCompare(this);
     connect(decodeCompare, &DecodeCompare::changed, this,
             [this]{ updateDecodeCompareTable(); }, Qt::QueuedConnection);

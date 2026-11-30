@@ -1633,10 +1633,11 @@ void ImageView::drawCompareTable(QPainter &p)
 {
 /*
     BOTTOM RIGHT, the corner nothing else uses (the proof badge is bottom left, the
-    rendering chip and mask legend are along the top). Three columns -- the group on
-    its first row, the choice, its time right-aligned -- in the proof badge's dark
-    panel. The selected choice of each group is bright with a dot; the rest grey.
-    Transparent to the pointer: it is a readout, the radios are in the Raw panel.
+    rendering chip and mask legend are along the top). Up to three columns -- a group
+    on its first row (no column when no row has one), the choice, its time
+    right-aligned -- in the proof badge's dark panel. The selected choice is amber with
+    a bullet; a row with nothing to show is grey. Transparent to the pointer: it is a
+    readout, the radios are in the Raw panel.
 */
     p.setRenderHint(QPainter::Antialiasing, true);
     QFont f = p.font();
@@ -1652,7 +1653,8 @@ void ImageView::drawCompareTable(QPainter &p)
         valueW = qMax(valueW, fm.horizontalAdvance(r.value));
     }
     const int titleW = fm.horizontalAdvance(compareTitle);
-    const int bodyW = groupW + gap + labelW + gap + valueW;
+    const int groupCol = groupW > 0 ? groupW + gap : 0;
+    const int bodyW = groupCol + labelW + gap + valueW;
     const int w = qMax(bodyW, titleW) + pad * 2;
     const int h = pad * 2 + lineH * (compareRows.size() + 1) + 4;
     const QRect panel(viewport()->width() - w - 12, viewport()->height() - h - 12, w, h);
@@ -1667,7 +1669,7 @@ void ImageView::drawCompareTable(QPainter &p)
                Qt::AlignVCenter | Qt::AlignLeft, compareTitle);
     y += lineH + 4;
     const int xGroup = panel.left() + pad;
-    const int xLabel = xGroup + groupW + gap;
+    const int xLabel = xGroup + groupCol;
     const int xValue = panel.right() - pad - valueW;
     for (const CompareRow &r : compareRows) {
         if (!r.group.isEmpty()) {

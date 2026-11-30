@@ -32,6 +32,16 @@ DecodeCompare::~DecodeCompare()
     pool.waitForDone();
 }
 
+QString DecodeCompare::fasterKey()
+{
+    return G::greycard.decodeKeyWith(GC::DemosaicAlgo::Ahd, GC::DenoiseTier::Off);
+}
+
+QString DecodeCompare::betterKey()
+{
+    return G::greycard.decodeKeyWith(GC::kBetterDemosaic, GC::kBetterDenoise);
+}
+
 QString DecodeCompare::resultKey(bool denoised, const QString &decodeKey)
 {
     return denoised ? "d" + GC::denoisedPart(decodeKey) : "c" + GC::cleanPart(decodeKey);
@@ -40,20 +50,16 @@ QString DecodeCompare::resultKey(bool denoised, const QString &decodeKey)
 QList<DecodeCompare::Task> DecodeCompare::tasksFor(bool denoise) const
 {
 /*
-    Demosaics first (they are quick and are what is flipped most), then PMRID once per
-    demosaic, then the network once. Keys from the current A2 settings, so a change
+    The clean bases first (quick, and all a flip needs when the image is not
+    denoised), then the denoised ones. Keys from the current A2 settings, so a change
     there is a different task set.
 */
     QList<Task> t;
-    const GC::DemosaicAlgo algos[] = {GC::DemosaicAlgo::Ahd, GC::DemosaicAlgo::Rcd,
-                                      GC::DemosaicAlgo::Dual};
-    for (GC::DemosaicAlgo d : algos)
-        t.append({false, G::greycard.decodeKeyWith(d, GC::DenoiseTier::Off)});
+    t.append({false, fasterKey()});
+    t.append({false, betterKey()});
     if (denoise) {
-        for (GC::DemosaicAlgo d : algos)
-            t.append({true, G::greycard.decodeKeyWith(d, GC::DenoiseTier::Off)});
-        t.append({true, G::greycard.decodeKeyWith(GC::DemosaicAlgo::Ahd,
-                                                  G::greycard.denoiseNetTier)});
+        t.append({true, fasterKey()});
+        t.append({true, betterKey()});
     }
     return t;
 }
@@ -165,14 +171,14 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
             : GC::DenoiseTier::Off;
         if (t.denoise && tier == GC::DenoiseTier::Off && !PMRID::IsSupportedBuild()) {
             r.state = State::Skipped;
-            r.note = "PMRID not in this build";
+            r.note = "not available";
             setResult(gen, key, r);
             continue;
         }
         if (t.denoise && tier != GC::DenoiseTier::Off &&
             !GreycardDenoise::IsSupportedBuild(static_cast<GreycardDenoise::Tier>(tier))) {
             r.state = State::Skipped;
-            r.note = "model not downloaded";
+            r.note = "not downloaded";
             setResult(gen, key, r);
             continue;
         }
@@ -182,7 +188,7 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
         QFile file(src);
         if (!rf || !file.open(QIODevice::ReadOnly)) {
             r.state = State::Failed;
-            r.note = rf ? "cannot open the file" : "no Winnow decoder";
+            r.note = "cannot open the file";
             setResult(gen, key, r);
             continue;
         }
@@ -208,8 +214,7 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
         }
         else if (t.denoise && !applied) {
             r.state = State::Failed;
-            r.note = tier == GC::DenoiseTier::Off ? "PMRID did not run"
-                                                  : "network did not run";
+            r.note = "noise removal failed";
         }
         else {
             r.state = State::Done;
@@ -258,14 +263,15 @@ QList<DecodeCompare::Row> DecodeCompare::rows() const
 {
     QMutexLocker lock(&mutex);
     QList<Row> out;
-    const GC::DemosaicAlgo curDm = G::greycard.demosaicAlgo;
-    const bool curNet = G::greycard.denoiseTier != GC::DenoiseTier::Off;
-    auto rowOf = [&](Variant v, const QString &label, bool denoised, const QString &key,
-                     bool current) {
+    const GC::DecodeChoice choice = G::greycard.decodeChoice();
+    auto rowOf = [&](Variant v, bool better, bool denoised, const QString &label,
+                     const QString &key) {
         Row row;
         row.variant = v;
+        row.better = better;
+        row.denoise = denoised;
         row.label = label;
-        row.current = current;
+        row.current = choice == (better ? GC::DecodeChoice::Better : GC::DecodeChoice::Faster);
         const auto it = results.constFind(resultKey(denoised, key));
         if (it == results.constEnd()) {
             row.state = State::Skipped;
@@ -279,21 +285,12 @@ QList<DecodeCompare::Row> DecodeCompare::rows() const
         }
         out.append(row);
     };
-    rowOf(Variant::Ahd, "AHD", false,
-          G::greycard.decodeKeyWith(GC::DemosaicAlgo::Ahd, GC::DenoiseTier::Off),
-          curDm == GC::DemosaicAlgo::Ahd);
-    rowOf(Variant::Rcd, "RCD", false,
-          G::greycard.decodeKeyWith(GC::DemosaicAlgo::Rcd, GC::DenoiseTier::Off),
-          curDm == GC::DemosaicAlgo::Rcd);
-    rowOf(Variant::Dual, "Dual", false,
-          G::greycard.decodeKeyWith(GC::DemosaicAlgo::Dual, GC::DenoiseTier::Off),
-          curDm == GC::DemosaicAlgo::Dual);
-    rowOf(Variant::Pmrid, QString("PMRID + %1").arg(GC::demosaicName(curDm)), true,
-          G::greycard.decodeKeyWith(curDm, GC::DenoiseTier::Off), !curNet);
-    rowOf(Variant::Network,
-          QString("Network (%1)").arg(GreycardDenoise::TierName(
-              static_cast<GreycardDenoise::Tier>(G::greycard.denoiseNetTier))),
-          true, G::greycard.decodeKeyWith(GC::DemosaicAlgo::Ahd, G::greycard.denoiseNetTier),
-          curNet);
+    const QString net = QString("Network (%1)").arg(GreycardDenoise::TierName(
+        static_cast<GreycardDenoise::Tier>(GC::kBetterDenoise)));
+    rowOf(Variant::FasterDemosaic, false, false, "AHD", fasterKey());
+    rowOf(Variant::FasterDenoise, false, true, "PMRID", fasterKey());
+    rowOf(Variant::BetterDemosaic, true, false,
+          GC::demosaicName(GC::kBetterDemosaic), betterKey());
+    rowOf(Variant::BetterDenoise, true, true, net, betterKey());
     return out;
 }

@@ -126,6 +126,16 @@ private:
 bool Vng4Run(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
              const Progress *prog, int base, int span);
 
+/*
+    AMaZE (demosaicamaze.cpp): RawTherapee's, on 160 px tiles with 16 px reflected
+    margins, each tile on its own scratch (about 2.7 MB), the outer 3 px bilinear.
+*/
+bool Amaze(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
+           const Progress *prog, int base, int span);
+
+/* The detail half of a dual demosaic. */
+enum class Detail { Rcd, Amaze };
+
 /* What a dual demosaic decided. */
 struct DualStats
 {
@@ -135,7 +145,8 @@ struct DualStats
 };
 
 /*
-    Dual: RCD where there is detail, VNG4 where flat (demosaicdual.cpp). noiseA / noiseB
+    Dual: `detail` (RCD or AMaZE) where there is detail, VNG4 where flat
+    (demosaicdual.cpp). noiseA / noiseB
     (both or neither): the mosaic's noise model BEFORE the white balance, variance =
     a * level + b per channel at white = 1 (GreycardDenoise::Measure). With it the
     threshold follows the noise per lightness (greycard's DualContrast::Noise, what its
@@ -144,7 +155,8 @@ struct DualStats
 */
 bool Dual(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
           const Progress *prog, const float *noiseA = nullptr,
-          const float *noiseB = nullptr, DualStats *stats = nullptr);
+          const float *noiseB = nullptr, DualStats *stats = nullptr,
+          Detail detail = Detail::Rcd);
 
 } // namespace DemosaicFloat
 

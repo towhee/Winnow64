@@ -166,6 +166,10 @@ function(winnow_add_unit_test name)
 endfunction()
 
 winnow_add_unit_test(tst_byteops   unit/tst_byteops.cpp)
+# tst_tipwrap: TipWrap's narrowed tooltip stays beside the cursor (Utilities/tipwrap.h).
+winnow_add_unit_test(tst_tipwrap unit/tst_tipwrap.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/tipwrap.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/tipwrap.h)
 winnow_add_unit_test(tst_pathutils unit/tst_pathutils.cpp)
 # tst_versionkey tests Utilities/versionkey.h (header-only): the row key of a version
 # (virtual copy), its source path, and its sort position after the master.
@@ -315,6 +319,7 @@ winnow_test_link_opencv(tst_lenscorrect PRIVATE opencv_core opencv_imgproc)
 winnow_add_unit_test(tst_demosaic unit/tst_demosaic.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicrcd.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicamaze.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicdual.cpp)
 winnow_test_link_opencv(tst_demosaic PRIVATE opencv_core)
 # tst_hotpixel tests ImageFormats/Raw/hotpixel.cpp -- hot photosites found in the mosaic
@@ -323,6 +328,7 @@ winnow_add_unit_test(tst_hotpixel unit/tst_hotpixel.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/hotpixel.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicrcd.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicamaze.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicdual.cpp)
 winnow_test_link_opencv(tst_hotpixel PRIVATE opencv_core)
 # tst_fslocalalign tests FocusStack/fslocalalign.cpp -- the focus stacker's tile flow

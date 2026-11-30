@@ -37,12 +37,17 @@ public:
                   lights; can maze in flat noise.
         Vng4      dcraw's Variable Number of Gradients, the two greens kept apart
                   (RawTherapee). Never mazes; soft. The flat half of Dual.
+        Amaze     Aliasing Minimization and Zipper Elimination (Emil Martinec,
+                  RawTherapee): Hamilton-Adams and adaptive color ratios per axis, a
+                  Nyquist-texture test with area statistics, diagonal chroma. The
+                  sharpest on fine regular detail; can maze in flat noise.
         Dual      RCD where there is detail, VNG4 where flat, by a blurred sigmoid mask
-                  in local L* contrast, the threshold found from the frame's flattest
-                  mid-tone tile (RawTherapee's dual demosaic, automatic contrast).
-        These three run on a WHITE-BALANCED float copy of the mosaic, as their
-        references assume, and divide the balance back out (demosaicfloat.h). Ported
-        from greycard (GPL-3.0-or-later), demosaicrcd.cpp / demosaicdual.cpp.
+                  in local L* contrast, the threshold from the frame's noise model
+                  (setNoiseModel) or its flattest mid-tone tile (RawTherapee's dual).
+        DualAmaze The same with AMaZE as the detail half: greycard's default.
+        These run on a WHITE-BALANCED float copy of the mosaic, as their references
+        assume, and divide the balance back out (demosaicfloat.h). Ported from greycard
+        (GPL-3.0-or-later): demosaicrcd.cpp, demosaicamaze.cpp, demosaicdual.cpp.
 
         PPG and AHD are ported from LightCraft (crates/raw/src/demosaic/{ppg,ahd}.rs, MIT,
         see THIRD_PARTY_NOTICES.md), which implemented them from the published papers;
@@ -57,8 +62,11 @@ public:
         Ahd,
         Rcd,
         Vng4,
-        Dual
+        Dual,
+        Amaze,
+        DualAmaze
     };
+    static bool IsDual(Algorithm a) { return a == Dual || a == DualAmaze; }
 
     static const char *Name(Algorithm a);
 

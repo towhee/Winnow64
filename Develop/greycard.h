@@ -102,20 +102,39 @@ struct Greycard {
     DenoiseTier denoiseNetTier = DenoiseTier::Balanced;
 
     /* A1: the Bayer demosaic of the Winnow engine's decode (ImageFormats/Raw/
-       demosaic.h): AHD, the shipping one; RCD (darktable's default); or Dual, RCD
-       where there is detail and VNG4 where flat (RawTherapee's), its threshold from
-       the frame's measured noise. Applies to the clean base and to PMRID's denoised
-       one; greycard's denoise network demosaics itself, so its base ignores this.
-       DECODE stage. Set from the Raw panel's Demosaic radios or Preferences. */
-    enum class DemosaicAlgo { Ahd = 0, Rcd = 1, Dual = 2 };
+       demosaic.h): AHD, the shipping one; RCD (darktable's default); AMaZE
+       (RawTherapee's); or a dual demosaic, RCD or AMaZE where there is detail and VNG4
+       where flat (RawTherapee's dual; AMaZE + VNG4 is greycard's default), its
+       threshold from the frame's measured noise. Applies to the clean base and to
+       PMRID's denoised one; greycard's denoise network demosaics itself, so its base
+       ignores this. DECODE stage. Set from the Raw panel's Demosaic radios or
+       Preferences. The values are persisted (Greycard/demosaic) and in the decode key
+       ("|dm<n>"): append only. */
+    enum class DemosaicAlgo { Ahd = 0, Rcd = 1, Dual = 2, Amaze = 3, DualAmaze = 4 };
+    static constexpr int kDemosaicCount = 5;
     DemosaicAlgo demosaicAlgo = DemosaicAlgo::Ahd;
 
-    /* A1 compare: while on, Develop decodes the current raw once per Demosaic and
-       Denoiser choice in the background, keeps each (DecodeCompare, MW), and shows how
-       long each took in a table in the loupe's bottom right corner; flipping the Raw
-       panel's radios then shows a kept variant without decoding (and, once each
-       variant has been seen at full resolution, without rendering). Memory-hungry:
-       about seven full decodes of the image. */
+    /* The Raw panel's two decode choices (greycard trials on, Winnow engine):
+         Faster  AHD + PMRID: the shipping decode.
+         Better  Dual AMaZE (AMaZE + VNG4) + greycard's balanced denoise network.
+       Each sets demosaicAlgo and denoiseTier; Other is any mix Preferences made. */
+    enum class DecodeChoice { Other, Faster, Better };
+    static constexpr DemosaicAlgo kBetterDemosaic = DemosaicAlgo::DualAmaze;
+    static constexpr DenoiseTier kBetterDenoise = DenoiseTier::Balanced;
+    DecodeChoice decodeChoice() const {
+        if (demosaicAlgo == DemosaicAlgo::Ahd && denoiseTier == DenoiseTier::Off)
+            return DecodeChoice::Faster;
+        if (demosaicAlgo == kBetterDemosaic && denoiseTier == kBetterDenoise)
+            return DecodeChoice::Better;
+        return DecodeChoice::Other;
+    }
+
+    /* "Assess", the Raw panel's checkbox: while on, Develop decodes the current raw as
+       Faster and as Better in the background, keeps each (DecodeCompare, MW) and shows
+       how long each stage took in a table in the loupe's bottom right corner; flipping
+       the radios then shows a kept variant without decoding (and, once each has been
+       seen at full resolution, without rendering). Up to four full decodes of the
+       image in memory. Persisted as Greycard/decodeCompare. */
     bool decodeCompare = false;
 
     /* M5: the Remove (RORem) replace tool's sampler (Utilities/inference/roremfill.h):
@@ -172,7 +191,7 @@ struct Greycard {
        reads this ONCE at its start and uses that answer throughout (RawFormat::Decode),
        so a hold that flips mid-decode cannot file pixels under the other side's tag.
          "|hl1[:f1|:f2][n]"  A2 opposed rebuild [+ learned fill]
-         "|dm1" / "|dm2"     A1 RCD / Dual
+         "|dm1".."|dm4"      A1 RCD / Dual (RCD) / AMaZE / Dual (AMaZE)
          "|dn<tier>"         A3 greycard's denoise network makes the denoised base */
     QString decodeKey() const {
         return active() ? decodeKeyWith(demosaicAlgo, denoiseTier) : QString();
@@ -214,10 +233,21 @@ struct Greycard {
         const qsizetype at = decodeKey.indexOf(QLatin1String("|dm"));
         if (at < 0) return DemosaicAlgo::Ahd;
         const int d = decodeKey.mid(at + 3, 1).toInt();
-        return d == 1 ? DemosaicAlgo::Rcd : d == 2 ? DemosaicAlgo::Dual : DemosaicAlgo::Ahd;
+        return d > 0 && d < kDemosaicCount ? static_cast<DemosaicAlgo>(d)
+                                           : DemosaicAlgo::Ahd;
     }
     static const char *demosaicName(DemosaicAlgo d) {
-        return d == DemosaicAlgo::Rcd ? "RCD" : d == DemosaicAlgo::Dual ? "Dual" : "AHD";
+        switch (d) {
+        case DemosaicAlgo::Rcd:       return "RCD";
+        case DemosaicAlgo::Dual:      return "Dual RCD";
+        case DemosaicAlgo::Amaze:     return "AMaZE";
+        case DemosaicAlgo::DualAmaze: return "Dual AMaZE";
+        default:                      return "AHD";
+        }
+    }
+    /* A dual demosaic (the noise model is measured for it). */
+    static bool isDual(DemosaicAlgo d) {
+        return d == DemosaicAlgo::Dual || d == DemosaicAlgo::DualAmaze;
     }
 
     /* The render-key part: empty when nothing is active, so every existing key and cache
@@ -287,7 +317,8 @@ inline constexpr GreycardFlag greycardFlags[] = {
         gc.proof16=0|1      F1 printer soft proof on 16-bit rows (default 1; the app
                             only -- no headless tool proofs)
         gc.compare=0|1      A1 Develop's decode compare (the app only)
-        gc.dm=ahd|rcd|dual  A1 the Bayer demosaic (or 0..2; default ahd; decode)
+        gc.dm=ahd|rcd|dual|amaze|dualamaze  A1 the Bayer demosaic (or 0..4; default
+                            ahd; dual = RCD + VNG4, dualamaze = AMaZE + VNG4; decode)
         gc.dn=off|fast|balanced|best   A3 greycard's learned raw denoise in place of
                             PMRID (or 0..3; default balanced; decode, and only where the
                             decode makes a Denoise raw base: --dumpworking denoise=1)
@@ -344,15 +375,16 @@ inline int parseToolArg(Greycard &g, const QString &key, const QString &value,
     }
     if (key == QLatin1String("gc.dm")) {
         inputStage = true;
-        static const QStringList names = {"ahd", "rcd", "dual"};
+        static const QStringList names = {"ahd", "rcd", "dual", "amaze", "dualamaze"};
         int dm = names.indexOf(value.toLower());
         if (dm < 0) {
             bool ok = false;
             dm = value.toInt(&ok);
-            if (!ok || dm < 0 || dm > 2) dm = -1;
+            if (!ok || dm < 0 || dm >= Greycard::kDemosaicCount) dm = -1;
         }
         if (dm < 0) {
-            err = QString("gc.dm=%1: expected ahd, rcd or dual").arg(value);
+            err = QString("gc.dm=%1: expected ahd, rcd, dual, amaze or dualamaze")
+                      .arg(value);
             return -1;
         }
         g.demosaicAlgo = static_cast<Greycard::DemosaicAlgo>(dm);

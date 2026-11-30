@@ -520,12 +520,15 @@ std::vector<float> BlendMask(const std::vector<float> &l, int W, int H,
 } // namespace
 
 bool Dual(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
-          const Progress *prog, const float *noiseA, const float *noiseB, DualStats *stats)
+          const Progress *prog, const float *noiseA, const float *noiseB, DualStats *stats,
+          Detail detail)
 {
     DualStats st;
     if (stats) *stats = st;
     const int W = p.W, H = p.H;
-    if (!Rcd(p, rgb, abort, prog, 0, 550)) return false;
+    const bool sharp = detail == Detail::Amaze ? Amaze(p, rgb, abort, prog, 0, 550)
+                                               : Rcd(p, rgb, abort, prog, 0, 550);
+    if (!sharp) return false;
     if (W < 5 || H < 5) return true;
 
     /* The model is of the mosaic before the balance; the mask reads balanced RGB. */

@@ -188,8 +188,13 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     /* A1: the Bayer demosaic. */
     const G::Greycard::DemosaicAlgo dmAlgo = G::Greycard::demosaicOf(decodeKey);
     Demosaic::Algorithm demAlgo = Demosaic::Ahd;
-    if (dmAlgo == G::Greycard::DemosaicAlgo::Rcd) demAlgo = Demosaic::Rcd;
-    else if (dmAlgo == G::Greycard::DemosaicAlgo::Dual) demAlgo = Demosaic::Dual;
+    switch (dmAlgo) {
+    case G::Greycard::DemosaicAlgo::Ahd:       demAlgo = Demosaic::Ahd;       break;
+    case G::Greycard::DemosaicAlgo::Rcd:       demAlgo = Demosaic::Rcd;       break;
+    case G::Greycard::DemosaicAlgo::Dual:      demAlgo = Demosaic::Dual;      break;
+    case G::Greycard::DemosaicAlgo::Amaze:     demAlgo = Demosaic::Amaze;     break;
+    case G::Greycard::DemosaicAlgo::DualAmaze: demAlgo = Demosaic::DualAmaze; break;
+    }
     dt.demosaic = G::Greycard::demosaicName(dmAlgo);
     /* Each base filed under what it depends on (G::Greycard::cleanPart / denoisedPart):
        the clean one not under the denoiser, greycard's denoised one not under the
@@ -398,14 +403,14 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
            photosites (greycard measures there too). */
         auto prepareDemosaic = [&](const RawImage &mosaic) {
             demosaic.clearNoiseModel();
-            if (demAlgo != Demosaic::Dual) return;
+            if (!Demosaic::IsDual(demAlgo)) return;
             GreycardDenoise::NoiseModel nm;
             double ms = 0.0;
             if (GreycardDenoise::Measure(mosaic, nm, &ms)) demosaic.setNoiseModel(nm.a, nm.b);
             dt.dualNoiseMs += ms;
         };
         auto logDual = [&](const char *which) {
-            if (demAlgo != Demosaic::Dual || !G::isLogger) return;
+            if (!Demosaic::IsDual(demAlgo) || !G::isLogger) return;
             const Demosaic::DualInfo d = demosaic.lastDual();
             G::log("RawFormat::Decode dual",
                    QString("%1: threshold %2 (%3), %4% VNG4").arg(which)

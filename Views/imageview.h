@@ -147,6 +147,13 @@ public:
 
     QString diagnostics();
 
+    /* Greycard A1: the decode compare's timing table, bottom right of the loupe in
+       Develop. group starts a block ("Demosaic", "Denoiser") on its first row; current
+       marks the selected radio; dim a row with nothing to show. Empty hides it. */
+    struct CompareRow { QString group, label, value; bool current = false, dim = false; };
+    /* Not a slot: moc cannot parse a type declared under "slots:". */
+    void setCompareTable(const QString &title, const QList<CompareRow> &rows);
+
 public slots:
     bool loadImage(QString fPath, bool replace = false, QString src = "");
     /* Paint the embedded JPG preview immediately as a placeholder while the slow
@@ -331,11 +338,6 @@ public slots:
     /* Greycard F1: the soft proof's badge, bottom left of the loupe in Develop ("Proof:
        sRGB · gamut"). Empty hides it. A click on it emits proofBadgeClicked. */
     void setProofBadge(const QString &text);
-    /* Greycard A1: the decode compare's timing table, bottom right of the loupe in
-       Develop. group starts a block ("Demosaic", "Denoiser") on its first row; current
-       marks the selected radio; dim a row with nothing to show. Empty hides it. */
-    struct CompareRow { QString group, label, value; bool current = false, dim = false; };
-    void setCompareTable(const QString &title, const QList<CompareRow> &rows);
     /* Op-indicator content for the on-canvas chip, pushed by MW when it rebuilds the
        tint: the submask being defined and the op the veil is previewing (-1 = none, so
        the chip is skipped). showHint adds the modifier reminder (2nd+ submask only).

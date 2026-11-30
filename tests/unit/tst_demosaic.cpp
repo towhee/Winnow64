@@ -245,7 +245,8 @@ std::vector<float> XTransReference(const RawImage &raw)
 
 const CfaPattern kPhases[] = { CfaPattern::RGGB, CfaPattern::BGGR, CfaPattern::GRBG, CfaPattern::GBRG };
 const Demosaic::Algorithm kAlgos[] = { Demosaic::Bilinear, Demosaic::Ppg, Demosaic::Ahd,
-                                       Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual };
+                                       Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual,
+                                       Demosaic::Amaze, Demosaic::DualAmaze };
 
 } // namespace
 
@@ -259,6 +260,7 @@ private slots:
     void psnrThresholdsAndRanking();
     void flatNoiseDoesNotTurnIntoAMaze();
     void whiteBalanceIsDividedBackOut();
+    void amazeKeepsGreyAndHighlightsAcrossTiles();
     void resultIsIndependentOfThreadCount();
     void tinyMosaicsFallBackAndStayFinite();
     void abortStopsTheRun();
@@ -329,12 +331,17 @@ void TestDemosaic::psnrThresholdsAndRanking()
                      sd = p(smooth, Demosaic::Dual);
         const double er = p(edgy, Demosaic::Rcd), ev = p(edgy, Demosaic::Vng4),
                      ed = p(edgy, Demosaic::Dual);
-        qInfo("pattern %d  smooth: bilinear %.1f ppg %.1f ahd %.1f rcd %.1f vng4 %.1f dual %.1f",
-              int(pat), sb, sp, sa, sr, sv, sd);
-        qInfo("pattern %d  edgy:   bilinear %.1f ppg %.1f ahd %.1f rcd %.1f vng4 %.1f dual %.1f",
-              int(pat), eb, ep, ea, er, ev, ed);
+        const double sz = p(smooth, Demosaic::Amaze), sdz = p(smooth, Demosaic::DualAmaze);
+        const double ez = p(edgy, Demosaic::Amaze), edz = p(edgy, Demosaic::DualAmaze);
+        qInfo("pattern %d  smooth: bilinear %.1f ppg %.1f ahd %.1f rcd %.1f vng4 %.1f dual %.1f"
+              " amaze %.1f dual-amaze %.1f", int(pat), sb, sp, sa, sr, sv, sd, sz, sdz);
+        qInfo("pattern %d  edgy:   bilinear %.1f ppg %.1f ahd %.1f rcd %.1f vng4 %.1f dual %.1f"
+              " amaze %.1f dual-amaze %.1f", int(pat), eb, ep, ea, er, ev, ed, ez, edz);
         QVERIFY(sb > 38.0 && sp > 38.0 && sa > 38.0);
         QVERIFY(sr > 38.0 && sv > 38.0 && sd > 38.0);
+        QVERIFY(sz > 38.0 && sdz > 38.0);
+        QVERIFY2(ez > eb + 6.0, "AMaZE should beat bilinear by > 6 dB on edges");
+        QVERIFY2(edz > ez - 0.5, "Dual AMaZE should be as sharp as AMaZE on a clean scene");
         QVERIFY(eb > 20.0);
         QVERIFY2(ep > eb + 6.0, "PPG should beat bilinear by > 6 dB on edges");
         QVERIFY2(ea > eb + 6.0, "AHD should beat bilinear by > 6 dB on edges");
@@ -397,6 +404,22 @@ void TestDemosaic::flatNoiseDoesNotTurnIntoAMaze()
     QVERIFY2(info.fromNoise && info.flatShare > 0.5f, "Dual should take VNG4 on flat noise");
     QVERIFY2(std::fabs(dualTiles - rcd) < 1e-9 * rcd + 1e-12,
              "with no model, Dual on a frame with no flat tile should be RCD");
+
+    /* The same with AMaZE as the detail half (greycard's default). */
+    const double amaze = Anisotropy(Run(raw, Demosaic::Amaze));
+    Rgb dualAmazeOut{w, h, {}};
+    QVERIFY(dm.Run(raw, dualAmazeOut.d, Demosaic::DualAmaze));
+    const Demosaic::DualInfo infoZ = dm.lastDual();
+    const double dualAmaze = Anisotropy(dualAmazeOut);
+    const double dualAmazeTiles = Anisotropy(Run(raw, Demosaic::DualAmaze));
+    qInfo("anisotropy / bilinear: amaze %.2f dual-amaze %.2f (%.0f%% VNG4)", amaze / bil,
+          dualAmaze / bil, infoZ.flatShare * 100.0);
+    QVERIFY2(vng < amaze, "VNG4 should be calmer than AMaZE on flat noise");
+    QVERIFY2(dualAmaze < 0.8 * amaze, "Dual AMaZE should be calmer than AMaZE on flat noise");
+    QVERIFY2(infoZ.fromNoise && infoZ.flatShare > 0.5f,
+             "Dual AMaZE should take VNG4 on flat noise");
+    QVERIFY2(std::fabs(dualAmazeTiles - amaze) < 1e-9 * amaze + 1e-12,
+             "with no model, Dual AMaZE on a frame with no flat tile should be AMaZE");
 }
 
 void TestDemosaic::whiteBalanceIsDividedBackOut()
@@ -412,7 +435,8 @@ void TestDemosaic::whiteBalanceIsDividedBackOut()
         raw.camMul[0] = 2.1f; raw.camMul[1] = 1.0f; raw.camMul[2] = 1.6f; raw.camMul[3] = 1.0f;
         float want[3];
         for (int c = 0; c < 3; ++c) want[c] = std::lround(img.d[c] * kWhite) / float(kWhite);
-        for (auto a : { Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual }) {
+        for (auto a : { Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual, Demosaic::Amaze,
+                        Demosaic::DualAmaze }) {
             const Rgb out = Run(raw, a);
             QCOMPARE(out.d.size(), img.d.size());
             for (size_t i = 0; i < out.d.size(); ++i)
@@ -424,6 +448,67 @@ void TestDemosaic::whiteBalanceIsDividedBackOut()
     }
 }
 
+void TestDemosaic::amazeKeepsGreyAndHighlightsAcrossTiles()
+{
+/*
+    greycard's own AMaZE tests. Its tiles are 160 px with 16 px margins, so a 300 x 270
+    frame has seams at 128 and 256 and short last tiles on both axes. A horizontal grey
+    ramp stays grey within 3e-3 inside the bilinear ring; a constant color above
+    white (a rebuilt highlight, here 2.0 / 1.0 / 1.5) survives; and a tile seam is no
+    worse than its neighborhood.
+*/
+    const int w = 300, h = 270;
+    for (CfaPattern pat : kPhases) {
+        Rgb ramp{w, h, std::vector<float>(static_cast<size_t>(w) * h * 3)};
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < 3; ++c) ramp.d[(static_cast<size_t>(y) * w + x) * 3 + c] =
+                    float(x) / float(w - 1);
+        const Rgb out = Run(MosaicFromRgb(ramp, pat), Demosaic::Amaze);
+        double worst = 0.0;
+        for (int y = 3; y < h - 3; ++y)
+            for (int x = 3; x < w - 3; ++x)
+                for (int c = 0; c < 3; ++c)
+                    worst = std::max(worst, double(std::fabs(out.at(x, y, c)
+                                                             - float(x) / float(w - 1))));
+        QVERIFY2(worst < 3e-3, qPrintable(QString("pattern %1: ramp off by %2")
+                                              .arg(int(pat)).arg(worst)));
+    }
+
+    /* Above white: the plane's ceiling is its largest sample, so nothing clips. */
+    {
+        RawImage raw;
+        raw.width = 64;
+        raw.height = 48;
+        raw.pattern = CfaPattern::RGGB;
+        raw.white = 1000;
+        raw.cfa.resize(64 * 48);
+        const float want[3] = {2.0f, 1.0f, 1.5f};
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x)
+                raw.cfa[y * 64 + x] = static_cast<uint16_t>(
+                    std::lround(want[Demosaic::BayerColorAt(raw.pattern, y, x)] * 1000));
+        const Rgb out = Run(raw, Demosaic::Amaze);
+        for (int c = 0; c < 3; ++c)
+            QVERIFY2(std::fabs(out.at(30, 24, c) - want[c]) < 1e-3f,
+                     qPrintable(QString("channel %1 got %2").arg(c).arg(out.at(30, 24, c))));
+    }
+
+    /* No seam at x = 128, the first interior boundary. */
+    const Rgb img = SmoothScene(w, h);
+    const Rgb out = Run(MosaicFromRgb(img, CfaPattern::RGGB), Demosaic::Amaze);
+    double seam = 0, away = 0;
+    for (int y = 4; y < h - 4; ++y)
+        for (int c = 0; c < 3; ++c) {
+            seam += std::fabs(out.at(127, y, c) - img.at(127, y, c))
+                    + std::fabs(out.at(128, y, c) - img.at(128, y, c));
+            away += std::fabs(out.at(60, y, c) - img.at(60, y, c))
+                    + std::fabs(out.at(61, y, c) - img.at(61, y, c));
+        }
+    QVERIFY2(seam <= away * 2.0 + 1e-3,
+             qPrintable(QString("seam %1 away %2").arg(seam).arg(away)));
+}
+
 void TestDemosaic::resultIsIndependentOfThreadCount()
 {
     /* 300x270: AHD tiles of 128 leave partial tiles on both axes, so seams, edges and
@@ -431,7 +516,7 @@ void TestDemosaic::resultIsIndependentOfThreadCount()
     const RawImage raw = MosaicFromRgb(EdgyScene(300, 270), CfaPattern::GBRG);
     const int saved = cv::getNumThreads();
     for (auto a : { Demosaic::Ppg, Demosaic::Ahd, Demosaic::Rcd, Demosaic::Vng4,
-                    Demosaic::Dual }) {
+                    Demosaic::Dual, Demosaic::Amaze, Demosaic::DualAmaze }) {
         cv::setNumThreads(1);
         const Rgb one = Run(raw, a);
         cv::setNumThreads(saved);
