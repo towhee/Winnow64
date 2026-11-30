@@ -61,10 +61,13 @@ const QVector<ModelInfo> &table()
           184834856LL, "092d5ea082a7d9d1a00f47b9c5fdee6a559793c1af673d3e2acf6a596970b56b", false },
         /* Greycard trial A3 (ImageFormats/Raw/greycarddenoise.h): greycard's own Bayer
            denoisers, GPL-3.0, byte for byte huggingface.co/jessolmstead/greycard-denoise
-           @0b468a8 (denoise-v19 / v15 / v20). trial = true: listed for isRory only. */
+           @0b468a8 (denoise-v19 / v15 / v20). trial = true: listed for isRory only.
+           Balanced is what the Raw panel's "Better (subtle)" decode downloads, so its
+           feature reads as that prompt should; Fast and Best are reached only from the
+           Preferences denoise tier. */
         { Model::GreycardDenoiseFast, "greycard_denoise_fast.onnx", "Greycard denoise trial", 1,
           4932834LL,   "319d024a39d3e31c95e99c91bb5c089691707cbf13f4f077c1c6e49d10235c49", false, true },
-        { Model::GreycardDenoiseBalanced, "greycard_denoise_balanced.onnx", "Greycard denoise trial", 1,
+        { Model::GreycardDenoiseBalanced, "greycard_denoise_balanced.onnx", "Better noise removal", 1,
           9037296LL,   "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546", false, true },
         { Model::GreycardDenoiseBest, "greycard_denoise_best.onnx", "Greycard denoise trial", 1,
           20297204LL,  "c20aed71a45b2a984570e09d8456c54ce8eff43a334b54c7ebb480c21518f9be", false, true },
