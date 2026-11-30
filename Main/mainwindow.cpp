@@ -16004,8 +16004,9 @@ void MW::setDecodeChoice(bool better)
 /*
     GREYCARD A1 + A3: Faster or Better was clicked in the Raw panel. Each sets the
     demosaic and the raw denoiser together (G::Greycard::DecodeChoice), persisted like
-    the Preferences items for the same trials. Better's network is downloaded first, as
-    Preferences does; a declined or failed download leaves the decode as it was.
+    the Preferences items for the same trials. Better's networks (Bayer and X-Trans,
+    GreycardDenoise::ModelsFor) are downloaded first, as Preferences does; a declined or
+    failed download leaves the decode as it was.
 
     Then the picture: the kept full-resolution frame of the choice if Assess has one
     that still applies (instant), else a re-render, which finds the choice's base
@@ -16016,9 +16017,11 @@ void MW::setDecodeChoice(bool better)
     if (!G::greycard.trialsOn()) return;
     const GC::DemosaicAlgo d = better ? GC::kBetterDemosaic : GC::DemosaicAlgo::Ahd;
     const GC::DenoiseTier t = better ? GC::kBetterDenoise : GC::DenoiseTier::Off;
+    const auto tier = static_cast<GreycardDenoise::Tier>(t);
     if (better
-        && !GreycardDenoise::IsSupportedBuild(static_cast<GreycardDenoise::Tier>(t))
-        && !ModelStore::ensure({ModelStore::Model::GreycardDenoiseBalanced}, this)) {
+        && !(GreycardDenoise::IsSupportedBuild(tier, false)
+             && GreycardDenoise::IsSupportedBuild(tier, true))
+        && !ModelStore::ensure(GreycardDenoise::ModelsFor(tier), this)) {
         syncGreycardDecodeUi();                 // declined: the radios go back
         return;
     }
@@ -16035,10 +16038,19 @@ void MW::setDecodeChoice(bool better)
         G::greycard.denoiseNetTier = t;
         settings->setValue("Greycard/denoiseNetTier", int(t));
     }
+    resetRawDenoiseVerdicts();
     /* No popup: it would sit over the picture being compared. The radios and the
        Assess table say what is showing. */
     if (!showCompareFrame()) invalidateDevelopRenderer(true);
     syncGreycardDecodeUi();
+}
+
+void MW::resetRawDenoiseVerdicts()
+{
+    if (G::isLogger) G::log("MW::resetRawDenoiseVerdicts");
+    rawDenoiseUnsupported.clear();
+    rawDenoiseFailed.clear();
+    if (developProperties) developProperties->updateDenoiseAvailability();
 }
 
 void MW::setDecodeAssess(bool on)
@@ -17602,7 +17614,14 @@ bool MW::rawDenoiseAvailable(const QString &fPath, QString *reason) const
         return false;
     }
     if (rawDenoiseUnsupported.contains(fPath)) {
-        if (reason) *reason = tr("Not available for this sensor (Bayer only).");
+        /* With the Raw panel's Faster/Better shown, the way out is Better, whose
+           network also handles Fujifilm X-Trans; otherwise PMRID is all there is. */
+        if (reason)
+            *reason = G::greycard.trialsOn()
+                          && G::greycard.denoiseTier == G::Greycard::DenoiseTier::Off
+                          ? tr("Faster cannot remove noise from this camera's raw files. "
+                               "Better can.")
+                          : tr("Not available for this sensor (Bayer only).");
         return false;
     }
     if (rawDenoiseFailed.contains(fPath)) {

@@ -75,8 +75,8 @@ private slots:
     void catalogIsWellFormed()
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
-        // + SkySegFormer, SigLipImage, 3 greycard A3, 22 greycard M1-M5 files
-        QCOMPARE(cat.size(), 36);
+        // + SkySegFormer, SigLipImage, 3 + 3 (X-Trans) greycard A3, 22 greycard M1-M5 files
+        QCOMPARE(cat.size(), 39);
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {
@@ -111,7 +111,7 @@ private slots:
         int trials = 0;
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
             if (mi.trial) ++trials;
-        QCOMPARE(trials, 25);
+        QCOMPARE(trials, 28);
         QVERIFY(ModelStore::info(Model::GreycardDenoiseBest).trial);
         G::isRory = false;
         QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size() - trials);

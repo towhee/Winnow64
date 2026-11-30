@@ -286,6 +286,7 @@ set(WINNOW_SOURCES
     ImageFormats/Raw/demosaic.cpp
     ImageFormats/Raw/demosaicrcd.cpp
     ImageFormats/Raw/demosaicamaze.cpp
+    ImageFormats/Raw/demosaicmarkesteijn.cpp
     ImageFormats/Raw/demosaicdual.cpp
     ImageFormats/Raw/hotpixel.cpp
     ImageFormats/Raw/highlightrecon.cpp

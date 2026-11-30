@@ -242,9 +242,11 @@ void RawPanel::buildUi()
                                "standard choice."));
     betterRadio = new QRadioButton(tr("Better (subtle)"), trialBlock);
     betterRadio->setToolTip(tr("A little finer detail, and smoother skies and other "
-                               "plain areas in noisy photos. Slower. The difference is "
-                               "small: compare at 100% zoom. The first time you choose "
-                               "it, Winnow downloads what it needs (9 MB)."));
+                               "plain areas in noisy photos. It also removes noise from "
+                               "the raw files of most Fujifilm cameras, which Faster "
+                               "cannot. Slower. The difference is small: compare at "
+                               "100% zoom. The first time you choose it, Winnow "
+                               "downloads what it needs (18 MB)."));
     for (QRadioButton *r : {fasterRadio, betterRadio}) {
         r->setStyleSheet(radioCss);
         choiceGroup->addButton(r);

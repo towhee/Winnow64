@@ -99,9 +99,21 @@ bool Demosaic::Run(const RawImage &raw, std::vector<float> &rgb, Algorithm algo,
                    const QAtomicInt *abort, const std::function<void(int, int)> &progress)
 {
     if (!raw.isValid()) return false;
-    if (raw.pattern == CfaPattern::XTrans)
-        return algo == Bilinear ? XTransWindow(raw, rgb, abort, progress)
-                                : XTransDirectional(raw, rgb, abort, progress);
+    if (raw.pattern == CfaPattern::XTrans) {
+        if (algo == Bilinear) return XTransWindow(raw, rgb, abort, progress);
+        if (algo == Ppg || algo == Ahd) return XTransDirectional(raw, rgb, abort, progress);
+        /* Greycard A1: Markesteijn, three passes for every greycard algorithm (greycard
+           resolves a Bayer method on X-Trans to its X-Trans default). */
+        DemosaicFloat::Plane plane;
+        if (!DemosaicFloat::MakePlane(raw, plane, true)) return false;
+        DemosaicFloat::Progress prog;
+        prog.fn = progress;
+        if (!DemosaicFloat::Markesteijn(plane, algo == Markesteijn1 ? 1 : 3, rgb, abort,
+                                        progress ? &prog : nullptr, 0, 1000))
+            return false;
+        DemosaicFloat::Unscale(rgb, plane.mul);
+        return true;
+    }
     if (raw.pattern == CfaPattern::Unknown) return false;
 
     /* PPG and AHD read two photosites out; a sliver of a mosaic has nothing to choose. */
@@ -110,7 +122,9 @@ bool Demosaic::Run(const RawImage &raw, std::vector<float> &rgb, Algorithm algo,
     switch (algo) {
     case Bilinear: return Bilinear3x3(raw, rgb, abort, progress);
     case Ppg:      return PpgBayer(raw, rgb, abort, progress);
-    case Ahd:      return AhdBayer(raw, rgb, abort, progress);
+    case Ahd:
+    case Markesteijn1:
+    case Markesteijn3: return AhdBayer(raw, rgb, abort, progress);
     case Rcd:
     case Vng4:
     case Dual:
@@ -160,6 +174,8 @@ const char *Demosaic::Name(Algorithm a)
     case Dual:     return "Dual";
     case Amaze:    return "AMaZE";
     case DualAmaze: return "Dual AMaZE";
+    case Markesteijn1: return "Markesteijn 1-pass";
+    case Markesteijn3: return "Markesteijn 3-pass";
     }
     return "?";
 }

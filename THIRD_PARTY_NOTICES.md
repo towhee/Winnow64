@@ -133,7 +133,14 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   demand, not shipped: `greycard_denoise_fast.onnx`, `_balanced.onnx` and `_best.onnx` are
   byte for byte `denoise-v19.onnx`, `denoise-v15.onnx` and `denoise-v20.onnx` from
   [huggingface.co/jessolmstead/greycard-denoise](https://huggingface.co/jessolmstead/greycard-denoise)
-  @0b468a8. GPL-3.0: [GPL-3.0](LICENSE).
+  @0b468a8. GPL-3.0: [GPL-3.0](LICENSE). Its Fujifilm X-Trans half, from greycard
+  @b79fa10a: the X-Trans tiling and phase-keeping mirror (`denoise.rs`, `run_xtrans`,
+  `XMirror`), the X-Trans noise residual (`noise.rs`) with the plane-exact weights of
+  `crates/greycard-core/src/develop/sites.rs`, and three more networks, downloaded on
+  demand: `greycard-denoise-xtrans/xtrans-fast.onnx`, `xtrans-balanced.onnx` and
+  `xtrans-best.onnx`, byte for byte from the same repository @39bced6. Copyright Jess
+  Olmstead. GPL-3.0-or-later (networks GPL-3.0), used here under GPL-3.0:
+  [GPL-3.0](LICENSE).
   Also the Greycard trial masks and Remove tool (M1-M5, `Develop/modelmask.h`): the
   BiRefNet, EoMT, SAM 2.1 and SAM 3 pre- and post-processing in
   `Utilities/inference/birefnet.cpp`, `eomtscene.cpp`, `sam21predictor.cpp` and
@@ -145,7 +152,10 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   Also the float-mosaic demosaics of trial A1, from greycard's Rust ports @6986f89
   (`crates/greycard-core/src/develop/rcd.rs`, `amaze.rs`, `vng4.rs`, `dual.rs`): RCD in
   `ImageFormats/Raw/demosaicrcd.cpp`, AMaZE in `ImageFormats/Raw/demosaicamaze.cpp`, and
-  VNG4 and the dual demosaic in `ImageFormats/Raw/demosaicdual.cpp`. Copyright Jess Olmstead. GPL-3.0-or-later, used
+  VNG4 and the dual demosaic in `ImageFormats/Raw/demosaicdual.cpp`; and, from greycard
+  @b79fa10a (`xtrans.rs`, with the golden values of `xtrans_golden.rs` in
+  `tests/unit/tst_demosaic.cpp`), Markesteijn's X-Trans demosaic in
+  `ImageFormats/Raw/demosaicmarkesteijn.cpp`. Copyright Jess Olmstead. GPL-3.0-or-later, used
   here under GPL-3.0: [GPL-3.0](LICENSE). Their sources:
   - **[RCD](https://github.com/LuisSR/RCD-Demosaicing)**, Ratio Corrected Demosaicing
     (`rcd_demosaicing.c`, release 2.3). Copyright Luis Sanz Rodríguez.
@@ -157,6 +167,12 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
     (`rtengine/dual_demosaic_RT.cc`, and the blend mask in `rtengine/rt_algo.cc`).
     Copyright Ingo Weyrich and the RawTherapee developers. GPL-3.0-or-later, used here
     under GPL-3.0: [GPL-3.0](LICENSE).
+  - **[RawTherapee](https://www.rawtherapee.com)** Markesteijn X-Trans demosaic
+    (`rtengine/xtrans_demosaic.cc`, `xtrans_interpolate` and
+    `xtransborder_interpolate`, code dated 2018-04-18): Frank Markesteijn's algorithm,
+    first published in Dave Coffin's dcraw (`xtrans_interpolate`, 2012), adapted to
+    RawTherapee and optimized by Ingo Weyrich (2014). GPL-3.0-or-later, used here under
+    GPL-3.0: [GPL-3.0](LICENSE).
 
 - **[Pillow](https://github.com/python-pillow/Pillow)** bilinear resampling
   (`src/libImaging/Resample.c`, 12.3), ported through greycard into

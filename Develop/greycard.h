@@ -90,9 +90,11 @@ struct Greycard {
     /* A3: greycard's learned raw denoise (ImageFormats/Raw/greycarddenoise.h) makes the
        "Denoise raw" base in place of PMRID + AHD: one network that denoises and
        demosaics. Off keeps PMRID. The tiers are greycard's: Fast (v19, 1.2 M
-       parameters), Balanced (v15, 2.3 M), Best (v20, 5.3 M), downloaded on demand
-       (ModelStore). Only the denoised base changes; the Denoise raw amounts blend it
-       with the clean one as before. DECODE stage. Bayer raws only. */
+       parameters), Balanced (v15, 2.3 M), Best (v20, 5.3 M), each with an X-Trans
+       network of its own (Fujifilm), the pair downloaded on demand (ModelStore,
+       GreycardDenoise::ModelsFor). Only the denoised base changes; the Denoise raw
+       amounts blend it with the clean one as before. DECODE stage. Bayer and X-Trans
+       raws (PMRID is Bayer only, so on X-Trans this is the only raw denoise). */
     enum class DenoiseTier { Off = 0, Fast = 1, Balanced = 2, Best = 3 };
     DenoiseTier denoiseTier = DenoiseTier::Balanced;
 
@@ -101,11 +103,12 @@ struct Greycard {
        Off and this. Never Off. */
     DenoiseTier denoiseNetTier = DenoiseTier::Balanced;
 
-    /* A1: the Bayer demosaic of the Winnow engine's decode (ImageFormats/Raw/
-       demosaic.h): AHD, the shipping one; RCD (darktable's default); AMaZE
-       (RawTherapee's); or a dual demosaic, RCD or AMaZE where there is detail and VNG4
-       where flat (RawTherapee's dual; AMaZE + VNG4 is greycard's default), its
-       threshold from the frame's measured noise. Applies to the clean base and to
+    /* A1: the demosaic of the Winnow engine's decode (ImageFormats/Raw/demosaic.h):
+       AHD, the shipping one; RCD (darktable's default); AMaZE (RawTherapee's); or a
+       dual demosaic, RCD or AMaZE where there is detail and VNG4 where flat
+       (RawTherapee's dual; AMaZE + VNG4 is greycard's default), its threshold from the
+       frame's measured noise. On X-Trans, AHD keeps the shipping XTransDirectional and
+       every other choice is Markesteijn's three passes (greycard's X-Trans default). Applies to the clean base and to
        PMRID's denoised one; greycard's denoise network demosaics itself, so its base
        ignores this. DECODE stage. Set from the Raw panel's Demosaic radios or
        Preferences. The values are persisted (Greycard/demosaic) and in the decode key
@@ -317,8 +320,9 @@ inline constexpr GreycardFlag greycardFlags[] = {
         gc.proof16=0|1      F1 printer soft proof on 16-bit rows (default 1; the app
                             only -- no headless tool proofs)
         gc.compare=0|1      A1 Develop's decode compare (the app only)
-        gc.dm=ahd|rcd|dual|amaze|dualamaze  A1 the Bayer demosaic (or 0..4; default
-                            ahd; dual = RCD + VNG4, dualamaze = AMaZE + VNG4; decode)
+        gc.dm=ahd|rcd|dual|amaze|dualamaze  A1 the demosaic (or 0..4; default ahd;
+                            dual = RCD + VNG4, dualamaze = AMaZE + VNG4; X-Trans: ahd
+                            directional, the rest Markesteijn 3-pass; decode)
         gc.dn=off|fast|balanced|best   A3 greycard's learned raw denoise in place of
                             PMRID (or 0..3; default balanced; decode, and only where the
                             decode makes a Denoise raw base: --dumpworking denoise=1)

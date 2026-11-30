@@ -185,7 +185,8 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     if (const qsizetype at = decodeKey.indexOf(QLatin1String("|dn")); at >= 0)
         dnTier = static_cast<GreycardDenoise::Tier>(
             qBound(0, decodeKey.mid(at + 3, 1).toInt(), 3));
-    /* A1: the Bayer demosaic. */
+    /* A1: the demosaic. On X-Trans AHD is the shipping XTransDirectional and every
+       greycard algorithm is Markesteijn (Demosaic::Run); dt.demosaic says so below. */
     const G::Greycard::DemosaicAlgo dmAlgo = G::Greycard::demosaicOf(decodeKey);
     Demosaic::Algorithm demAlgo = Demosaic::Ahd;
     switch (dmAlgo) {
@@ -364,7 +365,11 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     if (!decoded && !(denoiseRaw && pmridHit && !outClean)) {
         /* Engine B (portable): in-house sensor decode. */
         RawImage raw;
-        if (!UnpackCfa(file, m, raw)) {
+        const bool unpacked = UnpackCfa(file, m, raw);
+        if (unpacked && raw.pattern == CfaPattern::XTrans)
+            dt.demosaic = demAlgo == Demosaic::Ahd ? "X-Trans directional"
+                                                   : Demosaic::Name(Demosaic::Markesteijn3);
+        if (!unpacked) {
             if (errMsg.isEmpty()) errMsg = "UnpackCfa failed.";
             return false;
         }
@@ -403,7 +408,8 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
            photosites (greycard measures there too). */
         auto prepareDemosaic = [&](const RawImage &mosaic) {
             demosaic.clearNoiseModel();
-            if (!Demosaic::IsDual(demAlgo)) return;
+            /* No Dual on X-Trans (Markesteijn runs there): nothing to measure. */
+            if (!Demosaic::IsDual(demAlgo) || mosaic.pattern == CfaPattern::XTrans) return;
             GreycardDenoise::NoiseModel nm;
             double ms = 0.0;
             if (GreycardDenoise::Measure(mosaic, nm, &ms)) demosaic.setNoiseModel(nm.a, nm.b);
@@ -411,6 +417,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         };
         auto logDual = [&](const char *which) {
             if (!Demosaic::IsDual(demAlgo) || !G::isLogger) return;
+            if (raw.pattern == CfaPattern::XTrans) return;
             const Demosaic::DualInfo d = demosaic.lastDual();
             G::log("RawFormat::Decode dual",
                    QString("%1: threshold %2 (%3), %4% VNG4").arg(which)
@@ -516,12 +523,15 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         auto makeLearned = [&](RawImage &mosaic, bool withProgress)
             -> std::shared_ptr<WorkingImage> {
             lap();
-            if (!GreycardDenoise::IsSupportedBuild(dnTier)) {
+            const bool xtrans = mosaic.pattern == CfaPattern::XTrans;
+            if (!GreycardDenoise::IsSupportedBuild(dnTier, xtrans)) {
                 G::issueDedup("Warning",
-                              QString("Greycard denoise (%1) is not downloaded: Denoise raw "
+                              QString("Greycard denoise (%1%2) is not downloaded: Denoise raw "
                                       "did nothing. Choose the tier again in Preferences > "
-                                      "Greycard trials to download it.")
-                                  .arg(GreycardDenoise::TierName(dnTier)),
+                                      "Greycard trials, or Better in the Raw panel, to "
+                                      "download it.")
+                                  .arg(xtrans ? "X-Trans " : "",
+                                       GreycardDenoise::TierName(dnTier)),
                               "RawFormat::Decode");
                 return nullptr;
             }

@@ -40,14 +40,21 @@
 
 namespace DemosaicFloat {
 
-bool MakePlane(const RawImage &raw, Plane &p)
+bool MakePlane(const RawImage &raw, Plane &p, bool allowXTrans)
 {
     if (!raw.isValid()) return false;
-    if (raw.pattern == CfaPattern::XTrans || raw.pattern == CfaPattern::Unknown) return false;
+    if (raw.pattern == CfaPattern::Unknown) return false;
+    p.xtrans = raw.pattern == CfaPattern::XTrans;
+    if (p.xtrans && !allowXTrans) return false;
     p.W = raw.width;
     p.H = raw.height;
-    for (int y = 0; y < 2; ++y)
-        for (int x = 0; x < 2; ++x) p.color[y][x] = Demosaic::BayerColorAt(raw.pattern, y, x);
+    if (p.xtrans)
+        for (int y = 0; y < 6; ++y)
+            for (int x = 0; x < 6; ++x) p.xt[y][x] = raw.xtrans[y][x];
+    else
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 2; ++x)
+                p.color[y][x] = Demosaic::BayerColorAt(raw.pattern, y, x);
     /* As-shot multipliers, green = 1. A file that states none (or nonsense) is left
        unbalanced: the algorithms still run, only less well on strong casts. */
     const float g = raw.camMul[1] > 0.0f ? raw.camMul[1] : 1.0f;
@@ -63,6 +70,16 @@ bool MakePlane(const RawImage &raw, Plane &p)
     for (int y = 0; y < p.H; ++y) {
         const uint16_t *in = raw.cfa.data() + static_cast<size_t>(y) * p.W;
         float *out = p.s.data() + static_cast<size_t>(y) * p.W;
+        if (p.xtrans) {
+            float m[6];
+            for (int k = 0; k < 6; ++k) m[k] = p.mul[p.xt[y % 6][k]] * scale;
+            for (int x = 0; x < p.W; ++x) {
+                const float v = static_cast<float>(in[x]) * m[x % 6];
+                out[x] = v;
+                if (v > mx) mx = v;
+            }
+            continue;
+        }
         const float m0 = p.mul[p.color[y & 1][0]] * scale;
         const float m1 = p.mul[p.color[y & 1][1]] * scale;
         for (int x = 0; x < p.W; ++x) {

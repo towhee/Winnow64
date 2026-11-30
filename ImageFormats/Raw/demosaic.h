@@ -21,7 +21,8 @@ public:
     /*
         Bayer algorithms. A Bayer mosaic smaller than 4x4 always takes Bilinear (PPG / AHD
         read two photosites out). Fuji X-Trans has no H/V structure for PPG or AHD to use:
-        Bilinear gives XTransWindow there, and Ppg / Ahd give XTransDirectional.
+        Bilinear gives XTransWindow there, Ppg / Ahd give XTransDirectional, and the
+        greycard algorithms give Markesteijn (below).
 
         Bilinear  3x3 same-color average. Fast and soft; zips color along edges.
         Ppg       Patterned Pixel Grouping (Chuan-kai Lin): green from the flattest of four
@@ -45,16 +46,25 @@ public:
                   in local L* contrast, the threshold from the frame's noise model
                   (setNoiseModel) or its flattest mid-tone tile (RawTherapee's dual).
         DualAmaze The same with AMaZE as the detail half: greycard's default.
+        Markesteijn1, Markesteijn3
+                  X-Trans only: Frank Markesteijn's (dcraw, RawTherapee), green in four
+                  directions from the hexagon of greens round each site, then red and
+                  blue as color differences, the directions averaged where YPbPr
+                  homogeneity picks them. Three passes refine green in four more
+                  directions: the sharper, and what every greycard algorithm above
+                  gives on X-Trans, as greycard resolves a Bayer method on an X-Trans
+                  frame to its X-Trans default. On Bayer they give Ahd.
         These run on a WHITE-BALANCED float copy of the mosaic, as their references
         assume, and divide the balance back out (demosaicfloat.h). Ported from greycard
-        (GPL-3.0-or-later): demosaicrcd.cpp, demosaicamaze.cpp, demosaicdual.cpp.
+        (GPL-3.0-or-later): demosaicrcd.cpp, demosaicamaze.cpp, demosaicdual.cpp,
+        demosaicmarkesteijn.cpp.
 
         PPG and AHD are ported from LightCraft (crates/raw/src/demosaic/{ppg,ahd}.rs, MIT,
         see THIRD_PARTY_NOTICES.md), which implemented them from the published papers;
         XTransDirectional from its xtrans.rs, LightCraft's own design.
         Every algorithm reproduces a constant-color mosaic exactly and keeps each
-        photosite's own channel as measured. On X-Trans every algorithm but Bilinear is
-        XTransDirectional.
+        photosite's own channel as measured (Markesteijn: as measured to a rounding, after
+        the balance; its border is a 3x3 weighted mean).
     */
     enum Algorithm {
         Bilinear,
@@ -64,7 +74,9 @@ public:
         Vng4,
         Dual,
         Amaze,
-        DualAmaze
+        DualAmaze,
+        Markesteijn1,
+        Markesteijn3
     };
     static bool IsDual(Algorithm a) { return a == Dual || a == DualAmaze; }
 
@@ -112,14 +124,14 @@ private:
                      const QAtomicInt *abort,
                      const std::function<void(int, int)> &progress);
 
-    /* Fuji X-Trans: per-pixel average of same-color photosites in a 5x5 window (the 6x6
-       pattern guarantees all three colors in that window), native color kept exact. */
     /* Fuji X-Trans: LightCraft's edge-weighted color-difference interpolation (see the
-       definition). The X-Trans quality path. */
+       definition). The shipping X-Trans path. */
     bool XTransDirectional(const RawImage &raw, std::vector<float> &rgb,
                            const QAtomicInt *abort,
                            const std::function<void(int, int)> &progress);
 
+    /* Fuji X-Trans: per-pixel average of same-color photosites in a 5x5 window (the 6x6
+       pattern guarantees all three colors in that window), native color kept exact. */
     bool XTransWindow(const RawImage &raw, std::vector<float> &rgb,
                       const QAtomicInt *abort,
                       const std::function<void(int, int)> &progress);

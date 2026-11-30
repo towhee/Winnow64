@@ -37,7 +37,7 @@ replacement, so the two can be compared on the same frame.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ F5   │ Done    │ Vignetting held at lens corner                                                      │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ A1   │ Built   │ RCD, AMaZE, duals (RCD/AMaZE + VNG4), decode compare; X-Trans to do                 │
+  │ A1   │ Built   │ RCD, AMaZE, duals (RCD/AMaZE + VNG4), decode compare; X-Trans Markesteijn + net     │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ A2   │ Done    │ Opposed inpaint done; learned highlight fill to do done                             │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
@@ -608,7 +608,10 @@ threshold from the frame's noise model). The Raw panel offers two choices: Faste
 (AHD + PMRID, shipping) and Better (Dual AMaZE + the balanced network, A3), plus an
 Assess checkbox that decodes the open raw both ways in the background, times each
 stage (table bottom right of the loupe) and makes a flip a swap. The other demosaics
-stay in Preferences ("Demosaic (A1)"). Bayer only; X-Trans next session. Details:
+stay in Preferences ("Demosaic (A1)"). X-Trans BUILT 2026-11-30: Markesteijn (1 and 3
+passes, RawTherapee's to the bit with FMA contraction off) for every greycard choice,
+so Better on Fuji is Markesteijn 3-pass + greycard's X-Trans balanced network (Faster
+has no raw denoise there: PMRID is Bayer only). Untested on a real RAF. Details:
 Documentation.md 11.6.11, A1.
 
 **A2. Highlight reconstruction: opposed inpaint, and the learned fill.**
@@ -671,7 +674,9 @@ Documentation.md 11.6.11, A1.
   has run the network. Next: in a release (ORT) build, tst_greycarddenoise with
   WINNOW_GREYCARD_DENOISE_MODEL (CPU vs CoreML agreement, timing), then the high-ISO
   pair headless (--dumpworking denoise=1, gc.dn=off vs each tier) and in-app with the `
-  hold. Not ported: X-Trans tiers, fp16 CoreML files, ISO-ramped default blend.
+  hold. Not ported: fp16 CoreML files, ISO-ramped default blend. X-Trans tiers BUILT
+  2026-11-30 (greycard @b79fa10a, networks @39bced6, downloaded with the Bayer tier;
+  synthetic-tested only, never run: no ORT in debug).
 
 **A4. Capture sharpen on a pedestal.** Greycard found its RL capture sharpen turned
 near-black noise into magenta/blue/white dots at high ISO, because linear Rec.2020 goes

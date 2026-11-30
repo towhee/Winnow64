@@ -91,7 +91,12 @@ enum class Model {
     RoremTimeIds,               //    .../time_ids.f16
     RoremLcmUnet512,            //    .../unet-lcm-512.onnx (the 4-step LoRA graphs)
     RoremLcmUnet1024,           //    .../unet-lcm-1024.onnx
-    RoremLoraData               //    .../unet-lora.onnx_data
+    RoremLoraData,              //    .../unet-lora.onnx_data
+    /* Greycard trial A3 on X-Trans: greycard's three Fujifilm X-Trans tiers, from its
+       pinned Hugging Face commit (directUrl), one subdirectory for the three. */
+    GreycardDenoiseXTransFast,      // greycard-denoise-xtrans/xtrans-fast.onnx
+    GreycardDenoiseXTransBalanced,  //    .../xtrans-balanced.onnx
+    GreycardDenoiseXTransBest       //    .../xtrans-best.onnx
 };
 
 struct ModelInfo {

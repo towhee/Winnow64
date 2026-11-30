@@ -11,8 +11,9 @@
 #include "ImageFormats/Raw/rawimage.h"
 
 /*
-    INTERNAL to the float-mosaic demosaics (demosaicrcd.cpp, demosaicdual.cpp): RCD,
-    VNG4 and the dual blend, ported from greycard (GPL-3.0-or-later; see
+    INTERNAL to the float-mosaic demosaics (demosaicrcd.cpp, demosaicdual.cpp,
+    demosaicamaze.cpp, demosaicmarkesteijn.cpp): RCD, VNG4, AMaZE, the dual blend and,
+    on X-Trans, Markesteijn, ported from greycard (GPL-3.0-or-later; see
     THIRD_PARTY_NOTICES.md). Not for use outside ImageFormats/Raw.
 
     WHITE BALANCED, THEN UNDONE. Those three are written, like their references in
@@ -26,12 +27,15 @@
 namespace DemosaicFloat {
 
 /* The mosaic as floats, white-normalised and white balanced. color is the Bayer color
-   (0 R, 1 G, 2 B) by phase [y & 1][x & 1]. */
+   (0 R, 1 G, 2 B) by phase [y & 1][x & 1]; on an X-Trans plane (xtrans) the 6x6 map at
+   the mosaic's origin is xt instead, and fc does not apply. */
 struct Plane
 {
     std::vector<float> s;
     int W = 0, H = 0;
     int color[2][2] = {{0, 1}, {1, 2}};
+    bool xtrans = false;
+    uint8_t xt[6][6] = {};
     float mul[3] = {1.0f, 1.0f, 1.0f};
     float ceiling = 1.0f;           // max(1, largest sample): the clamp the ports use
 
@@ -39,8 +43,9 @@ struct Plane
     float at(int y, int x) const { return s[static_cast<size_t>(y) * W + x]; }
 };
 
-/* Build the plane. False for a non-Bayer or invalid mosaic. */
-bool MakePlane(const RawImage &raw, Plane &p);
+/* Build the plane. False for an invalid mosaic, and for a non-Bayer one unless
+   allowXTrans (then an X-Trans mosaic makes an X-Trans plane, for Markesteijn). */
+bool MakePlane(const RawImage &raw, Plane &p, bool allowXTrans = false);
 
 /* Divide the white balance back out of interleaved RGB (camera-native again). */
 void Unscale(std::vector<float> &rgb, const float mul[3]);
@@ -132,6 +137,16 @@ bool Vng4Run(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
 */
 bool Amaze(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
            const Progress *prog, int base, int span);
+
+/*
+    Markesteijn (demosaicmarkesteijn.cpp): Fujifilm X-Trans, dcraw's and RawTherapee's,
+    on 114 px tiles stepping by 98, a band of tiles a thread. passes 1 (four directions)
+    or 3 (eight, the sharper: greycard's X-Trans default). p must be an X-Trans plane
+    (MakePlane with allowXTrans); the outer 8 px (3 passes) or 11 px (1) are a 3x3
+    weighted mean. The result is clamped to 0..p.ceiling.
+*/
+bool Markesteijn(const Plane &p, int passes, std::vector<float> &rgb,
+                 const QAtomicInt *abort, const Progress *prog, int base, int span);
 
 /* The detail half of a dual demosaic. */
 enum class Detail { Rcd, Amaze };

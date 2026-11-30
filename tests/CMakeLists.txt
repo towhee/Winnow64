@@ -320,6 +320,7 @@ winnow_add_unit_test(tst_demosaic unit/tst_demosaic.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicrcd.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicamaze.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicmarkesteijn.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicdual.cpp)
 winnow_test_link_opencv(tst_demosaic PRIVATE opencv_core)
 # tst_hotpixel tests ImageFormats/Raw/hotpixel.cpp -- hot photosites found in the mosaic
@@ -329,6 +330,7 @@ winnow_add_unit_test(tst_hotpixel unit/tst_hotpixel.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaic.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicrcd.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicamaze.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicmarkesteijn.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/demosaicdual.cpp)
 winnow_test_link_opencv(tst_hotpixel PRIVATE opencv_core)
 # tst_fslocalalign tests FocusStack/fslocalalign.cpp -- the focus stacker's tile flow

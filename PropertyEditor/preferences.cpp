@@ -9,6 +9,7 @@
 #include "Develop/rawrender.h"
 #include "Develop/greycard.h"
 #include "Utilities/modelstore.h"
+#include "ImageFormats/Raw/greycarddenoise.h"
 #ifdef Q_OS_MAC
 #include "ImageFormats/Raw/applerawdecode.h"
 #endif
@@ -340,11 +341,11 @@ void Preferences::itemChange(QModelIndex idx)
                with no model would leave Denoise raw doing nothing. */
             int dn = greycardDenoiseLabels().indexOf(v.toString());
             if (dn > 0) {
-                const ModelStore::Model model =
-                    dn == 1 ? ModelStore::Model::GreycardDenoiseFast
-                    : dn == 2 ? ModelStore::Model::GreycardDenoiseBalanced
-                              : ModelStore::Model::GreycardDenoiseBest;
-                if (!ModelStore::ensure({model}, mw)) {
+                /* The tier's Bayer and X-Trans networks together. */
+                const auto tier = static_cast<GreycardDenoise::Tier>(dn);
+                if (!(GreycardDenoise::IsSupportedBuild(tier, false)
+                      && GreycardDenoise::IsSupportedBuild(tier, true))
+                    && !ModelStore::ensure(GreycardDenoise::ModelsFor(tier), mw)) {
                     dn = 0;
                     setItemValue("greycardDenoiseTier", greycardDenoiseLabels().value(0));
                 }
@@ -358,6 +359,7 @@ void Preferences::itemChange(QModelIndex idx)
                 G::greycard.denoiseNetTier = static_cast<G::Greycard::DenoiseTier>(dn);
                 mw->settings->setValue("Greycard/denoiseNetTier", dn);
             }
+            mw->resetRawDenoiseVerdicts();
         }
         else if (source == "greycardDemosaic") {
             const int d = greycardDemosaicLabels().indexOf(v.toString());

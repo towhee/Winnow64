@@ -151,6 +151,22 @@ const QVector<ModelInfo> &table()
         { Model::RoremLoraData, "rorem-mixed-fp16/unet-lora.onnx_data", "Remove (RORem) trial", 1,
           393502720LL, "2beaa20d700c59e191e51fd1d9a0698110a9354c6ec16b7c570ba96e7bff6d33", false, true,
           GC_RFAST("unet-lora.onnx_data") },
+        /* A3 on X-Trans (ImageFormats/Raw/greycarddenoise.h): greycard's Fujifilm tiers,
+           GPL-3.0, byte for byte huggingface.co/jessolmstead/greycard-denoise @39bced6
+           (greycard-ai registry.rs at b79fa10a: xtrans-fast-1 / -balanced-1 / -best-1).
+           Each tier's pair downloads with it (GreycardDenoise::ModelsFor), so balanced
+           is "Better noise removal" too. */
+#define GC_XTRANS(path) GC_HF("jessolmstead/greycard-denoise", "39bced6dec9a9d61ff07b888d55c814fa3cc9064", path)
+        { Model::GreycardDenoiseXTransFast, "greycard-denoise-xtrans/xtrans-fast.onnx", "Greycard denoise trial", 1,
+          4959937LL,   "ee4100d7899ee523b73b4c1dcc874455d088969ef04484f3c6f7b3fd34a0138f", false, true,
+          GC_XTRANS("xtrans-fast.onnx") },
+        { Model::GreycardDenoiseXTransBalanced, "greycard-denoise-xtrans/xtrans-balanced.onnx", "Better noise removal", 1,
+          9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false, true,
+          GC_XTRANS("xtrans-balanced.onnx") },
+        { Model::GreycardDenoiseXTransBest, "greycard-denoise-xtrans/xtrans-best.onnx", "Greycard denoise trial", 1,
+          20345043LL,  "3b483e25841561db314c9f864df3c6179271a9c278f18bdf83e25d9ac02654f0", false, true,
+          GC_XTRANS("xtrans-best.onnx") },
+#undef GC_XTRANS
 #undef GC_RFAST
 #undef GC_ROREM
 #undef GC_SAM3

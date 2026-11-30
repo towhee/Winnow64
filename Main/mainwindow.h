@@ -3245,6 +3245,11 @@ private:
     QString developCompareFramesPath;                   // the image they are of
     void setDecodeChoice(bool better);
     void setDecodeAssess(bool on);
+    /* The raw denoiser changed (Faster/Better, or Preferences' network tier): forget
+       which images it could not denoise (rawDenoiseUnsupported / rawDenoiseFailed) --
+       an X-Trans raw Faster's PMRID cannot touch, Better's network can -- and re-grey
+       the dock by the new answer. */
+    void resetRawDenoiseVerdicts();
     void syncGreycardDecodeUi();
     void ensureDecodeCompare(const QString &fPath);
     void updateDecodeCompareTable();
