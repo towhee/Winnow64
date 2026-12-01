@@ -372,6 +372,9 @@ void DevPreviewCache::put(const QString &fPath, const QByteArray &blobHash,
     bytes += qint64(jpg.size()) - oldBytes;
     bumpLocked();
     evictLocked(db);
+    const ChangedHook changed = changedHook;
+    lk.unlock();
+    if (changed) changed(fPath);
 }
 
 QByteArray DevPreviewCache::get(const QString &fPath, const QByteArray &blobHash,
@@ -673,6 +676,9 @@ void DevPreviewCache::removeEntry(const QString &fPath)
     QSqlDatabase db = dbLocked();
     if (!db.isOpen()) return;
     removeLocked(db, cachePathKey(fPath));
+    const ChangedHook changed = changedHook;
+    lk.unlock();
+    if (changed) changed(fPath);
 }
 
 QPair<qint64, qint64> DevPreviewCache::fileStamp(const QString &fPath)
@@ -721,6 +727,12 @@ void DevPreviewCache::setDroppedHook(DroppedHook hook)
     droppedHook = std::move(hook);
 }
 
+void DevPreviewCache::setChangedHook(ChangedHook hook)
+{
+    QMutexLocker lk(&mutex);
+    changedHook = std::move(hook);
+}
+
 void DevPreviewCache::onDeleted(const QString &fPath)
 {
     QMutexLocker lk(&mutex);
@@ -730,6 +742,9 @@ void DevPreviewCache::onDeleted(const QString &fPath)
     removeLocked(db, key);
     // an image takes its versions' previews with it
     for (const QString &k : versionKeysLocked(db, key)) removeLocked(db, k);
+    const ChangedHook changed = changedHook;
+    lk.unlock();
+    if (changed) changed(fPath);
 }
 
 void DevPreviewCache::onFolderDeleted(const QString &folder)

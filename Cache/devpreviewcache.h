@@ -252,6 +252,16 @@ public:
     using DroppedHook = std::function<void(const QString &path)>;
     void setDroppedHook(DroppedHook hook);
 
+    /* Called with the path whenever put(), removeEntry() or onDeleted() has changed
+       whether that image has a preview -- AFTER the change is committed, never under
+       the cache mutex, on whatever thread made it (put() usually runs on a writer or
+       pool thread). The thumbnail cache badge (Datamodel/devpreviewready.h) only
+       re-probes a row when it is painted, so without a nudge a put landing after the
+       probe left the badge red until something happened to repaint that cell. MW uses
+       it to repaint the row. Set once at startup. */
+    using ChangedHook = std::function<void(const QString &path)>;
+    void setChangedHook(ChangedHook hook);
+
     /* Bumped by every change to which images have a preview, or to which recipe one
        depicts: put, removal (including the stamp-check drop in get and sweep), eviction,
        move, clear. Bumped UNDER the mutex, so a contains() made after reading a value
@@ -361,6 +371,7 @@ private:
     qint64 capBytes = 20LL * 1024 * 1024 * 1024;  // 20 GB; see G::devPreviewCacheMaxBytes
     bool loaded = false;
     DroppedHook droppedHook;        // guarded by mutex; copied out before calling
+    ChangedHook changedHook;        // guarded by mutex; copied out before calling
     std::atomic<quint64> gen{0};    // see generation(); bumped under mutex
     void bumpLocked() { gen.fetch_add(1, std::memory_order_acq_rel); }
 

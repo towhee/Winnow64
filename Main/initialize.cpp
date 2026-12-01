@@ -2773,6 +2773,19 @@ void MW::createDevelopDock()
         }, Qt::QueuedConnection);
     });
 
+    /* A preview was stored or removed: repaint that thumbnail, so its cache badge
+       re-probes (DevPreviewReady only asks again when the cell paints). The Develop
+       flush queues its put on a writer thread and the grid repaints BEFORE it lands --
+       the probe then answered "no preview" and the badge of the image being edited
+       stayed red. A path not in the loaded model is a no-op. */
+    DevPreviewCache::instance().setChangedHook([this](const QString &path) {
+        QMetaObject::invokeMethod(this, [this, path]{
+            if (!dm) return;
+            const int row = dm->rowFromKey(path);
+            if (row >= 0) dm->scheduleVisibleEmit(row);
+        }, Qt::QueuedConnection);
+    });
+
     /* autoDevPreviews: timers, the harvest pool and ImageDecoder's harvest hook, which
        must be in place before the first decoder runs. */
     initAutoDevPreviews();
