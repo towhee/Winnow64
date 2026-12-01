@@ -46,6 +46,21 @@ a  { color: #88BBEE; }
 li { margin-bottom: 0.7em; }
 /* Table cells need padding or their text runs into the borders. */
 th, td { padding: 4px 8px; }
+/* SHORTCUT TABLES (class="keys"): no grid. A firm rule under the column titles, and
+   each category row (td class="keysect") opens its section with a faint rule and a
+   little air above, so the categories read as groups. Qt's rich text draws per-side
+   cell borders only with border-collapse (Qt 5.14+). */
+table.keys { border-collapse: collapse; }
+th.keys {
+    text-align: left;
+    padding: 4px 8px 6px 8px;
+    border-bottom: 2px solid #8A8A8A;
+}
+td.keysect {
+    padding: 12px 8px 3px 8px;
+    border-top: 1px solid #484848;
+    color: #E0C070;
+}
 code, pre {
     color: #E0C070;
     background-color: #1A1A1A;
