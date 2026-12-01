@@ -5,23 +5,23 @@
 </head>
 <body>
 
-<h1>Edits</h1>
+<h1>Masks</h1>
 
 <h2>What it does</h2>
-<p>Edits is the top of the Develop dock, and it answers one question: <b>what do the
-sliders below apply to?</b>  Every image starts with a single scope called <b>Global</b>,
-which covers the whole frame.  Add a mask and you get a second scope, named for the
+<p>The Masks bar is the top of the Develop dock's edits, and it answers one question:
+<b>what do the sliders below apply to?</b>  Every image starts with <b>Global</b>,
+which covers the whole frame.  Add a mask and you get a second entry, named for the
 mask tool you picked (Radial Gradient, Subject ...), with its own complete set of Basic, Curves, Color, Calibrate, Color Grade and
 Effects values, applied only where the mask says.</p>
 
-<p>Selecting a scope in the dropdown is what points the panels below at it.  The section
+<p>Selecting Global or a mask in the dropdown is what points the panels below at it.  The section
 headers do not change; their values do.</p>
 
-<h2>The Edits bar</h2>
-<p>One line carries the whole scope control:</p>
+<h2>The Masks bar</h2>
+<p>One line carries the whole control:</p>
 
 <ul>
-<li>The <b>dropdown</b> lists every scope on the image &mdash; Global, or Radial
+<li>The <b>dropdown</b> lists Global and every mask on the image &mdash; Global, Radial
 Gradient, Subject ... .  Picking one makes it active, and everything below the bar then edits it.</li>
 <li>To <b>rename</b> a mask to something meaningful (Sky, Face, Foreground), type over
 its name in the dropdown and press <b>Enter</b> (<b>Esc</b> cancels).  Global cannot
@@ -30,18 +30,18 @@ be renamed, and no mask can be named Global.</li>
 with it, named for the tool: Radial Gradient, then Radial Gradient 2 for a second
 one while the first still has that name (type over the name in the dropdown to rename
 it).</li>
-<li>The <b>eye</b> shows or hides the selected scope's whole contribution &mdash; a
+<li>The <b>eye</b> shows or hides the selected mask's whole contribution (or Global's) &mdash; a
 one-click before / after of everything in it, with no values lost.</li>
-<li>The <b>[&#8942;]</b> menu carries the actions for that scope: modify its mask
+<li>The <b>[&#8942;]</b> menu carries the actions for that mask: modify it
 (<b>M</b>), reset it, rename it, delete it.  Global cannot be renamed or deleted and has
 no mask; its menu offers <b>New mask</b> (<b>N</b>) and <b>Reset Global</b>.  It also
-carries <b>Reset all edits</b> &mdash; which wipes the entire recipe, every scope, the
+carries <b>Reset all edits</b> &mdash; which wipes the entire recipe, Global and every mask, the
 crop and the spot heals, plus the history and the sidecar record, on every selected
 image, after a confirmation.</li>
 </ul>
 
 <h2>Hide global image</h2>
-<p><b>Hide global image</b>, in the same <b>[&#8942;]</b> menu (from any scope), shows only
+<p><b>Hide global image</b>, in the same <b>[&#8942;]</b> menu (from Global or any mask), shows only
 what your masks cover: everything outside every mask becomes transparent, so the loupe
 shows its background there.  It is a tick in the menu; choose it again to bring the
 image back.</p>
@@ -66,14 +66,14 @@ preference <b>User Interface &gt; Controls &gt; Above/Below sliders</b>.  Once y
 it, the Develop sliders keep their own layout, and the preference changes only the other
 panels.</p>
 
-<h2>Scopes stack</h2>
-<p>Scopes are applied in stack order: Global first, then each mask on top of the result.
+<h2>Mask stack</h2>
+<p>The edits are applied in stack order: Global first, then each mask on top of the result.
 Two masks that overlap both act in the overlap, in order.  So the usual shape of an edit
 is a global rendering that is right for the frame as a whole, then masks that fix what the
 frame as a whole could not.</p>
 
-<h2>Masks</h2>
-<p>A mask scope is built from one or more <b>submasks</b> &mdash; gradients, a brush,
+<h2>Submasks</h2>
+<p>A mask is built from one or more <b>submasks</b> &mdash; gradients, a brush,
 color and luminance ranges, and the AI selections (Subject, Sky, Background, Depth,
 Object) &mdash; combined in the Submasks list below the bar.  Press <b>N</b> for
 a new mask, <b>M</b> for a new submask in the active mask, and <b>O</b> to show or hide the mask
@@ -88,13 +88,13 @@ masks are the exception &mdash; a brush stroke or a gradient belongs to the pixe
 image, so it never travels.  <b>Subject</b>, <b>Sky</b> and <b>Background</b> masks do:
 the model finds the subject or the sky in each image itself, so adding one with several
 images selected adds it to all of them, and the adjustments you make in it land on all of
-them too.  A preset or Copy / Paste Settings always merges onto scope Global.</p>
+them too.  A preset or Copy / Paste Settings always merges onto Global.</p>
 
 <h2>Related</h2>
 <ul>
 <li><b>History</b> section of the Recipes panel &mdash; the session's snapshots of this image's recipe.</li>
 <li><b>Presets</b> section of the Recipes panel &mdash; saved recipes, merged onto the active
-scope.</li>
+mask (or Global).</li>
 <li><b>Copy / Paste Settings</b> (Cmd/Ctrl+Opt+C, Cmd/Ctrl+Opt+V) &mdash; the same
 mechanism as a preset, unnamed.</li>
 </ul>
@@ -109,7 +109,7 @@ masks land where they were on the source image.</p>
 settings come from.</p>
 
 <h2>What is saved</h2>
-<p>The whole scope list &mdash; names, enabled flags, every scope's values and every
+<p>The whole mask list &mdash; names, enabled flags, the values of Global and every mask and every
 mask's submasks &mdash; is the develop recipe, written to the image's sidecar.  The
 original file is never modified.</p>
 

@@ -10,7 +10,7 @@
 <h2>What it does</h2>
 <p>Effects holds two finishing controls that work on the <b>rendered</b> image, after
 demosaic and after the tone and color work: a vignette and film grain.  Like every other
-section it is per scope, so either can be confined to a mask.</p>
+section it can be set separately in each mask.</p>
 
 <p>Noise reduction used to live here.  It now sits in the <b>Detail</b> panel alongside
 Sharpening, because the two are one decision &mdash; noise reduction removes exactly the
@@ -43,7 +43,7 @@ it in the corners; high values make it a broad, soft dome.</li>
 
 <p>The vignette is radial about the <b>image centre</b>.  For an off-centre or shaped
 darkening &mdash; around a subject that is not in the middle &mdash; use a radial gradient
-mask and put an exposure adjustment in that scope instead.</p>
+mask and put an exposure adjustment in that mask instead.</p>
 
 <h2>Grain</h2>
 <p>Monochromatic grain added to luminance, which is what film grain actually is.  Size and
@@ -65,13 +65,13 @@ skies and disguises the plastic texture that heavy noise reduction leaves behind
 divided into wedges, and each one shows the same slice of the photo, every other wedge
 reflected so the seams always meet as mirror images.</p>
 
-<p>On the <b>Global</b> scope it mirrors the whole picture.  On a <b>mask</b> scope it
+<p>On <b>Global</b> it mirrors the whole picture.  On a <b>mask</b> it
 mirrors only what the mask covers: everything outside the mask is treated as transparent,
 and the mirrored result is laid over the photo.  Mask a flower, and the flower is repeated
 around the centre over the unchanged picture.  Only masked content inside the slice being
 mirrored shows up, so if nothing appears, turn <b>Source</b> or <b>Angle</b>, or move the
-centre, until the slice takes in your subject.  Each scope has its own pattern, and a
-mask scope's adjustments come with it: brighten the flower in that scope and the
+centre, until the slice takes in your subject.  Global and each mask have their own pattern, and a
+mask's adjustments come with it: brighten the flower in that mask and the
 reflections are bright too.</p>
 
 <p><b>Type</b> picks the kind of pattern.  <b>Mirror</b> is the wedges described
@@ -138,7 +138,7 @@ pattern, lower values let the unmirrored picture show through.  On a mask, it fa
 the mirrored copies laid over the photo.</li>
 </ul>
 
-<p>While Patterns is the effect showing and it is on for the selected scope, its
+<p>While Patterns is the effect showing and it is on for the selected mask, its
 handles are on the image:
 drag the white <b>centre</b>, or click anywhere on the image to move the centre there, and
 drag the yellow <b>spoke</b> to turn the mirror lines (hold <b>Shift</b> to snap to 15
@@ -157,8 +157,8 @@ where you see it.</p>
 lens blur, which imitates a wide aperture by blurring with depth, belongs to the Lens
 panel and is separate from these.</p>
 
-<p>Pick one with <b>Type</b>; only the sliders that type uses are shown.  Each scope has
-its own blur, so on a mask it blurs just the masked part &mdash; blur the background to
+<p>Pick one with <b>Type</b>; only the sliders that type uses are shown.  Global and each mask have
+their own blur, so on a mask it blurs just the masked part &mdash; blur the background to
 make a subject stand out, or put Motion on a car and nothing else.</p>
 
 <ul>
@@ -208,7 +208,7 @@ copy in, so it softens everything, highlights included: small bright details spr
 dim, dark areas lift, and the whole picture takes on a soft-focus look.  Orton is its own
 effect, not a Blur type, so it can be combined with any blur, including Glow.</p>
 
-<p>Like the other effects, Orton is per scope: on a mask it softens just the masked
+<p>Like the other effects, Orton is per mask: on a mask it softens just the masked
 part.</p>
 
 <h2>Working with the sliders</h2>
@@ -239,7 +239,7 @@ perspective in the Transform panel: it folds the finished, cropped picture.</p>
 <h2>What is saved</h2>
 <p>Every value is part of the develop recipe, stored in the sidecar, and travels with
 presets, Copy / Paste Settings, History and multi-image editing.  Every effect is
-stored per scope, so each mask can have its own.</p>
+stored per mask, so each mask can have its own.</p>
 
 </body>
 </html>

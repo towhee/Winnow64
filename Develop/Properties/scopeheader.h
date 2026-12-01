@@ -123,7 +123,7 @@ signals:
     void editsCollapseToggled(bool collapsed);
     /* A scope's show/hide eye was toggled (index into the scope stack, 0 = Global). */
     void scopeEnabledToggled(int index, bool on);
-    /* Menu: "Edits help" -- the owner opens Docs/developeditshelp.html (this header knows
+    /* Menu: "Masks help" -- the owner opens Docs/developeditshelp.html (this header knows
        nothing about Docs or HtmlWindow). */
     void helpRequested();
 

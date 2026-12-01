@@ -13508,6 +13508,17 @@ bool stackHasRangeMask(const DevelopProperties::StackRenderJob &job)
 
 /* AUTO-MASK PROBE (Develop/aimaskprobe.h): does this component list carry a model mask
    (Subject/Background/Sky/Depth), and is a finished buffer for it effectively blank? */
+/* True if a 0..1 coverage selects something: at least 0.1% of its pixels above half --
+   the test MW::reportEmptyAiMask applies to Subject / Sky. Used to tell the user an
+   Object, Embedded or Model mask came back with nothing in it. */
+bool coverageHasAny(const std::vector<float> &cov)
+{
+    if (cov.empty()) return false;
+    size_t n = 0;
+    for (float v : cov) if (v > 0.5f) ++n;
+    return double(n) / double(cov.size()) >= 0.001;
+}
+
 bool componentsHaveAiMask(const QVector<MaskComponent> &comps)
 {
     for (const MaskComponent &m : comps)
@@ -13679,8 +13690,9 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
     model sees the developed GLOBAL scope (downscaled, output-oriented) -- the same reference the range
     masks use -- so the saliency lines up with what the user sees. Cached by path only: subject
     detection does not depend on the develop sliders, so slider drags never re-run inference (a cheap
-    no-op once the map exists). Inference is synchronous on the GUI thread (~200-400ms, one-shot per
-    image on the user's add/select action) with a busy cursor.
+    no-op once the map exists). Inference is synchronous on the GUI thread (~200-400ms, plus the
+    model load and the guide develop the first time) behind a "Finding the subject..." popup and a
+    busy cursor; a build that fails says why (maskNotice).
 */
     if (G::isLogger) G::log("MW::ensureSubjectMask");
     noteLensGeometry(fPath, work, base);
@@ -13690,6 +13702,7 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
     }
     /* Every exit below records its outcome (Develop/aimaskprobe.h). */
     const QString probeTag = "subject " + QFileInfo(fPath).fileName() + ": ";
+    const QString noticeKey = "subject|" + fPath;
     QElapsedTimer probeClock;
     probeClock.start();
 
@@ -13702,13 +13715,29 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
     if (!subjectPredictor) {
         const QString modelPath = ModelStore::path(ModelStore::Model::U2Net);
         if (modelPath.isEmpty()) { AiMaskProbe::note(probeTag + "NO MODEL file"); return; }
+        /* The model load is part of the wait the first time: the popup covers it. */
+        if (G::popup) G::popup->showPopupNow("Finding the subject...", 0, true, 0.75);
         subjectPredictor = new SubjectPredictor(modelPath, 320);
         if (!subjectPredictor->isLoaded())
             G::issueDedup("Error", "Subject/Background mask unavailable: the model did not "
                           "load", "MW::ensureSubjectMask", -1, modelPath);
     }
+    /* Popup + busy cursor over the whole build (guide develop + inference), reset LAST
+       on every exit. A failure is reported after the reset (maskNotice queues). */
+    if (G::popup) G::popup->showPopupNow("Finding the subject...", 0, true, 0.75);
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    bool busyUp = true;
+    auto endBusy = [&busyUp]{
+        if (!busyUp) return;
+        busyUp = false;
+        QGuiApplication::restoreOverrideCursor();
+        if (G::popup) G::popup->reset();
+    };
+    const auto busyGuard = qScopeGuard(endBusy);
     if (!subjectPredictor->isLoaded()) {
         AiMaskProbe::note(probeTag + "MODEL NOT LOADED");
+        endBusy();
+        maskNotice(noticeKey, "Select Subject failed: the subject model did not load.");
         return;
     }
 
@@ -13721,16 +13750,20 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
     if (img.isNull()) {
         AiMaskProbe::note(probeTag + QString("NULL guide composite (work %1x%2 sceneRef=%3)")
                           .arg(work.width).arg(work.height).arg(work.sceneReferred));
+        endBusy();
+        maskNotice(noticeKey, "Select Subject failed: the image could not be prepared "
+                              "for the subject model.");
         return;
     }
 
-    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     auto r = std::make_shared<SubjectMask::SubjectRef>();
     const bool ok = subjectPredictor->predict(img, r->cov, r->w, r->h);
-    QGuiApplication::restoreOverrideCursor();
+    endBusy();
     if (!ok || !r->valid()) {
         AiMaskProbe::note(probeTag + QString("PREDICT FAILED ok=%1 ref %2x%3 cov=%4")
                           .arg(ok).arg(r->w).arg(r->h).arg(r->cov.size()));
+        maskNotice(noticeKey, "Select Subject failed: the subject model did not produce "
+                              "a result.");
         return;
     }
 
@@ -13769,6 +13802,7 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
         return;
     }
     const QString probeTag = "sky " + QFileInfo(fPath).fileName() + ": ";   // aimaskprobe.h
+    const QString noticeKey = "sky|" + fPath;
 
     if (!skyPredictor) {                    // downloaded on demand -- see ensureSubjectMask
         const QString skyPath = ModelStore::path(ModelStore::Model::SkySeg);
@@ -13777,6 +13811,8 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
             AiMaskProbe::note(probeTag + "NO MODEL file");
             return;
         }
+        /* Loading two models is part of the first wait: the popup covers it. */
+        if (G::popup) G::popup->showPopupNow("Finding the sky...", 0, true, 0.75);
         skyPredictor = new SkyPredictor(skyPath, segPath);
         if (!skyPredictor->isLoaded())
             G::issueDedup("Error", "Sky mask unavailable: a sky model did not load (" +
@@ -13784,7 +13820,12 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
                           QFileInfo(segPath).fileName() + ")", "MW::ensureSkyMask", -1,
                           skyPath);
     }
-    if (!skyPredictor->isLoaded()) { AiMaskProbe::note(probeTag + "MODEL NOT LOADED"); return; }
+    if (!skyPredictor->isLoaded()) {
+        AiMaskProbe::note(probeTag + "MODEL NOT LOADED");
+        if (G::popup) G::popup->reset();
+        maskNotice(noticeKey, "Select Sky failed: a sky model did not load.");
+        return;
+    }
 
     constexpr int kSkyMatteLongEdge = 4096;
     WorkingImage lowRes = WorkingImageCache::downscaled(work, kSkyMatteLongEdge);
@@ -13803,6 +13844,9 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
     if (!ok || !r->valid()) {
         AiMaskProbe::note(probeTag + QString("FAILED nullImg=%1 ok=%2 ref %3x%4")
                           .arg(img.isNull()).arg(ok).arg(r->w).arg(r->h));
+        maskNotice(noticeKey, img.isNull()
+                   ? "Select Sky failed: the image could not be prepared for the sky model."
+                   : "Select Sky failed: the sky model did not produce a result.");
         return;
     }
 
@@ -13821,8 +13865,10 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
 /*
     Depth twin of ensureSkyMask: build (once per image) the depth field the "Depth Range" mask
     bands over and Lens Blur blurs by, from the developed GLOBAL scope (downscaled, output-
-    oriented). Cached by path only; synchronous on the GUI thread with a busy cursor (~0.3 s).
-    Lazily loads depth_anything.onnx (Depth Anything V2 Small, Utilities/depthpredictor).
+    oriented). Cached by path only; synchronous on the GUI thread (~0.3 s, plus the model load
+    and the guide develop the first time) behind a "Measuring depth..." popup and a busy
+    cursor; a failed build says why (maskNotice). Lazily loads depth_anything.onnx (Depth
+    Anything V2 Small, Utilities/depthpredictor).
 */
     if (G::isLogger) G::log("MW::ensureDepthMask");
     noteLensGeometry(fPath, work, base);
@@ -13831,16 +13877,38 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
         return;
     }
     const QString probeTag = "depth " + QFileInfo(fPath).fileName() + ": ";  // aimaskprobe.h
+    const QString noticeKey = "depth|" + fPath;
 
-    if (!depthPredictor) {                  // downloaded on demand -- see ensureSubjectMask
-        const QString modelPath = ModelStore::path(ModelStore::Model::DepthAnything);
-        if (modelPath.isEmpty()) { AiMaskProbe::note(probeTag + "NO MODEL file"); return; }
+    const QString modelPath = ModelStore::path(ModelStore::Model::DepthAnything);
+    if (!depthPredictor && modelPath.isEmpty()) {   // downloaded on demand -- see ensureSubjectMask
+        AiMaskProbe::note(probeTag + "NO MODEL file");
+        return;
+    }
+    /* Popup + busy cursor over the model load (first time), the guide develop and the
+       inference; reset LAST on every exit, before any failure notice. */
+    if (G::popup) G::popup->showPopupNow("Measuring depth...", 0, true, 0.75);
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    bool busyUp = true;
+    auto endBusy = [&busyUp]{
+        if (!busyUp) return;
+        busyUp = false;
+        QGuiApplication::restoreOverrideCursor();
+        if (G::popup) G::popup->reset();
+    };
+    const auto busyGuard = qScopeGuard(endBusy);
+
+    if (!depthPredictor) {
         depthPredictor = new DepthPredictor(modelPath);
         if (!depthPredictor->isLoaded())
             G::issueDedup("Error", "Depth mask and Lens Blur unavailable: the depth model "
                           "did not load", "MW::ensureDepthMask", -1, modelPath);
     }
-    if (!depthPredictor->isLoaded()) { AiMaskProbe::note(probeTag + "MODEL NOT LOADED"); return; }
+    if (!depthPredictor->isLoaded()) {
+        AiMaskProbe::note(probeTag + "MODEL NOT LOADED");
+        endBusy();
+        maskNotice(noticeKey, "Depth failed: the depth model did not load.");
+        return;
+    }
 
     WorkingImage lowRes = WorkingImageCache::downscaled(work, 1024);
     correctGuideForLens(lowRes, fPath, base);
@@ -13848,15 +13916,21 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
     if (degrees == 90 || degrees == 270) std::swap(fw, fh);
     const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
                                         fw, fh);
-    if (img.isNull()) { AiMaskProbe::note(probeTag + "NULL guide composite"); return; }
+    if (img.isNull()) {
+        AiMaskProbe::note(probeTag + "NULL guide composite");
+        endBusy();
+        maskNotice(noticeKey, "Depth failed: the image could not be prepared for the "
+                              "depth model.");
+        return;
+    }
 
-    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     auto r = std::make_shared<DepthMask::DepthRef>();
     const bool ok = depthPredictor->predict(img, r->depth, r->w, r->h);
-    QGuiApplication::restoreOverrideCursor();
+    endBusy();
     if (!ok || !r->valid()) {
         AiMaskProbe::note(probeTag + QString("PREDICT FAILED ok=%1 ref %2x%3")
                           .arg(ok).arg(r->w).arg(r->h));
+        maskNotice(noticeKey, "Depth failed: the depth model did not produce a result.");
         return;
     }
 
@@ -13999,6 +14073,9 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
     cropCoverage(fillCov, gw, gh, crop, fillCrop);
     cropCoverage(bandCov, gw, gh, crop, bandCrop);
 
+    /* Keyed on the trace, so each new trace that fails or finds nothing says so once. */
+    const QString noticeKey = "object|" + refKey;
+    const QString toolName = sam21 ? "Object Mask (SAM 2.1)" : "Object Mask";
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     auto r = std::make_shared<ObjectMask::ObjectRef>();
     const bool ok = sam21
@@ -14007,16 +14084,26 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
         : objectMaskPredictor->refine(fillCrop, bandCrop, crop.width(), crop.height(),
                                       r->cov, r->w, r->h);
     QGuiApplication::restoreOverrideCursor();
-    if (!ok) return;
+    if (!ok) {
+        maskNotice(noticeKey, toolName + " failed: the model could not refine the trace.");
+        return;
+    }
 
     /* Store crop-local: the ref carries the crop's normalized extent and reads 0 outside it, so a
        tightly-traced object keeps its full decoded resolution instead of being flattened into a
        whole-frame map (see ObjectMask::ObjectRef). */
     r->x0 = double(crop.x())     / gw;   r->x1 = double(crop.x() + crop.width())  / gw;
     r->y0 = double(crop.y())     / gh;   r->y1 = double(crop.y() + crop.height()) / gh;
-    if (!r->valid()) return;
+    if (!r->valid()) {
+        maskNotice(noticeKey, toolName + " failed: the model returned no usable mask.");
+        return;
+    }
 
     ObjectMask::putRef(refKey, r);
+    /* A closed trace the model cut down to nothing reads as a mask that does nothing. */
+    if (!coverageHasAny(r->cov))
+        maskNotice(noticeKey, toolName + " found no object inside the trace. Trace "
+                              "closer to the object's edge.");
 }
 
 bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
@@ -14043,6 +14130,32 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
     user erased back to a much tighter trace and is now paying for resolution they no longer need).
     objectBrushRoi's outward quantization is what makes a growing trace keep hitting this path.
 */
+    /* PROGRESS + FAILURE. Loading the pair and encoding are the slow steps (~1 s each), so
+       both run behind a popup and a busy cursor, reset LAST on every exit; a failure says
+       why (maskNotice, once per image until the user re-opens the submask). A missing
+       model file stays silent: the download is offered on the gesture. */
+    const QString noticeKey = "objectenc|" + fPath;
+    const QString toolName = sam21 ? "Object Mask (SAM 2.1)" : "Object Mask";
+    bool busyUp = false;
+    auto beginBusy = [&busyUp]{
+        if (busyUp) return;
+        busyUp = true;
+        if (G::popup) G::popup->showPopupNow("Preparing the Object Mask...", 0, true, 0.75);
+        QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    };
+    auto endBusy = [&busyUp]{
+        if (!busyUp) return;
+        busyUp = false;
+        QGuiApplication::restoreOverrideCursor();
+        if (G::popup) G::popup->reset();
+    };
+    const auto busyGuard = qScopeGuard(endBusy);
+    auto fail = [&](const QString &why) {
+        endBusy();
+        maskNotice(noticeKey, toolName + " failed: " + why);
+        return false;
+    };
+
     /* Object (SAM 2.1): the same encode policy on SAM 2.1 small, its own cache. */
     if (sam21) {
         if (!sam21Predictor) {
@@ -14051,24 +14164,26 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
             if (encPath.isEmpty() || decPath.isEmpty()
                 || !ModelStore::isAvailable(ModelMask::files(ModelMask::kSam21)))
                 return false;
+            beginBusy();
             sam21Predictor = new Sam21Predictor(encPath, decPath);
             if (!sam21Predictor->isLoaded())
                 G::issueDedup("Error", "Object (SAM 2.1) trial unavailable: the encoder or "
                               "decoder did not load", "MW::ensureObjectMask", -1, encPath);
         }
-        if (!sam21Predictor->isLoaded()) return false;
+        if (!sam21Predictor->isLoaded()) return fail("the SAM 2.1 model did not load.");
     }
     else {
     if (!objectMaskPredictor) {             // downloaded on demand -- see ensureSubjectMask
         const QString encPath = ModelStore::path(ModelStore::Model::Sam2Encoder);
         const QString decPath = ModelStore::path(ModelStore::Model::Sam2Decoder);
         if (encPath.isEmpty() || decPath.isEmpty()) return false;
+        beginBusy();
         objectMaskPredictor = new ObjectMaskPredictor(encPath, decPath, 1024);
         if (!objectMaskPredictor->isLoaded())
             G::issueDedup("Error", "Object mask unavailable: the SAM 2 encoder or decoder did "
                           "not load", "MW::ensureObjectMask", -1, encPath);
     }
-    if (!objectMaskPredictor->isLoaded()) return false;
+    if (!objectMaskPredictor->isLoaded()) return fail("the SAM 2 model did not load.");
     }
     QString &cachedPath = sam21 ? sam21ImagePath : developObjectImagePath;
     QRectF  &cachedRoi  = sam21 ? sam21Roi : developObjectRoi;
@@ -14116,15 +14231,15 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
     crop = r.intersected(QRect(0, 0, gw, gh));
     if (crop.width() < 8 || crop.height() < 8) return false;
 
+    beginBusy();
     const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
                                         gw, gh);
-    if (img.isNull()) return false;
-    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    if (img.isNull()) return fail("the image could not be prepared for the model.");
     const QImage encoded = crop == QRect(0, 0, gw, gh) ? img : img.copy(crop);
     const bool okEnc = sam21 ? sam21Predictor->setImage(encoded)
                              : objectMaskPredictor->setImage(encoded);
-    QGuiApplication::restoreOverrideCursor();
-    if (!okEnc) return false;
+    endBusy();
+    if (!okEnc) return fail("the model could not read the image.");
 
     cachedPath = fPath;
     cachedRoi = roi;
@@ -14186,10 +14301,16 @@ void MW::startSegmenter()
     if (it != segmenterCache.constEnd()) {
         imageView->setSegmenterProgress(-1);
         imageView->setSegmentation(it.value());
-        segmenterNote(tr("%1 objects found. Click one to add it to the mask, or a "
-                         "selected one to remove it. [ and ] give smaller or bigger "
-                         "pieces.").arg(it.value()->segs.size()),
-                      QString());
+        if (it.value()->segs.isEmpty())
+            /* Found nothing: say so on the canvas too, or the tool looks stalled. */
+            segmenterNote(tr("No objects were found in this image. Try another mask "
+                             "tool, such as Brush or Object Mask."),
+                          tr("Segmenter: no objects were found"));
+        else
+            segmenterNote(tr("%1 objects found. Click one to add it to the mask, or a "
+                             "selected one to remove it. [ and ] give smaller or bigger "
+                             "pieces.").arg(it.value()->segs.size()),
+                          QString());
         return;
     }
     if (segmenterJob && segmenterJob->isRunning()) {
@@ -14304,19 +14425,37 @@ void MW::ensureSegmenterMask(const QString &fPath, const WorkingImage &work,
     const QString refKey = objectRefKey(fPath, paramsJson);
     if (ObjectMask::getRef(refKey)) return;                 // this selection is built
 
+    /* The guide develop (once per image) runs behind a popup; the matte (per selection
+       change) behind a busy cursor. A failure says so once per selection. */
+    const QString noticeKey = "segmenter|" + refKey;
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    const auto cursorGuard = qScopeGuard([]{ QGuiApplication::restoreOverrideCursor(); });
     constexpr int kMatteLongEdge = 2048;
     const QString guideKey = segmenterKey(fPath, degrees);
     if (developSegmenterGuideKey != guideKey || developSegmenterGuide.isNull()) {
+        if (G::popup) G::popup->showPopupNow("Preparing the Segmenter mask...", 0, true, 0.75);
         developSegmenterGuide = segmenterGuideImage(fPath, work, base, degrees,
                                                     kMatteLongEdge);
         developSegmenterGuideKey = developSegmenterGuide.isNull() ? QString() : guideKey;
+        if (G::popup) G::popup->reset();
     }
-    if (developSegmenterGuide.isNull()) return;
+    if (developSegmenterGuide.isNull()) {
+        maskNotice(noticeKey, "Segmenter failed: the image could not be prepared for "
+                              "the mask.");
+        return;
+    }
 
     auto r = std::make_shared<ObjectMask::ObjectRef>();
-    if (!Segmenter::matte(paramsJson, developSegmenterGuide, r->cov, r->w, r->h)) return;
+    if (!Segmenter::matte(paramsJson, developSegmenterGuide, r->cov, r->w, r->h)) {
+        maskNotice(noticeKey, "Segmenter failed: the selected objects could not be "
+                              "turned into a mask.");
+        return;
+    }
     r->x0 = 0.0; r->y0 = 0.0; r->x1 = 1.0; r->y1 = 1.0;     // the whole frame
-    if (!r->valid()) return;
+    if (!r->valid()) {
+        maskNotice(noticeKey, "Segmenter failed: the mask came back unusable.");
+        return;
+    }
     ObjectMask::putRef(refKey, r);
 }
 
@@ -14342,13 +14481,22 @@ void MW::ensureEmbeddedMask(const QString &fPath, const QString &paramsJson)
     /*  A MATTE THAT DID NOT DECODE is not read again this session: the file does not
         change under a render, and every render of the image asked (a raw re-read each
         time). Orientation does not matter to a failure. */
-    if (embeddedMaskFailed.contains(refKey)) return;
+    /* Shown once per matte; re-opening the submask (onAiMaskEditBegin) shows it again. */
+    const QString noticeKey = "embedded|" + refKey;
+    const QString failMsg = "The camera's " + EmbeddedMask::label(urn)
+                            + " matte could not be read from this file.";
+    if (embeddedMaskFailed.contains(refKey)) { maskNotice(noticeKey, failMsg); return; }
 
+    /* A raw re-read: quick for most files, but it is file I/O, so the cursor says so. */
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     cv::Mat1b matte;
-    if (!EmbeddedMask::decode(fPath, urn, matte)) {
+    const bool decoded = EmbeddedMask::decode(fPath, urn, matte);
+    QGuiApplication::restoreOverrideCursor();
+    if (!decoded) {
         G::issueDedup("Warning", "Embedded camera matte could not be read: " + urn,
                       "MW::ensureEmbeddedMask", -1, fPath);
         embeddedMaskFailed.insert(refKey);
+        maskNotice(noticeKey, failMsg);
         return;
     }
     if      (degrees == 90)  cv::rotate(matte, matte, cv::ROTATE_90_CLOCKWISE);
@@ -14365,9 +14513,12 @@ void MW::ensureEmbeddedMask(const QString &fPath, const QString &paramsJson)
         for (int x = 0; x < r->w; ++x) dst[x] = src[x] * (1.0f / 255.0f);
     }
     r->x0 = 0.0; r->y0 = 0.0; r->x1 = 1.0; r->y1 = 1.0;     // the whole frame
-    if (!r->valid()) return;
+    if (!r->valid()) { maskNotice(noticeKey, failMsg); return; }
     ObjectMask::putRef(refKey, r);
     embeddedMaskDegrees.insert(refKey, degrees);
+    if (!coverageHasAny(r->cov))
+        maskNotice(noticeKey, "The camera's " + EmbeddedMask::label(urn)
+                              + " matte is empty: the camera found nothing to select.");
 }
 
 /* The models behind the Model submasks and each one's answer for ONE image at one
@@ -14431,12 +14582,15 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     if (G::popup) G::popup->showPopupNow("Making mask: " + ModelMask::label(paramsJson)
                                          + "...", 0, true, 0.75);
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    /* Once per image + orientation; re-opening the submask shows it again. */
+    const QString noticeKey = "model|" + failKey;
     auto fail = [&](const QString &why) {
         QGuiApplication::restoreOverrideCursor();
-        if (G::popup) G::popup->reset();
+        if (G::popup) G::popup->reset();        // reset LAST, then say why
         G::issueDedup("Warning", ModelMask::label(paramsJson) + ": " + why,
                       "MW::ensureModelMask", -1, fPath);
         modelMaskFailed.insert(failKey);
+        maskNotice(noticeKey, ModelMask::label(paramsJson) + " failed: " + why + ".");
     };
 
     if (model == QLatin1String("birefnet")) {                         // M1
@@ -14541,14 +14695,24 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     r->w = w;
     r->h = h;
     r->x0 = 0.0; r->y0 = 0.0; r->x1 = 1.0; r->y1 = 1.0;     // the whole frame
-    if (!r->valid()) { modelMaskFailed.insert(failKey); return; }
+    if (!r->valid()) {
+        modelMaskFailed.insert(failKey);
+        maskNotice(noticeKey, ModelMask::label(paramsJson)
+                              + " failed: the model returned no usable mask.");
+        return;
+    }
     ObjectMask::putRef(refKey, r);
     modelMaskDegrees.insert(refKey, degrees);
     G::log("MW::ensureModelMask", QString("%1: %2x%3 in %4 ms %5")
            .arg(ModelMask::label(paramsJson)).arg(w).arg(h).arg(clock.elapsed()).arg(note));
-    if (note.startsWith("refused") && G::popup)
-        G::popup->showPopup(ModelMask::label(paramsJson) + " found nothing: " + note.mid(9),
-                            4000);
+    /* Nothing selected -- a gate refused the part, or the model simply found none --
+       reads as a mask that does nothing, so say which. */
+    if (note.startsWith("refused"))
+        maskNotice(noticeKey, ModelMask::label(paramsJson) + " found nothing: "
+                              + note.mid(9));
+    else if (!coverageHasAny(r->cov))
+        maskNotice(noticeKey, ModelMask::label(paramsJson)
+                              + " found nothing in this image.");
     QTimer::singleShot(0, this, [this]{       // queued, as ensureSubjectMask
         if (developProperties) developProperties->autoMaskResultsChanged(); });
 }
@@ -14598,7 +14762,11 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     /* An Embedded matte is read from the file: no model, no download gate, no working
        image needed. Build it now so the veil shows on add/select. */
     if (tool == int(MaskTool::Embedded)) {
-        if (!dm->currentKey.isEmpty()) ensureEmbeddedMask(dm->currentKey, paramsJson);
+        if (!dm->currentKey.isEmpty()) {
+            /* The gesture re-arms the notice: re-opening a failed matte says so again. */
+            maskNoticeShown.remove("embedded|" + embeddedRefKey(dm->currentKey, paramsJson));
+            ensureEmbeddedMask(dm->currentKey, paramsJson);
+        }
         imageView->viewport()->update();
         return;
     }
@@ -14613,8 +14781,18 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
         if (fPath.isEmpty() || need.isEmpty() || !ModelStore::ensure(need, this))
             return;
         auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
-        if (!work) return;
+        if (!work) {
+            if (G::popup) G::popup->showPopup("The image is still loading. The mask will "
+                                              "be made when it is ready.", 3000);
+            return;
+        }
         const int degrees = work->sceneReferred ? developOrientationDegrees(*work, fPath) : 0;
+        /* The gesture is a retry: a build that failed on this image (modelMaskFailed,
+           which keeps the render paths from re-running a failing model) gets another
+           go, and says why again if it fails again. */
+        const QString failKey = modelRefKey(fPath, paramsJson) + '|' + QString::number(degrees);
+        modelMaskFailed.remove(failKey);
+        maskNoticeShown.remove("model|" + failKey);
         ensureModelMask(fPath, *work, developProperties->stackJob().global, degrees,
                         paramsJson);
         imageView->viewport()->update();
@@ -14673,7 +14851,20 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
     if (!work) {
         if (!isObject) AiMaskProbe::note(probeTag + "NO WORKING IMAGE yet -> nothing built");
+        /* Built by the render once the decode lands -- say so, or the click looks dead. */
+        if (!isObject && G::popup)
+            G::popup->showPopup("The image is still loading. The mask will be made when "
+                                "it is ready.", 3000);
         return;
+    }
+    /* The gesture re-arms this tool's notices, so a failure or an empty result is
+       reported again on every add / select (the render paths report each only once). */
+    if (needsSubject)  maskNoticeShown.remove("subject|" + fPath);
+    else if (isSky)    maskNoticeShown.remove("sky|" + fPath);
+    else if (isDepth)  maskNoticeShown.remove("depth|" + fPath);
+    else if (isObject) {
+        maskNoticeShown.remove("objectenc|" + fPath);
+        maskNoticeShown.remove("object|" + objectRefKey(fPath, paramsJson));
     }
     if (!isObject)
         AiMaskProbe::note(probeTag + QString("building (work %1x%2 sceneRef=%3)")
@@ -14716,7 +14907,10 @@ void MW::reportEmptyAiMask(int tool, const QString &fPath)
     if (tool == int(MaskTool::Subject) || tool == int(MaskTool::Background)) {
         name = (tool == int(MaskTool::Subject)) ? "Select Subject" : "Select Background";
         const auto r = SubjectMask::getRef(fPath);
-        if (!r) msg = name + " failed: the subject model did not produce a result.";
+        if (!r) {
+            if (!maskNoticeShown.contains("subject|" + fPath))   // else the builder said why
+                msg = name + " failed: the subject model did not produce a result.";
+        }
         else if (coveredFraction(r->cov, 0.5f) < kMinCovered)
             msg = (tool == int(MaskTool::Subject))
                 ? "Select Subject returned nothing: no subject was found in this image."
@@ -14725,15 +14919,36 @@ void MW::reportEmptyAiMask(int tool, const QString &fPath)
     }
     else if (tool == int(MaskTool::Sky)) {
         const auto r = SkyMask::getRef(fPath);
-        if (!r) msg = "Select Sky failed: the sky model did not produce a result.";
+        if (!r) {
+            if (!maskNoticeShown.contains("sky|" + fPath))       // else the builder said why
+                msg = "Select Sky failed: the sky model did not produce a result.";
+        }
         else if (coveredFraction(r->cov, uint8_t(127)) < kMinCovered)
             msg = "Select Sky returned nothing: no sky was found in this image.";
     }
     else if (tool == int(MaskTool::Depth)) {
-        if (!DepthMask::getRef(fPath))
+        if (!DepthMask::getRef(fPath) && !maskNoticeShown.contains("depth|" + fPath))
             msg = "Depth Range failed: the depth model did not produce a result.";
     }
     if (!msg.isEmpty() && G::popup) G::popup->showPopup(msg, 4000);
+}
+
+void MW::maskNotice(const QString &key, const QString &msg)
+{
+/*
+    Tell the user a mask build failed or found nothing. The ensure*Mask builders are reached
+    from the render paths too -- every slider tick re-enters them -- so each notice is shown
+    ONCE per key (tool + image, or tool + trace) until the user's gesture (onAiMaskEditBegin)
+    re-arms it by removing the key. Every notice also goes to the issue log.
+
+    showPopup is queued, so a builder that calls this before returning still has its
+    progress popup reset first (reset is synchronous), and the notice replaces it.
+*/
+    if (G::isLogger) G::log("MW::maskNotice", msg);
+    G::issueDedup("Warning", msg, "MW::maskNotice");
+    if (maskNoticeShown.contains(key)) return;
+    maskNoticeShown.insert(key);
+    if (G::popup) G::popup->showPopup(msg, 5000);
 }
 
 void MW::updateMaskOverlayTint()

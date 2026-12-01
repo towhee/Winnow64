@@ -16,6 +16,13 @@
   missing `return` crashed startup). Include paths must match the file's real case
   (Linux is case-sensitive). Linux builds and tests on the Ubuntu VM — see
   "Platforms" in `notes/Documentation.md`.
+- **Any delay is announced:** wherever the user could wait in Winnow (model load,
+  inference, file read, develop, query, scan), they must see what is happening. Anything
+  that might reach ~1 s gets a named popup or progress (`G::popup->showPopupNow`, reset
+  LAST on every exit); shorter waits get at least a busy cursor. A failure or a "found
+  nothing" result is told to the user (popup, or an inline reason in the panel), never
+  only written to the issue log. It is unacceptable for the user not to know what is
+  happening.
 - Context: Running on Macbook Pro 24 GB.
 - **Tests:** Qt Test + CTest under `tests/`. Build then
   `ctest --test-dir build/<preset> --output-on-failure`. See `tests/README.md`.

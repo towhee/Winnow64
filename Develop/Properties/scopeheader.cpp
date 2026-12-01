@@ -444,11 +444,11 @@ void ScopeHeader::toggleActiveEnabled()
 
 void ScopeHeader::addHelpAction(QMenu *menu)
 {
-    /* "Edits help", last item in the menu -- the same place each section band in the tree
+    /* "Masks help", last item in the menu -- the same place each section band in the tree
        below carries its own help. */
     if (!menu) return;
     menu->addSeparator();
-    connect(menu->addAction(tr("Edits help")), &QAction::triggered,
+    connect(menu->addAction(tr("Masks help")), &QAction::triggered,
             this, [this]{ emit helpRequested(); });
 }
 

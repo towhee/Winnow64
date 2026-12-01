@@ -3560,6 +3560,12 @@ private:
        gesture came back empty or failed -- otherwise it is indistinguishable from "not
        built yet". */
     void reportEmptyAiMask(int tool, const QString &fPath);
+    /* A mask build that failed or found nothing says so: a popup ONCE per key (tool +
+       image, or tool + trace) -- the builders re-enter from every render -- plus the
+       issue log. onAiMaskEditBegin removes the tool's key, so each add / select of the
+       submask reports again. See "Mask Progress and Failure Notices" in Documentation.md. */
+    void maskNotice(const QString &key, const QString &msg);
+    QSet<QString> maskNoticeShown;
     /* Rebuild (or clear) the whole-mask coverage tint shown in the loupe while a
        submask is being defined: composite the active scope's submasks -- INCLUDING
        the pending one, with the op the modifiers are previewing -- into a

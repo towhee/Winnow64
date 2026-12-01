@@ -13181,7 +13181,7 @@ void DevelopProperties::editsHelp()
 {
     if (G::isLogger) G::log("DevelopProperties::editsHelp");
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
-    new HtmlWindow("Winnow - Edits",
+    new HtmlWindow("Winnow - Masks",
                    ":/Docs/developeditshelp.html",
                    QSize(700, 600), r, window());
 }

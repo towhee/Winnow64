@@ -145,7 +145,7 @@ Nothing is committed until you click one; pressing Esc or clicking away puts the
 as it was.</p>
 
 <p>The setting applies to the <b>whole image</b>, not to a mask, so it stays the same
-whichever scope you are editing.  On JPEGs and other non-raw files it is greyed out and
+Global or whichever mask you are editing.  On JPEGs and other non-raw files it is greyed out and
 reads <i>raw only</i>: those already carry the tone mapping their camera applied, and doing
 it twice would wreck them.</p>
 
@@ -189,7 +189,7 @@ picture.</p>
 
 <p>Auto is a starting point: it just moves the sliders, so adjust any of them afterwards.
 Pressing it again gives the same result whatever the sliders were showing.  It works on
-the Global scope only, and is one step in History.</p>
+Global only, and is one step in History.</p>
 
 <p>With several images selected, Auto solves each one from its own pixels rather than
 copying this image's values.  The others are worked through in the background, with
@@ -303,7 +303,7 @@ white balance and exposure are upstream, changing them changes what every later
 adjustment is looking at &mdash; which is why they are worth settling first.</p>
 
 <h2>What is saved</h2>
-<p>Every Basic value is part of the develop recipe, stored per scope in the sidecar, so
+<p>Every Basic value is part of the develop recipe, stored per mask (and for Global) in the sidecar, so
 Basic can be set globally or confined to a mask.  The values travel with presets, Copy /
 Paste Settings, History and multi-image editing like anything else.</p>
 

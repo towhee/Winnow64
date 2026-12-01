@@ -8,12 +8,12 @@
 <h1>Submasks</h1>
 
 <h2>What it does</h2>
-<p>A mask scope selects part of the image, and it is built out of <b>submasks</b>: a
+<p>A mask selects part of the image, and it is built out of <b>submasks</b>: a
 gradient, a brush stroke, a color range, an AI selection.  Each one is a shape or a
 selection in its own right, and the submask list under the <b>Mask</b> band is where they
-are combined into the one mask the scope applies.</p>
+are combined into the one mask.</p>
 
-<p>The terms are worth keeping straight: the <b>mask</b> is what the scope applies; each
+<p>The terms are worth keeping straight: the <b>mask</b> is what limits the edits; each
 <b>submask</b> is a building block folded into it, in list order.</p>
 
 <h2>The tools</h2>
@@ -123,6 +123,14 @@ an indoor shot, no clear subject, or (for Background) a subject filling the whol
 It selects nothing, so it changes nothing; delete it, or use a brush or gradient
 instead.</p>
 
+<p>Automatic submasks take a moment to build the first time on each picture.  While one
+is working, a message in the middle of the image says what it is doing (<b>Finding the
+subject...</b>, <b>Finding the sky...</b>, <b>Measuring depth...</b>, <b>Preparing the
+Object Mask...</b>).</p>
+
+<p>If a submask fails, or finds nothing, a message says so and why.  Selecting the
+submask again tries again and repeats the message if it still cannot help.</p>
+
 <h2>Feather, Edge, Halo and Invert</h2>
 <p>The selected submask's own settings appear below the list &mdash; Feather, Edge, Invert,
 and whatever else the tool needs (size for a brush, the sampled colors for a Color Range).
@@ -230,7 +238,7 @@ on a submask's row.</p>
 
 <h2>What is saved</h2>
 <p>The submask list &mdash; each tool, its op, its inverted and enabled flags, its feather
-and its geometry or samples &mdash; is part of the develop recipe, stored with the scope in
+and its geometry or samples &mdash; is part of the develop recipe, stored with the mask in
 the image's sidecar, as are the mask's own Feather, Edge and Halo.  Masks are per image and never travel with a preset, Copy / Paste
 Settings, or a multi-image edit: they describe these pixels.</p>
 
