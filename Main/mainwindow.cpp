@@ -16808,9 +16808,7 @@ void MW::applyDevelopPreviewIfEdited()
        setDevelopPreview. Otherwise nothing overlays the loupe, so refresh the scopes here from the
        decoded image actually shown (valid in preview mode too). */
     if (!currentDevelopEditsVisible()) {
-        QImage shown;
-        icd->get(dm->currentKey, shown);   // locked; null when not cached
-        updateDevelopScopes(shown);
+        updateDevelopScopes(developScopesSource());
         return;
     }
     developParamsChange();   // schedule the proxy + full-res settle render of the saved params
@@ -17999,6 +17997,7 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
 */
     if (G::isLogger) G::log("MW::updateDevelopScopes");
     developShownImage = shown;   // cache for the cursor readout (implicitly shared; free)
+    developShownPath = (dm && !shown.isNull()) ? dm->currentKey : QString();
     updateClipOverlay(shown);    // no-op unless clipping or peaking is up
 
     /* Verify the Develop display differs from the Preview (embedded) image captured on
@@ -18091,6 +18090,26 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
     if (wantCurve) developProperties->setScopeData(d);
 }
 
+QImage MW::developScopesSource()
+{
+/*
+    The picture to refill the scopes from when no render is coming: the decoded image in
+    the image cache, else the last image pushed to the scopes for THIS image.
+
+    The image cache alone is not enough in Develop. A raw being edited is invalidated
+    there without a refill whenever its recipe is flushed (MW::devPreviewUpdated: its
+    loupe shows renders, so a sensor re-decode would be pure cost). Back at no recipe
+    (History > Original) the image is unedited again, so the refill paths read the cache,
+    missed, and handed updateDevelopScopes a null image: the histogram went blank while
+    the loupe still showed the render.
+*/
+    QImage shown;
+    if (!dm || dm->currentKey.isEmpty()) return shown;
+    icd->get(dm->currentKey, shown);   // locked; null when not cached
+    if (shown.isNull() && developShownPath == dm->currentKey) shown = developShownImage;
+    return shown;
+}
+
 void MW::setDevelopScopesVisible(bool isVisible)
 {
 /*
@@ -18109,9 +18128,7 @@ void MW::setDevelopScopesVisible(bool isVisible)
             developParamsChange();
         }
         else {
-            QImage shown;
-            icd->get(dm->currentKey, shown);   // locked; null when not cached
-            updateDevelopScopes(shown);
+            updateDevelopScopes(developScopesSource());
         }
     }
 }

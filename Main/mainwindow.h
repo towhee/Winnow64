@@ -1370,6 +1370,7 @@ private slots:
     /* verifyVsPreview=false on an interactive proxy tick: skip the grid-sampled
        "Develop differs from Preview" diagnostic, which the settle render re-measures. */
     void updateDevelopScopes(const QImage &shown, bool verifyVsPreview = true);
+    QImage developScopesSource();
     /* Raise/clear the loupe's "still rendering" chip from the two SLOW develop stages
        (the off-thread raw decode and the full-res settle). See the impl for why image
        switch is answered this way rather than with a proxy cache. */
@@ -3361,6 +3362,9 @@ private:
     /* The QImage last pushed to the scopes (== what the loupe shows; implicitly shared, so
        holding it is free). Sampled per pixel for the cursor readout marker. */
     QImage developShownImage;
+    /* The image developShownImage depicts (dm->currentKey when it was pushed), so a
+       scopes refill can reuse it for that image only (developScopesSource). */
+    QString developShownPath;
     /* Develop slider-drag preview pipeline. A drag re-renders only the cheap Develop +
        OutputTransform stage from the cached pre-develop WorkingImage. To stay interactive on
        large RAW files the drag renders a screen-resolution PROXY (developProxy, cached per
