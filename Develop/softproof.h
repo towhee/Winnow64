@@ -9,7 +9,7 @@
     SOFT PROOFING AND THE GAMUT WARNING (from greycard's trial F1, adopted 2026-11-30;
     Documentation.md 11.44). Develop only.
 
-    Shift+S in Develop (or Develop > Soft Proof) shows the picture as it will look in a
+    S in Develop (or Develop > Soft Proof) shows the picture as it will look in a
     chosen output, and optionally paints mid grey wherever a color falls outside it. A
     badge in the loupe's bottom left corner names the proof; a click on it turns the
     proof off. Whether the proof is on is NOT remembered (a proof is a look at one

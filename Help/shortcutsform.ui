@@ -1433,6 +1433,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Feather (Gradient / Brush mask)</string>
+        </property>
+        <property name="text">
+         <string>Shift + [  /  ]</string>
+        </property>
+        <property name="text">
+         <string>Harder / softer mask edge; while a Linear, Radial or Beam gradient or a brush is active</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Proportional Resize (Radial Gradient mask)</string>
         </property>
         <property name="text">
@@ -1590,7 +1601,7 @@
          <string>Replace Tool</string>
         </property>
         <property name="text">
-         <string>S</string>
+         <string>Q</string>
         </property>
         <property name="text">
          <string>Off: opens the Replace menu to choose Spot, Heal, Clone, Fill or Inpaint. On: turns the Replace tool off</string>
@@ -1623,7 +1634,7 @@
          <string>Soft Proof</string>
         </property>
         <property name="text">
-         <string>Shift + S</string>
+         <string>S</string>
         </property>
         <property name="text">
          <string>Shows the photo as it will look in the chosen output (Develop &gt; Soft Proof sets the target); click the badge at the bottom left to turn it off</string>
@@ -1667,7 +1678,7 @@
          <string>Copy Develop Settings</string>
         </property>
         <property name="text">
-         <string>Cmd/Ctrl + Opt/Alt + C</string>
+         <string>Cmd/Ctrl + Shift + C</string>
         </property>
         <property name="text">
          <string/>
@@ -1678,10 +1689,43 @@
          <string>Paste Develop Settings</string>
         </property>
         <property name="text">
-         <string>Cmd/Ctrl + Opt/Alt + V</string>
+         <string>Cmd/Ctrl + Shift + V</string>
         </property>
         <property name="text">
          <string/>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Apply Last Global Settings</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + Opt/Alt + V</string>
+        </property>
+        <property name="text">
+         <string>The last edited image's global settings onto the selection (Lightroom's Previous)</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Auto Tone</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + U</string>
+        </property>
+        <property name="text">
+         <string>Sets Exposure through Saturation from the image; Global scope only</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Hide Tool Pins</string>
+        </property>
+        <property name="text">
+         <string>H</string>
+        </property>
+        <property name="text">
+         <string>Hides / shows the handles of a Linear, Radial or Beam gradient and the Replace tool's pins</string>
         </property>
        </item>
       </item>

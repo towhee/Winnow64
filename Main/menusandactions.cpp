@@ -3,6 +3,15 @@
 #include "Utilities/panelbuttonbar.h"
 #include "Undo/undomanager.h"
 
+/* The menu-text hint ("\t" + key) for a Develop-local action, which has no QKeySequence
+   to supply one (see loadDevelopShortcuts). NativeText, so macOS shows the glyphs
+   (Shift+Cmd+C as its symbols) and Windows / Linux the words. */
+static QString developKeyHint(const char *portable)
+{
+    return "\t" + QKeySequence(QString::fromLatin1(portable))
+                       .toString(QKeySequence::NativeText);
+}
+
 void MW::createActions()
 {
     if (G::isLogger) G::log("MW::createActions");
@@ -1349,8 +1358,8 @@ void MW::createUtilActions()
 
     /* ---- Develop mode local shortcuts ------------------------------------------------
        These actions are given NO key sequence.  Qt allows only one QAction per sequence
-       (a second makes both ambiguous and fires neither) and S/X are already Slideshow /
-       Reject globally, so their keys live in developShortcuts (see loadDevelopShortcuts)
+       (a second makes both ambiguous and fires neither) and S/Q are already Slideshow /
+       Ingest globally, so their keys live in developShortcuts (see loadDevelopShortcuts)
        and are dispatched by developShortcutIntercept while in Develop mode.  The tab in
        each text renders the key hint the missing sequence would otherwise supply -- the
        same idiom pickAction and jumpAction use for their multi-key hints. */
@@ -1367,7 +1376,8 @@ void MW::createUtilActions()
     addAction(developAddToMaskAction);
     connect(developAddToMaskAction, &QAction::triggered, this, &MW::developAddToMask);
 
-    developSpotAction = new QAction(tr("Replace Tool\tS"), this);
+    /* Q is Lightroom's spot / healing key (S is its Soft Proofing, as here). */
+    developSpotAction = new QAction(tr("Replace Tool\tQ"), this);
     developSpotAction->setObjectName("developSpot");
     developSpotAction->setShortcutVisibleInContextMenu(true);
     addAction(developSpotAction);
@@ -1395,6 +1405,29 @@ void MW::createUtilActions()
     addAction(developBeforeAfterAction);
     connect(developBeforeAfterAction, &QAction::triggered,
             this, &MW::toggleDevelopBeforeAfter);
+
+    /* Soft Proof on / off: S, Lightroom's key. Heads the Develop > Soft Proof submenu
+       (buildDevelopSoftProofMenu re-adds it on every rebuild; the menu does not own it,
+       so its clear() leaves it alive). Ticked there from developProof. */
+    developSoftProofAction = new QAction(tr("Soft Proof") + developKeyHint("S"), this);
+    developSoftProofAction->setObjectName("developSoftProof");
+    developSoftProofAction->setCheckable(true);
+    addAction(developSoftProofAction);
+    connect(developSoftProofAction, &QAction::triggered, this, [this] { toggleSoftProof(); });
+
+    /* Auto Tone: Cmd/Ctrl+U, Lightroom's Auto. The Basic panel's Tone > Auto button. */
+    developAutoToneAction = new QAction(tr("Auto Tone") + developKeyHint("Ctrl+U"), this);
+    developAutoToneAction->setObjectName("developAutoTone");
+    addAction(developAutoToneAction);
+    connect(developAutoToneAction, &QAction::triggered, this, &MW::developAutoTone);
+
+    /* Hide Tool Pins: H, Lightroom's key -- the gradient handles and the Replace tool's
+       pins, while such a tool is open. Ticked as the Develop menu opens. */
+    developHidePinsAction = new QAction(tr("Hide Tool Pins") + developKeyHint("H"), this);
+    developHidePinsAction->setObjectName("developHidePins");
+    developHidePinsAction->setCheckable(true);
+    addAction(developHidePinsAction);
+    connect(developHidePinsAction, &QAction::triggered, this, &MW::toggleDevelopToolPins);
 
 
     /* Build developed previews for images that are not open in Develop -- edits made in an
@@ -1454,12 +1487,11 @@ void MW::createUtilActions()
     addAction(developSavePresetAction);
     connect(developSavePresetAction, &QAction::triggered, this, &MW::developSavePreset);
 
-    /* Copy / Paste Develop Settings (Lightroom's Copy Settings / Paste Settings). Like
-       Save Develop Preset these are modified combos with REAL QKeySequences, enabled only
-       in Develop mode. Lightroom's own keys are Ctrl/Cmd+Shift+C/V, but Shift+Cmd+C is
-       already "Copy images" here, so Winnow uses Ctrl+Alt+C / Ctrl+Alt+V (Cmd+Opt+C /
-       Cmd+Opt+V on macOS) -- both free, and nothing else has to be given up. Paste is
-       additionally gated on something having been copied (syncDevelopMenuEnabled). */
+    /* Copy / Paste Develop Settings (Lightroom's Copy Settings / Paste Settings) on
+       Lightroom's keys, Cmd/Ctrl+Shift+C / V. Shift+Cmd+C is Copy Image globally, so
+       like the bare Develop keys these have NO QKeySequence: the Develop table claims
+       the combos in Develop only (loadDevelopShortcuts), and Copy Image keeps the key
+       everywhere else. Enabled only in Develop mode. */
     /*  VERSIONS (virtual copies). Work in both operation modes and on the thumbnail
         context menu; Ctrl+' is Lightroom's Create Virtual Copy. See Main/mwversions.cpp. */
     newVersionAction = new QAction(tr("New Version"), this);
@@ -1484,27 +1516,29 @@ void MW::createUtilActions()
     addAction(setVersionAsMasterAction);
     connect(setVersionAsMasterAction, &QAction::triggered, this, &MW::setVersionAsMaster);
 
-    developCopySettingsAction = new QAction(tr("Copy Develop Settings…"), this);
+    developCopySettingsAction = new QAction(tr("Copy Develop Settings…")
+                                            + developKeyHint("Ctrl+Shift+C"), this);
     developCopySettingsAction->setObjectName("developCopySettings");
-    developCopySettingsAction->setShortcut(QKeySequence("Ctrl+Alt+C"));
     developCopySettingsAction->setShortcutVisibleInContextMenu(true);
     developCopySettingsAction->setEnabled(false);
     addAction(developCopySettingsAction);
     connect(developCopySettingsAction, &QAction::triggered, this, &MW::developCopySettings);
 
-    developPasteSettingsAction = new QAction(tr("Paste Develop Settings"), this);
+    developPasteSettingsAction = new QAction(tr("Paste Develop Settings")
+                                             + developKeyHint("Ctrl+Shift+V"), this);
     developPasteSettingsAction->setObjectName("developPasteSettings");
-    developPasteSettingsAction->setShortcut(QKeySequence("Ctrl+Alt+V"));
     developPasteSettingsAction->setShortcutVisibleInContextMenu(true);
     developPasteSettingsAction->setEnabled(false);
     addAction(developPasteSettingsAction);
     connect(developPasteSettingsAction, &QAction::triggered, this, &MW::developPasteSettings);
 
     /* Last global / Last + masks (Lightroom's Previous): the last edited image's settings
-       onto the selection in one click, without the Copy checklist. No shortcut -- Cmd+Opt+V,
-       Lightroom's key for it, is Paste here. Gated on Develop mode AND an earlier edited
-       image (syncDevelopLastActions), so they start disabled. */
-    developLastGlobalAction = new QAction(tr("Apply Last Global Settings"), this);
+       onto the selection in one click, without the Copy checklist. Last global has
+       Lightroom's Previous key, Cmd/Ctrl+Opt+V, from the Develop table; Last + masks has
+       none. Gated on Develop mode AND an earlier edited image (syncDevelopLastActions),
+       so they start disabled. */
+    developLastGlobalAction = new QAction(tr("Apply Last Global Settings")
+                                          + developKeyHint("Ctrl+Alt+V"), this);
     developLastGlobalAction->setObjectName("developLastGlobal");
     developLastGlobalAction->setEnabled(false);
     addAction(developLastGlobalAction);
@@ -3166,23 +3200,28 @@ void MW::createDevelopMenu()
     developMenu->addAction(screenSamplerAction);
     developMenu->addAction(developBeforeAfterAction);
     developMenu->addAction(toggleCameraPreviewAction);
+    developMenu->addAction(developHidePinsAction);
+    developMenu->addSeparator();
+    developMenu->addAction(developAutoToneAction);
     developMenu->addSeparator();
     /* Scopes submenu: the same actions the strip's header and right-click menus show.
        Ticked to match the strip as it opens (syncDevelopScopesMenu). */
     developScopesMenu = developMenu->addMenu(tr("Scopes"));
     addDevelopScopesItems(developScopesMenu);
     connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
-    /* The loupe overlays and the soft proof. Their keys (J, Shift+J, Shift+S) are taken
-       in MW::eventFilter, since J is Jump to Row outside Develop, so the key is shown in
-       the text rather than bound to the action. Ticked by the toggles. */
-    developClipOverlayAction = developMenu->addAction(tr("Show Clipping") + "\tJ");
+    /* The loupe overlays. Their keys (J, Shift+J) are in the Develop table
+       (loadDevelopShortcuts), since J is Jump to Row outside Develop, so the key is
+       shown in the text rather than bound to the action. Ticked by the toggles. */
+    developClipOverlayAction = developMenu->addAction(tr("Show Clipping")
+                                                      + developKeyHint("J"));
     developClipOverlayAction->setObjectName("developClipOverlay");
     developClipOverlayAction->setCheckable(true);
     developClipOverlayAction->setToolTip(
         tr("Paint pure black blue and pure white red on the photo. The histogram's "
            "corner lamps light when a channel clips; a click on either toggles this too."));
     connect(developClipOverlayAction, &QAction::triggered, this, &MW::toggleClipOverlay);
-    developPeakOverlayAction = developMenu->addAction(tr("Focus Peaking") + "\tShift+J");
+    developPeakOverlayAction = developMenu->addAction(tr("Focus Peaking")
+                                                      + developKeyHint("Shift+J"));
     developPeakOverlayAction->setObjectName("developPeakOverlay");
     developPeakOverlayAction->setCheckable(true);
     developPeakOverlayAction->setToolTip(
@@ -4517,45 +4556,67 @@ void MW::loadShortcuts(bool defaultShortcuts)
 void MW::loadDevelopShortcuts()
 {
 /*
-    The Develop mode local shortcut table: a bare key -> the action to run INSTEAD of
-    whatever the global table above binds that key to.  MW::developShortcutIntercept looks
-    the key up here while G::operationMode == Develop; in Preview nothing changes, so S is
-    still Slideshow, G still Grid view, X still Reject and H still unbound.  The one
-    exception is R: in Preview MW::eventFilter sends it to MW::toggleDevelopTransform,
-    which enters Develop and opens the Transform panel.
+    The Develop mode local shortcut table: a key + modifiers -> the action to run INSTEAD
+    of whatever the global table above binds that key to.  MW::developShortcutIntercept
+    looks the key up here while G::operationMode == Develop; in Preview nothing changes,
+    so S is still Slideshow, Q still Ingest, J still Jump to Row and Shift+Cmd+C still
+    Copy Image.  The one exception is R: in Preview MW::eventFilter sends it to
+    MW::toggleDevelopTransform, which enters Develop and opens the Transform panel.
 
     These keys are deliberately NOT QAction shortcuts.  Qt permits one QAction per key
-    sequence -- bind "S" to both Slideshow and the spot tool and QShortcutMap reports an
+    sequence -- bind "S" to both Slideshow and the soft proof and QShortcutMap reports an
     ambiguous overload and fires NEITHER -- so a mode-local key cannot be expressed as a
     second QAction.  Dispatching from the table sidesteps that entirely, and leaves the
-    global table (and its user customisations in the Shortcuts settings group) untouched.
+    global table (and its user customizations in the Shortcuts settings group) untouched.
+    Each action shows its key in its text instead (developKeyHint).
+
+    The keys follow Lightroom Classic's Develop module where Lightroom has one (S soft
+    proof, Q spot/heal, H hide pins, J clipping, W white balance, \ before/after,
+    Cmd+Shift+C/V copy/paste settings, Cmd+Opt+V previous, Cmd+U auto tone).
 
     Not in this table, and deliberately so: keys an armed tool already owns ([ ] brush
-    size, A auto-mask, Cmd+Z undo stroke, Enter/Esc).  ImageView claims those from global
-    actions itself while its tool is live (see ImageView::event), which keeps tool-local
-    keys ranked above mode-local ones without this table needing to know about tools.
+    size, Shift+[ ] feather, A auto-mask, Cmd+Z undo stroke, Enter/Esc).  ImageView and
+    the arbiter's contextual branches claim those while their tool is live, which keeps
+    tool-local keys ranked above mode-local ones without this table needing to know about
+    tools.
 */
     if (G::isLogger) G::log("MW::loadDevelopShortcuts");
     developShortcuts.clear();
-    developShortcuts[Qt::Key_R] = developTransformAction;   // global: unbound
-    developShortcuts[Qt::Key_N] = developNewScopeAction;    // global: unbound
-    developShortcuts[Qt::Key_M] = developAddToMaskAction;   // global: unbound
-    developShortcuts[Qt::Key_O] = toggleMaskOverlayAction;  // global: Open folder
-    developShortcuts[Qt::Key_S] = developSpotAction;        // global: Slideshow
-    developShortcuts[Qt::Key_W] = developWbSamplerAction;   // global: New Workspace
+    auto bind = [this](QAction *a, Qt::Key key,
+                       Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        if (a) developShortcuts[QKeyCombination(mods, key).toCombined()] = a;
+    };
+    const Qt::KeyboardModifiers cmd = Qt::ControlModifier;   // Cmd on macOS
+
+    bind(developTransformAction,   Qt::Key_R);          // global: unbound
+    bind(developNewScopeAction,    Qt::Key_N);          // global: unbound
+    bind(developAddToMaskAction,   Qt::Key_M);          // global: unbound
+    bind(toggleMaskOverlayAction,  Qt::Key_O);          // global: Open folder
+    bind(developSpotAction,        Qt::Key_Q);          // global: Ingest
+    bind(developSoftProofAction,   Qt::Key_S);          // global: Slideshow
+    bind(developWbSamplerAction,   Qt::Key_W);          // global: New Workspace
+    bind(developHidePinsAction,    Qt::Key_H);          // global: unbound
     /* C is free in Develop: Compare needs two images and is disabled there (see
        enableSelectionDependentMenus), so the arbiter claims it for the Screen Sampler. */
-    developShortcuts[Qt::Key_C] = screenSamplerAction;      // global: Compare
-    /* Lightroom's Before/After key. The only NON-LETTER in this table, which is why the
-       arbiter's value-editor guard tests the table rather than the A-Z range -- focus
-       sits on a Develop dock slider for most of a session and a slider has no more use
-       for "\" than it has for a letter. */
-    developShortcuts[Qt::Key_Backslash] = developBeforeAfterAction; // global: Compare
+    bind(screenSamplerAction,      Qt::Key_C);          // global: Compare
+    /* Lightroom's Before/After key. Not a letter, which is why the arbiter's
+       value-editor guard tests the table rather than the A-Z range -- focus sits on a
+       Develop dock slider for most of a session and a slider has no more use for "\"
+       than it has for a letter. */
+    bind(developBeforeAfterAction, Qt::Key_Backslash);  // global: Compare
+    bind(developClipOverlayAction, Qt::Key_J);          // global: Jump to Row
+    bind(developPeakOverlayAction, Qt::Key_J, Qt::ShiftModifier);   // global: unbound
+
+    bind(developAutoToneAction,      Qt::Key_U, cmd);                       // unbound
+    bind(developCopySettingsAction,  Qt::Key_C, cmd | Qt::ShiftModifier);   // Copy Image
+    bind(developPasteSettingsAction, Qt::Key_V, cmd | Qt::ShiftModifier);   // unbound
+    bind(developLastGlobalAction,    Qt::Key_V, cmd | Qt::AltModifier);     // unbound
+
     /* No Develop-local G: the scopes strip is chosen from its right-click menu and the
        Develop menu's Scopes submenu, so G keeps its global meaning -- and in Develop that
        meaning is the way out: Preview mode, Grid view (see asGridAction). */
-    /* No H or P (2026-11-22): the Recipes panel (History + Presets) is shown and hidden
-       with Window > Recipes Panel only, and H / P keep their global meanings (P = Pick). */
+    /* No P (2026-11-22): the Recipes panel (History + Presets) is shown and hidden with
+       Window > Recipes Panel only, and P keeps its global meaning (Pick). */
 }
 
 void MW::syncDeveloperTestMenu()
@@ -4587,7 +4648,8 @@ void MW::syncDevelopMenuEnabled()
         developNewScopeAction, developAddToMaskAction, toggleMaskOverlayAction,
         developSpotAction, developWbSamplerAction, screenSamplerAction,
         developBeforeAfterAction, developClipOverlayAction, developPeakOverlayAction,
-        developSavePresetAction, developCopySettingsAction, developPasteSettingsAction
+        developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
+        developSoftProofAction, developAutoToneAction, developHidePinsAction
     };
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
     syncDevelopLastActions();           // mode-local too, plus a source to take from
@@ -4605,18 +4667,22 @@ void MW::syncDevelopMenuEnabled()
 
     /* Paste names what it would paste, so the menu answers "have I copied anything?" on
        sight. It is deliberately NOT disabled on an empty clipboard: this runs on
-       aboutToShow, and a disabled QAction's shortcut does not fire, so greying it here
-       would leave Cmd+Opt+V dead until the menu were opened again after a copy. The slot
-       says "nothing copied yet" instead. */
+       aboutToShow, and the Develop table does not trigger a disabled action, so greying
+       it here would leave Cmd+Shift+V dead until the menu were opened again after a
+       copy. The slot says "nothing copied yet" instead. */
     if (developPasteSettingsAction && developProperties) {
         const QString from = developProperties->copiedSettingsSource();
         developPasteSettingsAction->setText(
-            from.isEmpty() ? tr("Paste Develop Settings")
-                           : tr("Paste Develop Settings from %1").arg(from));
+            (from.isEmpty() ? tr("Paste Develop Settings")
+                            : tr("Paste Develop Settings from %1").arg(from))
+            + developKeyHint("Ctrl+Shift+V"));
     }
 
     // Reflect live state for the checkable toggles
     if (developTransformAction) developTransformAction->setChecked(developTransformVisible);
+    if (developSoftProofAction) developSoftProofAction->setChecked(developProof.active());
+    if (developHidePinsAction && imageView)
+        developHidePinsAction->setChecked(imageView->toolPinsHidden());
     if (developBeforeAfterAction)
         developBeforeAfterAction->setChecked(developProperties &&
                                              developProperties->isShowingBefore());

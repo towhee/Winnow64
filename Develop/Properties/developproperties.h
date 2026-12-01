@@ -767,6 +767,10 @@ public slots:
     void applyLastGlobal();
     void applyLastWhole();
     QString lastEditSource() const;
+    /* Cmd/Ctrl+U in Develop (Lightroom's Auto): the Basic panel's Tone > Auto button.
+       Where the button would be greyed (a mask scope, no image) the reason is told in
+       a popup instead, since a key has no disabled state to show. */
+    void autoToneFromKey();
 
     /* ---- White balance (Basic panel, above Temp) ---------------------------------
        The dropper: ImageView reports the normalized point the user clicked, and

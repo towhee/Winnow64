@@ -374,6 +374,6 @@ void HistoryPanel::showPresetsHelp()
         "heading to fold it, drag presets to reorder them or move them between "
         "categories, and drag a heading to reorder the categories. Right-click a "
         "heading to rename or delete it (its presets move to User Presets).<br><br>"
-        "For a one-off, skip the preset: Cmd+Opt+C copies the settings you tick "
-        "and Cmd+Opt+V pastes them onto another image.", 7000);
+        "For a one-off, skip the preset: Cmd+Shift+C copies the settings you tick "
+        "and Cmd+Shift+V pastes them onto another image.", 7000);
 }

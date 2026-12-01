@@ -2103,14 +2103,24 @@ static bool isTextEntryWidget(const QWidget *fw)
     return cb && cb->isEditable();
 }
 
+/* The developShortcuts key for an event: its key plus the modifiers that distinguish a
+   shortcut (Keypad, which Enter carries, does not). See loadDevelopShortcuts. */
+static int developKeyId(const QKeyEvent *e)
+{
+    const Qt::KeyboardModifiers mods = G::bareModifiers(e)
+        & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    return QKeyCombination(mods, Qt::Key(e->key())).toCombined();
+}
+
 bool MW::developShortcutIntercept(QEvent *event)
 {
 /*
     Develop mode's shortcut arbiter, called from eventFilter for both
     QEvent::ShortcutOverride and QEvent::KeyPress. Two rules, in order:
 
-      1. A key in developShortcuts runs its Develop action in place of the global action
-         bound to the same key (S = spot tool here, Slideshow in Preview).
+      1. A key (with its modifiers) in developShortcuts runs its Develop action in place
+         of the global action bound to the same key (S = soft proof here, Slideshow in
+         Preview; Shift+Cmd+C = Copy Develop Settings here, Copy Image in Preview).
       2. A selection key is swallowed unless thumbView has the focus, so Up/Down and page
          keys cannot navigate off the image being developed. Left/Right still step to the
          next/prior image, as if thumbView had the focus.
@@ -2137,8 +2147,8 @@ bool MW::developShortcutIntercept(QEvent *event)
 
     /* Never arbitrate a dialog's keystrokes. This mirrors the MODELESS DIALOG SHORTCUT
        GUARD below, which cannot cover these keys: it works off ownsShortcut(), and a
-       Develop action has no QKeySequence for that to match. Without this a bare S typed
-       into a Preferences field would arm the spot tool. Floating QDockWidgets are also
+       Develop action has no QKeySequence for that to match. Without this a bare Q typed
+       into a Preferences field would arm the Replace tool. Floating QDockWidgets are also
        separate top-level windows but belong to the MW workspace, hence the QDialog
        test. */
     QWidget *win = fw ? fw->window() : nullptr;
@@ -2158,6 +2168,16 @@ bool MW::developShortcutIntercept(QEvent *event)
         && !isTextEntryWidget(fw) && imageView->spotToolWants(e)) {
         event->accept();
         if (!isOverride) imageView->spotToolKey(e);
+        return true;
+    }
+
+    /* Shift+[ / Shift+] feather the open gradient or brush (Lightroom's keys), wherever
+       the focus is -- the mask tools are opened from the dock, so it usually holds the
+       focus, as for the Replace tool above. Auto-repeat is claimed: a held key keeps
+       feathering. Not while typing. */
+    if (imageView && !isTextEntryWidget(fw) && imageView->maskFeatherKeyWants(e)) {
+        event->accept();
+        if (!isOverride) imageView->maskFeatherKey(e);
         return true;
     }
 
@@ -2192,8 +2212,7 @@ bool MW::developShortcutIntercept(QEvent *event)
        needs -- arrows and digits are deliberately absent -- so membership is the right
        question. */
     const int key = e->key();
-    const bool developKey = G::bareModifiers(e) == Qt::NoModifier
-                            && !e->isAutoRepeat() && developShortcuts.contains(key);
+    const bool developKey = !e->isAutoRepeat() && developShortcuts.contains(developKeyId(e));
     if (isTextEntryWidget(fw)) return false;
     /* Esc from a Develop slider or spin box (whose focus proxy is its QLineEdit) is not
        the editor's either: it hands the focus back to the thumbnails (rule 1c below),
@@ -2291,13 +2310,17 @@ bool MW::developShortcutIntercept(QEvent *event)
     }
 
     /* 1. Develop mode local shortcut beats the global action on the same key. Held keys
-       must not re-fire: every one of these is a toggle or pops a dialog. */
-    if (G::bareModifiers(e) == Qt::NoModifier && !e->isAutoRepeat()) {
-        if (QAction *a = developShortcuts.value(e->key())) {
+       must not re-fire: every one of these is a toggle or pops a dialog. A DISABLED
+       action (Apply Last Global with no earlier edit) still claims its key -- it must
+       not fall through to the global action -- and says why it did nothing, as the
+       Disabled Shortcut Feedback path does for QAction shortcuts. */
+    if (!e->isAutoRepeat()) {
+        if (QAction *a = developShortcuts.value(developKeyId(e))) {
             event->accept();
             if (!isOverride) {          // the override only frees the key; act now
                 if (G::isLogger) G::log("MW::developShortcutIntercept", a->objectName());
-                a->trigger();
+                if (a->isEnabled()) a->trigger();
+                else if (G::popup) G::popup->showPopup(actionDisabledReason(a), 2500);
             }
             return true;
         }
@@ -2539,44 +2562,6 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
                     mouseSideKeyPress(direction);
                 }
                 prevLayoutIndex = centralLayout->currentIndex();
-            }
-        }
-    }
-
-    /* THE DEVELOP VIEW KEYS: J shows clipping, Shift+J focus peaking, Shift+S the soft
-       proof (ported from greycard). Handled here, ahead of the Develop
-       arbiter, because J is Go > Jump to Row everywhere else and the arbiter takes only
-       unmodified keys. In Develop, outside a dialog or text field. The same toggles are
-       in the Develop menu (Show Clipping, Focus Peaking, Soft Proof). */
-    if (!G::isInitializing
-        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
-        QKeyEvent *e = static_cast<QKeyEvent *>(event);
-        const Qt::KeyboardModifiers jMods = e->modifiers() & ~Qt::KeypadModifier;
-        if (e->key() == Qt::Key_J
-            && (jMods == Qt::NoModifier || jMods == Qt::ShiftModifier)
-            && G::operationMode == G::OperationMode::Develop) {
-            QWidget *fw = QApplication::focusWidget();
-            QWidget *win = fw ? fw->window() : nullptr;
-            const bool inDialog = win && win != this && qobject_cast<QDialog *>(win);
-            if (!inDialog && !isTextEntryWidget(fw)) {
-                if (event->type() == QEvent::ShortcutOverride) event->accept();
-                else if (!e->isAutoRepeat()) {
-                    if (jMods == Qt::ShiftModifier) togglePeakOverlay();
-                    else toggleClipOverlay();
-                }
-                return true;
-            }
-        }
-        /* Shift+S: bare S is the Spot tool in Develop; Shift+S is unbound everywhere. */
-        if (e->key() == Qt::Key_S && jMods == Qt::ShiftModifier
-            && G::operationMode == G::OperationMode::Develop) {
-            QWidget *fw = QApplication::focusWidget();
-            QWidget *win = fw ? fw->window() : nullptr;
-            const bool inDialog = win && win != this && qobject_cast<QDialog *>(win);
-            if (!inDialog && !isTextEntryWidget(fw)) {
-                if (event->type() == QEvent::ShortcutOverride) event->accept();
-                else if (!e->isAutoRepeat()) toggleSoftProof();
-                return true;
             }
         }
     }
@@ -16410,8 +16395,8 @@ void MW::togglePeakOverlay()
 void MW::toggleSoftProof()
 {
 /*
-    Soft proofing (Develop/softproof.h): Shift+S in Develop (S is the Spot tool there),
-    the Soft Proof item of the Develop menu. A printer target with no profile yet asks
+    Soft proofing (Develop/softproof.h): S in Develop (Lightroom's key; Slideshow
+    elsewhere), the Soft Proof item of the Develop menu. A printer target with no profile yet asks
     for one first.
 */
     if (G::isLogger) G::log("MW::toggleSoftProof");
@@ -16521,12 +16506,14 @@ void MW::buildDevelopSoftProofMenu()
     const SoftProof::Spec cur = developProof;
     const bool can = G::operationMode == G::OperationMode::Develop;
 
-    QAction *onA = m->addAction(tr("Soft Proof") + "\tShift+S");
-    onA->setCheckable(true);
-    onA->setChecked(cur.active());
-    onA->setEnabled(can);
-    connect(onA, &QAction::triggered, this, [this] { toggleSoftProof(); });
-    m->addSeparator();
+    /* The on / off item is developSoftProofAction (S), owned by MW, so clear() above
+       only removed it. */
+    if (developSoftProofAction) {
+        developSoftProofAction->setChecked(cur.active());
+        developSoftProofAction->setEnabled(can);
+        m->addAction(developSoftProofAction);
+        m->addSeparator();
+    }
 
     auto *targets = new QActionGroup(m);
     auto addTarget = [&](SoftProof::Target t, const QString &label) {
@@ -18306,9 +18293,9 @@ void MW::toggleDevelopReplace()
 void MW::developReplaceShortcut()
 {
 /*
-    "S" in Develop mode and Develop > Replace Tool. Off: pop the Replace menu so the user
-    picks the tool (S used to arm the last tool used, unannounced). On: turn it off, so
-    S still closes what it opened.
+    "Q" in Develop mode (Lightroom's spot key; S until 2026-12-01) and Develop > Replace
+    Tool. Off: pop the Replace menu so the user picks the tool (the key used to arm the
+    last tool used, unannounced). On: turn it off, so Q still closes what it opened.
 */
     if (G::isLogger) G::log("MW::developReplaceShortcut");
     if (developProperties && developProperties->isSpotActive()) toggleDevelopReplace();
@@ -18836,7 +18823,7 @@ void MW::developSavePreset()
 void MW::developCopySettings()
 {
 /*
-    Cmd+Opt+C (Develop mode only): copy the ticked develop settings from this image to the
+    Cmd+Shift+C (Develop mode only): copy the ticked develop settings from this image to the
     develop clipboard -- Lightroom's Copy Settings. DevelopProperties owns the flow (the
     Save Preset checklist in Copy mode, then the clipboard write) and reports its own
     messages when there is no image or it has no edits.
@@ -18849,7 +18836,7 @@ void MW::developCopySettings()
 void MW::developPasteSettings()
 {
 /*
-    Cmd+Opt+V (Develop mode only): merge the develop clipboard onto the current image, on
+    Cmd+Shift+V (Develop mode only): merge the develop clipboard onto the current image, on
     the active scope, as one history step -- Lightroom's Paste Settings. Says so when
     nothing has been copied yet.
 */
@@ -18861,12 +18848,50 @@ void MW::developPasteSettings()
 void MW::developLastGlobal()
 {
 /*
-    Develop dock "Last global": the last edited image's Global settings and per-image
-    items onto the selection, one history step per image. Mask scopes stay put.
+    Develop dock "Last global", or Cmd+Opt+V in Develop (Lightroom's Paste from
+    Previous): the last edited image's Global settings and per-image items onto the
+    selection, one history step per image. Mask scopes stay put.
 */
     if (G::isLogger) G::log("MW::developLastGlobal");
     if (!developProperties) return;
     developProperties->applyLastGlobal();
+}
+
+void MW::developAutoTone()
+{
+/*
+    Cmd+U in Develop (Lightroom's Auto) or Develop > Auto Tone: the Basic panel's Tone >
+    Auto, which tells the user itself when it cannot run (mask scope, no image).
+*/
+    if (G::isLogger) G::log("MW::developAutoTone");
+    if (!developProperties) return;
+    developProperties->autoToneFromKey();
+}
+
+void MW::toggleDevelopToolPins()
+{
+/*
+    H in Develop (Lightroom's hide pins) or Develop > Hide Tool Pins: hide / show the
+    open tool's pins and handles (ImageView::setToolPinsHidden). With no such tool open
+    there is nothing to hide, and the user is told what H is for rather than left with a
+    silently ticked item. Showing again is always allowed.
+*/
+    if (G::isLogger) G::log("MW::toggleDevelopToolPins");
+    if (!imageView) return;
+    const bool hide = !imageView->toolPinsHidden();
+    if (hide && !imageView->toolHasPins()) {
+        if (developHidePinsAction) developHidePinsAction->setChecked(false);
+        if (G::popup)
+            G::popup->showPopup("Hide Tool Pins: no tool with pins is open. H hides the "
+                                "handles of a Linear, Radial or Beam gradient and the "
+                                "Replace tool's pins.", 3000);
+        return;
+    }
+    imageView->setToolPinsHidden(hide);
+    if (developHidePinsAction) developHidePinsAction->setChecked(hide);
+    if (G::popup)
+        G::popup->showPopup(hide ? "Tool pins hidden. Press H to show them."
+                                 : "Tool pins shown", 1500);
 }
 
 void MW::developLastWhole()
@@ -18901,6 +18926,11 @@ void MW::syncDevelopLastActions()
         globalTip = tr("Apply the global settings of %1 to the selection").arg(name);
         wholeTip = tr("Apply all settings and masks of %1 to the selection").arg(name);
     }
+    /* The reason also feeds the Cmd+Opt+V refusal popup (developShortcutIntercept ->
+       actionDisabledReason); it is only read while the action is disabled. */
+    developLastGlobalAction->setProperty("disabledReason",
+        !inDevelop ? tr("available in Develop mode")
+                   : tr("no other image has been edited yet this session"));
     developLastGlobalAction->setEnabled(on);
     developLastGlobalAction->setToolTip(globalTip);
     developLastWholeAction->setEnabled(on);
@@ -21531,7 +21561,7 @@ QString MW::actionDisabledReason(QAction *a)
     enableSelectionDependentMenus() / updatePickDependentActions(), so this function does not
     duplicate the gating conditions.
 */
-    QString name = a->text();
+    QString name = a->text().section('\t', 0, 0);    // drop a menu key hint
     name.remove('&');
     QString why = a->property("disabledReason").toString();
     if (why.isEmpty()) why = "not available right now";

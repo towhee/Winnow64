@@ -3539,7 +3539,7 @@ void MW::createDevelopDock()
     developReplaceBtn = new BarBtn();
     developReplaceBtn->setSide(devActSide);
     developReplaceBtn->setIcon(devActIcons + "spot.png", G::iconOpacity);
-    developReplaceBtn->setToolTip("Replace using Spot, Heal, Clone, Fill or Inpaint  (S)");
+    developReplaceBtn->setToolTip("Replace using Spot, Heal, Clone, Fill or Inpaint  (Q)");
     connect(developReplaceBtn, &BarBtn::clicked, this, &MW::showDevelopReplaceMenu);
     connect(developProperties, &DevelopProperties::spotActiveChanged, developReplaceBtn,
             [this, devActIcons](bool active){
@@ -4447,6 +4447,9 @@ void MW::setOperationMode(G::OperationMode mode)
         if (developProperties) developProperties->cancelCanvasTools();
         if (imageView) imageView->endKaleido();      // the Effects > Kaleidoscope handles
         if (imageView) imageView->resetToolCursor();
+        /* H (hide tool pins) is a Develop-session state: the next session opens with
+           the handles showing rather than invisible for a reason long forgotten. */
+        if (imageView) imageView->setToolPinsHidden(false);
     }
 
     /* Only show develop (and its History panel) in Develop Mode. History first, so
@@ -4482,10 +4485,12 @@ void MW::setOperationMode(G::OperationMode mode)
        mode. */
     scheduleDockTabUpdate();
 
-    /* Save Develop Preset and Copy / Paste Develop Settings carry real shortcuts
-       (Cmd+Shift+N, Cmd+Opt+C, Cmd+Opt+V), so gate them by mode here (before the
-       no-change return, so they always track the mode) -- a disabled QAction's shortcut
-       does not fire, keeping them Develop-only. */
+    /* Save Develop Preset carries a real shortcut (Cmd+Shift+N), so gate it by mode
+       here (before the no-change return, so it always tracks the mode) -- a disabled
+       QAction's shortcut does not fire, keeping it Develop-only. Copy / Paste Develop
+       Settings are keyed from the Develop table (Cmd+Shift+C / V, see
+       loadDevelopShortcuts); they are gated here too so their menu items track the
+       mode. */
     for (QAction *a : {developSavePresetAction, developCopySettingsAction,
                        developPasteSettingsAction})
         if (a) a->setEnabled(inDevelop);
@@ -4707,8 +4712,8 @@ void MW::setOperationMode(G::OperationMode mode)
     /* Re-enable (or grey) the Develop menu's mode-local items for the mode just entered.
        It also runs on the menu's aboutToShow, but that is not enough on its own: opening
        the menu in Preview DISABLES those actions, and a disabled QAction::trigger() is a
-       no-op -- so the mode-local keys the arbiter dispatches through them (R Transform, S
-       Spot, ...) would stay dead in Develop until the user happened to open the menu
+       no-op -- so the mode-local keys the arbiter dispatches through them (R Transform, Q
+       Replace, ...) would stay dead in Develop until the user happened to open the menu
        again. */
     syncDevelopMenuEnabled();
 

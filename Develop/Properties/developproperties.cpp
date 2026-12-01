@@ -3704,7 +3704,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     }
 
     /* -------- Panel-wide: the settings clipboard and presets, from anywhere -------- */
-    /* Copy / paste the ticked settings between images (also Cmd+Opt+C / Cmd+Opt+V), and
+    /* Copy / paste the ticked settings between images (also Cmd+Shift+C / Cmd+Shift+V), and
        save them as a reusable preset (also Cmd+Shift+N). Paste names its source, so the
        menu itself says what is on the clipboard. */
     if (!menu.isEmpty()) menu.addSeparator();
@@ -5487,6 +5487,22 @@ void DevelopProperties::addAutoToneRow(QModelIndex parIdx)
     }
     hb->addStretch(1);
     setIndexWidget(valIdx, cell);
+}
+
+void DevelopProperties::autoToneFromKey()
+{
+    if (G::isLogger) G::log("DevelopProperties::autoToneFromKey");
+    if (currentImagePath.isEmpty()) {
+        if (G::popup) G::popup->showPopup("Auto Tone: no image is open in Develop.", 2000);
+        return;
+    }
+    if (activeScopeIndex != 0) {
+        if (G::popup)
+            G::popup->showPopup("Auto Tone works on the Global scope only. Select Global "
+                                "in the Develop panel first.", 2500);
+        return;
+    }
+    autoTone();
 }
 
 void DevelopProperties::autoTone()
@@ -11352,7 +11368,7 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
 void DevelopProperties::copyDevelopSettings()
 {
 /*
-    Lightroom's "Copy Settings" (Cmd+Opt+C). The same checklist as Save Preset, minus the
+    Lightroom's "Copy Settings" (Cmd+Shift+C). The same checklist as Save Preset, minus the
     name: what the user ticks is captured from the chosen scope into the develop
     clipboard, replacing whatever was there. Nothing is applied to any image here.
 */
@@ -11392,7 +11408,7 @@ void DevelopProperties::copyDevelopSettings()
 void DevelopProperties::pasteDevelopSettings()
 {
 /*
-    Lightroom's "Paste Settings" (Cmd+Opt+V). Merges the develop clipboard into the
+    Lightroom's "Paste Settings" (Cmd+Shift+V). Merges the develop clipboard into the
     CURRENT image exactly as applying a preset does: only the copied settings are
     written, they land on the ACTIVE scope, and it is one undoable history step.
 */

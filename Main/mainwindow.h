@@ -281,8 +281,9 @@ public:
     QSettings *settings;
     QString iniPath;
     QMap<QString, QAction *> actionKeys;
-    /* Develop mode local shortcuts: Qt::Key (bare, no modifiers) -> the action to run
-       instead of whatever the global shortcut table binds that key to. */
+    /* Develop mode local shortcuts: key + modifiers (developKeyId, a
+       QKeyCombination::toCombined) -> the action to run instead of whatever the global
+       shortcut table binds that key to. See loadDevelopShortcuts. */
     QHash<int, QAction *> developShortcuts;
 
     QMap<QString, QString> pathTemplates;
@@ -1354,7 +1355,7 @@ private slots:
        sharpest parts of the frame shown, painted green -- in the same overlay image. */
     void togglePeakOverlay();
     void updateClipOverlay(const QImage &shown);
-    /* Soft proofing (Develop/softproof.h): Shift+S in Develop, the
+    /* Soft proofing (Develop/softproof.h): S in Develop, the
        Develop > Soft Proof submenu, or a click on the loupe's proof badge (which turns
        it off). setSoftProof applies a whole spec: persists the target, intent and
        warning, updates the badge and re-renders. */
@@ -1398,9 +1399,9 @@ private slots:
     /* Show/hide the Develop Transform panel (action-row toggle / "R"); persists. */
     void toggleDevelopTransform();
     /* Arm/disarm the spot tool on the loupe in developSpotMode (the Replace menu, the
-       panel's [X], and S while armed). */
+       panel's [X], and Q while armed). */
     void toggleDevelopReplace();
-    /* "S" in Develop mode and Develop > Replace Tool: the Replace menu when the tool is
+    /* "Q" in Develop mode and Develop > Replace Tool: the Replace menu when the tool is
        off (pick a tool), toggleDevelopReplace when it is on. */
     void developReplaceShortcut();
     /* The action-row Replace button: a menu of the spot tools (Spot, Heal, Clone, Fill,
@@ -1457,10 +1458,16 @@ private slots:
     void developExportWithPreset(const QString &presetName);
     void buildDevelopExportPresetMenu();     // rebuild it from the preset store
     void developSavePreset();     // Cmd+Shift+N: save develop state as a preset
-    /* Cmd+Opt+C / Cmd+Opt+V: copy the ticked develop settings to the develop clipboard
-       and merge them onto another image (Lightroom's Copy / Paste Settings). */
+    /* Cmd+Shift+C / Cmd+Shift+V in Develop: copy the ticked develop settings to the
+       develop clipboard and merge them onto another image (Lightroom's Copy / Paste
+       Settings). */
     void developCopySettings();
     void developPasteSettings();
+    /* Cmd+U in Develop: Auto Tone (DevelopProperties::autoToneFromKey). */
+    void developAutoTone();
+    /* H in Develop: hide / show the open tool's pins and handles
+       (ImageView::setToolPinsHidden). */
+    void toggleDevelopToolPins();
     /* The Develop dock's bottom row: apply the last edited image's Global settings, or
        its whole recipe with masks, to the selection (Lightroom's Previous). */
     void developLastGlobal();
@@ -2254,17 +2261,20 @@ private:
 
     /* Develop mode local shortcuts (see loadDevelopShortcuts).  These actions carry NO
        QKeySequence -- their keys live in developShortcuts and are dispatched by
-       developShortcutIntercept, so S/X can also stay bound to Slideshow/Reject
+       developShortcutIntercept, so S/Q can also stay bound to Slideshow/Ingest
        globally. */
     QAction *developNewScopeAction;     // N
     QAction *developAddToMaskAction;      // M
-    QAction *developSpotAction;         // S
+    QAction *developSpotAction;         // Q (Replace tool)
+    QAction *developSoftProofAction = nullptr;    // S (global: Slideshow)
+    QAction *developAutoToneAction = nullptr;     // Cmd+U
+    QAction *developHidePinsAction = nullptr;     // H
     QAction *developWbSamplerAction = nullptr;    // W (Transform owns W while it is up)
     QAction *developBeforeAfterAction = nullptr;  // "\" (global: Original / Developed)
     QAction *developSavePresetAction = nullptr;   // Cmd+Shift+N (real, mode-gated)
-    QAction *developCopySettingsAction = nullptr;  // Cmd+Opt+C (real, mode-gated)
-    QAction *developPasteSettingsAction = nullptr; // Cmd+Opt+V (real, mode-gated)
-    QAction *developLastGlobalAction = nullptr;    // no key; mode + source gated
+    QAction *developCopySettingsAction = nullptr;  // Cmd+Shift+C (global: Copy Image)
+    QAction *developPasteSettingsAction = nullptr; // Cmd+Shift+V
+    QAction *developLastGlobalAction = nullptr;    // Cmd+Opt+V; mode + source gated
     QAction *developLastWholeAction = nullptr;     // no key; mode + source gated
     /* Title-bar toggle buttons that carry the blue "active" border while their panel /
        tool is on (kept in sync from the toggle handlers). */

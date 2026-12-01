@@ -234,6 +234,19 @@ public slots:
        arbiter, since focus is usually in the dock while the tool is armed. */
     bool spotToolKey(QKeyEvent *event);
     bool spotToolWants(const QKeyEvent *event) const;   // spotToolKey would use it
+    /* Shift+[ / Shift+] (Lightroom's feather keys): softer / harder edge on a Linear,
+       Radial or Beam gradient or the Brush, the key form of Shift + wheel. Called by
+       the Develop key arbiter so they work wherever the focus is. */
+    bool maskFeatherKeyWants(const QKeyEvent *event) const;
+    void maskFeatherKey(const QKeyEvent *event);
+    /* H in Develop (Lightroom's hide pins): hide the on-image pins and handles -- the
+       Linear / Radial / Beam handles and the Replace tool's spot and source pins. While
+       hidden they are not grabbable either (a press there pans or paints instead), so
+       an invisible handle can never be dragged by accident. The tint, the brush cursor
+       and painted areas still show. Cleared when Develop mode is left. */
+    void setToolPinsHidden(bool hidden);
+    bool toolPinsHidden() const { return pinsHidden; }
+    bool toolHasPins() const;           // is a tool with pins/handles open right now?
     /* Fill / Object pending paint: commit replaces the painted area (Return/Enter);
        cancel clears it, or turns the tool off when nothing is painted (Esc). Also the
        Replace panel's Replace and Cancel buttons. */
@@ -987,6 +1000,9 @@ private:
     double  maskGrabAngle   = 0;        // cursor angle (rad) at rotate start
 
     bool    maskHandlesEditable() const { return maskEditMode && maskHover && pmItem && pmItem->isVisible(); }
+    bool    pinsHidden = false;         // H: see setToolPinsHidden
+    /* A Linear / Radial / Beam gradient: the tools whose handles H hides. */
+    bool    maskHasHandles() const { return maskTool == 0 || maskTool == 1 || maskIsBeam(); }
     /* Show the image desaturated? Only while an overlay is actually being shown (a tool
        is expanded or a committed mask's veil is up, and "M"/"O" has not hidden it), so
        hiding the overlay brings the color back and nothing outside Develop is affected.

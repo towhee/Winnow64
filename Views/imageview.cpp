@@ -1244,6 +1244,44 @@ bool ImageView::spotToolWants(const QKeyEvent *event) const
     return G::isEnterKey(event) && !spotPainting && !spotPending.isEmpty();
 }
 
+bool ImageView::maskFeatherKeyWants(const QKeyEvent *event) const
+{
+    /* Shift+[ arrives as Key_BraceLeft on most layouts (the shifted character) and as
+       Key_BracketLeft on some, so both are accepted. Auto-repeat too: a held key keeps
+       feathering, as a held [ keeps resizing. */
+    if (!maskEditMode || !(maskHasHandles() || maskIsBrush())) return false;
+    if (G::bareModifiers(event) != Qt::ShiftModifier) return false;
+    const int k = event->key();
+    return k == Qt::Key_BraceLeft || k == Qt::Key_BraceRight
+           || k == Qt::Key_BracketLeft || k == Qt::Key_BracketRight;
+}
+
+void ImageView::maskFeatherKey(const QKeyEvent *event)
+{
+    if (!maskFeatherKeyWants(event)) return;
+    const int k = event->key();
+    const bool softer = k == Qt::Key_BraceRight || k == Qt::Key_BracketRight;
+    adjustMaskFeather(softer ? 5.0 : -5.0);     // ] = softer, as Lightroom
+}
+
+bool ImageView::toolHasPins() const
+{
+    return spotEditMode || (maskEditMode && maskHasHandles());
+}
+
+void ImageView::setToolPinsHidden(bool hidden)
+{
+    if (pinsHidden == hidden) return;
+    if (G::isLogger) G::log("ImageView::setToolPinsHidden", hidden ? "hidden" : "shown");
+    pinsHidden = hidden;
+    if (hidden) {                       // nothing stays "hot" under an invisible pin
+        spotHoverPin = -1;
+        spotHoverSource = -1;
+        if (maskEditMode && maskHasHandles() && maskDrag < 0) unsetCursor();
+    }
+    viewport()->update();
+}
+
 void ImageView::endSpotEdit()
 {
     if (!spotEditMode) return;
@@ -1741,7 +1779,7 @@ void ImageView::drawProofBadge(QPainter &p)
     (right). Greycard learned to put it on the picture the hard way: a stray proof with
     its gamut warning turned the saturated parts of every frame flat grey and nothing on
     screen said why. It is the one part of the proof that takes the pointer, and a click
-    turns the proof off -- the shortest way out of an accidental Shift+S.
+    turns the proof off -- the shortest way out of an accidental S.
 */
     p.setRenderHint(QPainter::Antialiasing, true);
     QFont f = p.font();
@@ -1885,6 +1923,7 @@ void ImageView::setSpotPins(const QStringList &spotParams)
 /* Index of the committed spot pin under vp (within a small viewport radius), or -1. */
 int ImageView::spotPinHitTest(QPoint vp) const
 {
+    if (pinsHidden) return -1;          // H: a hidden pin is not clickable either
     for (int i = 0; i < spotPins.size(); ++i)
         if (QLineF(QPointF(vp), maskNormToViewport(spotPins[i])).length() <= 9.0) return i;
     return -1;
@@ -1901,6 +1940,7 @@ QPointF ImageView::spotSourcePoint(int i) const
    a source sitting on another spot's pin is still grabbable. */
 int ImageView::spotSourceHitTest(QPoint vp) const
 {
+    if (pinsHidden) return -1;          // H: a hidden source is not draggable either
     for (int i = 0; i < spotSources.size(); ++i) {
         if (!spotSources[i].hasSource) continue;
         if (QLineF(QPointF(vp), maskNormToViewport(spotSourcePoint(i))).length() <= 9.0)
@@ -2044,7 +2084,10 @@ void ImageView::drawSpotOverlay(QPainter *painter, const QRectF &br)
         }
         return area;
     };
-    for (int i = 0; i < spotSources.size() && i < spotPins.size(); ++i) {
+    /* H hides the pins and the source rings (setToolPinsHidden); the live stroke,
+       pending paint and brush cursor below still show. */
+    const int pinCount = pinsHidden ? 0 : int(spotPins.size());
+    for (int i = 0; i < spotSources.size() && i < pinCount; ++i) {
         const SpotSourceInfo &info = spotSources[i];
         if (!info.hasSource) continue;
         const QPointF tgt = maskNormToViewport(spotPins[i]);
@@ -2072,7 +2115,7 @@ void ImageView::drawSpotOverlay(QPainter *painter, const QRectF &br)
         painter->drawEllipse(src, 5.0, 5.0);
     }
 
-    for (int i = 0; i < spotPins.size(); ++i) {         // committed pins
+    for (int i = 0; i < pinCount; ++i) {                // committed pins
         const QPointF v = maskNormToViewport(spotPins[i]);
         const bool hot = (i == spotHoverPin);           // cursor over it -> delete hint
         painter->setPen(halo);
@@ -3894,6 +3937,7 @@ QPointF ImageView::maskRadialRotateHandleVp(const QRectF &br) const
 int ImageView::maskHitTest(QPoint vp) const
 {
     if (!maskHandlesEditable()) return -1;
+    if (pinsHidden && maskHasHandles()) return -1;    // H: hidden handles are not grabbable
     if (maskTool == 2 || maskIsObject()) return -1;   // Brush/Object paint, no drag handles
     if (maskIsSegmenter()) return -1;                 // clicks, no handles
     const double rHandle = 11;          // px pick radius
@@ -4351,6 +4395,8 @@ void ImageView::drawLinearMask(QPainter *painter, const QRectF &br, bool drawTin
         painter->restore();
     }
 
+    if (pinsHidden) return;             // H: tint only, no guides or handles
+
     /* 2) Centre line, perpendicular end guide ticks, and handles -- drawn in viewport
        coords (identity transform) so they stay a constant on-screen size at any zoom.
        They mark the RAMP, not p1/p2: the ramp runs over the middle feather% of p1->p2,
@@ -4619,6 +4665,8 @@ void ImageView::drawBeamMask(QPainter *painter, const QRectF &br, bool drawTint)
         maskDrawSpaceImage(painter, maskBeamTint);
     }
 
+    if (pinsHidden) return;             // H: tint only, no guides or handles
+
     /* 2) The two edges, the spine between its handles, and the handles -- viewport
        coords, so they keep a constant on-screen size. The edges run across the whole
        frame, stopping where a taper brings them together. Drawn the Radial gradient's way
@@ -4759,6 +4807,8 @@ void ImageView::drawRadialMask(QPainter *painter, const QRectF &br, bool drawTin
         painter->drawPolygon(pmItem->mapToScene(br));          // fills only the image area
         painter->restore();
     }
+
+    if (pinsHidden) return;             // H: tint only, no guides or handles
 
     /* 2) Ellipse outlines + centre/axis handles, viewport coords (constant on-screen
        size). Two outlines are shown: the solid outline through the axis handles (the
@@ -6650,7 +6700,7 @@ void ImageView::wheelEvent(QWheelEvent *event)
        handle. Over the feathered rim or outside it the wheel still zooms, and Shift is
        already taken by the feather above. Space held bypasses it. */
     if (!spacePanOverride && maskEditMode && maskTool == 1 && maskHandlesEditable() &&
-        maskRadialCoreContains(event->position().toPoint())) {
+        !pinsHidden && maskRadialCoreContains(event->position().toPoint())) {
         const QPoint pd = event->pixelDelta();
         const double factor = !pd.isNull()
                 ? std::pow(1.0015, pd.y())                            // trackpad
@@ -6810,9 +6860,9 @@ bool ImageView::event(QEvent *event) {
 
     /* While the replace (spot) tool is armed, claim [ ] (brush size) and Enter (commit a
        painted fill) from their global action shortcuts (thumb size / loupe) so the keys
-       reach the tool. The tool's key set is deliberately narrow: S toggles the tool via
+       reach the tool. The tool's key set is deliberately narrow: Q toggles the tool via
        the Develop mode shortcut table (MW::loadDevelopShortcuts), so it must NOT be
-       claimed here -- claiming it would stop S turning the tool back off. */
+       claimed here -- claiming it would stop Q turning the tool back off. */
     if (event->type() == QEvent::ShortcutOverride && spotEditMode) {
         QKeyEvent *ke = static_cast<QKeyEvent *>(event);
         const bool k = ke->key() == Qt::Key_BracketLeft || ke->key() == Qt::Key_BracketRight
