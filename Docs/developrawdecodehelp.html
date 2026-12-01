@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Raw Decode Technical Detail</h1>
+
+<p>This page is for the reader who wants to know exactly what happens between the
+sensor data in a raw file and the picture on screen: the order of the steps, the
+algorithms and learned models used, and where the image stops being a measurement of
+the scene and starts being a picture.  None of it needs to be understood to use Winnow.
+Everything here describes the <b>Winnow</b> engine; the <b>Apple</b> engine is covered
+at the end.</p>
+
+<h2>Scene referred</h2>
+<p>Winnow's raw pipeline is <b>scene referred</b>.  The decoder produces linear,
+floating point values proportional to the light that reached each photosite, with no
+tone curve, no gamma and no clamp.  A value of 1.0 is the sensor's white level, not
+the display's white: rebuilt highlights can sit above it, and colors outside any
+display gamut keep their negative or over-range components.</p>
+
+<p>The decoded image is kept in the camera's own color space (<i>camera native</i>),
+with the as-shot white balance and the camera matrix recorded beside the pixels but not
+applied.  This is the image Winnow caches, so a change of white balance or camera
+profile only re-renders from the cache; it never decodes the raw again.</p>
+
+<p>Every adjustment then works on linear light in a wide working space, and only the
+very last stage, the <b>tone mapping</b> chosen in the Basic panel, turns scene values
+into a display picture.  That is why Exposure behaves like a change of exposure rather
+than a brightness slider, and why highlight detail above white can be brought back.</p>
+
+<h2>The pipeline</h2>
+<p>A raw file passes through these steps, in this order.</p>
+
+<h3>1. Unpack</h3>
+<p>Each format (ARW, NEF, CR2, CR3, RAF, ORF, RW2, DNG) has its own reader that
+decompresses the vendor's bitstream into a plain mosaic: one 16-bit value per
+photosite, with its Bayer or X-Trans color pattern, black levels and white level.  This
+is the only camera-specific step; everything after it is shared by every camera.</p>
+
+<h3>2. Hot pixels</h3>
+<p>Single photosites that read far too bright (leaky or stuck cells) are found and
+replaced before anything else can smear them into colored dots.  Winnow fits the
+image's own noise model (variance as a linear function of level), flags a photosite
+more than 5&nbsp;sigma above every same-color neighbor, keeps it if its neighbors are
+also lit (a star, a spark, a specular highlight), and otherwise replaces it with the
+median of its same-color neighbors.  If more than 0.2% of the frame would be replaced
+the image does not fit the model and nothing is changed.</p>
+
+<h3>3. Black subtraction</h3>
+<p>The black level is subtracted per position in the 2&times;2 cell and the result is
+normalized so that the white level reads 1.0.</p>
+
+<h3>4. Raw noise reduction (when it runs)</h3>
+<p>Noise is removed here, on the mosaic, while it is still the noise the sensor made:
+independent per photosite and following a known physical model.  After demosaic the
+noise has been interpolated across neighboring pixels and is much harder to separate
+from detail.  See <b>Models</b> below for what runs under Faster and Better.</p>
+
+<p>Winnow keeps two versions of every denoised image: the clean decode and the fully
+denoised one.  The <b>Lum</b> and <b>Color</b> amounts blend between them, which is
+why moving those sliders is instant and never re-runs the model.</p>
+
+<h3>5. Highlight reconstruction</h3>
+<p>Where a photosite clipped, the white balance would otherwise push a blown white
+toward magenta.  On Bayer sensors Winnow rebuilds clipped photosites on the mosaic,
+before demosaic:</p>
+
+<ul>
+<li><b>Opposed inpaint</b> (after darktable): a clipped photosite is rebuilt from the
+other two colors around it, offset by the color measured just outside the clipped
+area.</li>
+<li><b>Fade to neutral</b>: where two channels clipped, the rebuilt color is faded to
+neutral, so bright whites cannot turn pink.</li>
+<li><b>Learned fill</b>: a small trained network (the hl-1 model, below) reshapes the
+inside of each blown region, so a lamp, sun or sky rebuilds with a natural fall-off
+instead of a flat plateau at the clip level.</li>
+</ul>
+
+<p>On X-Trans sensors, and on files without an as-shot white balance, a different
+reconstruction runs after demosaic: clipped channels are rebuilt from unclipped ones
+using the chromaticity of reliable bright content nearby, diffused into the clipped
+region.  Either way, fully blown areas are left with headroom above white, so the
+Highlights and Exposure sliders can pull them back.</p>
+
+<h3>6. Demosaic</h3>
+<p>Each photosite measured one color; demosaic estimates the other two.  Faster and
+Better use different algorithms (see <b>Algorithms</b> below).  Every algorithm keeps
+each photosite's own measured channel exactly as measured, and every one runs in
+independent tiles, so the result is identical however many processor cores share the
+work.</p>
+
+<h3>7. Camera characterization</h3>
+<p>The camera's color matrix is looked up (a table of 776 camera models derived from
+LibRaw's, or the DNG's own matrices), together with the as-shot white balance read from
+the maker notes and the camera's baseline exposure.  These are attached to the image,
+not applied to it.  The image is now cached.</p>
+
+<h3>8. Input profile (start of Develop)</h3>
+<p>The first Develop stage converts camera native color to the working space,
+<b>linear Rec.2020 (D65)</b>, using either the built-in matrix or, when one is chosen
+in the Profile row, a DCP camera profile with its own matrices and hue/saturation
+tables.  White balance, the camera's baseline exposure, Exposure and the Calibrate
+matrix are folded into the same single 3&times;3 matrix, so they cost one multiply per
+pixel together.</p>
+
+<h3>9. Adjustments</h3>
+<p>All the Develop panels operate on linear, scene-referred working-space data in a
+fixed order: white balance and exposure, tone, color, local contrast, sharpening and
+effects.  Masks apply the same adjustments to part of the image.</p>
+
+<h3>10. Tone mapping and output</h3>
+<p>The tone mapping chosen in the Basic panel maps scene values, including those above
+white, onto the display range: <b>Standard roll-off</b> (a filmic curve, the default),
+<b>Soft roll-off</b> (AgX, for highlight hue integrity), <b>Camera contrast</b> (the
+camera maker's average curve) or the selected profile's own curve.  Then the image is
+converted to the output primaries and transfer function and, for the screen, to your
+display's ICC profile.  This is the point where the image becomes display referred.</p>
+
+<h2>Algorithms</h2>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th></th><th>Faster</th><th>Better</th></tr>
+<tr><td>Bayer demosaic</td>
+    <td>AHD (Hirakawa &amp; Parks), with near-ties blended rather than picked, so flat
+    areas do not show a maze of short strokes</td>
+    <td>Dual AMaZE: AMaZE (Emil Martinec) where there is detail, VNG4 where the image is
+    flat, chosen per pixel by local contrast against the frame's measured noise</td></tr>
+<tr><td>X-Trans demosaic</td>
+    <td>A directional, edge-weighted interpolation</td>
+    <td>Markesteijn, 3 pass</td></tr>
+<tr><td>Bayer raw denoise</td>
+    <td>PMRID</td>
+    <td>Learned denoise and demosaic network (Bayer)</td></tr>
+<tr><td>X-Trans raw denoise</td>
+    <td>Not available</td>
+    <td>Learned denoise and demosaic network (X-Trans)</td></tr>
+<tr><td>Highlights</td>
+    <td colspan="2">The same under both</td></tr>
+</table>
+
+<p>The newer algorithms are written for a white-balanced mosaic, as in RawTherapee and
+darktable.  Winnow scales the mosaic by the as-shot multipliers before them and divides
+the multipliers back out afterwards, so the decode stays camera native.</p>
+
+<h2>Models</h2>
+<p>Three learned models can take part in a raw decode.  All of them run on your own
+computer; nothing is sent anywhere.</p>
+
+<h3>PMRID (Faster's noise reduction)</h3>
+<p>PMRID (Practical Mobile Raw Image Denoising, MEGVII, Apache-2.0) is a compact network
+that denoises the Bayer mosaic before demosaic.  It needs a noise model for each frame,
+variance&nbsp;=&nbsp;k&nbsp;&times;&nbsp;level&nbsp;+&nbsp;b, which Winnow takes, in order
+of preference, from the DNG's NoiseProfile tag, from a per-camera table measured or
+derived from published sensor data and interpolated by ISO, or by estimating it from
+the frame itself.  It ships with Winnow.</p>
+
+<h3>Learned denoise (Better's noise reduction)</h3>
+<p>Better replaces PMRID <i>and</i> the demosaic with a single network that denoises and
+demosaics in one step: one for Bayer sensors (about 2.3 million parameters) and one for
+X-Trans.  They are the balanced-tier models from the greycard project (GPL-3.0), about
+18&nbsp;MB together, downloaded the first time you choose Better.</p>
+
+<ul>
+<li>Input: the black-subtracted, white-balanced mosaic, each color plane passed through
+a variance-stabilizing (generalized Anscombe) transform, so noise has the same strength
+at every level.</li>
+<li>Noise model: measured from the frame itself, from the quietest blocks at each
+brightness, before highlight reconstruction.</li>
+<li>Output: full-color RGB at sensor resolution, transformed back and divided by the
+white balance, so it continues down the pipeline exactly as a demosaic would.</li>
+<li>The image is processed in overlapping tiles, and every tile's answer is checked; a
+tile that comes back implausible is reported rather than shown.</li>
+</ul>
+
+<h3>hl-1 (highlight fill)</h3>
+<p>A small model from the greycard project (GPL-3.0) that is built into Winnow (232 KB)
+and runs on the processor, for Bayer raws under both Faster and Better.  For each blown
+region it reads twenty measurements (size, depth, the color and brightness of the rim
+and of the partly clipped band) plus a summary of the whole frame from a small
+convolutional encoder, and outputs the parameters of a brightness and color field that
+is applied to the clipped pixels only.  Every unclipped pixel keeps its exact
+value.</p>
+
+<h3>Where models run</h3>
+<p>PMRID and the learned denoise networks run through ONNX Runtime: on the GPU via
+Core ML on macOS, DirectML on Windows, and on the CPU otherwise.  The first run on a Mac
+compiles the network for its GPU, which takes a moment once.</p>
+
+<h2>DNG files</h2>
+<p>A mosaic DNG takes the path above.  A <b>Linear Raw</b> DNG (an already demosaiced
+file, such as a Lightroom panorama or HDR merge, or Apple ProRAW) skips unpack,
+demosaic and highlight reconstruction, since its values above 1.0 are real, and enters
+at camera characterization.  Its own color matrices, noise profile and, for ProRAW, its
+gain map and embedded profile are used.</p>
+
+<h2>The Apple engine</h2>
+<p>With <b>Render using: Apple</b>, macOS Core Image decodes the raw instead, with
+Apple's own demosaic, noise reduction, color profile and white balance.  Its output is
+already in the working space, so Winnow's steps 2 to 8 do not run: no hot pixel repair,
+no raw denoise, no Faster or Better, and no DCP camera profiles.  The adjustments and
+tone mapping from step 9 on are the same for both engines.  Apple's decoder version is
+chosen per image in the same menu, because different versions render the same file
+differently.</p>
+
+<h2>Reproducibility</h2>
+<p>For a given file and setting, the Winnow engine gives the same pixels on every run
+and on any number of processor cores; demosaic, hot pixel repair and highlight
+reconstruction are all tested for this.  This matters for focus stacking, where every
+frame must be decoded identically.  The learned networks can differ in the last decimal
+places between the GPU and the CPU (measured agreement about one part in a
+million).</p>
+
+<h2>Credits</h2>
+<p>AHD and the hot pixel and highlight reconstruction used on X-Trans are ported from
+LightCraft (MIT).  Opposed inpaint follows darktable.  AMaZE, VNG4, the dual
+demosaic, Markesteijn, the learned denoise networks and the hl-1 highlight fill come
+from greycard's ports and models (GPL-3.0).  The camera matrix table is derived from
+LibRaw.  PMRID is by MEGVII Research (Apache-2.0).  Their full license notices
+are included with Winnow.</p>
+
+</body>
+</html>

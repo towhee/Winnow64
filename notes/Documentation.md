@@ -12204,6 +12204,7 @@ Gotchas:
 
 - Qt's HTML importer drops an empty `<a name="x"></a>` that sits between blocks (after a &lt;/ul>, for one), so anchors ride on text: the chapter's "&uarr; Contents" link, or inside the h1 (`<h1><a name="contents"></a>Winnow Help</h1>`).
 - The document is loaded with setHtml() (no source URL), so HtmlWindow sets setOpenLinks(false) and handles anchorClicked itself: a fragment-only URL scrolls with scrollToAnchor, anything else goes to QDesktopServices::openUrl.
+- One help page links to another by FILE NAME, `<a href="developrawdecodehelp.html">`, never `#name`: a `#name` link in a page would make HelpAssembler append the target as a chapter of that page whenever it opens on its own. HtmlWindow resolves the file-name link (2026-12-01): when the page is a chapter of the window it sits in (HtmlWindow::chapters, the Contents targets that exist, filled in applyStyle) it scrolls to that chapter; otherwise it opens the page in a new HtmlWindow beside the current one, titled "Winnow - " + the page's h1 (HtmlWindow::pageTitle). A file that does not exist falls through to openUrl. First use: Raw help's "Faster or Better" section links to developrawdecodehelp.html.
 - Keyboard shortcuts are a .ui tree (Help > Winnow Shortcuts), not HTML; the Contents mentions them in text only.
 - Not in the Contents: _template.html, versions.html (orphan, 20.6) and ingesthelp.htm (orphan; .htm, so not matched). tst_helpdocs holds the exclude list.
 
@@ -12214,6 +12215,8 @@ The Overview section is written for users, not developers: keep it NON-TECHNICAL
 ### 20.5 Develop Panel Help Pages
 
 Every header band in the Develop dock ends its [:] menu with a "&lt;band> help" item, after a separator, opening that band's own page. One page per panel, not one long module page: each panel has its own grammar, and the help a user wants is for the band they are standing on. develophelp.html remains the module-wide page (Raw panel "?" and PV_Scope).
+
+Docs/developrawdecodehelp.html ("Raw Decode Technical Detail", 2026-12-01) has no menu item: it is reached from the link at the end of the Raw page's "Decode: Faster or Better" section and from the general help's Contents. It is written for the technical user: the decode steps in order (unpack, hot pixels, black, raw denoise, highlight rebuild, demosaic, characterisation, input profile, adjustments, tone mapping), why the pipeline is scene referred, the Faster/Better algorithm table, the three models (PMRID, Better's learned denoise networks, hl-1), Linear Raw DNG, the Apple engine and credits. Keep it in step with [10 Raw Decoding](#10-raw-decoding) and [11.17.6 Faster and Better](#11176-faster-and-better) when an algorithm, model or step changes.
 
 ```
 Band / section          Menu item            Docs/ page

@@ -47,13 +47,30 @@ HtmlWindow::HtmlWindow(const QString &title,
     text = new QTextBrowser;
     /* Links are handled here rather than by QTextBrowser: the document is loaded with
        setHtml() (no source URL), so "#name" jumps are scrolled to explicitly (the
-       general help's table of contents), and anything else opens externally. */
+       general help's table of contents), and anything else opens externally.
+       A relative link to another help page (href="developrawdecodehelp.html") jumps
+       to that page's chapter when this window is the assembled general help, and
+       otherwise opens the page in a help window of its own. */
     text->setOpenLinks(false);
     connect(text, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-        if (url.scheme().isEmpty() && url.path().isEmpty() && url.hasFragment())
+        if (url.scheme().isEmpty() && url.path().isEmpty() && url.hasFragment()) {
             text->scrollToAnchor(url.fragment());
-        else
-            QDesktopServices::openUrl(url);
+            return;
+        }
+        if (url.scheme().isEmpty() && url.path().endsWith(".html")) {
+            const QString name = QFileInfo(url.path()).completeBaseName();
+            if (chapters.contains(name)) {
+                text->scrollToAnchor(name);
+                return;
+            }
+            const QString path = QFileInfo(this->htmlPath).path() + "/" + url.path();
+            if (QFile::exists(path)) {
+                new HtmlWindow("Winnow - " + pageTitle(path), path, text->minimumSize(),
+                               geometry(), parentWidget());
+                return;
+            }
+        }
+        QDesktopServices::openUrl(url);
     });
     text->setMinimumWidth(windowSize.width());
     text->setMinimumHeight(windowSize.height());
@@ -107,6 +124,19 @@ HtmlWindow::HtmlWindow(const QString &title,
 }
 
 QList<HtmlWindow*> HtmlWindow::instances;
+
+// The text of a help page's first <h1>, for the title of the window it opens in.
+QString HtmlWindow::pageTitle(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QFileInfo(path).completeBaseName();
+    static const QRegularExpression re("<h1[^>]*>(.*?)</h1>",
+        QRegularExpression::CaseInsensitiveOption |
+        QRegularExpression::DotMatchesEverythingOption);
+    const auto m = re.match(QString::fromUtf8(f.readAll()));
+    if (!m.hasMatch()) return QFileInfo(path).completeBaseName();
+    return m.captured(1).remove(QRegularExpression("<[^>]*>")).simplified();
+}
 
 HtmlWindow::~HtmlWindow()
 {
@@ -177,7 +207,11 @@ void HtmlWindow::applyStyle()
         // a page whose links name other help pages (winnowhelp.html) gets them appended
         const QString html = QString::fromUtf8(f.readAll());
         f.close();
-        text->setHtml(HelpAssembler::assemble(html, QFileInfo(htmlPath).path()));
+        const QString docsDir = QFileInfo(htmlPath).path();
+        chapters.clear();
+        for (const QString &name : HelpAssembler::linkedNames(html))
+            if (QFile::exists(docsDir + "/" + name + ".html")) chapters.insert(name);
+        text->setHtml(HelpAssembler::assemble(html, docsDir));
     }
     // Keep text off the window frame: a margin of about one character, set here (after
     // setHtml) so it tracks a live font change. Qt's default is only 4px.

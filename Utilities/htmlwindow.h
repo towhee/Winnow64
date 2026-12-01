@@ -22,9 +22,11 @@ protected:
 private:
     // Build the font-scaled stylesheet from G::fontSize and (re)render htmlPath.
     void applyStyle();
+    static QString pageTitle(const QString &path);
 
     QTextBrowser *text;
     QString htmlPath;                       // source doc, kept so we can re-render
+    QSet<QString> chapters;                 // pages assembled into this one (general help)
 
     static QList<HtmlWindow*> instances;    // every open help window
 };
