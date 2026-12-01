@@ -10,6 +10,8 @@ WHAT'S NEW
 
 
 BUGS / TO DO
+- SAM 3 opportunities (prompt?)
+- Refine edges review (check if greycard algorithm better)
 - Check denoise (Faster vs Better) for Fuji files
 - Feedback when a mask fails to find anything
 - Explain what A4 (Capture-sharpen dots: measured) does and why.

@@ -53,15 +53,6 @@ QString ReplacePanel::modeHint(int mode)
     }
 }
 
-QString ReplacePanel::panelTitle(int mode)
-{
-    switch (mode) {
-    case FillSpotGeom::Fill:   return tr("Fill");
-    case FillSpotGeom::Object: return tr("Inpaint");
-    default:                   return tr("Replace");
-    }
-}
-
 QString ReplacePanel::engineName(int engine)
 {
     switch (engine) {
@@ -118,8 +109,8 @@ QString ReplacePanel::paintAreaKeysHint()
 
 void ReplacePanel::buildUi()
 {
-    /* -------- Header: gradient band, panelTitle left, [?] [E] [X] trailing -------- */
-    header = new GradientHeader(panelTitle(FillSpotGeom::Spot), this);
+    /* -------- Header: gradient band, "Replace" left, [?] [E] [X] trailing -------- */
+    header = new GradientHeader(tr("Replace"), this);
     QHBoxLayout *headerRow = qobject_cast<QHBoxLayout *>(header->layout());
 
     tipBtn = new BarBtn();
@@ -150,7 +141,7 @@ void ReplacePanel::buildUi()
         headerRow->addWidget(closeBtn);
     }
 
-    /* -------- Body: the tool's name and how to use it -------- */
+    /* -------- Title + explanation: the tool's name and how to use it -------- */
     modeLbl = new QLabel(this);
     modeLbl->setStyleSheet(G::labelCss(G::header2Color));
     QFont mf = modeLbl->font();
@@ -160,6 +151,13 @@ void ReplacePanel::buildUi()
     hintLbl = new QLabel(this);
     hintLbl->setStyleSheet(G::labelCss(G::textColor));
     hintLbl->setWordWrap(true);
+
+    /* Fill / Object: the painted area waits for Replace (Return/Enter) or Cancel. */
+    strokesLbl = new QLabel(tr("Make as many strokes as you need, then Replace. Hold "
+                               "Opt/Alt while painting to erase part of the area."),
+                            this);
+    strokesLbl->setStyleSheet(G::labelCss(G::textColor));
+    strokesLbl->setWordWrap(true);
 
     /* -------- Size: every tool's brush (ImageView::spotBrushSize) -------- */
     QWidget *sizeRow = new QWidget(this);
@@ -200,36 +198,6 @@ void ReplacePanel::buildUi()
     sr->addWidget(sizeSlider, 1);
     sr->addWidget(sizeValLbl);
     setBrushSize(brushSize);
-
-    /* -------- Fill / Object: the painted area waits for Return/Enter or Esc -------- */
-    paintKeys = new QWidget(this);
-    paintKeys->setAttribute(Qt::WA_TranslucentBackground);
-    QGridLayout *pk = new QGridLayout(paintKeys);
-    pk->setContentsMargins(0, 6, 0, 0);
-    pk->setHorizontalSpacing(12);
-    pk->setVerticalSpacing(4);
-    pk->setColumnStretch(1, 1);
-    QLabel *strokesLbl = new QLabel(tr("Make as many strokes as you need. Hold Opt/Alt "
-                                       "while painting to erase part of the area."),
-                                    paintKeys);
-    strokesLbl->setStyleSheet(G::labelCss(G::textColor));
-    strokesLbl->setWordWrap(true);
-    pk->addWidget(strokesLbl, 0, 0, 1, 2);
-    auto addKeyRow = [&](int row, const QString &key, const QString &what) {
-        QLabel *k = new QLabel(key, paintKeys);
-        k->setStyleSheet(G::labelCss(G::header2Color));
-        QFont kf = k->font();
-        kf.setBold(true);
-        k->setFont(kf);
-        QLabel *w = new QLabel(what, paintKeys);
-        w->setStyleSheet(G::labelCss(G::textColor));
-        w->setWordWrap(true);
-        pk->addWidget(k, row, 0, Qt::AlignTop);
-        pk->addWidget(w, row, 1, Qt::AlignTop);
-    };
-    addKeyRow(1, tr("Return or Enter"), tr("execute: replace the painted area"));
-    addKeyRow(2, tr("Esc"), tr("cancel: clear the painting (a second Esc turns the "
-                               "tool off)"));
 
     /* Transparent on the panel's lifted background, keeping the app's border and
        padding; the hover fill is restated because a widget sheet outranks the app's
@@ -281,6 +249,37 @@ void ReplacePanel::buildUi()
     });
     setEngine(FillSpotGeom::Patch);
 
+    /* -------- Fill / Object: [Replace] [Cancel] --------
+       The painted area accumulates until Replace. Return/Enter and Esc work wherever
+       the focus is (MW::developShortcutIntercept -> ImageView::spotToolKey); the
+       buttons run the same ImageView::commitSpotPaint / cancelSpotPaint. Replace is
+       greyed until something is painted, then takes the focus (setPendingPaint) so it
+       reads as the default action. */
+    paintBtns = new QWidget(this);
+    paintBtns->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *pb = new QHBoxLayout(paintBtns);
+    pb->setContentsMargins(0, 6, 0, 0);
+    pb->setSpacing(8);
+#ifdef Q_OS_MAC
+    const QString enterKey = tr("Return");
+#else
+    const QString enterKey = tr("Enter");
+#endif
+    replaceBtn = new QPushButton(tr("Replace (%1)").arg(enterKey), paintBtns);
+    replaceBtn->setStyleSheet(btnCss
+        + "QPushButton:focus { border: 1px solid " + G::appleBlue.name() + "; }");
+    replaceBtn->setAutoDefault(true);   // Return on the focused button clicks it
+    connect(replaceBtn, &QPushButton::clicked, this, &ReplacePanel::replaceRequested);
+    cancelBtn = new QPushButton(tr("Cancel (Esc)"), paintBtns);
+    cancelBtn->setStyleSheet(btnCss);
+    cancelBtn->setToolTip(tr("Clear the painted area. With nothing painted, turn the "
+                             "tool off."));
+    connect(cancelBtn, &QPushButton::clicked, this, &ReplacePanel::cancelRequested);
+    pb->addWidget(replaceBtn);
+    pb->addWidget(cancelBtn);
+    pb->addStretch(1);
+    setPendingPaint(false);
+
     /* ---- Spot tool only: copy the image's spots, paste them on the selection ---- */
     spotTools = new QWidget(this);
     spotTools->setAttribute(Qt::WA_TranslucentBackground);
@@ -328,11 +327,13 @@ void ReplacePanel::buildUi()
     QVBoxLayout *body = new QVBoxLayout;
     body->setContentsMargins(10, 4, 10, 8);
     body->setSpacing(4);
+    /* Every tool reads the same way down: title, explanation, slider(s), buttons. */
     body->addWidget(modeLbl);
     body->addWidget(hintLbl);
+    body->addWidget(strokesLbl);
     body->addWidget(sizeRow);
     body->addWidget(engineRow);
-    body->addWidget(paintKeys);
+    body->addWidget(paintBtns);
     body->addWidget(spotTools);
     lay->addLayout(body);
 
@@ -344,16 +345,27 @@ void ReplacePanel::setMode(int mode)
 {
     currentMode = mode;
     const bool paintArea = FillSpotGeom::isPaintArea(mode);
-    header->setText(panelTitle(mode));
-    /* Replace hosts three tools, so it names the one in use; Fill and Inpaint are
-       one tool each and the header already names it. */
+    /* The header is always "Replace"; the body names the tool in use. */
     modeLbl->setText(modeName(mode));
-    modeLbl->setVisible(!paintArea);
     hintLbl->setText(modeHint(mode));
-    paintKeys->setVisible(paintArea);
+    strokesLbl->setVisible(paintArea);
+    paintBtns->setVisible(paintArea);
     engineRow->setVisible(mode == FillSpotGeom::Object);
     spotTools->setVisible(mode == FillSpotGeom::Spot);
     updateSpotTools();
+}
+
+void ReplacePanel::setPendingPaint(bool hasPending)
+{
+    /* Replace is greyed, with its reason, until there is a painted area to replace;
+       once there is, it takes the focus as the default action. */
+    const bool wasEnabled = replaceBtn->isEnabled();
+    replaceBtn->setEnabled(hasPending);
+    replaceBtn->setToolTip(hasPending
+        ? tr("Replace the painted area  (Return or Enter)")
+        : tr("Paint over what to replace first  (then Return or Enter)"));
+    if (hasPending && !wasEnabled && paintBtns->isVisibleTo(this) && isVisible())
+        replaceBtn->setFocus(Qt::OtherFocusReason);
 }
 
 void ReplacePanel::setEngine(int engine)

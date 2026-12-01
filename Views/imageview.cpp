@@ -1115,6 +1115,7 @@ void ImageView::beginSpotEdit()
     spotPainting = false;
     spotStrokePts.clear();
     spotPending.clear();
+    notifySpotPending();
     spotStrokeErase = false;
     spotCursorOn = false;
     spotHoverPin = -1;
@@ -1155,27 +1156,60 @@ bool ImageView::spotToolKey(QKeyEvent *event)
         return true;
     }
     if (G::isEnterKey(event)) {
-        std::vector<FillSpotGeom::Stroke> strokes;
-        strokes.reserve(spotPending.size());
-        for (const SpotPendingStroke &st : spotPending) {
-            FillSpotGeom::Stroke s;
-            s.sizeFrac = st.size;
-            s.erase    = st.erase;
-            s.pts.assign(st.pts.begin(), st.pts.end());
-            strokes.push_back(std::move(s));
-        }
-        spotPending.clear();
-        viewport()->update();
-        emit spotStrokeCommitted(FillSpotGeom::toJson(spotFeather, spotReplaceMode,
-                                                      strokes, spotInpaintEngine));
+        commitSpotPaint();
         return true;
     }
     if (key == Qt::Key_Escape) {
-        if (!spotPending.isEmpty()) { spotPending.clear(); viewport()->update(); return true; }
-        emit spotToolExited();
+        cancelSpotPaint();
         return true;
     }
     return false;
+}
+
+void ImageView::commitSpotPaint()
+{
+/*
+    Fill / Object: replace the pending painted area -- every stroke since the last
+    commit -- as ONE FillSpot. Return/Enter (spotToolKey) and the Replace panel's
+    Replace button. Nothing painted, or a stroke still in progress: nothing to do.
+*/
+    if (!spotEditMode || spotPainting || spotPending.isEmpty()) return;
+    std::vector<FillSpotGeom::Stroke> strokes;
+    strokes.reserve(spotPending.size());
+    for (const SpotPendingStroke &st : spotPending) {
+        FillSpotGeom::Stroke s;
+        s.sizeFrac = st.size;
+        s.erase    = st.erase;
+        s.pts.assign(st.pts.begin(), st.pts.end());
+        strokes.push_back(std::move(s));
+    }
+    spotPending.clear();
+    notifySpotPending();
+    viewport()->update();
+    emit spotStrokeCommitted(FillSpotGeom::toJson(spotFeather, spotReplaceMode,
+                                                  strokes, spotInpaintEngine));
+}
+
+void ImageView::cancelSpotPaint()
+{
+    /* Esc and the Replace panel's Cancel: clear pending paint first; with nothing
+       painted, turn the tool off. */
+    if (!spotEditMode) return;
+    if (!spotPending.isEmpty()) {
+        spotPending.clear();
+        notifySpotPending();
+        viewport()->update();
+        return;
+    }
+    emit spotToolExited();
+}
+
+void ImageView::notifySpotPending()
+{
+    const bool has = !spotPending.isEmpty();
+    if (has == spotPendingNotified) return;
+    spotPendingNotified = has;
+    emit spotPendingChanged(has);
 }
 
 void ImageView::setSpotBrushSize(double size)
@@ -1220,6 +1254,7 @@ void ImageView::endSpotEdit()
     spotSizePreviewOn = false;
     spotStrokePts.clear();
     spotPending.clear();                // uncommitted Fill paint is discarded
+    notifySpotPending();
     spotStrokeErase = false;
     spotPins.clear();
     spotSources.clear();
@@ -1811,6 +1846,7 @@ void ImageView::setSpotReplaceMode(int mode)
     spotPainting = false;               // a mode switch cancels any stroke in progress
     spotStrokePts.clear();
     spotPending.clear();                // and discards uncommitted Fill paint
+    notifySpotPending();
     spotStrokeErase = false;
     if (spotEditMode) viewport()->update();
 }
@@ -7757,6 +7793,7 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
                 st.erase = spotStrokeErase;
                 st.pts   = spotStrokePts;
                 spotPending.append(st);
+                notifySpotPending();
             } else {
                 std::vector<double> pts(spotStrokePts.begin(), spotStrokePts.end());
                 emit spotStrokeCommitted(FillSpotGeom::toJson(

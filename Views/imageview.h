@@ -234,6 +234,11 @@ public slots:
        arbiter, since focus is usually in the dock while the tool is armed. */
     bool spotToolKey(QKeyEvent *event);
     bool spotToolWants(const QKeyEvent *event) const;   // spotToolKey would use it
+    /* Fill / Object pending paint: commit replaces the painted area (Return/Enter);
+       cancel clears it, or turns the tool off when nothing is painted (Esc). Also the
+       Replace panel's Replace and Cancel buttons. */
+    void commitSpotPaint();
+    void cancelSpotPaint();
     /* The Replace brush size (diameter % of the long edge). setSpotBrushSize clamps to
        spotSizeMin..100 and emits spotBrushSizeChanged when it moves; the wheel and [ ]
        go through it too, so the Replace panel's Size slider follows them. */
@@ -625,6 +630,9 @@ signals:
     /* A spot pin was clicked (remove that spot), or Escape disarmed the tool. */
     void spotRemoveRequested(int index);
     void spotToolExited();
+    /* Fill / Object: a painted area now waits for Replace (true), or no longer does
+       (committed, cleared, mode switch, tool off). */
+    void spotPendingChanged(bool hasPending);
     void spotBrushSizeChanged(double size);     // wheel, [ ], or setSpotBrushSize
     /* A Heal / Clone source pin was dragged: the new source offset from the spot's
        centroid, normalized (dx of the width, dy of the height). */
@@ -820,6 +828,8 @@ private:
        overlay. Enter commits them as ONE FillSpot; Escape clears them. */
     struct SpotPendingStroke { double size; bool erase; QVector<double> pts; };
     QVector<SpotPendingStroke> spotPending;
+    bool spotPendingNotified = false;     // last spotPendingChanged sent
+    void notifySpotPending();
     bool    spotStrokeErase = false;    // in-progress stroke is an erase (Opt/Alt held)
     bool    spotPainting  = false;
     QPoint  spotCursorVp;               // cursor pos for the brush-size circle

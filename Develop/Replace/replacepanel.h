@@ -18,20 +18,27 @@ class GradientHeader;
     off, so it can always be closed. While it is up the rest of the Develop dock is
     greyed (MW::setDevelopPanelEnabled).
 
-    The menu CHOOSES the tool; this panel shows what that tool offers. It reads as three
-    panels, one class -- setMode swaps the title and the body (panelTitle):
+    The menu CHOOSES the tool; this panel shows what that tool offers. The header is
+    always "Replace"; setMode swaps the body, which reads the same way down for every
+    tool: title, explanation, slider(s), buttons.
 
-        Spot / Heal / Clone                     Fill (Fill) / Inpaint (Object)
+        Spot / Heal / Clone                     Fill / Inpaint (Object)
         |------------------------------------|  |------------------------------------|
-        | Replace                   [?][E][X]|  | Fill                      [?][E][X]|
+        | Replace                   [?][E][X]|  | Replace                   [?][E][X]|
         |------------------------------------|  |------------------------------------|
-        | Spot                               |  | Paint over something thin or ...   |
-        | Click a blemish: it is healed ...  |  | Size  ------o-----------    2.4 %  |
-        | Size  ------o-----------    2.4 %  |  | Make as many strokes as you need.  |
-        | 3 spots on this image              |  | Hold Opt/Alt ... to erase ...      |
-        | [Copy all spots] [Paste all spots] |  | Return or Enter  execute: replace..|
-        | 3 spots copied. Paste adds ...     |  | Esc              cancel: clear ... |
+        | Spot                               |  | Fill                               |
+        | Click a blemish: it is healed ...  |  | Paint over something thin or ...   |
+        | Size  ------o-----------    2.4 %  |  | Make as many strokes as you need...|
+        | 3 spots on this image              |  | Size  ------o-----------    2.4 %  |
+        | [Copy all spots] [Paste all spots] |  | (Inpaint: Engine [Patch][Fast]...) |
+        | 3 spots copied. Paste adds ...     |  | [Replace (Return)] [Cancel (Esc)]  |
         |------------------------------------|  |------------------------------------|
+
+    Fill and Inpaint accumulate strokes until Replace. Return/Enter and Esc reach the
+    tool wherever the focus is (MW::developShortcutIntercept); the buttons do the same
+    (replaceRequested / cancelRequested -> ImageView::commitSpotPaint /
+    cancelSpotPaint). Replace is greyed until something is painted (setPendingPaint),
+    then takes the focus.
 
     Size is every tool's brush (ImageView::spotBrushSize, diameter % of the long edge),
     on a log scale so the small sizes spots need get most of the track. The wheel and
@@ -60,9 +67,6 @@ public:
        the Replace menu so the menu tooltips and the panel never disagree. */
     static QString modeName(int mode);
     static QString modeHint(int mode);
-    /* The panel's header: "Replace" (Spot, Heal, Clone), "Fill" (Fill),
-       "Inpaint" (Object). */
-    static QString panelTitle(int mode);
     /* Inpaint's engines (FillSpotGeom::Engine): Patch, Fast, Best, and what each does. */
     static QString engineName(int engine);
     static QString engineHint(int engine);
@@ -75,6 +79,9 @@ public:
     /* onImage = Spot-tool repairs on the current image, copied = spots held for Paste. */
     void setSpotCounts(int onImage, int copied);
     void setBrushSize(double size);        // sync the Size slider (no signal emitted)
+    /* Fill / Object: a painted area waits (ImageView::spotPendingChanged). Enables
+       Replace and gives it the focus. */
+    void setPendingPaint(bool hasPending);
     void setEngine(int engine);            // sync Inpaint's engine (no signal emitted)
     /* Fast and Best: canRun = ORT is built in (else greyed with the reason);
        downloaded = their models are on disk (else the note says a click downloads). */
@@ -87,6 +94,8 @@ signals:
     void copySpotsRequested();             // Copy all spots
     void pasteSpotsRequested();            // Paste all spots
     void brushSizeChanged(double size);    // Size slider moved by the user
+    void replaceRequested();               // Fill / Object: replace the painted area
+    void cancelRequested();                // Fill / Object: clear it (or tool off)
     /* An engine button clicked. The panel keeps showing the current engine until MW
        answers with setEngine (a declined download keeps Patch). */
     void engineChosen(int engine);
@@ -113,7 +122,10 @@ private:
     QLabel      *hintLbl     = nullptr;    // how to use it
     QSlider     *sizeSlider  = nullptr;    // brush size, log scale (sizeFromPos)
     QLabel      *sizeValLbl  = nullptr;    // "2.4 %"
-    QWidget     *paintKeys   = nullptr;    // Fill / Object: strokes, Return/Enter, Esc
+    QLabel      *strokesLbl  = nullptr;    // Fill / Object: strokes accumulate
+    QWidget     *paintBtns   = nullptr;    // Fill / Object: [Replace] [Cancel]
+    QPushButton *replaceBtn  = nullptr;
+    QPushButton *cancelBtn   = nullptr;
     QWidget     *engineRow   = nullptr;    // Object only: Patch / Fast / Best
     QButtonGroup *engineGroup = nullptr;
     QLabel      *engineNote  = nullptr;    // download / not-in-build / first-load note

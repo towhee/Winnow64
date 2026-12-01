@@ -3390,6 +3390,13 @@ void MW::createDevelopDock()
     connect(imageView, &ImageView::spotBrushSizeChanged,
             replacePanel, &ReplacePanel::setBrushSize);
     replacePanel->setBrushSize(imageView->spotSize());
+    /* Fill / Object: Replace and Cancel run what Return/Enter and Esc run. */
+    connect(replacePanel, &ReplacePanel::replaceRequested,
+            imageView, &ImageView::commitSpotPaint);
+    connect(replacePanel, &ReplacePanel::cancelRequested,
+            imageView, &ImageView::cancelSpotPaint);
+    connect(imageView, &ImageView::spotPendingChanged,
+            replacePanel, &ReplacePanel::setPendingPaint);
     connect(developProperties, &DevelopProperties::spotActiveChanged, this, [this](bool active){
         replacePanel->setVisible(active);
         syncDevelopPanelEnabled();      // grey (or restore) the rest of the dock
