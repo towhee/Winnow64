@@ -68,14 +68,20 @@ QString ReplacePanel::engineHint(int engine)
     case FillSpotGeom::Fast:
         return tr("A generative removal (RORem) in 4 steps: it redraws what was behind "
                   "the object, its shadow and reflection. Several seconds an area on the "
-                  "CPU; on a large area it can draw shards where Best draws shapes.");
+                  "CPU; on a large area it can draw shards where Best draws shapes. "
+                  "Needs about 5 GB of memory while it fills. Below 16 GB of RAM the "
+                  "model is reloaded for every fill, which is slower; with 32 GB or "
+                  "more it all stays loaded between fills.");
     case FillSpotGeom::Best:
         return tr("The same generative removal in 25 steps: the cleanest result on a "
                   "large area. About a minute an area on the CPU, several at full "
-                  "detail.");
+                  "detail. Needs about 5 GB of memory while it fills. Below 16 GB of "
+                  "RAM the model is reloaded for every fill, which is slower; with 32 "
+                  "GB or more it all stays loaded between fills.");
     default:
         return tr("Fills the area from its surroundings with a small model (LaMa). "
-                  "Quick, and best for a small object on texture.");
+                  "Quick, and best for a small object on texture. Light on memory: "
+                  "it runs on any machine.");
     }
 }
 
@@ -163,7 +169,7 @@ void ReplacePanel::buildUi()
     QWidget *sizeRow = new QWidget(this);
     sizeRow->setAttribute(Qt::WA_TranslucentBackground);
     QHBoxLayout *sr = new QHBoxLayout(sizeRow);
-    sr->setContentsMargins(0, 4, 0, 2);
+    sr->setContentsMargins(0, 10, 0, 2);
     sr->setSpacing(8);
     QLabel *sizeLbl = new QLabel(tr("Size"), sizeRow);
     sizeLbl->setStyleSheet(G::labelCss(G::textColor));
@@ -220,7 +226,7 @@ void ReplacePanel::buildUi()
     QHBoxLayout *eb = new QHBoxLayout;
     eb->setContentsMargins(0, 0, 0, 0);
     eb->setSpacing(6);
-    QLabel *engineLbl = new QLabel(tr("Engine"), engineRow);
+    QLabel *engineLbl = new QLabel(tr("Engine:"), engineRow);
     engineLbl->setStyleSheet(G::labelCss(G::textColor));
     eb->addWidget(engineLbl);
     engineGroup = new QButtonGroup(this);
