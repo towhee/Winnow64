@@ -86,12 +86,41 @@ void setMachineMemoryMB(quint64 mb);
 /* Where the kept fills are written (the cache folder's Fills). */
 QString fillsDir();
 
+/* CANCEL (Esc in Develop, MW::cancelRunningInpaint). A run takes seconds (Fast) to a
+   minute (Best), so it can be stopped. Every preview render job is stamped with the
+   cancel EPOCH current when it was built (DevelopProperties::stackJob, GUI thread);
+   cancel() moves the epoch on, which makes every job built before it stale:
+     o the run in progress stops at its next step (before each UNet call, and before
+       the VAE encode and decode) and nothing is kept;
+     o a render built before the cancel and still waiting for the heal lock starts no
+       run of its own -- otherwise the very next queued render would begin the fill
+       the user just cancelled.
+   A stale job's frame is never shown: the caller drops the spot, which re-renders.
+   Epoch 0 means "not cancellable" (export, devPreview builds: stackJobFor). */
+quint64 epoch();
+void cancel();
+/* A run is in progress; its source file and spot (the paramsJson names it). */
+bool running(QString *cachePath = nullptr, QString *paramsJson = nullptr);
+/* On the render thread, after the composite: true when a fill in it was Cancelled
+   (and clears it). Such a frame is missing an inpaint its recipe names, so it is
+   never kept as a faithful picture of that recipe. */
+bool takeCancelled();
+/* Pure: was a job stamped jobEpoch cancelled, the epoch now being current. */
+bool isStale(quint64 jobEpoch, quint64 current);
+
+enum class Result {
+    Filled,      // the object is removed
+    Declined,    // nothing changed (no model, refused, too large; logged): use Patch
+    Cancelled    // stopped by cancel(), or the job predates one: leave the spot
+};
+
 /* Remove the object under one Object spot with a Fast or Best engine from img (the
    developed, oriented, 8-bit full frame) in place. cachePath (the source file) keys
-   the kept fills. False when nothing was changed (no model, refused, too large;
-   logged): the caller then fills the spot with Patch. Runs on a render worker; shows
-   its progress through G::popup. Serialized by the caller (g_spotHealMutex). */
-bool apply(QImage &img, const FillSpot &spot, const QString &cachePath);
+   the kept fills. jobEpoch is the render job's cancel epoch (see cancel()). Runs on a
+   render worker; shows its progress through G::popup. Serialized by the caller
+   (g_spotHealMutex). */
+Result apply(QImage &img, const FillSpot &spot, const QString &cachePath,
+             quint64 jobEpoch = 0);
 
 /* Let the held UNet and VAEs go (about 20 GB). */
 void release();

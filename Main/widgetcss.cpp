@@ -574,6 +574,23 @@ QString WidgetCSS::toolButton()
         "width: 0px;"
     "}"
 
+    /* Status-bar sort chip (MW::sortChip): same quiet outline as the picture chip. */
+    "QToolButton#sortChip {"
+        "border: 1px solid " + QColor(l20,l20,l20).name() + ";"
+        "border-radius: 3px;"
+        "padding: 0px 6px;"
+        "margin: 0px 4px;"
+    "}"
+
+    "QToolButton#sortChip:hover {"
+        "border-color: white;"
+    "}"
+
+    "QToolButton#sortChip::menu-indicator {"
+        "image: none;"
+        "width: 0px;"
+    "}"
+
     "QToolButton#pictureChip[chipState=\"compare\"] {"
         "border-color: " + G::appleBlue.name() + ";"
     "}"

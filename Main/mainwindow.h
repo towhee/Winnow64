@@ -1439,6 +1439,7 @@ private slots:
     /* Refresh the status-bar picture chip: its word (getPictureShown), the amber
        "edits hidden" state, the compare state and its tooltip. */
     void syncPictureChip();
+    void syncSortChip();
     // Take a Browse compare down, if one is up (navigation, mode or view change).
     void endBrowseCompare();
     void toggleDevelopCameraPreview();
@@ -2567,6 +2568,9 @@ private:
     /* Status-bar chip naming the picture on the loupe, and its menu (Show Edits, the
        compares, help). Amber while edits are hidden. See MW::syncPictureChip. */
     QToolButton *pictureChip = nullptr;
+    /* Status-bar chip naming the sort column; its menu picks one (the Sort menu's
+       columns, shortened labels). See MW::syncSortChip. */
+    QToolButton *sortChip = nullptr;
     /*  The status-bar workflow switcher, indexed by Workflow (Slide Show has none, so its
         slot is null).  See MW::createStatusBar and MW::syncWorkflowSwitcher. */
     QList<QToolButton *> workflowBtns;
@@ -4215,6 +4219,7 @@ private:
     /* Develop mode shortcut arbiter, called from eventFilter on QEvent::ShortcutOverride.
        Returns true when it has consumed the key. */
     bool developShortcutIntercept(QEvent *event);
+    void cancelRunningInpaint();
     bool thumbViewHasFocus() const;     // the selection keys' gate in Develop mode
     /* Grey the Develop menu's mode-local items outside Develop mode (aboutToShow). */
     void syncDeveloperTestMenu();

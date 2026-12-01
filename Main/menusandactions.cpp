@@ -3100,6 +3100,39 @@ void MW::createSortMenu()
     sortMenu->addActions(sortGroupAction->actions());
     sortMenu->addSeparator();
     sortMenu->addAction(sortReverseAction);
+
+    /* The status-bar sort chip's menu: one item per Sort menu column, labeled without
+       the "Sort by" ("File name"), each triggering the Sort menu's own action so there
+       is one sort path (MW::sortChangeFromAction). The ticks are re-read from the Sort
+       menu each time the chip's menu opens, so a sort set elsewhere (the menu, a
+       table header, a restored Library) shows here too. */
+    if (sortChip && sortChip->menu()) {
+        QMenu *m = sortChip->menu();
+        QActionGroup *g = new QActionGroup(m);
+        g->setExclusive(true);
+        for (QAction *src : sortGroupAction->actions()) {
+            QString label = src->text();
+            if (label.startsWith("Sort by ", Qt::CaseInsensitive)) label = label.mid(8);
+            if (!label.isEmpty()) label[0] = label[0].toUpper();
+            QAction *a = m->addAction(label);
+            a->setCheckable(true);
+            a->setData(QVariant::fromValue(static_cast<void *>(src)));
+            g->addAction(a);
+            connect(a, &QAction::triggered, this, [src]() {
+                if (!src->isChecked()) src->trigger();
+            });
+        }
+        connect(m, &QMenu::aboutToShow, this, [m]() {
+            for (QAction *a : m->actions()) {
+                auto *src = static_cast<QAction *>(a->data().value<void *>());
+                if (src) a->setChecked(src->isChecked());
+            }
+        });
+    }
+    // any change of the Sort menu's tick (menu, table header, restore) renames the chip
+    for (QAction *src : sortGroupAction->actions())
+        connect(src, &QAction::toggled, this, &MW::syncSortChip);
+    syncSortChip();
 }
 
 void MW::createSlideShowActions()

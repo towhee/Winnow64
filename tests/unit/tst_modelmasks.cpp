@@ -21,6 +21,7 @@ class TestModelMasks : public QObject
     Q_OBJECT
 private slots:
     void lcmTimestepsAreDiffusers();
+    void cancelMakesEarlierJobsStale();
     void eulerScheduleIsDiffusers();
     void noiseIsTheSeedsAndStandard();
     void aThinStrokeReachesTheLatents();
@@ -42,6 +43,22 @@ void TestModelMasks::lcmTimestepsAreDiffusers()
 {
     /* remove.rs: "At 4 and 0.99 that is 999, 759, 499, and 259, the first skipped." */
     QCOMPARE(RoremFill::lcmTimesteps(4, 0.99), (std::vector<int>{759, 499, 259}));
+}
+
+void TestModelMasks::cancelMakesEarlierJobsStale()
+{
+    /* Esc (RoremFill::cancel) stops every job built before it, none after, and never
+       an unstamped one (0: export and devPreview builds always fill). */
+    QVERIFY(RoremFill::isStale(1, 2));
+    QVERIFY(!RoremFill::isStale(2, 2));
+    QVERIFY(!RoremFill::isStale(0, 5));
+    const quint64 before = RoremFill::epoch();
+    QVERIFY(before != 0);
+    RoremFill::cancel();
+    QVERIFY(RoremFill::isStale(before, RoremFill::epoch()));
+    QVERIFY(!RoremFill::isStale(RoremFill::epoch(), RoremFill::epoch()));
+    QVERIFY(!RoremFill::running());
+    QVERIFY(!RoremFill::takeCancelled());
 }
 
 void TestModelMasks::eulerScheduleIsDiffusers()

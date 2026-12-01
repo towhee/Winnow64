@@ -1754,7 +1754,6 @@ void MW::createStatusBar()
     statusBarSpacer1->setPixmap(QPixmap(1,5));
     statusBar()->addWidget(statusBarSpacer1);
     statusBar()->addWidget(modifyImagesBtn);
-    statusBar()->addWidget(reverseSortBtn);
     /* useRawBtn removed from the status bar: raw-vs-preview decode is now owned by the Operation
        Mode (Preview=preview, Develop=raw; overridable in Develop via the "Edit source" selector).
        The button is still created + wired (toggleUseRawClick) in case we bring it back. */
@@ -1767,6 +1766,20 @@ void MW::createStatusBar()
     // subfolderStatusLabel->setPixmap(QPixmap(":/images/icon16/subfolders.png"));
     // statusBar()->addWidget(subfolderStatusLabel);
     statusBar()->addWidget(rawJpgStatusBtn);
+    /* Sort direction (A-Z / Z-A) then the sort column chip, last of the buttons. The
+       chip names the sort column; click for the Sort menu's columns. Its menu is filled
+       in createSortMenu (the sort actions do not exist yet), its text and tooltip in
+       MW::syncSortChip. Styled in WidgetCSS (QToolButton#sortChip). */
+    statusBar()->addWidget(reverseSortBtn);
+    sortChip = new QToolButton;
+    sortChip->setObjectName("sortChip");
+    sortChip->setFocusPolicy(Qt::NoFocus);
+    sortChip->setCursor(Qt::PointingHandCursor);
+    sortChip->setPopupMode(QToolButton::InstantPopup);
+    sortChip->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    sortChip->setMenu(new QMenu(sortChip));
+    sortChip->setText("File name \u25BE");
+    statusBar()->addWidget(sortChip);
     slideShowStatusLabel->setPixmap(QPixmap(":/images/icon16/slideshow.png"));
     statusBar()->addWidget(slideShowStatusLabel);
 

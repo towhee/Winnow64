@@ -132,6 +132,14 @@ struct Held {
 
 std::mutex gMutex;
 Held gUnet, gEnc, gDec;
+
+/* Cancel (see the header): the epoch, and the run in progress for running(). Starts
+   at 1 so a job stamped 0 is never stale. */
+std::atomic<quint64> gEpoch{1};
+std::mutex gRunMutex;
+QString gRunPath, gRunJson;             // empty: no run (gRunMutex)
+/* This render thread's last apply was cancelled (takeCancelled). */
+thread_local bool tCancelled = false;
 std::vector<float> gPromptEmb, gPooled, gTimeIds;
 
 /* ---- what stays loaded --------------------------------------------------------- */
@@ -258,12 +266,15 @@ void progress(const QString &text, int done, int of)
     }, Qt::QueuedConnection);
 }
 
-void progressDone()
+void progressDone(bool cancelled)
 {
     if (!G::popup) return;
-    QMetaObject::invokeMethod(G::popup, [] {
+    /* Queued behind the run's own progress posts, so a cancel's note is not wiped by a
+       step that landed after Esc. */
+    QMetaObject::invokeMethod(G::popup, [cancelled] {
         G::popup->setProgressVisible(false);
-        G::popup->reset();
+        if (cancelled) G::popup->showPopup("Inpaint cancelled", 1500);
+        else G::popup->reset();
     }, Qt::QueuedConnection);
 }
 
@@ -283,9 +294,16 @@ bool run1(InferenceSession *s, const char *in, const char *out, int c, int side,
 /* One removal of a window (w x h RGB 0..1, the hole 0/1) at the square `size`: the
    fill, cut back to the window. */
 bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
-              int w, int h, int size, Steps st, uint64_t seed,
-              std::vector<float> &out, QString &why)
+              int w, int h, int size, Steps st, uint64_t seed, quint64 jobEpoch,
+              std::vector<float> &out, QString &why, bool &cancelled)
 {
+    /* Checked before every model call: a cancel stops the run at the next step. */
+    cancelled = false;
+    auto stop = [&] {
+        if (isStale(jobEpoch, gEpoch.load())) cancelled = true;
+        return cancelled;
+    };
+    if (stop()) return false;
     const QString s(size == 512 ? "512" : "1024");
     using M = ModelStore::Model;
     const M unetM = st == Steps::Lcm4 ? (size == 512 ? M::RoremLcmUnet512 : M::RoremLcmUnet1024)
@@ -293,6 +311,7 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
     InferenceSession *enc = gEnc.open(ModelStore::path(size == 512 ? M::RoremVaeEnc512
                                                                    : M::RoremVaeEnc1024));
     if (!enc) { why = "the VAE encoder did not load"; return false; }
+    if (stop()) return false;
 
     /* Start and conditioning, mirrored to the square. */
     const std::vector<float> start = prefilled(image, hole, w, h);
@@ -327,6 +346,7 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
     for (float &v : imageLat) v *= kScale;
     for (float &v : maskedLat) v *= kScale;
 
+    if (stop()) return false;
     InferenceSession *unet = gUnet.open(ModelStore::path(unetM));
     if (!unet) { why = "the UNet did not load"; return false; }
 
@@ -347,6 +367,7 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
     progress(QString("Inpainting (%1) ...").arg(st == Steps::Lcm4 ? "Fast" : "Best"),
              0, of + 2);
     auto callUnet = [&](const std::vector<float> &x, float t, std::vector<float> &eps) {
+        if (stop()) return false;
         sample.data.clear();
         sample.data.reserve(9 * size_t(l) * l);
         sample.data.insert(sample.data.end(), x.begin(), x.end());
@@ -374,7 +395,10 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
             const float sc = 1.0f / std::sqrt(sig[i] * sig[i] + 1.0f);
             std::vector<float> input(ln);
             for (size_t k = 0; k < ln; ++k) input[k] = x[k] * sc;
-            if (!callUnet(input, tsv[i], eps)) { why = "the UNet failed"; return false; }
+            if (!callUnet(input, tsv[i], eps)) {
+                if (!cancelled) why = "the UNet failed";
+                return false;
+            }
             const float dt = sig[i + 1] - sig[i];
             for (size_t k = 0; k < ln; ++k) x[k] += dt * eps[k];
         }
@@ -386,7 +410,10 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
         for (size_t k = 0; k < ln; ++k)
             x[k] = float(std::sqrt(a0)) * imageLat[k] + float(std::sqrt(1.0 - a0)) * noise[k];
         for (size_t i = 0; i < tsv.size(); ++i) {
-            if (!callUnet(x, float(tsv[i]), eps)) { why = "the UNet failed"; return false; }
+            if (!callUnet(x, float(tsv[i]), eps)) {
+                if (!cancelled) why = "the UNet failed";
+                return false;
+            }
             const double a = acp[tsv[i]];
             const double t = tsv[i] * kLcmTimeScale, sd2 = kLcmSigmaData * kLcmSigmaData;
             const float cSkip = float(sd2 / (t * t + sd2));
@@ -407,9 +434,11 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
         if (!std::isfinite(v)) { why = "the latents are not finite"; return false; }
     for (float &v : x) v /= kScale;
 
+    if (stop()) return false;
     InferenceSession *dec = gDec.open(ModelStore::path(size == 512 ? M::RoremVaeDec512
                                                                    : M::RoremVaeDec1024));
     if (!dec) { why = "the VAE decoder did not load"; return false; }
+    if (stop()) return false;
     std::vector<float> planes;
     if (!run1(dec, "latent", "image", 4, l, x, planes) || planes.size() != 3 * n) {
         why = "the VAE decoder failed";
@@ -507,17 +536,48 @@ void release()
     gDec = Held();
 }
 
-bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
+quint64 epoch()
 {
-    if (!spot.enabled || img.isNull()) return false;
+    return gEpoch.load();
+}
+
+void cancel()
+{
+    gEpoch.fetch_add(1);
+}
+
+bool running(QString *cachePath, QString *paramsJson)
+{
+    std::lock_guard<std::mutex> lock(gRunMutex);
+    if (gRunPath.isEmpty()) return false;
+    if (cachePath) *cachePath = gRunPath;
+    if (paramsJson) *paramsJson = gRunJson;
+    return true;
+}
+
+bool takeCancelled()
+{
+    const bool was = tCancelled;
+    tCancelled = false;
+    return was;
+}
+
+bool isStale(quint64 jobEpoch, quint64 current)
+{
+    return jobEpoch != 0 && jobEpoch < current;
+}
+
+Result apply(QImage &img, const FillSpot &spot, const QString &cachePath, quint64 jobEpoch)
+{
+    if (!spot.enabled || img.isNull()) return Result::Declined;
     const FillSpotGeom::Parsed p = FillSpotGeom::parse(spot.paramsJson);
     if (p.kind != FillSpotGeom::Object || !FillSpotGeom::isGenerative(p.engine)
         || !p.valid())
-        return false;
+        return Result::Declined;
     if (!isAvailable()) {
         G::issueDedup("Warning", "Inpaint Fast/Best: the model files are not all "
                       "downloaded (filled with Patch)", "RoremFill::apply");
-        return false;
+        return Result::Declined;
     }
     std::lock_guard<std::mutex> lock(gMutex);
     if (img.format() != QImage::Format_ARGB32 && img.format() != QImage::Format_RGB32)
@@ -527,7 +587,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
     /* The hole at this render's size, and its window. */
     FillSpotGeom::Coverage cov;
     FillSpotGeom::rasterize(p, W, H, cov);
-    if (cov.empty()) return false;
+    if (cov.empty()) return Result::Declined;
     const QRect holeBox(QPoint(cov.bx0, cov.by0), QPoint(cov.bx1, cov.by1));
     /* The box with a pixel of known picture round it: depth() counts past its edge as
        neither, and a hole that fills its own box would have no known side at all. */
@@ -545,7 +605,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
         G::issueDedup("Warning", QString("Inpaint Fast/Best: a window of %1 x %2 is past "
                       "four times 1024; filled with Patch")
                       .arg(ww).arg(wh), "RoremFill::apply", -1, cachePath);
-        return false;
+        return Result::Declined;
     }
     std::vector<uint8_t> hole(size_t(ww) * wh);
     for (int y = 0; y < wh; ++y)
@@ -571,6 +631,13 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
         }
     }
     if (it == gKept.end() || it->second.detail < want * 0.9) {
+        /* Built before a cancel: start no run (see the header). A KEPT fill above is
+           still pasted -- it costs nothing, and dropping it would flash an earlier,
+           finished inpaint out of the frame. */
+        if (isStale(jobEpoch, gEpoch.load())) {
+            tCancelled = true;
+            return Result::Cancelled;
+        }
         if (gPromptEmb.empty()) {
             using M = ModelStore::Model;
             if (!readF16(ModelStore::path(M::RoremPromptEmbeds), kPrompt, gPromptEmb)
@@ -579,7 +646,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
                 gPromptEmb.clear();
                 G::issueDedup("Error", "Inpaint Fast/Best: the prompt files did not read",
                               "RoremFill::apply");
-                return false;
+                return Result::Declined;
             }
         }
         std::vector<float> small = resized(cutRgb(img, win), ww, wh, rw, rh);
@@ -588,13 +655,31 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
         std::vector<float> fill;
         QString why;
         const uint64_t seed = uint64_t(qHash(spot.paramsJson)) << 32 ^ 0x5eedULL;
-        const bool ok = generate(small, smallHole, rw, rh, size, st, seed, fill, why);
+        bool cancelled = false;
+        {
+            std::lock_guard<std::mutex> runLock(gRunMutex);
+            gRunPath = cachePath;
+            gRunJson = spot.paramsJson;
+        }
+        const bool ok = generate(small, smallHole, rw, rh, size, st, seed, jobEpoch, fill,
+                                 why, cancelled);
+        {
+            std::lock_guard<std::mutex> runLock(gRunMutex);
+            gRunPath.clear();
+            gRunJson.clear();
+        }
         trim();
-        progressDone();
+        progressDone(cancelled);
+        if (cancelled) {
+            tCancelled = true;
+            G::log("RoremFill::apply", QString("cancelled after %1 s")
+                   .arg(t.elapsed() / 1000.0, 0, 'f', 1));
+            return Result::Cancelled;
+        }
         if (!ok) {
             G::issueDedup("Warning", "Inpaint Fast/Best: " + why + " (filled with Patch)",
                           "RoremFill::apply", -1, cachePath);
-            return false;
+            return Result::Declined;
         }
         G::log("RoremFill::apply", QString("a window of %1x%2 run at %3x%4 in a %5 square, "
                "%6, %7 s").arg(ww).arg(wh).arg(rw).arg(rh).arg(size)
@@ -614,7 +699,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
     const QRect at(QPoint(int(std::lround(k.fx0 * W)), int(std::lround(k.fy0 * H))),
                    QPoint(int(std::lround(k.fx1 * W)) - 1, int(std::lround(k.fy1 * H)) - 1));
     const QRect r = at.intersected(QRect(0, 0, W, H));
-    if (r.width() < 2 || r.height() < 2) return false;
+    if (r.width() < 2 || r.height() < 2) return Result::Declined;
     const std::vector<float> here = cutRgb(img, r);
     std::vector<uint8_t> hh(size_t(r.width()) * r.height());
     for (int y = 0; y < r.height(); ++y)
@@ -664,7 +749,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
                            std::clamp(v[2], 0, 255), qAlpha(row[x]));
         }
     }
-    return true;
+    return Result::Filled;
 }
 
 /* ---- pure parts -------------------------------------------------------------- */

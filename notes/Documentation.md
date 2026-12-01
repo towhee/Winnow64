@@ -203,6 +203,7 @@
     - [4.14.18 Sort the Catalog and Every Other Cell Is Blank (a Position Is Not an Image)](#41418-sort-the-catalog-and-every-other-cell-is-blank-a-position-is-not-an-image)
     - [4.14.19 The Phantom Sort Column and the Header Click That Ran Before the Sort](#41419-the-phantom-sort-column-and-the-header-click-that-ran-before-the-sort)
     - [4.14.20 Rotating an Image Moved It: a Hidden Orientation Sort](#41420-rotating-an-image-moved-it-a-hidden-orientation-sort)
+    - [4.14.21 Status Bar Sort Controls](#41421-status-bar-sort-controls)
 - [5 Caching](#5-caching)
   - [5.1 Overview](#51-overview)
   - [5.2 Cache Status](#52-cache-status)
@@ -3709,6 +3710,14 @@ Reported 2026-11-16: in the Library, sorted "by name", rotating an image moved i
 
 - The menu lied. MW::updateSortColumn (the restored and deferred sorts) only ticked a matching item, so a table-only column left File Name ticked from the load. It and MW::sortIndicatorChanged now share MW::sortActionForColumn: a column with no item unchecks the menu. That also fixes Lens and Creator, which one of the two lists was missing. The status bar sort button's tooltip now names the column the proxy is actually sorted by ("Sorted by Orientation"), which is where a table-only sort can be read.
 - Nothing followed the current image. A dynamic re-sort (an edit to the sort column of a row: a rotation under Orientation, a rating under Rating) emits layoutChanged; the selection model follows, but dm->currentSfRow, the delegates' currentRow, the Pos label, the scroll and the image cache order did not. MW::followCurrentAfterReorder runs queued from sf layoutChanged: if the current image's proxy row changed, it updates those, scrolls to it and resyncs the icon loader. After a sort or filter change it finds currentSfRow already right and does nothing.
+
+#### 4.14.21 Status Bar Sort Controls
+
+Added 2026-12-01. The sort controls are the LAST of the status bar buttons, after Combine Raw+Jpg: the A-Z / Z-A direction button (reverseSortBtn), then the sort chip (MW::sortChip, a QToolButton styled as QToolButton#sortChip in WidgetCSS like the picture chip).
+
+- The chip's text names the sort column: the checked Sort menu item without its "Sort by" ("File name"), else the column the proxy is actually sorted by (a table-header sort such as Orientation). MW::syncSortChip sets text and tooltip; it runs from updateStatusBar, from the toggled signal of every Sort menu action, and when the load disables/enables it.
+- Clicking opens a menu of the same columns (built in MW::createSortMenu, after the actions exist). Each item triggers the Sort menu's own action, so there is one sort path (MW::sortChangeFromAction -> MW::sortChange, which defers a sort asked for while metadata loads). The menu re-reads its ticks from the Sort menu on aboutToShow.
+- Disabled with the Sort menu while a folder loads; the tooltip then says why.
 
 ## 5 Caching
 
@@ -7432,8 +7441,9 @@ Ported from greycard (its trial M5, Remove, built 2026-11-29), and folded into I
 - The pipeline is greycard's (Utilities/inference/roremfill.h): fill.rs's window, taken down to 1024, run at 512 or 1024, mirrored to the square, push-pull prefill as the start, VAE latents x 0.13025, any-pixel latent hole, the sampler, the drift and correlation refusals, the ring level match, a short outward feather. CPU only (Core ML takes 400 of 4,917 nodes, then fails): ~2.6 s a UNet call at 512 on Quark, 17 s to load, 20 GB peak.
 - What stays loaded: greycard's memory tiers by the machine's memory (RoremFill::setMachineMemoryMB from MW::setupPlatform) in place of a hard cutoff: under 15 GiB nothing is kept between fills, under 23 GiB the UNet, under 30 GiB the UNet and VAE decoder, past that all three. WINNOW_FILL_RESIDENT=none|unet|decoder|all overrides. Fast and Best use different UNets, so a switch loads the other.
 - Kept fills: a fill is made once per spot (its paramsJson, engine included) at the size a render first asks for and kept, in memory (24) and ON DISK (RoremFill::fillsDir, <CacheLocation>/Fills, one .wfill per fill: "WFIL", format, the window's fractions, detail, run size, then 16-bit RGB; named by SHA-1 of the source path, size, date and paramsJson, the oldest pruned past 400). Each render re-cuts the window from its own pixels, scales the kept fill to it and re-levels it there, so a slider drag does not run the model and a relaunch does not either; a render needing more detail than the kept fill (full size after proxy) makes it again. The first render of a spot blocks for the run, with progress in the popup.
+- Cancel (Esc). A run is stoppable: Esc in Develop while RoremFill::running() goes to MW::cancelRunningInpaint, ahead of every other Develop Esc (developShortcutIntercept; before this the Replace tool's Esc only closed the tool and the run went on under a "Rendering full" chip). It is an EPOCH, not a flag: stackJob() stamps StackRenderJob::fillEpoch with RoremFill::epoch() on the GUI thread, and RoremFill::cancel() moves the epoch on, so every job built before the Esc is stale (isStale). The run in progress checks before each model call (VAE encode, every UNet call, decode) and returns Result::Cancelled, keeping nothing; a stale render still waiting on g_spotHealMutex starts no run of its own (a flag would let it begin the fill just cancelled), though it still pastes KEPT fills so an earlier finished inpaint does not flash out. applySpots leaves a Cancelled spot as it is (not handed to Patch). The worker reads RoremFill::takeCancelled() (thread-local) after the composite and marks the frame not faithful, so it never becomes a devPreview or compare frame. DevelopProperties::cancelSpot then drops the spot as a history step "Cancel inpaint" (Undo restores it and runs again); a run for an image no longer current is stopped but its spot kept. stackJobFor stamps 0: an export or devPreview build is never cancelled. Popups: "Cancelling inpaint ..." at once, replaced by the worker's queued "Inpaint cancelled".
 - Not ported: greycard's seam gains, evened middle, chroma mottle, regrain, tiled VAE, GPU path, and its 40-byte f16 fill slot with a picture print (Winnow's key is the source file's identity instead; the re-level absorbs edits).
-- Tests: tst_modelmasks (schedules, noise, latent hole, window, depth, prefill, level, refusals, the engine on a spot and the "remove" kind read as Fast).
+- Tests: tst_modelmasks (schedules, noise, latent hole, window, depth, prefill, level, refusals, the cancel epoch, the engine on a spot and the "remove" kind read as Fast).
 
 ### 11.19 Develop Alerts and the Greyed Panel (Severity Rows, Disabled States)
 

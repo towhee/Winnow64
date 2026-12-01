@@ -10,21 +10,21 @@ WHAT'S NEW
 
 
 BUGS / TO DO
-- Winnow help link to videos.
-- Winnow focus stack help (technical detail) and why no controls.
-- SAM 3 opportunities (prompt?)
-- Refine edges review (check if greycard algorithm better)
-- Check denoise (Faster vs Better) for Fuji files
-- Close spot panel if another tool is chosen like a mask.
 - RoREM show progress immediately - I had to wait ~20 seconds before the popup appeared.
-- Winnow can start with filters and the 'Clear folders' button disabled.  Also can start
-  with no filters and 'Clear filters' enabled.
 - Rotate in browse, still not rotated in develop for
   /Users/roryhill/Photos/2000-2009/2004/200408/20040801_Pipers with the Bensons/NEF/Test/20040801_0017.NEF
 - Back <- under filters not working if pick a colection and then try to <-.
 - Renaming a keyword in the keyword list does not update the current image in the image tags.
 - Tweak main menu (Library, Develop...) Slideshow
 - <- -> also remember last folders in Folders mode
+- Winnow help link to videos.
+- Winnow focus stack help (technical detail) and why no controls.
+- SAM 3 opportunities (prompt?)
+- Refine edges review (check if greycard algorithm better)
+- Check denoise (Faster vs Better) for Fuji files
+- Close spot panel if another tool is chosen like a mask.
+- Winnow can start with filters and the 'Clear folders' button disabled.  Also can start
+  with no filters and 'Clear filters' enabled.
 - /Users/roryhill/Photos/2000-2009/2002/200207_[0000]/20020725_Flame flower/DSC_0671.NEF
   develop not showing image at full dimensions (328x500 vs 3034x2024).
 - Redo Develop help

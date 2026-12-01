@@ -24,7 +24,8 @@
 #include "Develop/Presets/presetsview.h"
 #include "Develop/fillspot.h"
 #include "Develop/Replace/replacepanel.h"   // modeName: history steps name the tool
-#include "Utilities/inference/lamafill.h"   // autoSource: a Heal / Clone spot's chosen source
+#include "Utilities/inference/lamafill.h"   // autoSource: a Heal / Clone spot's source
+#include "Utilities/inference/roremfill.h"  // stackJob: the Inpaint cancel epoch
 #include "Main/mainwindow.h"
 #include "Main/global.h"
 #include "Develop/Scopes/toneregionslider.h"
@@ -2292,6 +2293,28 @@ void DevelopProperties::onSpotRemoveRequested(int index)
     noteScopeEdit(QString(), "Remove " + name);
     emitSpotPins();
     emit paramsChanged();                   // re-render without the removed spot
+}
+
+bool DevelopProperties::cancelSpot(const QString &paramsJson)
+{
+/*
+    The fill was cancelled, so the spot goes: left in, the next render would start the
+    run the user just stopped. A history step rather than an unrecorded removal, so the
+    History dock and Undo agree with the recipe -- Undo puts the spot back and runs it
+    again. The LAST match: a re-committed identical stroke is the one that was running.
+*/
+    if (G::isLogger) G::log("DevelopProperties::cancelSpot");
+    if (currentImagePath.isEmpty() || paramsJson.isEmpty()) return false;
+    EditStack &s = stackCache[currentImagePath];
+    for (int i = s.spots.size() - 1; i >= 0; --i) {
+        if (s.spots.at(i).paramsJson != paramsJson) continue;
+        s.spots.remove(i);
+        noteScopeEdit(QString(), "Cancel " + spotStepName(paramsJson).toLower());
+        emitSpotPins();
+        emit paramsChanged();               // re-render without the cancelled spot
+        return true;
+    }
+    return false;
 }
 
 void DevelopProperties::onSpotSourceMoved(int index, QPointF offset)
@@ -9895,6 +9918,8 @@ DevelopProperties::StackRenderJob DevelopProperties::stackJob()
     job = buildStackJob(s, useGeometry, spotsShown);
     /* Lens Blur's Show depth: a view, so here and never in stackJobFor. */
     job.lensVisualize = !previewActive && lensDepthVisualize;
+    /* A preview render: Esc may cancel its Inpaint Fast/Best run. */
+    job.fillEpoch = RoremFill::epoch();
     return job;
 }
 

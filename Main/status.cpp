@@ -224,6 +224,7 @@ void MW::updateStatusBar()
             "Shortcut: Opt/Alt + S"
         );
     }
+    syncSortChip();
 
     /* Disable Combine Raw/JPG toggling while a folder is loading (rows exist but
        metadata is still being read); toggling is allowed when no folder is loaded. */
@@ -272,6 +273,36 @@ void MW::updateStatusBar()
     imageThreadRunningLabel->setVisible(inPreview && showCacheLights);
 }
 
+void MW::syncSortChip()
+{
+/*
+    Text and tooltip of the status-bar sort chip (built in createStatusBar, menu filled
+    in createSortMenu). The text is the sort column the user asked for -- the checked
+    Sort menu item, which a sort deferred until the metadata is read already shows --
+    else the column the proxy is actually sorted by (a table header sort, such as
+    Orientation, has no menu item). The "\u25BE" glyph is the menu cue; the native
+    indicator is suppressed in WidgetCSS.
+*/
+    if (!sortChip) return;
+    QString label;
+    if (sortGroupAction) {
+        if (QAction *a = sortGroupAction->checkedAction()) {
+            label = a->text();
+            if (label.startsWith("Sort by ", Qt::CaseInsensitive)) label = label.mid(8);
+            if (!label.isEmpty()) label[0] = label[0].toUpper();
+        }
+    }
+    if (label.isEmpty()) {
+        const int col = (dm && dm->sf) ? dm->sf->sortColumn() : -1;
+        label = col < 0 ? QString("File name")
+                        : dm->headerData(col, Qt::Horizontal).toString();
+    }
+    sortChip->setText(label + " \u25BE");
+    sortChip->setToolTip(sortChip->isEnabled()
+        ? "Select sort field."
+        : "Select sort field.  Disabled while the folder is loading.");
+}
+
 int MW::availableSpaceForProgressBar()
 {
     if (G::isLogger) G::log("MW::availableSpaceForProgressBar");
@@ -281,6 +312,7 @@ int MW::availableSpaceForProgressBar()
     if (modifyImagesBtn->isVisible()) w += s + modifyImagesBtn->width();
     if (panToFocusToggleBtn->isVisible()) w += s + panToFocusToggleBtn->width();
     if (reverseSortBtn->isVisible()) w += s + reverseSortBtn->width();
+    if (sortChip && sortChip->isVisible()) w += s + sortChip->width();
     if (useRawBtn->isVisible()) w += s + useRawBtn->width();
     if (rawJpgStatusBtn->isVisible()) w += s + rawJpgStatusBtn->width();
     if (filterStatusLabel->isVisible()) w += s + filterStatusLabel->width();

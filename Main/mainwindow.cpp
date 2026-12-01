@@ -2112,6 +2112,32 @@ static int developKeyId(const QKeyEvent *e)
     return QKeyCombination(mods, Qt::Key(e->key())).toCombined();
 }
 
+void MW::cancelRunningInpaint()
+{
+/*
+    Esc during an Inpaint Fast/Best fill (RoremFill). The run stops at its next step --
+    up to one UNet call away, seconds on a large window -- so "Cancelling inpaint" is up
+    until the worker's own "Inpaint cancelled" replaces it. That note is always posted
+    after this one: running() was true, so the run has not yet posted its last popup.
+
+    Every render built before the cancel is stale (RoremFill::cancel), so none starts the
+    fill again; dropping the spot from the recipe keeps the renders after it from doing
+    so. A run for an image no longer current (the settle render of the one just left) is
+    stopped but its spot is kept: that image is not on screen to drop it from, and the
+    run starts again when it is opened.
+*/
+    if (G::isLogger) G::log("MW::cancelRunningInpaint");
+    QString path, paramsJson;
+    if (!RoremFill::running(&path, &paramsJson)) return;
+    RoremFill::cancel();
+    G::popup->showPopupNow("Cancelling inpaint ...", 0, true, 1.0);
+    const bool dropped = developProperties && dm && path == dm->currentKey
+                         && developProperties->cancelSpot(paramsJson);
+    /* Not dropped: still re-render, so the stale frame of the cancelled render is
+       discarded (gen) rather than shown with its object still in place. */
+    if (!dropped) developParamsChange();
+}
+
 bool MW::developShortcutIntercept(QEvent *event)
 {
 /*
@@ -2153,6 +2179,16 @@ bool MW::developShortcutIntercept(QEvent *event)
        test. */
     QWidget *win = fw ? fw->window() : nullptr;
     if (win && win != this && qobject_cast<QDialog *>(win)) return false;
+
+    /* Esc stops a running Inpaint Fast/Best fill, ahead of every other Esc here: the
+       Replace tool's Esc would otherwise only close the tool and leave the run going,
+       which looked like a cancel while the "Rendering full" chip stayed up. Not while
+       typing (the scope rename owns its Esc). */
+    if (e->key() == Qt::Key_Escape && !isTextEntryWidget(fw) && RoremFill::running()) {
+        event->accept();
+        if (!isOverride && !e->isAutoRepeat()) cancelRunningInpaint();
+        return true;
+    }
 
     /* The Replace tool owns [ ] Enter Esc wherever the focus is (ImageView::spotToolKey).
        It is chosen from the Replace menu, so focus is usually left in the Develop dock
@@ -8333,6 +8369,8 @@ void MW::folderChanged(bool aborted)
     // filters->loadingDataModel(false);   // isLoaded = false  rgh why not req'd?
     filterMenu->setEnabled(false);
     sortMenu->setEnabled(false);
+    sortChip->setEnabled(false);
+    syncSortChip();
     // Combine Raw/JPG cannot be toggled mid-load (re-enabled in folderChangeCompleted)
     rawJpgStatusBtn->setEnabled(false);
     combineRawJpgAction->setEnabled(false);
@@ -9215,6 +9253,8 @@ void MW::metadataComplete(QString src)
     filters->setEnabled(true); //x
     filterMenu->setEnabled(true);
     sortMenu->setEnabled(true);
+    sortChip->setEnabled(true);
+    syncSortChip();
     rawJpgStatusBtn->setEnabled(true);
     combineRawJpgAction->setEnabled(true);
     // must retain default order in datamodel as ImageCache is already working
@@ -12509,7 +12549,8 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
    uncontended. */
 QMutex g_spotHealMutex;
 
-void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPath)
+void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPath,
+                quint64 fillEpoch)
 {
     QMutexLocker healLock(&g_spotHealMutex);
     auto healRun = [&fPath](QImage &target, const QVector<FillSpot> &run) {
@@ -12523,8 +12564,10 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
        roremfill.h), never LaMa's or MI-GAN's. Spots still apply in order, each over
        what came before, so the others are handed over in runs between those. One RORem
        cannot fill (models not downloaded, no ORT, too large, refused by its checks)
-       joins the run and is filled with Patch, so a spot is never left unrepaired. */
-    auto heal = [&spots, &fPath, &healRun](QImage &target) {
+       joins the run and is filled with Patch, so a spot is never left unrepaired --
+       except one the user CANCELLED (Esc, MW::cancelRunningInpaint): that is left as
+       it is, not handed to Patch, and the frame is dropped (the cancel re-renders). */
+    auto heal = [&spots, &fPath, &healRun, fillEpoch](QImage &target) {
         QVector<FillSpot> run;
         for (const FillSpot &sp : spots) {
             const FillSpotGeom::Parsed p = FillSpotGeom::parse(sp.paramsJson);
@@ -12537,8 +12580,9 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
             run.clear();
             const QImage::Format f = target.format();
             QImage argb = target.convertToFormat(QImage::Format_ARGB32);
-            if (RoremFill::apply(argb, sp, fPath)) target = argb.convertToFormat(f);
-            else run.append(sp);
+            const RoremFill::Result r = RoremFill::apply(argb, sp, fPath, fillEpoch);
+            if (r == RoremFill::Result::Filled) target = argb.convertToFormat(f);
+            else if (r == RoremFill::Result::Declined) run.append(sp);
         }
         healRun(target, run);
     };
@@ -13377,7 +13421,8 @@ QImage developCompositeStack(const WorkingImage &src,
        (lamafill.cpp) heals Spot/Fill kinds by exemplar clone -- no model needed -- and
        Object kinds (or clone fallbacks) with LaMa; the model path no-ops warn-if-absent.
        Flip G::useLamaSpotFill off (global.cpp) to revert to the MI-GAN engine. */
-    if (!out.isNull() && !job.spots.isEmpty()) applySpots(out, job.spots, fPath);
+    if (!out.isNull() && !job.spots.isEmpty())
+        applySpots(out, job.spots, fPath, job.fillEpoch);
 
     /* Lens Blur, on the healed oriented frame and before the geometry, where the depth
        field and the masks are indexed (jobIn: the job above has it stripped). */
@@ -15851,6 +15896,7 @@ void MW::renderDevelopPreview(bool fullRes)
         rt.cacheSurvived = cacheSurvived;
         MaskBuildStats ms;
         QSize displaySize;
+        RoremFill::takeCancelled();         // this job's own, below
         const std::shared_ptr<const WorkingImage> lensSrc =
             lensCorrectedSource(fPath, proxySrc, mj.global, lensFull.get(), lensShot);
         QImage out = developCompositeStack(*lensSrc, mj, degrees, fullRes, fw, fh, fPath,
@@ -15861,6 +15907,11 @@ void MW::renderDevelopPreview(bool fullRes)
                                            wantTime ? &ms : nullptr, baseKey,
                                            roiJob.wanted ? &roiJob : nullptr,
                                            proofStep.any() ? &proofStep : nullptr);
+        /* An Inpaint run Esc cancelled left its object in this frame: show it (the spot
+           is being dropped, so that is the coming picture) but never keep it as the
+           recipe's faithful frame. (Cleared before the composite too, in case another
+           job on this pool thread left it set.) */
+        const bool fillCancelled = RoremFill::takeCancelled();
         /* The loupe and the 1:1 patch get display-converted COPIES; out stays sRGB for
            developFrame and the scopes. On the worker, so a drag tick's GUI turn does
            not pay for it. See Utilities/displaycolor.h. While soft-proofing, out is in
@@ -15872,8 +15923,10 @@ void MW::renderDevelopPreview(bool fullRes)
         const QSize orientedSize(fw, fh);
         QMetaObject::invokeMethod(this, [this, out, shown, displaySize, fPath, fullRes, reqGen,
                                          geomGen, rt, ms, tProxyCap, tRender, wantTime,
-                                         proxySrc, appliedGeom, orientedSize, faithful,
-                                         recipe, roiOut, variant] {
+                                         proxySrc, appliedGeom, orientedSize,
+                                         faithful = faithful && !fillCancelled,
+                                         recipe = fillCancelled ? QByteArray() : recipe,
+                                         roiOut, variant] {
             developProxyInFlight = false;
             /* Show it if we are still on this image AND its geometry still applies.
                Being SUPERSEDED is no longer a reason to drop it: a drag delivers events
@@ -16920,6 +16973,7 @@ void MW::renderDevelopFullResAsync()
         WorkingImageCache::RenderTimings rt;
         const bool probe = G::isReportDevelopTime;
         if (probe) t.start();
+        RoremFill::takeCancelled();         // this job's own, below
         const std::shared_ptr<const WorkingImage> lensSrc =
             lensCorrectedSource(fPath, src, mj.global, src.get(), lensShot);
         const QImage out = developCompositeStack(*lensSrc, mj, degrees, /*fullRes*/true, 0, 0,
@@ -16928,6 +16982,8 @@ void MW::renderDevelopFullResAsync()
                                                  proof.renderSpace(), nullptr, nullptr,
                                                  nullptr, QByteArray(), nullptr,
                                                  proofStep.any() ? &proofStep : nullptr);
+        /* Esc cancelled an Inpaint run in this render (see the proxy path). */
+        const bool fillCancelled = RoremFill::takeCancelled();
         const qint64 ms = probe ? t.elapsed() : 0;
         /* The loupe's display-converted copy; out stays sRGB (devPreview, scopes) --
            unless soft-proofing, when it is in the proof's space and not faithful. */
@@ -16979,8 +17035,10 @@ void MW::renderDevelopFullResAsync()
         const bool vGeometryActive = !mj.geometry.isIdentity();
 
         const Geometry appliedGeom = mj.geometry;
-        QMetaObject::invokeMethod(this, [this, out, shown, fPath, gen, ms, rt, faithful,
-                                         recipe, vMaxAbs, vMeanAbs, vRecipeIdentity,
+        QMetaObject::invokeMethod(this, [this, out, shown, fPath, gen, ms, rt,
+                                         faithful = faithful && !fillCancelled,
+                                         recipe = fillCancelled ? QByteArray() : recipe,
+                                         vMaxAbs, vMeanAbs, vRecipeIdentity,
                                          vGeometryActive,
                                          appliedGeom]() {
             if (G::isReportDevelopTime)
