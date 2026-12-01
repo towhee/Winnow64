@@ -13080,8 +13080,8 @@ static QImage kaleidoMaskInFrame(const std::vector<float> &mask, int mw, int mh,
     return m;
 }
 
-/* "Hide global image": acc |= cov (both Grayscale8, the same size), as coverage unions
-   -- a + b - ab -- so two soft edges overlapping do not leave a seam. */
+/* "Show masked areas only": acc |= cov (both Grayscale8, the same size), as coverage
+   unions -- a + b - ab -- so two soft edges overlapping do not leave a seam. */
 static void unionCoverage(QImage &acc, const QImage &cov)
 {
     const QImage c = cov.convertToFormat(QImage::Format_Grayscale8);
@@ -13094,7 +13094,7 @@ static void unionCoverage(QImage &acc, const QImage &cov)
     }
 }
 
-/* "Hide global image": cut the frame out to its coverage. PREMULTIPLIED, so wherever
+/* "Show masked areas only": cut the frame out to its coverage. PREMULTIPLIED, so wherever
    the alpha is dropped (a JPEG export, a devPreview) the hidden part is black rather
    than the photo it was hiding; the loupe shows its own background through it. Keeps
    the bit depth: a 16-bit export stays 16-bit. */
@@ -13163,8 +13163,8 @@ QImage developCompositeStack(const WorkingImage &src,
     const DevelopProperties::StackRenderJob &job =
         (folds || turnBlurs || lensSet) ? stripped : jobIn;
     /* The masked scopes' coverage, kept from the composite for their folds and for
-       "Hide global image" below (index = scope; null for a scope without a mask, or one
-       neither step needs). */
+       "Show masked areas only" below (index = scope; null for a scope without a mask, or
+       one neither step needs). */
     std::vector<std::shared_ptr<const std::vector<float>>> foldMasks(
         size_t(jobIn.scopes.size()));
 
@@ -13305,7 +13305,7 @@ QImage developCompositeStack(const WorkingImage &src,
                 }
             }
             if (cache) cache->setParamsKey(i, paramsKeys[i]);
-            if (jobIn.hideGlobal || jobIn.scopes.at(int(i)).params.hasKaleido() ||
+            if (jobIn.maskedOnly || jobIn.scopes.at(int(i)).params.hasKaleido() ||
                 (lensBlur && jobIn.scopes.at(int(i)).params.lensBlurRefine != 0.0f))
                 foldMasks[i] = s.mask;
             sl.push_back(std::move(s));
@@ -13393,12 +13393,12 @@ QImage developCompositeStack(const WorkingImage &src,
        part is transparent) and lays them over the frame; a scope with no mask folds the
        whole frame; Global's folds the whole frame LAST, over everything.
 
-       Then "Hide global image" (job.hideGlobal): the frame is cut out to the UNION of
-       what the mask scopes show -- each one's coverage, folded where its kaleidoscope
+       Then "Show masked areas only" (job.maskedOnly): the frame is cut out to the UNION
+       of what the mask scopes show -- each one's coverage, folded where its kaleidoscope
        laid it, and the whole union folded again by Global's -- so a mirrored subject
        stays visible with nothing else around it. */
-    if (!out.isNull() && (folds || jobIn.hideGlobal)) {
-        const bool hide = jobIn.hideGlobal;
+    if (!out.isNull() && (folds || jobIn.maskedOnly)) {
+        const bool maskedOnly = jobIn.maskedOnly;
         /* An interactive tick whose geometry forced the full-size upscale (see the note
            at the top) folds at proxy resolution and stretches back, so the output keeps
            the settle render's dimensions while a centre drag stays cheap. */
@@ -13414,15 +13414,15 @@ QImage developCompositeStack(const WorkingImage &src,
             frame = frame.scaled(qMax(2, qRound(full.width() * s)),
                                  qMax(2, qRound(full.height() * s)),
                                  Qt::IgnoreAspectRatio, Qt::FastTransformation);
-        QImage alpha;                       // hide: what the mask scopes show, so far
-        if (hide) {
+        QImage alpha;                       // what the mask scopes show, so far
+        if (maskedOnly) {
             alpha = QImage(frame.size(), QImage::Format_Grayscale8);
             alpha.fill(0);
         }
         for (int i = 0; i < jobIn.scopes.size(); ++i) {
             const EditParams &p = jobIn.scopes.at(i).params;
             const bool fold = p.hasKaleido();
-            if (!fold && !hide) continue;
+            if (!fold && !maskedOnly) continue;
             const std::shared_ptr<const std::vector<float>> &m = foldMasks[size_t(i)];
             /* No mask: the scope covers the whole frame. */
             const QImage cov = m ? kaleidoMaskInFrame(*m, src.width, src.height, degrees,
@@ -13433,14 +13433,14 @@ QImage developCompositeStack(const WorkingImage &src,
                 const CropTransform::Kaleido k = CropTransform::Kaleido::from(p);
                 if (cov.isNull()) {
                     frame = CropTransform::applyKaleidoscope(frame, k);
-                    if (hide) alpha.fill(255);
+                    if (maskedOnly) alpha.fill(255);
                 }
                 else {
                     frame = CropTransform::applyKaleidoscopeMasked(frame, cov, k);
                     /* What shows: the mask itself, plus its folded copies at the fold's
                        opacity (applyKaleidoscope with k's opacity is lerp(cov, fold,
                        op), so the union with cov leaves op x fold off the mask). */
-                    if (hide) {
+                    if (maskedOnly) {
                         unionCoverage(alpha, cov);
                         unionCoverage(alpha, CropTransform::applyKaleidoscope(cov, k));
                     }
@@ -13452,11 +13452,11 @@ QImage developCompositeStack(const WorkingImage &src,
         if (jobIn.global.hasKaleido()) {
             const CropTransform::Kaleido k = CropTransform::Kaleido::from(jobIn.global);
             frame = CropTransform::applyKaleidoscope(frame, k);
-            if (hide)
+            if (maskedOnly)
                 alpha = CropTransform::applyKaleidoscope(alpha, k)
                             .convertToFormat(QImage::Format_Grayscale8);
         }
-        if (hide) frame = cutOutToCoverage(frame, alpha);
+        if (maskedOnly) frame = cutOutToCoverage(frame, alpha);
         out = (frame.size() == full)
             ? frame : frame.scaled(full, Qt::IgnoreAspectRatio, Qt::FastTransformation);
     }

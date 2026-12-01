@@ -79,9 +79,9 @@ public:
         QVector<Scope> scopes;                  // masks, in order, enabled only
         Geometry       geometry;       // crop/straighten/warp, applied last
         QVector<FillSpot> spots;       // spot heals, applied before geometry
-        /* "Hide global image" (EditScope::hideImage on Global): only the mask scopes'
-           pixels show, the rest is transparent (developCompositeStack, last). */
-        bool           hideGlobal = false;
+        /* "Show masked areas only" (EditScope::maskedOnly on Global): only the mask
+           scopes' pixels show, the rest is transparent (developCompositeStack, last). */
+        bool           maskedOnly = false;
         /* Lens > Lens Blur's "Show depth" (a view, so stackJob() only: never an
            export). The frame is drawn as the depth field with the focal range. */
         bool           lensVisualize = false;
@@ -1448,9 +1448,10 @@ private:
     bool *effectShowFlag(EditScope *l, int effect);   // that effect's eye on a scope
     void toggleEffectShown();
     void resetEffect();
-    /* "Hide global image" (the scope bar's menu): Global's EditScope::hideImage. Only
-       the mask scopes' pixels show; the rest is transparent (developCompositeStack). */
-    void setGlobalImageHidden(bool hide);
+    /* "Show masked areas only" (the scope bar's menu): Global's EditScope::maskedOnly.
+       Only the mask scopes' pixels show; the rest is transparent
+       (developCompositeStack). */
+    void setMaskedOnly(bool on);
 
     void contextMenuEvent(QContextMenuEvent *event) override;   // right-click menu
 

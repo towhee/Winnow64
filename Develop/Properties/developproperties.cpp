@@ -595,8 +595,8 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::resetAllEditsRequested, this, &DevelopProperties::resetAllEdits);
     connect(scopeHeader, &ScopeHeader::slidersAboveBelowToggled,
             this, &DevelopProperties::setDevelopSlidersAboveBelow);
-    connect(scopeHeader, &ScopeHeader::hideGlobalImageToggled,
-            this, &DevelopProperties::setGlobalImageHidden);
+    connect(scopeHeader, &ScopeHeader::maskedOnlyToggled,
+            this, &DevelopProperties::setMaskedOnly);
     connect(scopeHeader, &ScopeHeader::maskOverlayToggled,  this,
             &DevelopProperties::maskOverlayToggleRequested);
     connect(scopeHeader, &ScopeHeader::previewToggled,      this, &DevelopProperties::onScopePreviewToggled);
@@ -2560,7 +2560,7 @@ void DevelopProperties::resetActiveScope()
         l->showEffects =
         l->showLens = l->showVignette = l->showGrain = l->showKaleido =
         l->showBlur = l->showOrton = true;
-    l->hideImage = false;
+    l->maskedOnly = false;
     noteEdit("Reset all");
     buildTree();                 // repopulate the sliders at their defaults + the eyes
     emit paramsChanged();
@@ -3515,7 +3515,7 @@ void DevelopProperties::refreshPreviewButtons()
     if (scopeHeader) scopeHeader->setPreviewShown(l ? l->showScope : true);
     if (scopeHeader) {
         const EditStack st = stackCache.value(currentImagePath);
-        scopeHeader->setGlobalImageHidden(!st.scopes.isEmpty() && st.scopes.at(0).hideImage);
+        scopeHeader->setMaskedOnly(!st.scopes.isEmpty() && st.scopes.at(0).maskedOnly);
     }
 }
 
@@ -8542,22 +8542,22 @@ void DevelopProperties::resetEffect()
     emit paramsChanged();
 }
 
-void DevelopProperties::setGlobalImageHidden(bool hide)
+void DevelopProperties::setMaskedOnly(bool on)
 {
 /*
-    "Hide global image": cut the picture out to the mask scopes. A recipe setting on the
-    Global scope (EditScope::hideImage), like the eyes -- persisted, honoured by exports
-    and devPreviews -- applied last in MW::developCompositeStack. Works from any active
-    scope; it never changes the selection.
+    "Show masked areas only": cut the picture out to the mask scopes. A recipe setting on
+    the Global scope (EditScope::maskedOnly), like the eyes -- persisted, honoured by
+    exports and devPreviews -- applied last in MW::developCompositeStack. Works from any
+    active scope; it never changes the selection.
 */
-    if (G::isLogger) G::log("DevelopProperties::setGlobalImageHidden");
+    if (G::isLogger) G::log("DevelopProperties::setMaskedOnly");
     if (currentImagePath.isEmpty()) return;
     EditStack &s = stackCache[currentImagePath];
     if (s.scopes.isEmpty()) s.scopes.append(EditScope());
-    if (s.scopes[0].hideImage == hide) return;
-    s.scopes[0].hideImage = hide;
+    if (s.scopes[0].maskedOnly == on) return;
+    s.scopes[0].maskedOnly = on;
     /* No merge key: each toggle is its own step, like an eye. */
-    noteScopeEdit("Global", hide ? "Hide global image" : "Show global image");
+    noteScopeEdit("Global", on ? "Show masked areas only" : "Show whole image");
     refreshPreviewButtons();         // the menu's tick
     emit paramsChanged();
 }
@@ -9926,8 +9926,8 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
        disabled Global contributes identity params -- the image with no develop adjustments,
        matching how a disabled scope is skipped below. */
     job.global = s.scopes[0].enabled ? effectiveScopeParams(s.scopes[0]) : EditParams();
-    /* "Hide global image": a recipe setting like the eyes, so the export honours it. */
-    job.hideGlobal = s.scopes[0].hideImage;
+    // "Show masked areas only": a recipe setting like the eyes; exports honor it
+    job.maskedOnly = s.scopes[0].maskedOnly;
     for (int i = 1; i < s.scopes.size(); ++i) {
         const EditScope &l = s.scopes[i];
         if (!l.enabled) continue;
@@ -9935,7 +9935,7 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
         /* No (visible) adjustment -> nothing to composite. Except under "Hide global
            image", where a mask with no edits still decides what SHOWS -- unless its own
            eye is shut, which hides it there too. */
-        if (ep.isIdentity() && !(job.hideGlobal && l.showScope)) continue;
+        if (ep.isIdentity() && !(job.maskedOnly && l.showScope)) continue;
         StackRenderJob::Scope lj;
         lj.params  = ep;
         lj.combine = l.combine;

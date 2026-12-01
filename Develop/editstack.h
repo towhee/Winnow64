@@ -157,11 +157,12 @@ struct EditScope {
     bool showKaleido    = true;
     bool showBlur       = true;
     bool showOrton      = true;
-    /* GLOBAL scope only: "Hide global image" (the scope bar's menu). The picture is cut
-       out to the mask scopes -- only the pixels their masks cover show (folded with any
-       kaleidoscope), everything else is transparent -- in the loupe and in every export,
-       like the eyes. Applied after the geometry and the folds (developCompositeStack). */
-    bool hideImage      = false;
+    /* GLOBAL scope only: "Show masked areas only" (the scope bar's menu). The picture is
+       cut out to the mask scopes -- only the pixels their masks cover show (folded with
+       any kaleidoscope), everything else is transparent -- in the loupe and in every
+       export, like the eyes. Applied after the geometry and the folds
+       (developCompositeStack). */
+    bool maskedOnly     = false;
 };
 
 /* The params the renderer should apply for one scope: a COPY of the stored params with any
@@ -316,7 +317,7 @@ struct EditStack {
                               !l.showDetail || !l.showEffects || !l.showLens ||
                               !l.showVignette || !l.showGrain || !l.showKaleido ||
                               !l.showBlur || !l.showOrton ||
-                              l.hideImage))
+                              l.maskedOnly))
                 return false;
         return true;
     }
@@ -654,7 +655,7 @@ struct EditStack {
             if (!l.showKaleido)    lo["showKaleido"]    = false;
             if (!l.showBlur)       lo["showBlur"]       = false;
             if (!l.showOrton)      lo["showOrton"]      = false;
-            if (l.hideImage)       lo["hideImage"]      = true;
+            if (l.maskedOnly)      lo["hideImage"]      = true;  // old key name
             QJsonArray marr;
             for (const MaskComponent &m : l.components) {
                 QJsonObject mo;
@@ -774,7 +775,7 @@ struct EditStack {
             l.showKaleido = lo.value("showKaleido").toBool(l.showKaleido);
             l.showBlur = lo.value("showBlur").toBool(l.showBlur);
             l.showOrton = lo.value("showOrton").toBool(l.showOrton);
-            l.hideImage = lo.value("hideImage").toBool(l.hideImage);
+            l.maskedOnly = lo.value("hideImage").toBool(l.maskedOnly);
             const QJsonArray marr = lo.value("masks").toArray();
             for (const QJsonValue &mv : marr) {
                 const QJsonObject mo = mv.toObject();

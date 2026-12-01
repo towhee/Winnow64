@@ -484,20 +484,20 @@ void ScopeHeader::showScopeMenu()
         menu.addAction(tr("Delete %1").arg(name))->setData(Remove);
     }
 
-    /* Global's "Hide global image", offered from every scope's menu: it is most use while
-       a MASK scope is being worked, and it changes no selection. Its own connect, like
-       "Reset all edits" below, so the per-scope dispatch ignores it. */
+    /* Global's "Show masked areas only", offered from every scope's menu: it is most use
+       while a MASK scope is being worked, and it changes no selection. Its own connect,
+       like "Reset all edits" below, so the per-scope dispatch ignores it. */
     menu.addSeparator();
-    QAction *aHide = menu.addAction(tr("Hide global image"));
-    aHide->setCheckable(true);
-    aHide->setChecked(globalImageHidden);
-    aHide->setToolTip(tr("Show only what the masks cover; the rest is transparent"));
-    connect(aHide, &QAction::triggered, this,
-            [this](bool on){ emit hideGlobalImageToggled(on); });
+    QAction *aMaskedOnly = menu.addAction(tr("Show masked areas only"));
+    aMaskedOnly->setCheckable(true);
+    aMaskedOnly->setChecked(maskedOnly);
+    aMaskedOnly->setToolTip(tr("Show only what the masks cover; the rest is transparent"));
+    connect(aMaskedOnly, &QAction::triggered, this,
+            [this](bool on){ emit maskedOnlyToggled(on); });
 
     /* The Develop-only slider layout override (also in the dock's context menu). Ticked
        = the Develop sliders' current layout, whether set here or inherited from the
-       preference. Own connect, like "Hide global image". */
+       preference. Own connect, like "Show masked areas only". */
     QAction *aAboveBelow = menu.addAction(tr("Above:below sliders"));
     aAboveBelow->setCheckable(true);
     aAboveBelow->setChecked(PropertyEditor::developSlidersAboveBelow());
