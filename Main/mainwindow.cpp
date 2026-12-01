@@ -8699,8 +8699,12 @@ void MW::devPreviewUpdated(const QString &fPath, const QImage &thumb)
        Develop queue it again, so the next visit hits the new devPreview instead of
        missing. Not the image being edited in Develop: its loupe shows renders, and a
        sensor re-decode after every flush would be pure cost (Documentation 4.4.13). */
+    /* A non-raw reset to no recipe (History > Original) is the exception: nothing else
+       will serve it (no devPreview for an unedited JPEG), and its re-decode is a plain
+       file read, so refill it or its cache badge reads red while the loupe shows it. */
     const bool refill = !(G::operationMode == G::OperationMode::Develop
-                          && fPath == dm->currentKey);
+                          && fPath == dm->currentKey)
+                        || (blob.isEmpty() && !dm->isRawKey(fPath));
     if (imageCache) imageCache->invalidate({fPath}, "MW::devPreviewUpdated", refill);
 
     /* A multi-image edit target (the usual null-thumb case): its preview is rendered

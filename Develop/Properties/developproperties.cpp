@@ -12031,6 +12031,25 @@ void DevelopProperties::flushImage(const QString &fPath)
                                       : Metadata::devPreviewKey(blob, fPath).toLatin1(),
                        blob.isEmpty() ? QImage() : loupe);
 
+    /* Back to no recipe (History > Original, a reset): the drop above took the raw's
+       DEFAULT RENDER with it, and the frame on screen IS that render. Save it again
+       under the default key, queued behind the drop on the same serial writer.
+       topUpDevPreviews cannot be relied on here: its memo may say "already handled" from
+       an earlier visit, and its presence check runs before the queued drop has landed.
+       Without this the cache badge turned red while the loupe showed the render. */
+    if (blob.isEmpty()) {
+        const QByteArray defKey = defaultRenderKeyFor(fPath).toLatin1();
+        QByteArray noThumb;
+        QImage defLoupe;
+        if (!defKey.isEmpty() && devPreviewProvider &&
+            devPreviewProvider(fPath, noThumb, defLoupe) && !defLoupe.isNull()) {
+            putDevPreviewAsync(fPath, defKey, defLoupe);
+            toppedUpPath = fPath;
+            toppedUpKey = defKey;
+        }
+        else if (fPath == toppedUpPath) toppedUpPath.clear();   // let a top-up retry
+    }
+
     /* Tell the grid. A null image means "this row's thumbnail is now wrong" rather than
        "here is the new one", and MW makes the loader re-read it. */
     QImage thumb;
