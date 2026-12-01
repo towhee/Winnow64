@@ -791,6 +791,15 @@ IconViewDelegate::PreviewTier IconViewDelegate::previewTier(const QString &rowKe
     A reduced devPreview outranks a developed ImageCache entry: that entry may itself
     have been decoded from the reduced preview, and DevPreviewReady is the only place
     that knows the size. Was four colors (green, orange, purple, red) until 2026-11-27.
+
+    A RAW IN DEVELOP IS NEVER RED (2026-12-01). Entering Develop reloads ImageCache and
+    trims it to the current image, so every embedded preview Browse had cached went,
+    and a raw that read purple in Browse turned red. But Develop always has that
+    picture: on arrival the loupe shows the raw's embedded preview straight from the
+    file (MW::fileSelectionChange -> ImageView::loadImageInterim) while the sensor
+    decode runs. So with nothing better, a raw there is Partial. Same test as that
+    branch: Develop with Edit: Raw (G::useRaw). In Browse an uncached raw stays red:
+    its loupe waits for the decode, and red is how Browse shows the cache filling.
 */
     bool reduced = false;
     const bool ready = dm->devPreviewReady->isReady(rowKey, baseKey, &reduced);
@@ -798,6 +807,8 @@ IconViewDelegate::PreviewTier IconViewDelegate::previewTier(const QString &rowKe
     if (ready || cacheSource == G::CacheDeveloped) return PreviewTier::Full;
     if (cacheSource == G::CacheOriginal)
         return dm->isRawKey(rowKey) ? PreviewTier::Partial : PreviewTier::Full;
+    if (G::operationMode == G::OperationMode::Develop && G::useRaw && dm->isRawKey(rowKey))
+        return PreviewTier::Partial;
     return PreviewTier::None;
 }
 
@@ -1055,11 +1066,11 @@ textRect         = a rectangle below itemRect
 
     /* Cache badge: how good a picture the loupe can show for this image without a
        decode -- green full size, dark purple reduced or embedded, red none. The rule
-       is previewTier, shared with the tooltip. ONE RULE IN BOTH OPERATION MODES: the
-       badge describes the image, not the mode, so a built devPreview reads green in
-       Browse as well as Develop, and switching modes never repaints the grid in
-       different colors (Develop trims ImageCache to the current image, so without the
-       devPreview test every other thumbnail read red). */
+       is previewTier, shared with the tooltip. The badge describes the image, not the
+       mode, so a built devPreview reads green in Browse as well as Develop (Develop
+       trims ImageCache to the current image, so without the devPreview test every
+       other thumbnail read red), and for the same reason a raw never reads red in
+       Develop, which always shows its embedded preview at once (see previewTier). */
     if (showCacheBadge && !isVideo && metaLoaded && !G::isSlideShow) {
         const QString baseKey = index.model()->index(sfRow, G::DevPreviewKeyColumn)
                                     .data().toString();
