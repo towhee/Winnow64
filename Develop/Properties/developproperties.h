@@ -1885,7 +1885,7 @@ private:
     /* The matte URN picked when chooseMaskTool returns MaskTool::Embedded; beginMaskTool
        writes it into the new submask's params. */
     QString chosenEmbeddedMatte;
-    /* The paramsJson picked when chooseMaskTool returns a Greycard trial mask
+    /* The paramsJson picked when chooseMaskTool returns a model mask
        (MaskTool::Model, or Object with "model":"sam2.1s"; Develop/modelmask.h). */
     QString chosenModelParams;
     void cancelMaskTool();                   // [x]/Esc: discard the pending submask

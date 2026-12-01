@@ -32,7 +32,7 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     outer->setContentsMargins(0, 0, 0, G::panelBorderHeight);
     outer->setSpacing(0);
 
-    /* Header band (collapse arrow + "Histogram" + menu), built like RawPanel's: a
+    /* Header band (collapse arrow + "Scopes" + menu), built like RawPanel's: a
        property-tree row high, transparent so paintEvent draws the gradient behind it, the
        arrow in the tree's gutter and the caption G::decorationTitleGap clear of it. */
     headerBand = new QWidget(this);
@@ -44,17 +44,18 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     hb->setContentsMargins(G::headerLeftInset, 0, 6, G::headerCaptionTrim);
     hb->setSpacing(0);
     collapseBtn = new BarBtn();
-    collapseBtn->setToolTip(tr("Hide or show the histogram and vectorscope"));
+    collapseBtn->setToolTip(tr("Hide or show the scopes"));
     collapseBtn->setIconSize(QSize(9, 9));
     collapseBtn->setFixedSize(9, 16);
     collapseBtn->setStyleSheet("QToolButton { border: none; padding: 0; background: transparent; }");
     connect(collapseBtn, &BarBtn::clicked, this, [this]{ toggleExpanded(); });
-    QLabel *titleLabel = new QLabel(tr("Histogram"), headerBand);
+    QLabel *titleLabel = new QLabel(tr("Scopes"), headerBand);
     titleLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
-    /* The menu button opens the same scopes-layout menu as a right-click on the strip. */
+    /* The menu button opens the same scopes menu as a right-click on the strip. */
     menuBtn = new BarBtn();
     menuBtn->setIcon(":/images/icon16/ellipsis_vertical.png", G::iconOpacity);
-    menuBtn->setToolTip(tr("Choose which scopes are shown"));
+    menuBtn->setToolTip(tr("Choose which scopes are shown: histogram, vectorscope, "
+                           "waveform or RGB parade"));
     connect(menuBtn, &BarBtn::clicked, this, [this]{
         QMenu menu(this);
         emit menuRequested(&menu, menuBtn->mapToGlobal(QPoint(0, menuBtn->height())));
@@ -97,11 +98,11 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     rowLay->addWidget(waveform, 0);
 
     /* Each scope builds its own context-menu items and hands the part-built menu up;
-       relay it to MW, which appends the shared scopes-layout section and shows it. */
+       relay it to MW, which appends the shared scopes section and shows it. */
     connect(histogram, &HistogramView::menuRequested, this, &ScopesView::menuRequested);
     connect(histogram, &HistogramView::clipLampClicked, this, &ScopesView::clipLampClicked);
-    connect(vectorscope, &VectorscopeView::menuRequested, this, &ScopesView::relayMenu);
-    connect(waveform, &WaveformView::menuRequested, this, &ScopesView::relayMenu);
+    connect(vectorscope, &VectorscopeView::menuRequested, this, &ScopesView::menuRequested);
+    connect(waveform, &WaveformView::menuRequested, this, &ScopesView::menuRequested);
     /* Re-emit the vectorscope's menu choices so MW can persist them. */
     connect(vectorscope, &VectorscopeView::zoomChanged,
             this, &ScopesView::vectorscopeZoomChanged);
@@ -163,18 +164,19 @@ bool ScopesView::eventFilter(QObject *watched, QEvent *event)
 void ScopesView::setScopeLayout(ScopeLayout layout)
 {
 /*
-    Switch the strip between both scopes, histogram only and vectorscope only. Hidden
+    Switch the strip between both scopes, histogram only and the slot scope only
+    (vectorscope or waveform / parade, per setScopeSlot). Hidden
     widgets are empty layout items, so the survivor already grows to fill the strip; the
     stretch factors are re-set as well so the fill does not depend on that behaviour. The
     tone-region slider shares the histogram's x-axis, so it follows the histogram.
 */
     if (G::isLogger) G::log("ScopesView::setScopeLayout");
     curLayout = layout;
-    const bool showHist = (layout != VectorscopeOnly);
+    const bool showHist = (layout != RightOnly);
     const bool showVec  = (layout != HistogramOnly);
     histogram->setVisible(showHist);
     tone->setVisible(showHist);
-    const bool wave = showVec && scopeSlot != 0;
+    const bool wave = showVec && scopeSlot != Vectorscope;
     vectorscope->setVisible(showVec && !wave);
     waveform->setVisible(wave);
     rowLay->setStretch(0, showHist ? (showVec ? 3 : 1) : 0);   // histogram column
@@ -182,37 +184,23 @@ void ScopesView::setScopeLayout(ScopeLayout layout)
     rowLay->setStretch(2, wave ? (showHist ? 2 : 1) : 0);      // waveform / parade
 }
 
-void ScopesView::relayMenu(QMenu *menu, QPoint globalPos)
+void ScopesView::setScopeSlot(ScopeSlot slot)
 {
-    /* The slot's choices (from greycard's trial F2) ahead of the scope's own items. */
-    QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().first();
-    const char *labels[3] = {"Vectorscope", "Waveform", "RGB parade"};
-    QList<QAction *> added;
-    for (int s = 0; s < 3; ++s) {
-        QAction *a = new QAction(tr(labels[s]), menu);
-        a->setCheckable(true);
-        a->setChecked(scopeSlot == s);
-        connect(a, &QAction::triggered, this, [this, s] { setScopeSlot(s); });
-        added << a;
-    }
-    menu->insertActions(first, added);
-    if (first) menu->insertSeparator(first);
-    emit menuRequested(menu, globalPos);
-}
-
-void ScopesView::setScopeSlot(int slot)
-{
-    slot = qBound(0, slot, 2);
-    if (slot == scopeSlot) return;
+/*
+    Choose the right-hand scope. MW calls setScopeLayout right after (which shows it) and
+    then refills the scopes, since the waveform is only sampled while shown.
+*/
     scopeSlot = slot;
-    if (slot) waveform->setMode(slot == 2 ? WaveformView::Parade : WaveformView::Luma);
+    if (slot != Vectorscope)
+        waveform->setMode(slot == Parade ? WaveformView::Parade : WaveformView::Luma);
     setScopeLayout(curLayout);
-    emit scopeSlotChanged(scopeSlot);
 }
 
 bool ScopesView::waveformShown() const
 {
-    return waveform && waveform->isVisible();
+    /* isHidden, not isVisible: the strip's own layout state, true even while the dock
+       (or the collapsed body) hides it, so a sample taken then still fills WaveData. */
+    return waveform && !waveform->isHidden();
 }
 
 void ScopesView::setWaveData(const WaveData &d)

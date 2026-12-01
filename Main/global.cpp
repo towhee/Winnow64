@@ -1,5 +1,4 @@
 #include "Main/global.h"
-#include "Develop/greycard.h"
 #include <algorithm>
 
 #ifdef Q_OS_MAC
@@ -88,7 +87,6 @@ bool useDWCollapse = false;         // master switch for dock collapse/expand/so
 bool useDockTitleGraphic = true;    // master switch: show a graphic instead of text on dock tabs (TEST: on for folders tab)
 bool useMultimedia = true;
 bool useLamaSpotFill = true;        // TEST: spot heals with LaMa (GPU); false -> MI-GAN
-Greycard greycard;                  // greycard trials, isRory only (Develop/greycard.h)
 bool useFilterPanel = true;
 /* Brush/Object "erase from this stroke" (Opt while painting removes from the stroke)
    CANCELLED 2026-08-08. It existed because the developed effect only appeared on stroke

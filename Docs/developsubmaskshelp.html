@@ -44,7 +44,20 @@ object again to take it back out.  <b>Detail</b> chooses what a click picks: who
 <b>Objects</b>, their <b>Parts</b>, or finer <b>Details</b> &mdash; <b>[</b> gives smaller
 pieces and <b>]</b> bigger ones while the pointer is over the photo.  The submask is the
 union of everything selected.</li>
+<li><b>Object (SAM 2.1)</b> &mdash; the Object mask on a newer model.  You trace and edit
+it exactly as Object; try both on a picture where Object misses an edge.</li>
+<li><b>Subject (BiRefNet)</b>, <b>Scene (EoMT)</b> and <b>People (SAM 3)</b> &mdash; more
+AI selections, each from the model its name gives, in a submenu of its own.  BiRefNet
+finds the subject or the background.  EoMT finds sky, water, foliage, mountains,
+buildings or people, and gives nothing when it is not sure the picture has them.  SAM 3
+finds parts of people: a face, its skin, eyes, irises, lips, teeth, hair, hands, and
+their clothing.  Each model is downloaded the first time you choose it.</li>
 </ul>
+
+<p>The models in the submenus sit beside Subject, Sky and Object rather than replacing
+them, so you can compare them on your own pictures.  A part of a model that has already
+run on the image is quick; the first part a model is asked for takes a few seconds (SAM 3
+about ten on a typical computer).</p>
 
 <h2>Adding one</h2>
 <p>The <b>Mask</b> band has three buttons, one for each thing a submask can do to the
@@ -182,7 +195,7 @@ and, with <b>Hide global image</b> on, how solidly the masked area shows.  The M
 mask does <i>not</i> reach, and the overlay shows the flipped mask.  It acts on the finished
 mask, after Feather, Edge and Halo; each submask's own Invert flips only that submask.</p>
 
-<p><b>Duplicate</b>, in the scope bar's menu, copies the current mask, submasks and
+<p><b>Duplicate</b>, in the Masks bar's menu, copies the current mask, submasks and
 adjustments included, and names the copy &ldquo;&lt;mask&gt; duplicate&rdquo;.  Tick the
 copy's <b>Invert</b> and you have a subject and its background as a pair, each with its
 own sliders.</p>

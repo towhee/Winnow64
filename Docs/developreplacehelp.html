@@ -52,6 +52,28 @@ Winnow offers to download the fill model.</p>
 <p>Cover the object entirely.  Anything left showing at the edge can guide the fill back
 into the shape you are removing.</p>
 
+<h3>Inpaint: Patch, Fast or Best</h3>
+<p>The Inpaint panel's <b>Engine</b> row chooses the model that makes the fill.  The
+choice is remembered, and it is also in <b>Preferences &gt; Develop &gt; Inpaint
+engine</b>.</p>
+
+<p><b>Patch</b> fills the area from its surroundings with a small model.  It is quick,
+and best for a small object on texture.</p>
+
+<p><b>Fast</b> and <b>Best</b> are a generative removal: they redraw what was behind the
+object.  Paint the object's shadow and reflection too, and they go with it.  Fast takes
+several seconds an area; Best takes about a minute, and is cleaner on a large area, where
+Fast can leave broken shapes.</p>
+
+<p>Fast and Best need a 5.5&nbsp;GB download, offered the first time you choose one; say
+<b>Not now</b> and Inpaint stays on Patch.  The first fill after starting Winnow also
+loads the model, which takes a little longer.  Each fill is kept, so it is not made again
+when you adjust the photo or open it another day.</p>
+
+<p>The engine is saved with each area as you paint it, so changing it affects the next
+area, not the ones already made.  An area Fast or Best cannot fill &mdash; too large, or
+on a computer without the model &mdash; is filled with Patch instead.</p>
+
 <h2>The tool panel</h2>
 <p>While a tool is on, its panel opens in the Develop Editor, under the histogram:
 <b>Replace</b> for Spot, Heal and Clone, <b>Fill</b> for Fill, and <b>Inpaint</b>

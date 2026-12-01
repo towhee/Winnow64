@@ -9,9 +9,9 @@
 class InferenceSession;
 
 /*
-    GREYCARD TRIAL M1: the Subject (and Background) matte from BiRefNet lite (Zheng et
-    al. 2024, MIT; the onnx-community fp16 export greycard ships), in place of U^2-Net,
-    as a Model mask (Develop/modelmask.h). Ported from greycard's subject.rs
+    SUBJECT (BiRefNet), a model mask: the Subject (and Background) matte from BiRefNet
+    lite (Zheng et al. 2024, MIT; the onnx-community fp16 export greycard ships), beside
+    Subject's U^2-Net, as a Model mask (Develop/modelmask.h). Ported from greycard's subject.rs
     (crates/greycard-ai/src, GPL-3.0-or-later).
 
     Contract (checked against the file): input "input_image" [1,3,1024,1024] float,

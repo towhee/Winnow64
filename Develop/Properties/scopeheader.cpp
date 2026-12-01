@@ -32,7 +32,7 @@ ScopeHeader::ScopeHeader(QWidget *parent) : QWidget(parent)
     if (G::isLogger) G::log("ScopeHeader::ScopeHeader");
 
     QVBoxLayout *outer = new QVBoxLayout(this);
-    /* 4 px of dock background ABOVE the bar, so "Scope" is not welded to whatever ends
+    /* 4 px of dock background ABOVE the bar, so "Masks" is not welded to whatever ends
        directly above it. It goes on the layout rather than the bar's own padding:
        paintEvent fills scopeBar->geometry() with the header gradient, so padding the bar
        would grow the gradient instead of leaving a gap. */
@@ -73,7 +73,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     /* Vertical padding ALL AT THE BOTTOM (0 / 6, where every other band in the dock uses
        3 / 3). The combo is ~6px taller than a bare caption, so this band is taller than
        the Raw, Mask, Submasks and section bands -- and with the padding split evenly the
-       whole row rides the combo's centreline, sitting the arrow and "Scope" a few pixels
+       whole row rides the combo's centreline, sitting the arrow and "Masks" a few pixels
        lower than every caption above and below them. Hanging the extra height below the
        contents instead puts this arrow and caption the same distance from their band's
        top as Raw's and Basic's are from theirs, which is what the eye lines up on. */
@@ -90,12 +90,13 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
                                   " background: transparent; }");
     connect(barCollapseBtn, &BarBtn::clicked, this, [this]{ toggleEditsCollapsed(); });
 
-    barLabel = new QLabel(tr("Scope"), scopeBar);
+    /* Captioned "Masks" (2026-12-01; it read "Scope", which collided with the Scopes
+       strip's header above it). In code the unit is still an EditScope. */
+    barLabel = new QLabel(tr("Masks"), scopeBar);
     barLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
-    barLabel->setToolTip("A scope is the part of the image that the edits below apply to.\n"
-                         "Global covers the whole image; each mask is its own scope,\n"
-                         "with its own settings applied only where the mask covers.\n"
-                         "Click to hide or show the edits below.");
+    barLabel->setToolTip("Choose what the edits below apply to. Global covers the whole "
+                         "image; each mask has its own settings, applied only where the "
+                         "mask covers. Click to hide or show the edits below.");
     /* The caption toggles too, as a band click does everywhere else in this dock. Only
        the caption: the rest of the bar is combo and buttons with their own jobs. */
     barLabel->setCursor(Qt::PointingHandCursor);
@@ -247,7 +248,7 @@ void ScopeHeader::updateEditsCollapseIcon()
 
 bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
 {
-    /* A click on the "Scope" caption folds the details, like a band click in every other
+    /* A click on the "Masks" caption folds the details, like a band click in every other
        Develop panel. */
     /* The rename edit's Enter and Esc are handled HERE, on the COMBO, and consumed. The
        combo keeps the keyboard focus (its line edit is only a focus proxy) and forwards

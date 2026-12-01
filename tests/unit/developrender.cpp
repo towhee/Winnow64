@@ -25,11 +25,7 @@
              so key=value overrides of them are ignored; any other key still applies.
     long=<px> shrink the OUTPUT to this long edge (the render itself is full size, so
              it is exact, only smaller). For tone comparisons that need no 300 MB TIFF.
-    greycard=1
-             opt in to the greycard trials (Develop/greycard.h, G::parseToolArg). None
-             left changes a headless render (2026-11-30: the rest are masks and UI),
-             and every gc.<trial>= key is refused as unknown. The decode (Faster /
-             Better) is the dump's: Winnow --dumpworking quality=better.
+    The decode (Faster / Better) is the dump's: Winnow --dumpworking quality=better.
 
     The output is a 16-bit sRGB TIFF, rotated by the dump's orientation so it lines up
     with an export of the same raw. An out path of "-" skips the render (autotone only).
@@ -47,7 +43,6 @@
 #include "Develop/develop.h"
 #include "Develop/editparams.h"
 #include "Develop/editstack.h"
-#include "Develop/greycard.h"
 #include "Develop/outputtransform.h"
 #include "Develop/workingdump.h"
 #include "Develop/workingimage.h"
@@ -58,7 +53,7 @@ int main(int argc, char *argv[])
     if (argc < 3) {
         std::fprintf(stderr, "usage: developrender <in.wkg> <out.tif> "
                              "[recipe=<file.json>] [autotone] [long=<px>] "
-                             "[greycard=1] [key=value ...]\n");
+                             "[key=value ...]\n");
         return 2;
     }
 
@@ -78,15 +73,6 @@ int main(int argc, char *argv[])
         const QString kv = QString::fromLocal8Bit(argv[i]);
         const QString k = kv.section('=', 0, 0), v = kv.section('=', 1);
         if (k == "autotone") { autoTone = true; continue; }
-        {
-            QString err;
-            const int gc = G::parseToolArg(G::greycard, k, v, err);
-            if (gc < 0) {
-                std::fprintf(stderr, "developrender: %s\n", qPrintable(err));
-                return 2;
-            }
-            if (gc > 0) continue;
-        }
         if (k == "long")     { longEdge = v.toInt(); continue; }
         if (k == "recipe") {
             QFile rf(v);

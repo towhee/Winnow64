@@ -19,8 +19,6 @@ class QWidget;
 
     Together those nine are ~1.2 GB, and most users never touch the features that need
     them, so bundling them made every DMG and installer that much larger for nothing.
-    The pre-release trials' files (ModelInfo::trial, Develop/greycard.h) download the
-    same way and are listed only for G::isRory (shown()).
 
     ModelStore is the single seam for "where is model X?". Before it, nine call sites each
     inlined QDir(QCoreApplication::applicationDirPath()).filePath("<x>.onnx").
@@ -61,13 +59,14 @@ enum class Model {
     Sam2Decoder,    // sam2_decoder.onnx
     SigLipImage,    // siglip2_image.onnx (Audit Keywords: image embeddings)
     LearnedDenoise,             // learned_denoise.onnx (Better's raw denoise, Bayer)
-    /* Greycard trials M1-M5 (notes/GreycardPlan.md 4.4). Each is one FILE of a model
-       kept in its own subdirectory under the greycard store id, with the names the
-       graphs refer to (an .onnx and its external .onnx_data must sit side by side and
-       keep their names). Downloaded from the pinned Hugging Face commit greycard
-       fetches (ModelInfo::directUrl), not from winnow.ca: a hosting decision deferred
-       until the trials are decided. The one exception is SAM 3's encoder, converted to
-       fp32 by Winnow and so on winnow.ca as a flat file. */
+    /* Ported from greycard: the model masks and Inpaint's Fast and Best
+       (notes/GreycardPlan.md 4.4). Each is one FILE of a model kept in its own
+       subdirectory under the greycard store id, with the names the graphs refer to (an
+       .onnx and its external .onnx_data must sit side by side and keep their names).
+       Downloaded from the pinned Hugging Face commit greycard fetches
+       (ModelInfo::directUrl), not from winnow.ca, so the bytes are greycard's and the
+       hash cannot drift. The one exception is SAM 3's encoder, converted to fp32 by
+       Winnow and so on winnow.ca as a flat file. */
     BiRefNetLite,               // M1 birefnet-lite-2024-fp16/model_fp16.onnx
     EomtCoco,                   // M2 eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx
     Sam21Encoder,               // M3 sam2.1-hiera-small-fp32/vision_encoder.onnx
@@ -101,9 +100,6 @@ struct ModelInfo {
     qint64      bytes;      // expected size
     const char *sha256;     // expected hash, lowercase hex
     bool        bundled;    // ships inside the app -- never downloaded
-    /* A pre-release trial's model (Develop/greycard.h): in the catalog, so it downloads
-       and verifies like any other, but listed (shown()) only for G::isRory. */
-    bool        trial = false;
     /* Where to download it from, when that is not the winnow.ca server: a URL pinned to
        a commit (Hugging Face resolve/<sha>/), so the bytes cannot move under the hash.
        Null for every Winnow-hosted model. fileName may then carry a subdirectory. */
@@ -119,9 +115,6 @@ enum class State {
 };
 
 const QVector<ModelInfo> &catalog();
-/* The catalog less the trial models another user's build must not list: what the
-   Manage dialog shows. orphans() still reads the whole catalog. */
-QVector<ModelInfo>        shown();
 const ModelInfo          &info(Model);
 
 /* <AppDataLocation>/Models, mkpath'd on demand. */

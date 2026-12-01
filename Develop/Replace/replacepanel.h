@@ -3,6 +3,7 @@
 
 #include <QWidget>
 
+class QButtonGroup;
 class QLabel;
 class QSlider;
 class QPushButton;
@@ -39,6 +40,11 @@ class GradientHeader;
     The Spot-only block (count, Copy, Paste once something is copied) shows for the Spot
     tool alone.
 
+    Inpaint adds an Engine row above its keys: [Patch] [Fast] [Best]
+    (FillSpotGeom::Engine), with a note under it when Fast and Best are not in the build,
+    not yet downloaded, or about to load. The choice is sticky (Develop/Replace/
+    inpaintEngine, also in Preferences > Develop) and MW::setInpaintEngine owns it.
+
     Copy / Paste carry the Spot-tool repairs (kind "spot") from one image to every
     selected image -- sensor dust sits in the same place on every frame. The panel holds
     no spot state: DevelopProperties owns the copied spots and the image's repairs and
@@ -57,6 +63,9 @@ public:
     /* The panel's header: "Replace" (Spot, Heal, Clone), "Fill" (Fill),
        "Inpaint" (Object). */
     static QString panelTitle(int mode);
+    /* Inpaint's engines (FillSpotGeom::Engine): Patch, Fast, Best, and what each does. */
+    static QString engineName(int engine);
+    static QString engineHint(int engine);
     /* Fill and Object: the strokes accumulate until Return/Enter (or Esc) -- said in the
        panel, and appended to the Replace menu tooltip. */
     static QString paintAreaKeysHint();
@@ -66,6 +75,10 @@ public:
     /* onImage = Spot-tool repairs on the current image, copied = spots held for Paste. */
     void setSpotCounts(int onImage, int copied);
     void setBrushSize(double size);        // sync the Size slider (no signal emitted)
+    void setEngine(int engine);            // sync Inpaint's engine (no signal emitted)
+    /* Fast and Best: canRun = ORT is built in (else greyed with the reason);
+       downloaded = their models are on disk (else the note says a click downloads). */
+    void setEngineState(bool canRun, bool downloaded);
 
 signals:
     void tipsRequested();                  // [?]
@@ -74,6 +87,9 @@ signals:
     void copySpotsRequested();             // Copy all spots
     void pasteSpotsRequested();            // Paste all spots
     void brushSizeChanged(double size);    // Size slider moved by the user
+    /* An engine button clicked. The panel keeps showing the current engine until MW
+       answers with setEngine (a declined download keeps Patch). */
+    void engineChosen(int engine);
 
 protected:
     /* Panel background + separator rule across the bottom edge, so stacked Develop
@@ -85,6 +101,7 @@ private:
     void updatePreviewButton();
     void updateSpotTools();
     void updateSizeLabel();
+    void updateEngineNote();
     static double sizeFromPos(int pos);
     static int    posFromSize(double size);
 
@@ -97,6 +114,12 @@ private:
     QSlider     *sizeSlider  = nullptr;    // brush size, log scale (sizeFromPos)
     QLabel      *sizeValLbl  = nullptr;    // "2.4 %"
     QWidget     *paintKeys   = nullptr;    // Fill / Object: strokes, Return/Enter, Esc
+    QWidget     *engineRow   = nullptr;    // Object only: Patch / Fast / Best
+    QButtonGroup *engineGroup = nullptr;
+    QLabel      *engineNote  = nullptr;    // download / not-in-build / first-load note
+    int          currentEngine = 0;        // FillSpotGeom::Engine
+    bool         engineCanRun = false;
+    bool         engineDownloaded = false;
     QWidget     *spotTools   = nullptr;    // Spot tool only: copy / paste block
     QLabel      *countLbl    = nullptr;    // "3 spots on this image" or why Copy is off
     QPushButton *copyBtn     = nullptr;

@@ -39,7 +39,7 @@ public:
        loaded or inference failed. */
     bool predict(const QImage &image, std::vector<uint8_t> &alpha, int &w, int &h);
 
-    /* GREYCARD TRIAL M2, "Sky (skyseg + EoMT)": the same matte with the semantic sky
+    /* "Sky (skyseg + EoMT)" (Develop/modelmask.h): the same matte with the semantic sky
        given (pSemantic, CV_32F 0..1 at any size -- EoMT's soft sky map) in place of
        SegFormer's. Needs skyseg only: construct with an empty segformerPath. */
     bool hasSkySeg() const { return !skyNet.empty(); }

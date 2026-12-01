@@ -41,12 +41,10 @@ MODELS=(
     "sam2_encoder|Object Mask|0"
     "sam2_decoder|Object Mask|0"
     "siglip2_image|Audit Keywords|0"
-    # greycard trial A3: the rows in modelstore.cpp end "false, true" (trial); keep it
-    "greycard_denoise_fast|Greycard denoise trial|0"
-    "greycard_denoise_balanced|Greycard denoise trial|0"
-    "greycard_denoise_best|Greycard denoise trial|0"
-    # greycard trial M4: tools/export_sam3_fp32.py; its row also ends "false, true"
-    "sam3_image_encoder_fp32|People (SAM 3) trial|0"
+    # SAM 3's encoder, converted by tools/export_sam3_fp32.py (People (SAM 3) mask;
+    # ported from greycard). Better's learned denoise networks are NOT here: they come
+    # from greycard's Hugging Face commit (directUrl), not winnow.ca.
+    "sam3_image_encoder_fp32|People (SAM 3)|0"
 )
 
 ALL=0

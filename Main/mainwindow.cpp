@@ -1,5 +1,4 @@
 ﻿#include "Main/mainwindow.h"
-#include "Develop/greycard.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Develop/Scopes/waveformview.h"
 #include "Main/thumbsizecontrol.h"
@@ -2545,7 +2544,7 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
     }
 
     /* THE DEVELOP VIEW KEYS: J shows clipping, Shift+J focus peaking, Shift+S the soft
-       proof (from greycard's trials F3, F4 and F1). Handled here, ahead of the Develop
+       proof (ported from greycard). Handled here, ahead of the Develop
        arbiter, because J is Go > Jump to Row everywhere else and the arbiter takes only
        unmodified keys. In Develop, outside a dialog or text field. The same toggles are
        in the Develop menu (Show Clipping, Focus Peaking, Soft Proof). */
@@ -10354,6 +10353,8 @@ void MW::setBackgroundShade(int shade)
     PanelButtonBar::Restyle(this);
     statusBar()->setStyleSheet(G::css);
     TitleBar::setColor(G::backgroundColor);
+    // open help windows: background (G::css) and body text color (G::textColor)
+    HtmlWindow::refreshOpenWindows();
 }
 
 void MW::setInfoFontSize()
@@ -11567,7 +11568,7 @@ QString embeddedRefKey(const QString &fPath, const QString &paramsJson)
     return fPath + "|emb|" + EmbeddedMask::urnOf(paramsJson);
 }
 
-/* ObjectRef store key for a Model submask (Greycard trials M1/M2/M4): path + model +
+/* ObjectRef store key for a Model submask (Develop/modelmask.h): path + model +
    part. Registered by MW::ensureModelMask, looked up by buildMaskBuffer. */
 QString modelRefKey(const QString &fPath, const QString &paramsJson)
 {
@@ -12286,7 +12287,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                decoded, or this brush empty) => no effect, like an unbuilt SubjectRef. */
             /* An Embedded submask's ref is the camera's matte (MW::ensureEmbeddedMask),
                full frame, sampled the same way. */
-            /* A Model submask's ref is a Greycard trial model's (MW::ensureModelMask). */
+            /* A Model submask's ref is its model's mask (MW::ensureModelMask). */
             auto objRef = ObjectMask::getRef(
                 m.tool == int(MaskTool::Embedded) ? embeddedRefKey(fPath, m.paramsJson)
                 : m.tool == int(MaskTool::Model)  ? modelRefKey(fPath, m.paramsJson)
@@ -12529,22 +12530,26 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
         else
             MiganFill::apply(target, run);
     };
-    /* Greycard trial M5: a "remove" spot is RORem's (Utilities/inference/roremfill.h),
-       never LaMa's or MI-GAN's. Spots still apply in order, each over what came
-       before, so the others are handed over in runs between the removes. */
+    /* An Inpaint area with the Fast or Best engine is RORem's (Utilities/inference/
+       roremfill.h), never LaMa's or MI-GAN's. Spots still apply in order, each over
+       what came before, so the others are handed over in runs between those. One RORem
+       cannot fill (models not downloaded, no ORT, too large, refused by its checks)
+       joins the run and is filled with Patch, so a spot is never left unrepaired. */
     auto heal = [&spots, &fPath, &healRun](QImage &target) {
         QVector<FillSpot> run;
         for (const FillSpot &sp : spots) {
-            if (FillSpotGeom::parse(sp.paramsJson).kind != FillSpotGeom::Remove) {
+            const FillSpotGeom::Parsed p = FillSpotGeom::parse(sp.paramsJson);
+            if (!sp.enabled || p.kind != FillSpotGeom::Object
+                || !FillSpotGeom::isGenerative(p.engine)) {
                 run.append(sp);
                 continue;
             }
             healRun(target, run);
             run.clear();
-            if (!sp.enabled || !G::greycard.trialsOn()) continue;
             const QImage::Format f = target.format();
             QImage argb = target.convertToFormat(QImage::Format_ARGB32);
             if (RoremFill::apply(argb, sp, fPath)) target = argb.convertToFormat(f);
+            else run.append(sp);
         }
         healRun(target, run);
     };
@@ -13982,7 +13987,7 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
     /* Phase 1: lazily load the predictor + encode the ROI (cached; re-encoded only when the
        trace outgrows the encoded region). */
     int gw, gh; QRect crop;
-    const bool sam21 = ModelMask::isSam21Object(paramsJson);        // Greycard trial M3
+    const bool sam21 = ModelMask::isSam21Object(paramsJson);        // Object (SAM 2.1)
     if (!ensureObjectEncoder(fPath, work, base, degrees, roi, gw, gh, crop, sam21)) return;
 
     /* Phase 2: decode the brush stroke. No stroke yet -> encoder is warmed, nothing to register. */
@@ -14038,9 +14043,8 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
     user erased back to a much tighter trace and is now paying for resolution they no longer need).
     objectBrushRoi's outward quantization is what makes a growing trace keep hitting this path.
 */
-    /* Greycard trial M3: the same encode policy on SAM 2.1 small, its own cache. */
+    /* Object (SAM 2.1): the same encode policy on SAM 2.1 small, its own cache. */
     if (sam21) {
-        if (!G::greycard.trialsOn()) return false;
         if (!sam21Predictor) {
             const QString encPath = ModelStore::path(ModelStore::Model::Sam21Encoder);
             const QString decPath = ModelStore::path(ModelStore::Model::Sam21Decoder);
@@ -14386,7 +14390,7 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
                          const EditParams &base, int degrees, const QString &paramsJson)
 {
 /*
-    Greycard trials M1, M2, M4 (Develop/modelmask.h). Built full-frame in the output
+    The model masks (Develop/modelmask.h): BiRefNet, EoMT and SAM 3. Built full-frame in the output
     orientation from the developed GLOBAL scope (as ensureSubjectMask, cached by path and
     orientation only -- slider drags never re-run a model) and registered in the Object
     Mask's store under modelRefKey. EoMT's gates can refuse a part ("a mask on a frame
@@ -14399,11 +14403,6 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     QString model, part;
     ModelMask::parse(paramsJson, model, part);
     if (fPath.isEmpty() || model.isEmpty()) return;
-    if (!G::greycard.trialsOn()) {
-        G::issueDedup("Warning", "A Greycard trial mask (" + ModelMask::label(paramsJson) +
-                      ") renders blank with the trials off", "MW::ensureModelMask", -1, fPath);
-        return;
-    }
     noteLensGeometry(fPath, work, base);
     const QString refKey = modelRefKey(fPath, paramsJson);
     if (ObjectMask::getRef(refKey) && modelMaskDegrees.value(refKey, -1) == degrees) return;
@@ -14429,7 +14428,7 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     QString note;
     QElapsedTimer clock;
     clock.start();
-    if (G::popup) G::popup->showPopupNow("Greycard trial: " + ModelMask::label(paramsJson)
+    if (G::popup) G::popup->showPopupNow("Making mask: " + ModelMask::label(paramsJson)
                                          + "...", 0, true, 0.75);
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     auto fail = [&](const QString &why) {
@@ -14568,13 +14567,20 @@ void MW::onSpotEditBegin()
     with the model absent.
 */
     if (G::isLogger) G::log("MW::onSpotEditBegin");
-    if (developSpotMode == FillSpotGeom::Remove) {
-        ModelStore::ensure(RoremFill::models(), this);    // Greycard trial M5, 5.5 GB
+    QVector<ModelStore::Model> need;
+    need << (G::useLamaSpotFill ? ModelStore::Model::Lama : ModelStore::Model::Migan);
+    /* Inpaint Fast/Best: their 5.5 GB in the same offer, with Patch's model (the
+       fallback for an area they refuse). Declined keeps Patch for new areas. */
+    const bool generative = developSpotMode == FillSpotGeom::Object
+                            && FillSpotGeom::isGenerative(developInpaintEngine)
+                            && RoremFill::canRun();
+    if (generative && !RoremFill::isAvailable()) {
+        need << RoremFill::models();
+        ModelStore::ensure(need, this);
+        if (!RoremFill::isAvailable()) setInpaintEngine(FillSpotGeom::Patch, false);
     }
     else
-        ModelStore::ensure(QVector<ModelStore::Model>()
-                           << (G::useLamaSpotFill ? ModelStore::Model::Lama
-                                                  : ModelStore::Model::Migan), this);
+        ModelStore::ensure(need, this);
     if (imageView) imageView->beginSpotEdit();
 }
 
@@ -14596,15 +14602,15 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
         imageView->viewport()->update();
         return;
     }
-    /* Greycard trials M1/M2/M4: the gesture offers the model's download, then builds. */
+    /* A model mask (Develop/modelmask.h): the gesture offers the model's download,
+       then builds. */
     if (tool == int(MaskTool::Model)) {
         const QString fPath = dm->currentKey;
         QString model, part;
         ModelMask::parse(paramsJson, model, part);
         QVector<ModelStore::Model> need = ModelMask::files(model);
         if (part == QLatin1String("skyfused")) need << ModelStore::Model::SkySeg;
-        if (fPath.isEmpty() || need.isEmpty() || !G::greycard.trialsOn()
-            || !ModelStore::ensure(need, this))
+        if (fPath.isEmpty() || need.isEmpty() || !ModelStore::ensure(need, this))
             return;
         auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
         if (!work) return;
@@ -14656,7 +14662,7 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     if (needsSubject)  need << ModelStore::Model::U2Net;        // Background = inverted subject
     else if (isSky)    need << ModelStore::Model::SkySeg << ModelStore::Model::SkySegFormer;
     else if (isDepth)  need << ModelStore::Model::DepthAnything;
-    else if (isObject && ModelMask::isSam21Object(paramsJson))        // Greycard trial M3
+    else if (isObject && ModelMask::isSam21Object(paramsJson))        // Object (SAM 2.1)
         need << ModelMask::files(ModelMask::kSam21);
     else if (isObject) need << ModelStore::Model::Sam2Encoder << ModelStore::Model::Sam2Decoder;
     if (!ModelStore::ensure(need, this)) {
@@ -15871,9 +15877,8 @@ void MW::invalidateDevelopRenderer(bool keepCompareFrames)
 {
 /*
     Something that changes HOW every recipe renders changed while no recipe did -- the
-    Raw panel's Faster / Better, or a greycard trial switch in Preferences (Develop/
-    greycard.h). The persistent caches need nothing: devPreview and sidecar-thumbnail
-    keys fold that state (Metadata::renderKey), so they simply miss. What does need
+    Raw panel's Faster / Better. The persistent caches need nothing: devPreview and
+    sidecar-thumbnail keys fold that state (Metadata::renderKey), so they simply miss. What does need
     clearing is Develop's own in-memory state, which is keyed on the recipe and would
     otherwise be served as-is: the stack intermediates (the developed base IS the prefix
     entry) and the frames the sharpening preview and devPreview encode derive from.
@@ -15895,23 +15900,6 @@ void MW::invalidateDevelopRenderer(bool keepCompareFrames)
     developFullFrameRecipe.clear();
     ++developParamsGen;                 // discard any in-flight render of the old state
     if (developProperties) emit developProperties->paramsChanged();
-}
-
-void MW::updateGreycardBadge()
-{
-/*
-    The status-bar badge, in step with Preferences > Greycard trials. It reads
-    "greycard" while trials are on, so a screenshot records that the model masks
-    (M1-M5) may be in it.
-*/
-    const bool on = G::greycard.trialsOn();
-    if (!greycardStatusLabel) return;
-    greycardStatusLabel->setVisible(on);
-    if (!on) return;
-    greycardStatusLabel->setText("greycard");
-    greycardStatusLabel->setToolTip(
-        "Greycard trials are on (Preferences > Greycard trials): the model masks and the "
-        "Remove tool.");
 }
 
 void MW::syncDecodeUi()
@@ -16386,7 +16374,7 @@ void MW::buildDevelopSoftProofMenu()
 void MW::updateClipOverlay(const QImage &shown)
 {
 /*
-    The clipping overlay (J; from greycard's trial F3) and focus peaking (Shift+J, F4).
+    The clipping overlay (J) and focus peaking (Shift+J), both ported from greycard.
     Built from the frame on screen, so it is in
     displayed space (post-geometry, oriented) and ImageView draws it straight over the
     pixmap, as it does the sharpen mask: a pixel with any channel at 255 is painted red,
@@ -17288,7 +17276,7 @@ std::shared_ptr<const WorkingImage> MW::developRawDenoisedBase(
         return clean;
     const QString key = rawDenoiseKey(fPath, base, currentImageIso());
     if (developDenoisedKey == key && developDenoised) return developDenoised;
-    /* Greycard A1: the decode compare kept this variant's base -- blend it now rather
+    /* Assess: the decode compare kept this variant's base -- blend it now rather
        than show the clean picture while a job does it. */
     if (auto adopted = adoptCompareDenoised(fPath, base, clean)) return adopted;
     return clean;   // not ready yet -> serve clean; ensureRawDenoise() fills it in
@@ -17900,7 +17888,7 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
 void MW::setDevelopScopesVisible(bool isVisible)
 {
 /*
-    Expand/collapse the scopes strip below its "Histogram" header (the header itself
+    Expand/collapse the scopes strip below its "Scopes" header (the header itself
     stays) and persist the choice. When shown, repopulate from the
     image currently displayed -- re-render the developed preview if the image has edits
     (so the scope matches what is on screen), else sample the decoded image
@@ -17922,32 +17910,42 @@ void MW::setDevelopScopesVisible(bool isVisible)
     }
 }
 
-void MW::setDevelopScopesChoice(int choice)
+void MW::setDevelopScopesChoice(int layout, int slot)
 {
 /*
-    Apply a scopes-strip choice made in the strip's right-click menu or the Develop menu's
-    Scopes submenu:
+    Apply a scopes-strip choice made in any of the strip's menus (header button or a
+    right-click) or the Develop menu's Scopes submenu:
 
-        Both / HistogramOnly / VectorscopeOnly  ->  show the strip with that layout
-        kDevelopScopesHidden                    ->  hide the strip, keeping its layout
+        layout Both / HistogramOnly / RightOnly  ->  show the strip with that layout
+        layout kDevelopScopesHidden              ->  hide the strip, keeping its layout
+        slot Vectorscope / Waveform / Parade     ->  what the right-hand slot holds
+        slot -1                                  ->  keep it (Histogram only, Hide)
 
-    The single-scope layouts expand to fill the strip. Both the layout and the visibility
-    are persisted, so the strip comes back the way it was left in the next session, and
-    the layout is kept while hidden so expanding the header restores the same scopes.
+    The single-scope layouts expand to fill the strip. The layout, slot and visibility
+    are all persisted, so the strip comes back the way it was left in the next session,
+    and they are kept while hidden so expanding the header restores the same scopes.
 */
     if (G::isLogger) G::log("MW::setDevelopScopesChoice");
     if (!scopesView) return;
 
-    if (choice == kDevelopScopesHidden) {
+    if (layout == kDevelopScopesHidden) {
         setDevelopScopesVisible(false);
         return;
     }
-    if (choice < ScopesView::Both || choice > ScopesView::VectorscopeOnly) return;
+    if (layout < ScopesView::Both || layout > ScopesView::RightOnly) return;
 
-    developScopesLayout = choice;
+    if (slot >= ScopesView::Vectorscope && slot <= ScopesView::Parade) {
+        developScopesSlot = slot;
+        scopesView->setScopeSlot(static_cast<ScopesView::ScopeSlot>(developScopesSlot));
+        settings->setValue("Develop/scopesSlot", developScopesSlot);
+    }
+    developScopesLayout = layout;
     scopesView->setScopeLayout(static_cast<ScopesView::ScopeLayout>(developScopesLayout));
     settings->setValue("Develop/scopesLayout", developScopesLayout);
+    /* Expanding repopulates; an already-open strip is refilled here, since the waveform
+       / parade is only sampled while it is shown and would otherwise start blank. */
     if (!developScopesVisible) setDevelopScopesVisible(true);
+    else updateDevelopScopes(developShownImage);
 }
 
 void MW::syncDevelopScopesMenu()
@@ -17957,41 +17955,52 @@ void MW::syncDevelopScopesMenu()
     exclusive QActionGroup, so checking one unchecks the rest.
 */
     if (G::isLogger) G::log("MW::syncDevelopScopesMenu");
-    QAction *a = developScopesHideAction;
+    int i = ScopesHide;
     if (developScopesVisible) {
+        const int slot = qBound(0, developScopesSlot, 2);
         switch (developScopesLayout) {
-        case ScopesView::HistogramOnly:   a = developScopesHistAction; break;
-        case ScopesView::VectorscopeOnly: a = developScopesVectAction; break;
-        default:                          a = developScopesBothAction; break;
+        case ScopesView::HistogramOnly: i = ScopesHistOnly;        break;
+        case ScopesView::RightOnly:     i = ScopesVectOnly + slot; break;
+        default:                        i = ScopesBothVect + slot; break;
         }
     }
-    if (a) a->setChecked(true);
+    if (QAction *a = developScopesActions[i]) a->setChecked(true);
+}
+
+void MW::addDevelopScopesItems(QMenu *menu)
+{
+/*
+    The shared scopes section, identical in the Develop > Scopes submenu, the strip
+    header's menu button and every scope's right-click menu: one scope alone, histogram
+    + a right-hand scope, then Hide.
+*/
+    for (int i = 0; i < ScopesItemCount; ++i) {
+        if (i == ScopesBothVect || i == ScopesHide) menu->addSeparator();
+        menu->addAction(developScopesActions[i]);
+    }
 }
 
 void MW::showDevelopScopesMenu(QMenu *menu, QPoint globalPos)
 {
 /*
-    Right-click in the scopes strip. Every scope shows the SAME scopes-layout section
-    (both scopes / histogram only / vectorscope only / hidden), so it is appended here
-    rather than built in each scope: the scope under the cursor builds its own items
-    first (VectorscopeView's zoom + skin line; HistogramView has none yet, and is the
-    place to add histogram-only entries), hands the part-built menu up through
-    ScopesView::menuRequested, and this adds the layout section -- after a separator when
-    the scope contributed anything -- and execs.
+    Right-click in the scopes strip, or its header's menu button. Every scope shows the
+    SAME scopes section (addDevelopScopesItems: histogram + vectorscope / waveform /
+    RGB parade, each scope alone, hidden), so it is appended here rather than built in
+    each scope: the scope under the cursor builds its own items first (VectorscopeView's
+    zoom + skin line; HistogramView and WaveformView have none yet), hands the part-built
+    menu up through ScopesView::menuRequested, and this adds the scopes section -- after
+    a separator when the scope contributed anything -- and execs. The header button
+    sends an empty menu, so it shows the scopes section alone.
 
     The menu belongs to the emitting scope (a stack QMenu), so it must be shown before
     returning and nothing here may outlive the call. The actions are MW's, and a QMenu
     does not own actions added to it, so they survive the menu's destruction.
 */
     if (G::isLogger) G::log("MW::showDevelopScopesMenu");
-    if (!menu || !developScopesBothAction) return;
+    if (!menu || !developScopesActions[0]) return;
     syncDevelopScopesMenu();
     if (!menu->isEmpty()) menu->addSeparator();
-    menu->addAction(developScopesBothAction);
-    menu->addAction(developScopesHistAction);
-    menu->addAction(developScopesVectAction);
-    menu->addSeparator();
-    menu->addAction(developScopesHideAction);
+    addDevelopScopesItems(menu);
     menu->exec(globalPos);
 }
 
@@ -18091,6 +18100,37 @@ void MW::developReplaceShortcut()
     else showDevelopReplaceMenu();
 }
 
+int MW::setInpaintEngine(int engine, bool offerDownload)
+{
+/*
+    Inpaint's engine: Patch (LaMa / MI-GAN), Fast or Best (RORem, Utilities/inference/
+    roremfill.h). greycard's Fill, adopted 2026-11-30: the choice is sticky, an engine
+    this build cannot run is greyed with its reason (ReplacePanel::setEngineState), and
+    choosing one that is not downloaded offers the download -- "Not now" keeps Patch.
+    The engine is stamped on each area as it is committed, so a change here affects
+    new areas only; existing ones keep theirs.
+*/
+    if (G::isLogger) G::log("MW::setInpaintEngine", QString::number(engine));
+    if (engine < FillSpotGeom::Patch || engine > FillSpotGeom::Best)
+        engine = FillSpotGeom::Patch;
+    if (FillSpotGeom::isGenerative(engine)) {
+        if (!RoremFill::canRun()) engine = FillSpotGeom::Patch;
+        else if (!RoremFill::isAvailable()) {
+            if (offerDownload) ModelStore::ensure(RoremFill::models(), this);
+            if (!RoremFill::isAvailable()) engine = FillSpotGeom::Patch;
+        }
+    }
+    developInpaintEngine = engine;
+    settings->setValue("Develop/Replace/inpaintEngine", engine);
+    if (imageView) imageView->setSpotInpaintEngine(engine);
+    if (replacePanel) {
+        replacePanel->setEngineState(RoremFill::canRun(), RoremFill::isAvailable());
+        replacePanel->setEngine(engine);
+    }
+    if (pref) pref->reflectInpaintEngine(engine);
+    return engine;
+}
+
 void MW::showDevelopReplaceMenu()
 {
 /*
@@ -18115,10 +18155,7 @@ void MW::showDevelopReplaceMenu()
                          FillSpotGeom::Fill, FillSpotGeom::Object};
     QMenu menu(this);
     menu.setToolTipsVisible(true);
-    std::vector<int> shown(std::begin(modes), std::end(modes));
-    if (G::greycard.trialsOn()) shown.push_back(FillSpotGeom::Remove);     // trial M5
-    for (const int m : shown) {
-        if (m == FillSpotGeom::Remove) menu.addSection(tr("Greycard trial"));
+    for (const int m : modes) {
         QAction *a = menu.addAction(ReplacePanel::modeName(m));
         a->setData(m);
         a->setCheckable(true);
@@ -18153,8 +18190,6 @@ void MW::showDevelopReplaceMenu()
 
     const int mode = chosen->data().toInt();
     if (armed && mode == developSpotMode) { toggleDevelopReplace(); return; }
-    /* Switching to Remove while the tool is armed skips onSpotEditBegin: gate here. */
-    if (armed && mode == FillSpotGeom::Remove) ModelStore::ensure(RoremFill::models(), this);
     developSpotMode = mode;
     settings->setValue("Develop/Replace/mode", mode);
     if (imageView) imageView->setSpotReplaceMode(mode);
@@ -19161,7 +19196,7 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
                 for (const MaskComponent &c : L.components)
                     if (c.tool == int(MaskTool::Model)
                         && !ObjectMask::getRef(modelRefKey(fPath, c.paramsJson)))
-                        missing("Greycard trial mask");
+                        missing("Model mask");
             if (stackHasDepthMask(mj)) {
                 const auto ref = DepthMask::getRef(fPath);
                 if (!ref || !ref->valid()) missing("depth map (Depth mask, Lens Blur)");

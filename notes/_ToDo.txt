@@ -10,6 +10,7 @@ WHAT'S NEW
 
 
 BUGS / TO DO
+- Check denoise (Faster vs Better) for Fuji files
 - Feedback when a mask fails to find anything
 - Explain what A4 (Capture-sharpen dots: measured) does and why.
 - Soft proofing background like Lightroom?  Change shortcut Spot and Softproof?

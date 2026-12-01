@@ -8,7 +8,7 @@
 #include <cmath>
 
 /*
-    Greycard trial M3, SAM 2.1 small. See the header.
+    Object (SAM 2.1), ported from greycard. See the header.
 */
 
 namespace {

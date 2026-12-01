@@ -5,14 +5,12 @@
 #include "Develop/bodybaseline.h"
 #include "Develop/embeddedmask.h"
 #include "Develop/modelmask.h"
-#include "Develop/greycard.h"   // camera mattes in the file (iPhone ProRAW)
 #include "Develop/beammask.h"      // kDefaultWidth: the Beam's default + panel sync
 #include "Develop/cameraprofilestore.h"
 #include "Develop/CameraMatch/cameramatch.h"
 #include "Develop/CameraMatch/cameramatchrunner.h"
 #include "ImageFormats/Dng/dng.h"
 #include "Develop/cameraprofile.h"
-#include "Develop/greycard.h"
 #include "Develop/profilewb.h"
 #include "Cache/devpreviewcache.h"
 #include "Develop/editrotate.h"
@@ -1782,7 +1780,7 @@ void DevelopProperties::beginMaskTool(int tool, int op)
     m.paramsJson = defaultMaskParams(tool);
     if (tool == int(MaskTool::Embedded))         // which of the file's mattes
         m.paramsJson = EmbeddedMask::paramsFor(chosenEmbeddedMatte);
-    if (tool == int(MaskTool::Model))            // Greycard trial M1/M2/M4
+    if (tool == int(MaskTool::Model))            // BiRefNet / EoMT / SAM 3
         m.paramsJson = chosenModelParams;
     if (tool == int(MaskTool::Object) && chosenModelParams == ModelMask::kSam21)
         m.paramsJson = brushWith(m.paramsJson, "model", ModelMask::kSam21);   // M3
@@ -3866,6 +3864,28 @@ int DevelopProperties::chooseMaskTool(bool firstMask)
         {int(MaskTool::RefineBrush)}};
     for (int g = 0; g < groups.size(); ++g) {
         if (g) menu.addSeparator();
+        /* More models, after the Automatic group (Develop/modelmask.h): Object on SAM
+           2.1, and a submenu per model named for it -- Subject (BiRefNet), Scene
+           (EoMT), People (SAM 3) -- beside Winnow's own Subject, Sky and Object rather
+           than in place of them. Submenus keep the 24 parts from crowding the list. */
+        if (g == groups.size() - 1) {
+            QAction *sam21 = menu.addAction("Object (SAM 2.1)");
+            sam21->setData(int(MaskTool::Object));
+            sam21->setProperty("modelParams", QString(ModelMask::kSam21));
+            sam21->setToolTip("The Object mask on SAM 2.1 small, the newer model: drawn "
+                              "and edited as Object is.");
+            for (const ModelMask::Section &sec : ModelMask::sections()) {
+                QMenu *sub = menu.addMenu(sec.heading);
+                sub->setToolTipsVisible(true);
+                for (const ModelMask::Entry &e : sec.entries) {
+                    QAction *a = sub->addAction(e.label);
+                    a->setData(int(MaskTool::Model));
+                    a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
+                    if (*e.tip) a->setToolTip(e.tip);
+                }
+            }
+            menu.addSeparator();
+        }
         /* The camera's own mattes, just above the Refine Brush (the last group). */
         if (g == groups.size() - 1 && !mattes.isEmpty()) {
             for (const QString &urn : mattes) {
@@ -3876,33 +3896,6 @@ int DevelopProperties::chooseMaskTool(bool firstMask)
                               + urn);
             }
             menu.addSeparator();
-        }
-        /* Greycard trials M1-M4, each model its own section, after the Automatic group.
-           A disabled action heads each: macOS native menus drop a section's text. */
-        if (g == groups.size() - 1 && G::greycard.trialsOn()) {
-            auto heading = [&menu](const QString &text) {
-                QAction *h = menu.addAction(text);
-                h->setEnabled(false);
-            };
-            for (const ModelMask::Section &sec : ModelMask::sections()) {
-                heading(QString("Greycard trial: %1").arg(sec.heading));
-                for (const ModelMask::Entry &e : sec.entries) {
-                    QAction *a = menu.addAction(QString("    ") + e.label);
-                    a->setData(int(MaskTool::Model));
-                    a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
-                    if (*e.tip) a->setToolTip(e.tip);
-                }
-                menu.addSeparator();
-                if (QLatin1String(sec.heading) == QLatin1String("Subject (BiRefNet)")) {
-                    heading("Greycard trial: Object (SAM 2.1)");
-                    QAction *a = menu.addAction("    Object (SAM 2.1)");
-                    a->setData(int(MaskTool::Object));
-                    a->setProperty("modelParams", QString(ModelMask::kSam21));
-                    a->setToolTip("Greycard trial M3: the Object mask on SAM 2.1 small, "
-                                  "drawn as Object is.");
-                    menu.addSeparator();
-                }
-            }
         }
         for (int t : groups.at(g)) {
             // "Linear Gradient Mask" -> "Linear Gradient": every entry here is a mask
@@ -4416,7 +4409,7 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
             .object().value("mode").toString();
         if (!mode.isEmpty()) incoming = brushWith(incoming, "mode", mode);
     }
-    /* Likewise an Object submask's "model" (Greycard trial M3, SAM 2.1): ImageView
+    /* Likewise an Object submask's "model" (Object (SAM 2.1)): ImageView
        rewrites Object params as {size, strokes}. */
     if (scope->components[selectedMaskIndex].tool == int(MaskTool::Object)
         && ModelMask::isSam21Object(scope->components[selectedMaskIndex].paramsJson))

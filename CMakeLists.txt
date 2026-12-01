@@ -595,7 +595,6 @@ set(WINNOW_HEADERS
     Develop/cameracurvedata.h
     Develop/cameraprofile.h
     Develop/cameraprofilestore.h
-    Develop/greycard.h
     Develop/profilewb.h
     Develop/CameraMatch/cameramatch.h
     Develop/CameraMatch/cameramatchrunner.h

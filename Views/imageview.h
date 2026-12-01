@@ -289,6 +289,9 @@ public slots:
        Clone = drag one stroke; Fill / Object = paint an area, Enter commits. The
        committed paramsJson carries it as "kind". */
     void setSpotReplaceMode(int mode);
+    /* Inpaint's engine (FillSpotGeom::Engine), written into each Object area committed
+       ("engine"); the area keeps it when the choice later changes. */
+    void setSpotInpaintEngine(int engine) { spotInpaintEngine = engine; }
     /* The dock pushes the current image's spots (FillSpot paramsJson, in stack order):
        a pin at each centroid, plus a draggable source pin for Heal / Clone. */
     void setSpotPins(const QStringList &spotParams);
@@ -806,6 +809,7 @@ private:
        false when the release arrives. Consumed at the top of mouseReleaseEvent. */
     bool    suppressClickZoom = false;
     int     spotReplaceMode = 0;        // FillSpotGeom::Kind: spot fill object heal clone
+    int     spotInpaintEngine = 0;      // FillSpotGeom::Engine for Object areas
     double  spotBrushSize = 8.0;        // diameter as % of the long edge ([ ] resize)
     bool    spotSizePreviewOn = false;  // ring at the view centre (previewSpotBrushSize)
     QTimer  spotSizePreviewTimer;       // ends spotSizePreviewOn

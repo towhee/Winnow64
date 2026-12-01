@@ -1167,7 +1167,7 @@ bool ImageView::spotToolKey(QKeyEvent *event)
         spotPending.clear();
         viewport()->update();
         emit spotStrokeCommitted(FillSpotGeom::toJson(spotFeather, spotReplaceMode,
-                                                      strokes));
+                                                      strokes, spotInpaintEngine));
         return true;
     }
     if (key == Qt::Key_Escape) {
@@ -1807,7 +1807,7 @@ void ImageView::drawRenderingHint(QPainter &p, const QString &text)
 
 void ImageView::setSpotReplaceMode(int mode)
 {
-    spotReplaceMode = qBound(0, mode, int(FillSpotGeom::Remove));
+    spotReplaceMode = qBound(0, mode, FillSpotGeom::kLastKind);
     spotPainting = false;               // a mode switch cancels any stroke in progress
     spotStrokePts.clear();
     spotPending.clear();                // and discards uncommitted Fill paint

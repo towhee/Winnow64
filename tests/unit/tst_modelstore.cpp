@@ -89,14 +89,13 @@ private slots:
             QCOMPARE(h.size(), 64);
             QVERIFY2(!h.contains(QRegularExpression("[^0-9a-f]")), mi.fileName);
             /* A Winnow-hosted model is one flat .onnx. A file from a pinned third-party
-               commit (directUrl) is too (the learned denoise networks), unless it is a
-               greycard M1-M5 file, which keeps the name its graph refers to, in its
-               model's subdirectory. */
+               commit (directUrl) is too (the learned denoise networks), unless it is one
+               of a multi-file model (the model masks, Inpaint Fast/Best), which keeps
+               the name its graph refers to, in its model's subdirectory. */
             const QString f = QString::fromLatin1(mi.fileName);
             if (mi.directUrl) {
                 QVERIFY2(!f.startsWith('/') && !f.contains(".."), mi.fileName);
-                if (mi.trial) QVERIFY2(f.contains('/'), mi.fileName);
-                else QVERIFY2(f.endsWith(".onnx") && !f.contains('/'), mi.fileName);
+                QVERIFY2(f.contains('/') || f.endsWith(".onnx"), mi.fileName);
             }
             else {
                 QVERIFY2(f.endsWith(".onnx") && !f.contains('/'), mi.fileName);
@@ -105,25 +104,17 @@ private slots:
         }
     }
 
-    /* A trial model (greycard M1-M5) is in the catalog, so it downloads and verifies
-       like any other, but the Manage dialog's list (shown()) carries it only for isRory.
-       The learned denoise networks, adopted from the trials, are listed for everyone. */
-    void trialModelsListedForRoryOnly()
+    /* The ported greycard models (the trials M1-M5 until 2026-11-30) are ordinary
+       rows, listed for everyone under the feature that uses them. */
+    void portedModelsNamedByFeature()
     {
-        const bool was = G::isRory;
-        int trials = 0;
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
-            if (mi.trial) ++trials;
-        QCOMPARE(trials, 22);
-        QVERIFY(ModelStore::info(Model::RoremLoraData).trial);
-        QVERIFY(!ModelStore::info(Model::LearnedDenoise).trial);
-        QVERIFY(!ModelStore::info(Model::LearnedDenoiseXTrans).trial);
-        G::isRory = false;
-        QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size() - trials);
-        for (const ModelStore::ModelInfo &mi : ModelStore::shown()) QVERIFY(!mi.trial);
-        G::isRory = true;
-        QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size());
-        G::isRory = was;
+            QVERIFY2(!QByteArray(mi.feature).contains("trial"), mi.fileName);
+        QCOMPARE(QByteArray(ModelStore::info(Model::RoremLoraData).feature),
+                 QByteArray("Inpaint Fast and Best"));
+        QCOMPARE(QByteArray(ModelStore::info(Model::Sam3Encoder).feature),
+                 QByteArray("People (SAM 3)"));
+        QVERIFY(!ModelStore::info(Model::Sam3Encoder).directUrl);   // winnow.ca-hosted
     }
 
     /* Only the two small models ship inside the app; everything else is on demand. */

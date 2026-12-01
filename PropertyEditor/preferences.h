@@ -12,6 +12,9 @@ class Preferences : public PropertyEditor
 public:
     Preferences(QWidget *parent);
 
+    /* Sync the Inpaint engine row to MW::setInpaintEngine's answer. */
+    void reflectInpaintEngine(int engine);
+
 public slots:
     void itemChange(QModelIndex idx) override;
     void rory();
@@ -47,8 +50,8 @@ private:
     void addMetadataPanel();
     void addTableView();
     void addUtilities();
-    void addGreycard();                         // isRory only
-    static QStringList greycardRemoveLabels();
+    /* "Inpaint engine"'s labels in FillSpotGeom::Engine order. */
+    static QStringList inpaintEngineLabels();
 
     /* items we will want to modify dynamically in itemChange (returned from addItem)
        ie static_cast<LabelEditor*>(availMBMsgWidget)->setValue(availMBMsg);    */

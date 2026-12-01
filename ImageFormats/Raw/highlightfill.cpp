@@ -11,7 +11,7 @@
 #include <mutex>
 
 /*
-    GREYCARD TRIAL A2, the learned fill. See the header for the method, its sources and
+    The learned highlight fill (ported from greycard, its trial A2). See the header for the method, its sources and
     its license. Each function below is the greycard function of the same purpose
     (highlight_fill/<file>.rs, named at each), in its arithmetic order: f32 throughout
     unless a sum is stated f64, Rust's f32::max/min as fmaxf/fminf (which ignore a NaN

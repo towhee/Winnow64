@@ -4,8 +4,10 @@
         <file alias="LICENSE">../LICENSE</file>
         <file>Apache-2.0.txt</file>
         <file>Artistic-1.0-Perl.txt</file>
+        <file>birefnet.txt</file>
         <file>brotli.txt</file>
         <file>CC-BY-SA-3.0.txt</file>
+        <file>eomt.txt</file>
         <file>exiftool.txt</file>
         <file>GCC-Runtime-Exception-3.1.txt</file>
         <file>imath.md</file>
@@ -23,12 +25,14 @@
         <file>migan.txt</file>
         <file>onnxruntime.txt</file>
         <file>openblas.txt</file>
+        <file>creativeml-openrail-m.txt</file>
         <file>opencv.txt</file>
         <file>openexr.md</file>
         <file>openjpeg.txt</file>
         <file>openjph.txt</file>
         <file>protobuf.txt</file>
         <file>pugixml.md</file>
+        <file>sam.txt</file>
         <file>segformer.txt</file>
         <file>skcms.txt</file>
         <file>skyseg.txt</file>

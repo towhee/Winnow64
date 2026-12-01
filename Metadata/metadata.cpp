@@ -16,7 +16,6 @@
 #include "ImageFormats/Raw/decoderrevision.h"
 #include "Develop/developrevision.h"
 #include "Develop/bodybaseline.h"
-#include "Develop/greycard.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Metadata/versions.h"
 #include "Metadata/colorspaces.h"
@@ -815,11 +814,8 @@ QString Metadata::renderKey(const QString &baseKey, const QString &fPath)
     /* The develop maths revision (Develop/developrevision.h) folds in the same way: a
        retuned op misses the previews it rendered. Empty while never bumped. */
     const QString dev = DevelopRevision::keyPart(baseKey);
-    /* Greycard trials (Develop/greycard.h) likewise: a preview rendered with a trial on
-       misses with it off. Empty unless a trial is active (isRory only). */
-    const QString gc = G::greycard.key();
-    if (rev == 0 && dev.isEmpty() && gc.isEmpty()) return baseKey;
-    const QString d = baseKey + (rev ? QString("|decoder=%1").arg(rev) : QString()) + dev + gc;
+    if (rev == 0 && dev.isEmpty()) return baseKey;
+    const QString d = baseKey + (rev ? QString("|decoder=%1").arg(rev) : QString()) + dev;
     const QByteArray h = QCryptographicHash::hash(d.toLatin1(), QCryptographicHash::Sha1);
     return baseKey.startsWith('R') ? "R" + QString::fromLatin1(h.toHex().left(11))
                                    : QString::fromLatin1(h.toHex().left(12));

@@ -19,7 +19,6 @@
 #include "Develop/develop.h"
 #include "Develop/inputtransform.h"
 #include "Develop/workingdump.h"
-#include "Develop/greycard.h"
 #include "Develop/whitebalance.h"
 #include "Develop/workingimagecache.h"
 #include "Develop/CameraMatch/cameramatchrunner.h"
@@ -352,7 +351,7 @@ static int runDumpWb(int argc, char *argv[])
 }
 
 /*
-    Winnow --cameramatch [--dry] [greycard=1] <raw|folder> ...
+    Winnow --cameramatch [--dry] <raw|folder> ...
 
     HEADLESS CAMERA MATCH (Develop/CameraMatch): survey the raws (a
     folder contributes the files directly inside it), group them by body and picture
@@ -362,7 +361,6 @@ static int runDumpWb(int argc, char *argv[])
     groups without fitting. Per group: frames used, Winnow Standard's dE against the
     camera JPEG, the fit's in-sample and held-out dE, the exposure offset and the light
     left at the corner. Beside an open Winnow is fine; a run takes seconds a frame.
-    It fits under the shipping render (greycard=1 is accepted; no trial left changes it).
 */
 static int runCameraMatch(int argc, char *argv[])
 {
@@ -376,14 +374,8 @@ static int runCameraMatch(int argc, char *argv[])
         const QString a = QString::fromLocal8Bit(argv[i]);
         if (a == "--dry") { dry = true; continue; }
         if (a.contains('=') && !QFileInfo::exists(a)) {
-            QString err;
-            if (G::parseToolArg(G::greycard, a.section('=', 0, 0), a.section('=', 1),
-                                err) <= 0) {
-                std::fprintf(stderr, "cameramatch: %s\n",
-                             qPrintable(err.isEmpty() ? "unknown option " + a : err));
-                return 2;
-            }
-            continue;
+            std::fprintf(stderr, "cameramatch: unknown option %s\n", qPrintable(a));
+            return 2;
         }
         const QFileInfo fi(a);
         if (fi.isDir()) {

@@ -4,7 +4,7 @@
 #include <cmath>
 
 /*
-    GREYCARD TRIAL A2. See the header for the method, its sources and its licence; the
+    Inpaint opposed (ported from greycard, its trial A2). See the header for the method, its sources and its licence; the
     constants and the order of every step are greycard's highlights.rs (from darktable's
     opposed.c). What differs is the buffer: greycard copies the mosaic into floats with
     the white balance applied, this reads the uint16 mosaic through a per-channel scale

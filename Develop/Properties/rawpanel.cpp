@@ -220,9 +220,10 @@ void RawPanel::buildUi()
     decodeBlock = new QWidget(rawBlock);
     decodeBlock->setAttribute(Qt::WA_TranslucentBackground);
     /* Laid out as the "Render using" row (margins, caption width, 6 px to the first
-       control) so Faster lines up with the combo's left edge. */
+       control) so Faster lines up with the combo's left edge. 4 px above and below
+       sit in the row's own margins, so the gap hides with it on the Apple engine. */
     QHBoxLayout *tl = new QHBoxLayout(decodeBlock);
-    tl->setContentsMargins(10, 0, 10, 0);
+    tl->setContentsMargins(10, 4, 10, 4);
     tl->setSpacing(6);
     QLabel *decodeLbl = new QLabel(tr("Decode:"), decodeBlock);
     decodeLbl->setStyleSheet(capCss);

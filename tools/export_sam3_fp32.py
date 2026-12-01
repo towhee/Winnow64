@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SAM 3's image encoder at full precision, for greycard trial M4 (People parts,
+SAM 3's image encoder at full precision, for the People (SAM 3) mask (ported from greycard;
 Utilities/inference/sam3people.h).
 
 greycard publishes the encoder only as fp16 (jessolmstead/greycard-sam3 @1e8b05a,

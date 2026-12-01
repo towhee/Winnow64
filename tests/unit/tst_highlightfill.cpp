@@ -1,5 +1,5 @@
 /*
-    HighlightFill -- greycard trial A2's learned highlight fill
+    HighlightFill -- the learned highlight fill ported from greycard (its trial A2)
     (ImageFormats/Raw/highlightfill.h).
 
     The fixtures (tests/fixtures/highlightfill, see its README.md) are greycard's oracle

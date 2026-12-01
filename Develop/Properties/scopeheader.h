@@ -95,7 +95,7 @@ public:
     bool isEditsCollapsed() const { return editsCollapsed; }
     QString currentScopeName() const;
 
-    /* The narrowest the BAR can be drawn whole -- arrow, "Scope", the combo at
+    /* The narrowest the BAR can be drawn whole -- arrow, "Masks", the combo at
        its own minimum, the gaps, and [+] [eye] [:]. The dock hands this to
        setMinimumWidth so the splitter cannot squeeze the trailing buttons out of sight:
        the scope block scrolls VERTICALLY inside a QScrollArea, which happily clips
@@ -129,7 +129,7 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent *) override;         // gradient behind the scope bar
-    bool eventFilter(QObject *obj, QEvent *event) override;   // "Scope" click -> toggle
+    bool eventFilter(QObject *obj, QEvent *event) override;   // "Masks" click -> toggle
 
 private:
     void buildScopeBar(QVBoxLayout *outer);   // the one-line scope selector
@@ -149,7 +149,7 @@ private:
        behind it. */
     QWidget     *scopeBar        = nullptr;
     BarBtn      *barCollapseBtn  = nullptr;   // leading arrow: fold the details away
-    QLabel      *barLabel        = nullptr;   // "Scope" -- a click toggles the arrow
+    QLabel      *barLabel        = nullptr;   // "Masks" -- a click toggles the arrow
     QLabel      *barCountLabel   = nullptr;   // ": n" scope count, Global included
     QComboBox   *scopeCombo      = nullptr;
     /* The combo's line edit while a MASK scope is active (QComboBox owns it and deletes it

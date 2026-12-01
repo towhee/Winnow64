@@ -9,7 +9,7 @@
 #include <cstring>
 
 /*
-    Greycard trial M4, SAM 3 people parts. See the header.
+    People (SAM 3), ported from greycard. See the header.
 
     pillowBilinear() is ported (through greycard's sam3.rs) from Pillow's
     src/libImaging/Resample.c (precompute_coeffs, normalize_coeffs_8bpc,
@@ -249,12 +249,12 @@ std::vector<uint8_t> Sam3People::pillowBilinear(const uint8_t *rgb, int w, int h
     return cur;
 }
 
-QRect Sam3People::square(const float box[4], float scale, int picW, int picH, float minSide)
+QRect Sam3People::square(const float box[4], double scale, int picW, int picH,
+                         double minSide)
 {
     const double x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
     const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
-    const double side = std::min({std::max(double(minSide),
-                                           double(scale) * std::max(x1 - x0, y1 - y0)),
+    const double side = std::min({std::max(minSide, scale * std::max(x1 - x0, y1 - y0)),
                                   double(picW), double(picH)});
     /* Python's round: half to even (std::nearbyint under the default rounding mode). */
     const int left = int(std::nearbyint(std::min(std::max(cx - side / 2.0, 0.0), picW - side)));
@@ -521,7 +521,7 @@ bool Sam3People::find(const QImage &preview, const QImage &hiRes, const QString 
     for (const Instance &f : kept) {
         float fb[4];
         place(all, f.box, fb);
-        const QRect fcrop = square(fb, 1.3f, W, H, 256.0f);
+        const QRect fcrop = square(fb, 1.3, W, H, 256.0);
         const Encoding *fe = cropEncoding(big, fcrop, key);
         if (!fe) return false;
         std::vector<Instance> found;
@@ -540,7 +540,7 @@ bool Sam3People::find(const QImage &preview, const QImage &hiRes, const QString 
                                         float(c.y() + c.height()) / kMask};
                 float eb[4];
                 place(fcrop, cells, eb);
-                parts.push_back({square(eb, 2.5f, W, H, 96.0f), {2.5f, 96.0f}});
+                parts.push_back({square(eb, 2.5, W, H, 96.0), {2.5f, 96.0f}});
             }
         }
         else {
@@ -550,7 +550,7 @@ bool Sam3People::find(const QImage &preview, const QImage &hiRes, const QString 
             if (best) {
                 float mb[4];
                 place(fcrop, best->box, mb);
-                parts.push_back({square(mb, 1.8f, W, H, 96.0f), {1.8f, 96.0f}});
+                parts.push_back({square(mb, 1.8, W, H, 96.0), {1.8f, 96.0f}});
             }
         }
         for (const auto &part : parts) {

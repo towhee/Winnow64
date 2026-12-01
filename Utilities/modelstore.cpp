@@ -59,84 +59,86 @@ const QVector<ModelInfo> &table()
           20551111LL,  "f0e30257c95ffb64787018804fe2a96cf35e0ca873a05c4e7545ecb57a584395", false },
         { Model::SigLipImage, "siglip2_image.onnx",     "Audit Keywords",     1,
           184834856LL, "092d5ea082a7d9d1a00f47b9c5fdee6a559793c1af673d3e2acf6a596970b56b", false },
-        /* Greycard trials M1-M5 (notes/GreycardPlan.md 4.4): the files greycard's own
-           registry pins (crates/greycard-ai/src/registry.rs at 59c2826), byte for byte,
-           each from its Hugging Face commit. Not on winnow.ca (directUrl), not run
-           through tools/gen_model_catalog.sh. One subdirectory per model, the store id
-           greycard uses, because a graph names its .onnx_data by file name. */
+        /* The model masks and Inpaint's Fast and Best (ported from greycard, its
+           trials M1-M5 until 2026-11-30; notes/GreycardPlan.md 4.4): the files
+           greycard's own registry pins (crates/greycard-ai/src/registry.rs at 59c2826),
+           byte for byte, each from its Hugging Face commit. Not on winnow.ca
+           (directUrl), not run through tools/gen_model_catalog.sh. One subdirectory per
+           model, the store id greycard uses, because a graph names its .onnx_data by
+           file name. */
 #define GC_HF(repo, commit, path) "https://huggingface.co/" repo "/resolve/" commit "/" path
-        { Model::BiRefNetLite, "birefnet-lite-2024-fp16/model_fp16.onnx", "Subject (BiRefNet) trial", 1,
-          114538221LL, "d39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402", false, true,
+        { Model::BiRefNetLite, "birefnet-lite-2024-fp16/model_fp16.onnx", "Subject (BiRefNet)", 1,
+          114538221LL, "d39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402", false,
           GC_HF("onnx-community/BiRefNet_lite-ONNX", "de15b22ba131738a16dff04aab8bdf8dc32e3ac1", "onnx/model_fp16.onnx") },
-        { Model::EomtCoco, "eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx", "Scene (EoMT) trial", 1,
-          96025182LL,  "805ed0fb363784811a7f3979335c2c64a7d40f91ae943326f79a56ff477f372d", false, true,
+        { Model::EomtCoco, "eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx", "Scene (EoMT)", 1,
+          96025182LL,  "805ed0fb363784811a7f3979335c2c64a7d40f91ae943326f79a56ff477f372d", false,
           GC_HF("jessolmstead/greycard-sky", "c30732066a8e738b971a458906af01ca02174728", "eomt-s-coco-640.onnx") },
 #define GC_SAM21(path) GC_HF("onnx-community/sam2.1-hiera-small-ONNX", "a7df49d8de14b9d2e4504d1687b0d568f905fd8d", path)
-        { Model::Sam21Encoder, "sam2.1-hiera-small-fp32/vision_encoder.onnx", "Object (SAM 2.1) trial", 1,
-          467440LL,    "aacf1f7137bb6fffcf6bf166abcfabe28f57a76059254f3fb611c4a64a208119", false, true,
+        { Model::Sam21Encoder, "sam2.1-hiera-small-fp32/vision_encoder.onnx", "Object (SAM 2.1)", 1,
+          467440LL,    "aacf1f7137bb6fffcf6bf166abcfabe28f57a76059254f3fb611c4a64a208119", false,
           GC_SAM21("onnx/vision_encoder.onnx") },
-        { Model::Sam21EncoderData, "sam2.1-hiera-small-fp32/vision_encoder.onnx_data", "Object (SAM 2.1) trial", 1,
-          162476288LL, "260fd1f0a34e72a3dc79a739e563b4facc0ba75504818b433a1f808e66637456", false, true,
+        { Model::Sam21EncoderData, "sam2.1-hiera-small-fp32/vision_encoder.onnx_data", "Object (SAM 2.1)", 1,
+          162476288LL, "260fd1f0a34e72a3dc79a739e563b4facc0ba75504818b433a1f808e66637456", false,
           GC_SAM21("onnx/vision_encoder.onnx_data") },
-        { Model::Sam21Decoder, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx", "Object (SAM 2.1) trial", 1,
-          213114LL,    "079c59b261f723ff5c6a125e69b0170a957b21c58738c28d2b0394ecd0587d7f", false, true,
+        { Model::Sam21Decoder, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx", "Object (SAM 2.1)", 1,
+          213114LL,    "079c59b261f723ff5c6a125e69b0170a957b21c58738c28d2b0394ecd0587d7f", false,
           GC_SAM21("onnx/prompt_encoder_mask_decoder.onnx") },
-        { Model::Sam21DecoderData, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx_data", "Object (SAM 2.1) trial", 1,
-          20958208LL,  "f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864", false, true,
+        { Model::Sam21DecoderData, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx_data", "Object (SAM 2.1)", 1,
+          20958208LL,  "f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864", false,
           GC_SAM21("onnx/prompt_encoder_mask_decoder.onnx_data") },
 #define GC_SAM3(path) GC_HF("jessolmstead/greycard-sam3", "1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3", path)
         /* SAM 3's encoder is the exception: greycard's fp16 file converted to fp32 by
            tools/export_sam3_fp32.py (7.3 s an encoding on the CPU against 10.5 s, and
            Homebrew's ORT cannot load the fp16 graph), so Winnow hosts it, flat, through
            tools/gen_model_catalog.sh. The decoder and phrase table stay greycard's. */
-        { Model::Sam3Encoder, "sam3_image_encoder_fp32.onnx", "People (SAM 3) trial", 1,
-          1945019569LL, "16f46cb3f3542eee6c43e31315f2193e2ff78dc8ae4877379dd802487c3a6c72", false, true },
-        { Model::Sam3Decoder, "sam3-fp16-top16-1/sam3_decoder.onnx", "People (SAM 3) trial", 1,
-          129854990LL, "7c205232b0698d532731fd5fa206cdea694717de69c0d8e88997a14027425564", false, true,
+        { Model::Sam3Encoder, "sam3_image_encoder_fp32.onnx", "People (SAM 3)", 1,
+          1945019569LL, "16f46cb3f3542eee6c43e31315f2193e2ff78dc8ae4877379dd802487c3a6c72", false },
+        { Model::Sam3Decoder, "sam3-fp16-top16-1/sam3_decoder.onnx", "People (SAM 3)", 1,
+          129854990LL, "7c205232b0698d532731fd5fa206cdea694717de69c0d8e88997a14027425564", false,
           GC_SAM3("sam3_decoder.onnx") },
-        { Model::Sam3Presets, "sam3-fp16-top16-1/sam3_presets.bin", "People (SAM 3) trial", 1,
-          524962LL,    "a1c205ef7e4374a6a9072928339d957eb78f78efa01b5cf170fe0f6ff92d6917", false, true,
+        { Model::Sam3Presets, "sam3-fp16-top16-1/sam3_presets.bin", "People (SAM 3)", 1,
+          524962LL,    "a1c205ef7e4374a6a9072928339d957eb78f78efa01b5cf170fe0f6ff92d6917", false,
           GC_SAM3("sam3_presets.bin") },
 #define GC_ROREM(path) GC_HF("jessolmstead/greycard-rorem", "1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896", path)
 #define GC_RFAST(path) GC_HF("jessolmstead/greycard-rorem-fast", "b3551ec94e811043db42dae7ee9fdb11a9e6dc49", path)
-        { Model::RoremUnet512, "rorem-mixed-fp16/unet-512.onnx", "Remove (RORem) trial", 1,
-          2520999LL,   "0cfff605ed573a5695ccee47b91fec586b03464f421c8ceb37834db2218e9796", false, true,
+        { Model::RoremUnet512, "rorem-mixed-fp16/unet-512.onnx", "Inpaint Fast and Best", 1,
+          2520999LL,   "0cfff605ed573a5695ccee47b91fec586b03464f421c8ceb37834db2218e9796", false,
           GC_ROREM("unet-512.onnx") },
-        { Model::RoremUnet1024, "rorem-mixed-fp16/unet-1024.onnx", "Remove (RORem) trial", 1,
-          2521003LL,   "d81aed3cc00059e60e7c476be8aa679a9c78e3872cc73848bdd01b02c4b5fdf2", false, true,
+        { Model::RoremUnet1024, "rorem-mixed-fp16/unet-1024.onnx", "Inpaint Fast and Best", 1,
+          2521003LL,   "d81aed3cc00059e60e7c476be8aa679a9c78e3872cc73848bdd01b02c4b5fdf2", false,
           GC_ROREM("unet-1024.onnx") },
-        { Model::RoremUnetData, "rorem-mixed-fp16/unet.onnx_data", "Remove (RORem) trial", 1,
-          5134931840LL, "3c883667b7e45d131d0d45d1339e28d38dfa3c210a3258f2afb637e58cfe50a5", false, true,
+        { Model::RoremUnetData, "rorem-mixed-fp16/unet.onnx_data", "Inpaint Fast and Best", 1,
+          5134931840LL, "3c883667b7e45d131d0d45d1339e28d38dfa3c210a3258f2afb637e58cfe50a5", false,
           GC_ROREM("unet.onnx_data") },
-        { Model::RoremVaeEnc512, "rorem-mixed-fp16/vae-encoder-512.onnx", "Remove (RORem) trial", 1,
-          68427415LL,  "0d5368ce83a6a6a5cdcac5ffbb082f5102b9557441e7df8436949a0648290ca1", false, true,
+        { Model::RoremVaeEnc512, "rorem-mixed-fp16/vae-encoder-512.onnx", "Inpaint Fast and Best", 1,
+          68427415LL,  "0d5368ce83a6a6a5cdcac5ffbb082f5102b9557441e7df8436949a0648290ca1", false,
           GC_ROREM("vae-encoder-512.onnx") },
-        { Model::RoremVaeEnc1024, "rorem-mixed-fp16/vae-encoder-1024.onnx", "Remove (RORem) trial", 1,
-          68427415LL,  "8175c93cb33d553325ce940be504a61adca76ec0fbe1ed41c8e5bc46402044e6", false, true,
+        { Model::RoremVaeEnc1024, "rorem-mixed-fp16/vae-encoder-1024.onnx", "Inpaint Fast and Best", 1,
+          68427415LL,  "8175c93cb33d553325ce940be504a61adca76ec0fbe1ed41c8e5bc46402044e6", false,
           GC_ROREM("vae-encoder-1024.onnx") },
-        { Model::RoremVaeDec512, "rorem-mixed-fp16/vae-decoder-512.onnx", "Remove (RORem) trial", 1,
-          99084062LL,  "2acf1e075627ec41e68a243f048a5fd0bcee57548dc3b41eef4e5d101b2d8e6a", false, true,
+        { Model::RoremVaeDec512, "rorem-mixed-fp16/vae-decoder-512.onnx", "Inpaint Fast and Best", 1,
+          99084062LL,  "2acf1e075627ec41e68a243f048a5fd0bcee57548dc3b41eef4e5d101b2d8e6a", false,
           GC_ROREM("vae-decoder-512.onnx") },
-        { Model::RoremVaeDec1024, "rorem-mixed-fp16/vae-decoder-1024.onnx", "Remove (RORem) trial", 1,
-          99084064LL,  "25bcb399f90e732cac2fa8d28c15b61acf2872f095737c870df99160b34e1a7f", false, true,
+        { Model::RoremVaeDec1024, "rorem-mixed-fp16/vae-decoder-1024.onnx", "Inpaint Fast and Best", 1,
+          99084064LL,  "25bcb399f90e732cac2fa8d28c15b61acf2872f095737c870df99160b34e1a7f", false,
           GC_ROREM("vae-decoder-1024.onnx") },
-        { Model::RoremPromptEmbeds, "rorem-mixed-fp16/prompt_embeds.f16", "Remove (RORem) trial", 1,
-          315392LL,    "739efee6b5c6deb2c4ecf3d1bf8908242e9e1a5b27ae8896d16fc904873b2eb0", false, true,
+        { Model::RoremPromptEmbeds, "rorem-mixed-fp16/prompt_embeds.f16", "Inpaint Fast and Best", 1,
+          315392LL,    "739efee6b5c6deb2c4ecf3d1bf8908242e9e1a5b27ae8896d16fc904873b2eb0", false,
           GC_ROREM("prompt_embeds.f16") },
-        { Model::RoremTextEmbeds, "rorem-mixed-fp16/text_embeds.f16", "Remove (RORem) trial", 1,
-          2560LL,      "c2e5c4dff874db93dc53e5cc78d9c3fb3789f1342738729eb755c9fe5a2b82fa", false, true,
+        { Model::RoremTextEmbeds, "rorem-mixed-fp16/text_embeds.f16", "Inpaint Fast and Best", 1,
+          2560LL,      "c2e5c4dff874db93dc53e5cc78d9c3fb3789f1342738729eb755c9fe5a2b82fa", false,
           GC_ROREM("text_embeds.f16") },
-        { Model::RoremTimeIds, "rorem-mixed-fp16/time_ids.f16", "Remove (RORem) trial", 1,
-          12LL,        "4c84e226abda27b53afd64b62938667278fc0d8b0babc9bbb0c384b49cde554c", false, true,
+        { Model::RoremTimeIds, "rorem-mixed-fp16/time_ids.f16", "Inpaint Fast and Best", 1,
+          12LL,        "4c84e226abda27b53afd64b62938667278fc0d8b0babc9bbb0c384b49cde554c", false,
           GC_ROREM("time_ids.f16") },
-        { Model::RoremLcmUnet512, "rorem-mixed-fp16/unet-lcm-512.onnx", "Remove (RORem) trial", 1,
-          3419472LL,   "c12747ce96160ec6ad0c89a941fc70452ad8784d563594183a18a5cb905bfc62", false, true,
+        { Model::RoremLcmUnet512, "rorem-mixed-fp16/unet-lcm-512.onnx", "Inpaint Fast and Best", 1,
+          3419472LL,   "c12747ce96160ec6ad0c89a941fc70452ad8784d563594183a18a5cb905bfc62", false,
           GC_RFAST("unet-lcm-512.onnx") },
-        { Model::RoremLcmUnet1024, "rorem-mixed-fp16/unet-lcm-1024.onnx", "Remove (RORem) trial", 1,
-          3419476LL,   "0b5320148e08fc354f2b4e6b1f2f1927d8fb3c8bf2f522188db193d3ad90f4f2", false, true,
+        { Model::RoremLcmUnet1024, "rorem-mixed-fp16/unet-lcm-1024.onnx", "Inpaint Fast and Best", 1,
+          3419476LL,   "0b5320148e08fc354f2b4e6b1f2f1927d8fb3c8bf2f522188db193d3ad90f4f2", false,
           GC_RFAST("unet-lcm-1024.onnx") },
-        { Model::RoremLoraData, "rorem-mixed-fp16/unet-lora.onnx_data", "Remove (RORem) trial", 1,
-          393502720LL, "2beaa20d700c59e191e51fd1d9a0698110a9354c6ec16b7c570ba96e7bff6d33", false, true,
+        { Model::RoremLoraData, "rorem-mixed-fp16/unet-lora.onnx_data", "Inpaint Fast and Best", 1,
+          393502720LL, "2beaa20d700c59e191e51fd1d9a0698110a9354c6ec16b7c570ba96e7bff6d33", false,
           GC_RFAST("unet-lora.onnx_data") },
         /* Better's raw denoise (ImageFormats/Raw/learneddenoise.h): greycard's balanced
            networks, Bayer v15 and X-Trans xtrans-balanced-1, GPL-3.0, byte for byte from
@@ -145,10 +147,10 @@ const QVector<ModelInfo> &table()
            (LearnedDenoise::Models), 18 MB. */
 #define GC_DENOISE(path) GC_HF("jessolmstead/greycard-denoise", "39bced6dec9a9d61ff07b888d55c814fa3cc9064", path)
         { Model::LearnedDenoise, "learned_denoise.onnx", "Better noise removal", 1,
-          9037296LL,   "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546", false, false,
+          9037296LL,   "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546", false,
           GC_DENOISE("denoise-v15.onnx") },
         { Model::LearnedDenoiseXTrans, "learned_denoise_xtrans.onnx", "Better noise removal", 1,
-          9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false, false,
+          9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false,
           GC_DENOISE("xtrans-balanced.onnx") },
 #undef GC_DENOISE
 #undef GC_RFAST
@@ -289,14 +291,6 @@ State computeState(const ModelInfo &mi)     // call with g_mutex held
 }   // namespace
 
 const QVector<ModelInfo> &catalog() { return table(); }
-
-QVector<ModelInfo> shown()
-{
-    QVector<ModelInfo> v;
-    for (const ModelInfo &mi : table())
-        if (!mi.trial || G::isRory) v << mi;
-    return v;
-}
 
 const ModelInfo &info(Model m)
 {
@@ -458,7 +452,7 @@ qint64 bytesOnDisk()
     const QFileInfoList entries =
         QDir(dir()).entryInfoList(QStringList() << "*.onnx", QDir::Files);
     for (const QFileInfo &fi : entries) total += fi.size();
-    /* The trial models' subdirectories, whose files are not all .onnx (.onnx_data,
+    /* The multi-file models' subdirectories, whose files are not all .onnx (.onnx_data,
        the SAM 3 phrase table, RORem's prompt constants): what the catalog claims. */
     for (const ModelInfo &mi : table()) {
         if (!QByteArray(mi.fileName).contains('/')) continue;

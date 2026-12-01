@@ -4,13 +4,19 @@
 #include "Develop/fillspot.h"
 #include "Utilities/popup.h"
 #include "Main/global.h"
-#include "Develop/greycard.h"
 
+#include <QCryptographicHash>
+#include <QDataStream>
+#include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QHash>
 #include <QMetaObject>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -21,7 +27,7 @@
 #include "opencv2/imgproc.hpp"
 
 /*
-    Greycard trial M5, RORem Remove. See the header; the numbers are greycard's
+    Inpaint's Fast and Best engines (RORem). See the header; the numbers are greycard's
     remove.rs constants.
 */
 
@@ -128,6 +134,35 @@ std::mutex gMutex;
 Held gUnet, gEnc, gDec;
 std::vector<float> gPromptEmb, gPooled, gTimeIds;
 
+/* ---- what stays loaded --------------------------------------------------------- */
+
+enum class Resident { None, Unet, UnetDecoder, All };
+std::atomic<quint64> gMachineMB{0};
+
+/* greycard's tiers (remove.rs RESIDENT_*): bounds 15 / 23 / 30 GiB. */
+Resident resident()
+{
+    const QByteArray env = qgetenv("WINNOW_FILL_RESIDENT").toLower();
+    if (env == "none") return Resident::None;
+    if (env == "unet") return Resident::Unet;
+    if (env == "decoder") return Resident::UnetDecoder;
+    if (env == "all") return Resident::All;
+    const double gib = gMachineMB.load() / 1024.0;
+    if (gib <= 0.0 || gib < 15.0) return Resident::None;
+    if (gib < 23.0) return Resident::Unet;
+    if (gib < 30.0) return Resident::UnetDecoder;
+    return Resident::All;
+}
+
+/* After a fill: let go of what this machine's tier does not keep. gMutex held. */
+void trim()
+{
+    const Resident r = resident();
+    if (r != Resident::All) gEnc = Held();
+    if (r == Resident::None || r == Resident::Unet) gDec = Held();
+    if (r == Resident::None) gUnet = Held();
+}
+
 /* ---- kept fills -------------------------------------------------------------- */
 
 struct Kept {
@@ -138,8 +173,76 @@ struct Kept {
     double detail = 0.0;
     std::vector<float> rgb;
 };
-std::map<QString, Kept> gKept;          // key: path | paramsJson | steps
+std::map<QString, Kept> gKept;          // key: path | paramsJson (it names the engine)
 constexpr size_t kKeptCapacity = 24;
+
+/* ---- kept fills on disk ---------------------------------------------------------
+   One file per fill: "WFIL", the format, the window's fractions, the detail, the run
+   size, then the fill as 16-bit RGB. The name hashes the source file's path, size and
+   date and the spot's paramsJson, so a changed original never finds an old fill. */
+constexpr quint32 kFileMagic = 0x4c494657;     // "WFIL" little-endian
+constexpr quint32 kFileFormat = 1;
+constexpr int     kFilesCapacity = 400;        // oldest removed past this
+
+QString diskName(const QString &cachePath, const QString &paramsJson)
+{
+    const QFileInfo fi(cachePath);
+    const QByteArray id = (cachePath + '|' + QString::number(fi.size()) + '|'
+                           + QString::number(fi.lastModified().toMSecsSinceEpoch()) + '|'
+                           + paramsJson + '|' + QString::number(kFileFormat)).toUtf8();
+    return QString::fromLatin1(QCryptographicHash::hash(id, QCryptographicHash::Sha1)
+                               .toHex()) + ".wfill";
+}
+
+bool readKept(const QString &cachePath, const QString &paramsJson, Kept &k)
+{
+    if (cachePath.isEmpty()) return false;
+    QFile f(fillsDir() + '/' + diskName(cachePath, paramsJson));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    QDataStream in(&f);
+    in.setByteOrder(QDataStream::LittleEndian);
+    quint32 magic = 0, format = 0;
+    qint32 rw = 0, rh = 0;
+    in >> magic >> format >> k.fx0 >> k.fy0 >> k.fx1 >> k.fy1 >> k.detail >> rw >> rh;
+    if (in.status() != QDataStream::Ok || magic != kFileMagic || format != kFileFormat
+        || rw < 1 || rh < 1 || rw > 4 * kMax || rh > 4 * kMax)
+        return false;
+    const size_t n = size_t(rw) * rh * 3;
+    const QByteArray b = f.read(qint64(n * 2));
+    if (size_t(b.size()) != n * 2) return false;
+    k.rw = rw;  k.rh = rh;
+    k.rgb.resize(n);
+    const uchar *p = reinterpret_cast<const uchar *>(b.constData());
+    for (size_t i = 0; i < n; ++i) k.rgb[i] = (p[2 * i] | p[2 * i + 1] << 8) / 65535.0f;
+    f.close();
+    f.open(QIODevice::ReadWrite);                // touch: the prune keeps recent fills
+    f.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    return true;
+}
+
+void writeKept(const QString &cachePath, const QString &paramsJson, const Kept &k)
+{
+    if (cachePath.isEmpty()) return;
+    QDir dir(fillsDir());
+    if (!dir.mkpath(".")) return;
+    QFile f(dir.filePath(diskName(cachePath, paramsJson)));
+    if (!f.open(QIODevice::WriteOnly)) return;
+    QDataStream out(&f);
+    out.setByteOrder(QDataStream::LittleEndian);
+    out << kFileMagic << kFileFormat << k.fx0 << k.fy0 << k.fx1 << k.fy1 << k.detail
+        << qint32(k.rw) << qint32(k.rh);
+    QByteArray b(qsizetype(k.rgb.size() * 2), Qt::Uninitialized);
+    uchar *p = reinterpret_cast<uchar *>(b.data());
+    for (size_t i = 0; i < k.rgb.size(); ++i) {
+        const int v = int(std::lround(std::clamp(k.rgb[i], 0.0f, 1.0f) * 65535.0f));
+        p[2 * i] = uchar(v & 0xff);
+        p[2 * i + 1] = uchar(v >> 8);
+    }
+    f.write(b);
+    f.close();
+    const QFileInfoList all = dir.entryInfoList({"*.wfill"}, QDir::Files, QDir::Time);
+    for (int i = kFilesCapacity; i < all.size(); ++i) QFile::remove(all.at(i).filePath());
+}
 
 void progress(const QString &text, int done, int of)
 {
@@ -241,8 +344,7 @@ bool generate(const std::vector<float> &image, const std::vector<uint8_t> &hole,
                                      : [] { std::vector<float> a, b;
                                             schedule(kEulerSteps, kStrength, a, b);
                                             return int(a.size()); }();
-    progress(QString("Removing (RORem, %1) ...").arg(st == Steps::Lcm4 ? "4 LCM steps"
-                                                                       : "25 Euler steps"),
+    progress(QString("Inpainting (%1) ...").arg(st == Steps::Lcm4 ? "Fast" : "Best"),
              0, of + 2);
     auto callUnet = [&](const std::vector<float> &x, float t, std::vector<float> &eps) {
         sample.data.clear();
@@ -372,14 +474,29 @@ QVector<ModelStore::Model> models()
             M::RoremLcmUnet512, M::RoremLcmUnet1024, M::RoremLoraData};
 }
 
-bool isAvailable()
+bool canRun()
 {
-    return InferenceSession::BackendCompiledIn() && ModelStore::isAvailable(models());
+    return InferenceSession::BackendCompiledIn();
 }
 
-Steps steps()
+bool isAvailable()
 {
-    return G::greycard.removeEuler ? Steps::Euler25 : Steps::Lcm4;
+    return canRun() && ModelStore::isAvailable(models());
+}
+
+Steps steps(int engine)
+{
+    return engine == FillSpotGeom::Best ? Steps::Euler25 : Steps::Lcm4;
+}
+
+void setMachineMemoryMB(quint64 mb)
+{
+    gMachineMB = mb;
+}
+
+QString fillsDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Fills";
 }
 
 void release()
@@ -394,10 +511,12 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
 {
     if (!spot.enabled || img.isNull()) return false;
     const FillSpotGeom::Parsed p = FillSpotGeom::parse(spot.paramsJson);
-    if (p.kind != FillSpotGeom::Remove || !p.valid()) return false;
+    if (p.kind != FillSpotGeom::Object || !FillSpotGeom::isGenerative(p.engine)
+        || !p.valid())
+        return false;
     if (!isAvailable()) {
-        G::issueDedup("Warning", "Remove (RORem): the trial's model files are not all "
-                      "downloaded", "RoremFill::apply");
+        G::issueDedup("Warning", "Inpaint Fast/Best: the model files are not all "
+                      "downloaded (filled with Patch)", "RoremFill::apply");
         return false;
     }
     std::lock_guard<std::mutex> lock(gMutex);
@@ -423,8 +542,8 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
     const int ww = win.width(), wh = win.height();
     const int longer = std::max(ww, wh);
     if (longer > kFactor * kMax) {
-        G::issueDedup("Warning", QString("Remove (RORem): a window of %1 x %2 is past four "
-                      "times 1024; use Object (LaMa) for so large an area")
+        G::issueDedup("Warning", QString("Inpaint Fast/Best: a window of %1 x %2 is past "
+                      "four times 1024; filled with Patch")
                       .arg(ww).arg(wh), "RoremFill::apply", -1, cachePath);
         return false;
     }
@@ -438,13 +557,19 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
     const int rw = std::max(8, int(std::lround(ww * take)));
     const int rh = std::max(8, int(std::lround(wh * take)));
     const int size = std::max(rw, rh) <= 512 ? 512 : 1024;
-    const Steps st = steps();
-    const QString key = cachePath + '|' + spot.paramsJson + '|'
-                        + QString::number(int(st));
+    const Steps st = steps(p.engine);
+    const QString key = cachePath + '|' + spot.paramsJson;
 
-    /* Kept, or made now. */
+    /* Kept (in memory, then on disk), or made now. */
     auto it = gKept.find(key);
     const double want = double(rw) / W;      // run px per frame px
+    if (it == gKept.end() || it->second.detail < want * 0.9) {
+        Kept k;
+        if (readKept(cachePath, spot.paramsJson, k) && k.detail >= want * 0.9) {
+            if (gKept.size() >= kKeptCapacity) gKept.clear();
+            it = gKept.insert_or_assign(key, std::move(k)).first;
+        }
+    }
     if (it == gKept.end() || it->second.detail < want * 0.9) {
         if (gPromptEmb.empty()) {
             using M = ModelStore::Model;
@@ -452,7 +577,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
                 || !readF16(ModelStore::path(M::RoremTextEmbeds), kPooled, gPooled)
                 || !readF16(ModelStore::path(M::RoremTimeIds), 6, gTimeIds)) {
                 gPromptEmb.clear();
-                G::issueDedup("Error", "Remove (RORem): the prompt files did not read",
+                G::issueDedup("Error", "Inpaint Fast/Best: the prompt files did not read",
                               "RoremFill::apply");
                 return false;
             }
@@ -464,10 +589,11 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
         QString why;
         const uint64_t seed = uint64_t(qHash(spot.paramsJson)) << 32 ^ 0x5eedULL;
         const bool ok = generate(small, smallHole, rw, rh, size, st, seed, fill, why);
+        trim();
         progressDone();
         if (!ok) {
-            G::issueDedup("Warning", "Remove (RORem): " + why, "RoremFill::apply", -1,
-                          cachePath);
+            G::issueDedup("Warning", "Inpaint Fast/Best: " + why + " (filled with Patch)",
+                          "RoremFill::apply", -1, cachePath);
             return false;
         }
         G::log("RoremFill::apply", QString("a window of %1x%2 run at %3x%4 in a %5 square, "
@@ -479,6 +605,7 @@ bool apply(QImage &img, const FillSpot &spot, const QString &cachePath)
         k.fx0 = double(win.x()) / W;  k.fy0 = double(win.y()) / H;
         k.fx1 = double(win.x() + ww) / W;  k.fy1 = double(win.y() + wh) / H;
         k.rw = rw;  k.rh = rh;  k.detail = want;  k.rgb = std::move(fill);
+        writeKept(cachePath, spot.paramsJson, k);
         it = gKept.insert_or_assign(key, std::move(k)).first;
     }
 

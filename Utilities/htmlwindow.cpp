@@ -148,11 +148,14 @@ void HtmlWindow::applyStyle()
         // mechanism that scales them. Spans inherit from their block parent;
         // code/pre keep help.css's monospace family. Heading colors come from
         // G::header1/2/3Color and override help.css's static h1/h2/h3 colors.
+        // Body text takes G::textColor (the "Application text luminousity"
+        // preference): help.css's body color is inherited by every block, so it
+        // must be overridden here or the text stays a fixed grey.
         // Keep sizes in sync with help.css.
         const QString family = QApplication::font().family();
         css += QString(
             "\nbody, p, li, td, th, div, h1, h2, h3 { font-family: \"%1\"; }"
-            "\nbody, p, li, td, th, div { font-size: %2px; }"
+            "\nbody, p, li, td, th, div { font-size: %2px; color: %9; }"
             "\nh1 { font-size: %3px; color: %6; }"
             "\nh2 { font-size: %4px; color: %7; }"
             "\nh3 { font-size: %5px; color: %8; }")
@@ -163,7 +166,8 @@ void HtmlWindow::applyStyle()
             .arg(qRound(15 * scale))
             .arg(G::header1Color.name())
             .arg(G::header2Color.name())
-            .arg(G::header3Color.name());
+            .arg(G::header3Color.name())
+            .arg(G::textColor.name());
         text->document()->setDefaultStyleSheet(css);
     }
     // base URL lets <img src="images/foo.png"> resolve relative to the html file

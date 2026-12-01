@@ -7,11 +7,12 @@
 #include <QDebug>
 #include "Cache/devpreviewcache.h"
 #include "Develop/rawrender.h"
-#include "Develop/greycard.h"
 #ifdef Q_OS_MAC
 #include "ImageFormats/Raw/applerawdecode.h"
 #endif
 #include "Cache/thumbcache.h"
+#include "Develop/fillspot.h"
+#include "Utilities/inference/roremfill.h"
 
 // this works because propertyeditor and preferences are friend classes of MW
 extern MW *mw;
@@ -317,22 +318,11 @@ void Preferences::itemChange(QModelIndex idx)
         }
     }
 
-    /* Greycard trials (Develop/greycard.h; isRory only). Nothing in a recipe changes, so
-       Develop's in-memory frames are dropped and re-rendered; persisted previews fold
-       the trial state into their keys and miss by themselves. */
-    if (source.startsWith("greycard", Qt::CaseInsensitive)) {
-        if (source == "greycardEnabled") {
-            G::greycard.enabled = v.toBool();
-            mw->settings->setValue("Greycard/enabled", G::greycard.enabled);
-        }
-        else if (source == "greycardRemoveSteps") {
-            /* M5. The kept fills are keyed by the sampler, so the re-render makes new
-               ones (slowly) where a Remove spot is on screen. */
-            G::greycard.removeEuler = greycardRemoveLabels().indexOf(v.toString()) == 1;
-            mw->settings->setValue("Greycard/removeSteps", G::greycard.removeEuler ? 25 : 4);
-        }
-        mw->updateGreycardBadge();
-        mw->invalidateDevelopRenderer();
+    /* Inpaint's engine: MW::setInpaintEngine offers Fast/Best's download and answers
+       with what it set (reflectInpaintEngine), Patch when declined. */
+    if (source == "inpaintEngine") {
+        const int e = inpaintEngineLabels().indexOf(v.toString());
+        if (e >= 0) mw->setInpaintEngine(e);
     }
 
     if (source == "autoLensProfile") {
@@ -692,63 +682,18 @@ void Preferences::addItems()
     addFullScreen();
     addMetadataPanel();
     addTableView();
-    if (G::isRory) addGreycard();
     if (G::isRory) addUtilities();
 }
 
-QStringList Preferences::greycardRemoveLabels()
+QStringList Preferences::inpaintEngineLabels()
 {
-    return {"LCM, 4 steps (fast)", "Euler, 25 steps (RORem's own)"};
+    /* FillSpotGeom::Engine order: Patch, Fast, Best. */
+    return {"Patch (LaMa)", "Fast", "Best"};
 }
 
-void Preferences::addGreycard()
+void Preferences::reflectInpaintEngine(int engine)
 {
-/*
-    GREYCARD TRIALS -- isRory only, pre-release. The changes ported or derived from
-    greycard that are not yet adopted or dropped (Develop/greycard.h,
-    notes/GreycardPlan.md): the M1-M5 masks and the Remove tool.
-*/
-    i.name = "GreycardHeader";
-    i.parentName = "???";
-    i.isHeader = true;
-    i.isDecoration = true;
-    i.decorateGradient = true;
-    i.captionText = "Greycard trials";
-    i.tooltip = "Experimental changes from the greycard review. Pre-release; shown "
-                "only in the Rory build.";
-    i.hasValue = false;
-    i.captionIsEditable = false;
-    i.delegateType = DT_None;
-    addItem(i);
-
-    i.name = "greycardEnabled";
-    i.parentName = "GreycardHeader";
-    i.captionText = "Enable greycard trials";
-    i.tooltip = "Master switch for the model masks and the Remove tool. Off works "
-                "exactly as the shipping build.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = G::greycard.enabled;
-    i.key = "greycardEnabled";
-    i.delegateType = DT_Checkbox;
-    i.type = "bool";
-    addItem(i);
-
-    i.name = "greycardRemoveSteps";
-    i.parentName = "GreycardHeader";
-    i.captionText = "Remove (RORem) sampler (M5)";
-    i.tooltip = "How the Remove replace tool samples RORem: LCM over 4 steps with "
-                "greycard's LCM LoRA (3 UNet calls), or RORem's own Euler over 25 steps "
-                "(24 calls, about eight times as long, a little cleaner on large areas). "
-                "On the CPU, about 2.6 s a call at 512 and four times that at 1024.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = greycardRemoveLabels().value(G::greycard.removeEuler ? 1 : 0);
-    i.key = "greycardRemoveSteps";
-    i.delegateType = DT_Combo;
-    i.type = "QString";
-    i.dropList = greycardRemoveLabels();
-    addItem(i);
+    setItemValue("inpaintEngine", inpaintEngineLabels().value(engine));
 }
 
 QWidget *Preferences::addSlider(ItemInfo &i)
@@ -1821,6 +1766,32 @@ void Preferences::addDevPreviews()
     i.type = "QString";
     i.dropList.clear();
     for (const RawRender::Choice &c : rawRendererChoices()) i.dropList << c.label();
+    addItem(i);
+
+    /* Inpaint's engine (the Replace panel's Engine row, MW::setInpaintEngine). Fast and
+       Best are left out of a build without the ONNX runtime; the tooltip says so. */
+    i.name = "inpaintEngine";
+    i.parentName = "DevPreviewHeader";
+    i.captionText = "Inpaint engine";
+    i.tooltip = RoremFill::canRun()
+        ? "Which model the Replace tool's Inpaint fills with. Patch (LaMa) is quick and "
+          "best for a small object on texture. Fast and Best are a generative removal "
+          "(RORem) that also takes the object's shadow and reflection: Fast in 4 steps, "
+          "several seconds an area; Best in 25, about a minute. They download 5.5 GB "
+          "the first time you choose one. Areas already painted keep their engine."
+        : "Which model the Replace tool's Inpaint fills with. Fast and Best are not in "
+          "this build: it was made without the ONNX runtime they need.";
+    i.hasValue = true;
+    i.captionIsEditable = false;
+    i.value = inpaintEngineLabels().value(mw->developInpaintEngine);
+    i.key = "inpaintEngine";
+    i.delegateType = DT_Combo;
+    i.type = "QString";
+    i.dropList.clear();
+    i.dropList << inpaintEngineLabels().value(FillSpotGeom::Patch);
+    if (RoremFill::canRun())
+        i.dropList << inpaintEngineLabels().value(FillSpotGeom::Fast)
+                   << inpaintEngineLabels().value(FillSpotGeom::Best);
     addItem(i);
 }
 

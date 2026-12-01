@@ -1546,33 +1546,45 @@ void MW::createUtilActions()
             }, PanelButtonBar::Bottom);
     }
 
-    /* Scopes strip: one exclusive checkable action per state, shown BOTH in the Develop
-       menu's Scopes submenu and in the strip's own right-click menu (ScopesView emits
-       menuRequested). There is no shortcut: the state is picked, not cycled, so a key
-       that stepped blindly through four states was the wrong control (G is Grid view).
-       The strip's "Histogram" header stays the plain collapse / expand. */
+    /* Scopes strip: one exclusive checkable action per state (layout x right-hand scope),
+       shown in the Develop menu's Scopes submenu, the strip header's menu button and every
+       scope's right-click menu (MW::showDevelopScopesMenu appends them). There is no
+       shortcut: the state is picked, not cycled (G is Grid view). The strip's "Scopes"
+       header stays the plain collapse / expand. Indexed by DevelopScopesItem. */
     developScopesGroup = new QActionGroup(this);
     developScopesGroup->setExclusive(true);
-    struct { QAction **act; const char *name; QString text; int choice; } scopeItems[] = {
-        { &developScopesBothAction, "developScopesBoth",
-          tr("Histogram and Vectorscope"),  ScopesView::Both },
-        { &developScopesHistAction, "developScopesHistogram",
-          tr("Histogram only"),             ScopesView::HistogramOnly },
-        { &developScopesVectAction, "developScopesVectorscope",
-          tr("Vectorscope only"),           ScopesView::VectorscopeOnly },
-        { &developScopesHideAction, "developScopesHide",
-          tr("Hide scopes"),                kDevelopScopesHidden },
+    struct { const char *name; QString text; int layout; int slot; } scopeItems[] = {
+        { "developScopesHistogram",   tr("Histogram only"),
+          ScopesView::HistogramOnly, -1 },
+        { "developScopesVectorscope", tr("Vectorscope only"),
+          ScopesView::RightOnly,     ScopesView::Vectorscope },
+        { "developScopesWaveform",    tr("Waveform only"),
+          ScopesView::RightOnly,     ScopesView::Waveform },
+        { "developScopesParade",      tr("RGB Parade only"),
+          ScopesView::RightOnly,     ScopesView::Parade },
+        { "developScopesBoth",        tr("Histogram and Vectorscope"),
+          ScopesView::Both,          ScopesView::Vectorscope },
+        { "developScopesBothWave",    tr("Histogram and Waveform"),
+          ScopesView::Both,          ScopesView::Waveform },
+        { "developScopesBothParade",  tr("Histogram and RGB Parade"),
+          ScopesView::Both,          ScopesView::Parade },
+        { "developScopesHide",        tr("Hide scopes"),
+          kDevelopScopesHidden,      -1 },
     };
-    for (const auto &item : scopeItems) {
+    static_assert(sizeof(scopeItems) / sizeof(scopeItems[0]) == ScopesItemCount);
+    for (int i = 0; i < ScopesItemCount; ++i) {
+        const auto &item = scopeItems[i];
         QAction *a = new QAction(item.text, this);
         a->setObjectName(QString::fromLatin1(item.name));
         a->setCheckable(true);
         a->setShortcutVisibleInContextMenu(true);
         developScopesGroup->addAction(a);
         addAction(a);
-        const int choice = item.choice;
-        connect(a, &QAction::triggered, this, [this, choice]{ setDevelopScopesChoice(choice); });
-        *item.act = a;
+        const int layout = item.layout, slot = item.slot;
+        connect(a, &QAction::triggered, this, [this, layout, slot]{
+            setDevelopScopesChoice(layout, slot);
+        });
+        developScopesActions[i] = a;
     }
 
     // Embellish menu
@@ -3155,14 +3167,10 @@ void MW::createDevelopMenu()
     developMenu->addAction(developBeforeAfterAction);
     developMenu->addAction(toggleCameraPreviewAction);
     developMenu->addSeparator();
-    /* Scopes submenu: the same four actions the strip's right-click menu shows. Ticked
-       to match the strip as it opens (syncDevelopScopesMenu). */
+    /* Scopes submenu: the same actions the strip's header and right-click menus show.
+       Ticked to match the strip as it opens (syncDevelopScopesMenu). */
     developScopesMenu = developMenu->addMenu(tr("Scopes"));
-    developScopesMenu->addAction(developScopesBothAction);
-    developScopesMenu->addAction(developScopesHistAction);
-    developScopesMenu->addAction(developScopesVectAction);
-    developScopesMenu->addSeparator();
-    developScopesMenu->addAction(developScopesHideAction);
+    addDevelopScopesItems(developScopesMenu);
     connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
     /* The loupe overlays and the soft proof. Their keys (J, Shift+J, Shift+S) are taken
        in MW::eventFilter, since J is Jump to Row outside Develop, so the key is shown in

@@ -17,21 +17,23 @@ class BarBtn;
 
 /*
     The Develop dock's scopes panel: a fixed-height strip placed ABOVE the property
-    tree (see MW::createDevelopDock) holding the histogram on the left and the
-    vectorscope on the right. The left/right split is the QHBoxLayout stretch ratio
-    (histogram wider, since its x-axis is the full tonal range).
+    tree (see MW::createDevelopDock) holding the histogram on the left and a second
+    scope on the right: the vectorscope, a luma waveform or an RGB parade
+    (setScopeSlot). The left/right split is the QHBoxLayout stretch ratio (histogram
+    wider, since its x-axis is the full tonal range).
 
     setScopeLayout() switches which scopes the strip shows: both side-by-side, the
-    histogram alone or the vectorscope alone, the single scope expanding to fill the
-    strip. The layout is picked from the right-click menu of EITHER scope (each scope
-    builds its own items, this widget relays the part-built menu out as menuRequested and
-    MW::showDevelopScopesMenu appends the shared layout section and shows it) or from the
-    Develop menu's Scopes submenu; MW persists the choice.
+    histogram alone or the right-hand scope alone, the single scope expanding to fill the
+    strip. Layout and slot are picked together from ONE menu, the same everywhere: the
+    header's menu button, a right-click on ANY scope (each scope builds its own items,
+    this widget relays the part-built menu out as menuRequested and
+    MW::showDevelopScopesMenu appends the shared scopes section and shows it) or the
+    Develop menu's Scopes submenu. MW owns and persists both choices.
 
     setData() fans one ScopeData out to both child scopes; clear() blanks them when no
     image is shown. MW owns this widget and feeds it from updateDevelopScopes().
 
-    The strip carries a "Histogram" header band, styled like the Raw panel's: a collapse
+    The strip carries a "Scopes" header band, styled like the Raw panel's: a collapse
     arrow, the caption and a trailing menu button. Clicking the band (or the arrow)
     collapses / expands the scopes and emits expandToggled, which MW turns into the
     persisted "Develop/scopesVisible". The menu button opens the same scopes-layout menu
@@ -44,9 +46,16 @@ class ScopesView : public QWidget
 public:
     /* Strip contents. The values are persisted in QSettings, so do not renumber. */
     enum ScopeLayout {
-        Both = 0,               // histogram (+ tone slider) left, vectorscope right
+        Both = 0,               // histogram (+ tone slider) left, slot scope right
         HistogramOnly = 1,      // histogram (+ tone slider) fills the strip
-        VectorscopeOnly = 2     // vectorscope fills the strip
+        RightOnly = 2           // the slot scope fills the strip
+    };
+    /* What the right-hand slot shows (from greycard's trial F2). Persisted, so do not
+       renumber. */
+    enum ScopeSlot {
+        Vectorscope = 0,
+        Waveform = 1,           // luma waveform
+        Parade = 2              // RGB parade
     };
 
     explicit ScopesView(QWidget *parent = nullptr);
@@ -57,10 +66,10 @@ public:
     void setMarker(int r, int g, int b);   // loupe cursor readout on both scopes
     void clearMarker();
     void setClipLamps(bool on, bool overlay);   // HistogramView's clipping lamps
-    /* What the vectorscope's slot shows -- 0 the vectorscope, 1 a luma waveform, 2 an
-       RGB parade (from greycard's trial F2). Session state; the choices are offered at
-       the top of the slot's right-click menu. */
-    void setScopeSlot(int slot);
+    /* What the right-hand slot shows. Apply before setScopeLayout, which shows it. */
+    void setScopeSlot(ScopeSlot slot);
+    ScopeSlot currentScopeSlot() const { return scopeSlot; }
+    /* The waveform / parade is laid out in the strip (MW samples WaveData only then). */
     bool waveformShown() const;
     void setWaveData(const WaveData &d);
     void setVectorscopeZoom(double z);     // apply a persisted/initial zoom
@@ -74,13 +83,13 @@ signals:
     void vectorscopeZoomChanged(double z);     // user picked a zoom from the vectorscope menu
     void vectorscopeSkinLineChanged(bool on);  // user toggled the skin line
     void expandToggled(bool expanded);         // USER clicked the header band / arrow
-    /* Right-click anywhere in the strip. `menu` carries whatever items the scope under
-       the cursor added (the vectorscope's zoom / skin line; none from the histogram yet);
-       MW appends the shared scopes-layout section and execs it. The menu lives on the
-       emitting scope's stack, so the receiver must handle it synchronously. */
+    /* Right-click anywhere in the strip, or the header's menu button. `menu` carries
+       whatever items the scope under the cursor added (the vectorscope's zoom / skin
+       line; none from the histogram or waveform yet, none from the header); MW appends
+       the shared scopes section and execs it. The menu lives on the emitter's stack, so
+       the receiver must handle it synchronously. */
     void menuRequested(QMenu *menu, QPoint globalPos);
     void clipLampClicked();                    // a histogram clipping lamp
-    void scopeSlotChanged(int slot);           // MW refills the scopes
 
 protected:
     /* Consume double-clicks landing on the strip's margins so they do not bubble to
@@ -92,7 +101,7 @@ protected:
     /* Header gradient, content background and the separator rule (G::panelBorderHeight
        in G::panelSeparatorColor) across the bottom edge, like every other Develop panel. */
     void paintEvent(QPaintEvent *event) override;
-    /* Clicking the "Histogram" header band toggles collapse like the arrow. */
+    /* Clicking the "Scopes" header band toggles collapse like the arrow. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -108,8 +117,7 @@ private:
     HistogramView *histogram;
     VectorscopeView *vectorscope;
     WaveformView *waveform = nullptr;           // waveform / parade
-    int scopeSlot = 0;
-    void relayMenu(QMenu *menu, QPoint globalPos);
+    ScopeSlot scopeSlot = Vectorscope;
     ToneRegionSlider *tone;
     QVBoxLayout *leftCol = nullptr;     // histogram + tone slider column
     QHBoxLayout *rowLay = nullptr;      // leftCol | vectorscope

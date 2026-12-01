@@ -313,7 +313,6 @@ private slots:
         QCOMPARE(int(ms[1]), int(ModelStore::Model::LearnedDenoiseXTrans));
         for (ModelStore::Model m : ms) {
             const ModelStore::ModelInfo &mi = ModelStore::info(m);
-            QVERIFY2(!mi.trial, mi.fileName);
             QVERIFY2(mi.directUrl && QByteArray(mi.directUrl).contains("/resolve/"),
                      mi.fileName);
         }

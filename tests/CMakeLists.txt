@@ -8,8 +8,7 @@
 # Unit tests link the production sources directly (no copy of the code under
 # test). Because each .cpp is one translation unit, testing any Utilities
 # function pulls in utilities.cpp's link closure. That closure is small and
-# bounded (global.cpp includes only global.h, Develop/greycard.h (header-only)
-# and <algorithm>; no spiral into
+# bounded (global.cpp includes only global.h and <algorithm>; no spiral into
 # MainWindow). Expand WINNOW_CORE_TEST_SOURCES only if the linker asks for more.
 # =============================================================================
 
@@ -382,12 +381,13 @@ if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
     target_link_libraries(tst_learneddenoise PRIVATE ${ORT_LIB})
     target_compile_definitions(tst_learneddenoise PRIVATE WINNOW_HAVE_ORT)
 endif()
-# tst_greycardmasks pins greycard trials M2, M4 and M5 without their models: RORem's
-# samplers' schedules, noise, latent hole, window, depth, prefill, level match and
-# plausibility checks (Utilities/inference/roremfill.cpp); EoMT's labeling and gates on
-# synthetic logits (eomtscene.cpp); SAM 3's phrase table, crop square and components
-# (sam3people.cpp); the Model mask table (Develop/modelmask.h) and the Remove spot kind.
-winnow_add_unit_test(tst_greycardmasks unit/tst_greycardmasks.cpp
+# tst_modelmasks pins the models ported from greycard, without their weights: Inpaint
+# Fast/Best's (RORem) schedules, noise, latent hole, window, depth, prefill, level match
+# and plausibility checks (Utilities/inference/roremfill.cpp); EoMT's labeling and gates
+# on synthetic logits (eomtscene.cpp); SAM 3's phrase table, crop square and components
+# (sam3people.cpp); the Model mask table (Develop/modelmask.h) and Inpaint's engine on a
+# spot, with the trial "remove" kind read as Fast.
+winnow_add_unit_test(tst_modelmasks unit/tst_modelmasks.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/roremfill.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/eomtscene.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/sam3people.cpp
@@ -395,12 +395,12 @@ winnow_add_unit_test(tst_greycardmasks unit/tst_greycardmasks.cpp
     ${CMAKE_SOURCE_DIR}/Dialogs/modeldownloaddlg.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
-target_link_libraries(tst_greycardmasks PRIVATE Qt6::Network)
-winnow_test_link_opencv(tst_greycardmasks PRIVATE opencv_core opencv_imgproc)
+target_link_libraries(tst_modelmasks PRIVATE Qt6::Network)
+winnow_test_link_opencv(tst_modelmasks PRIVATE opencv_core opencv_imgproc)
 if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
-    target_include_directories(tst_greycardmasks PRIVATE ${ORT_INCLUDE_DIR})
-    target_link_libraries(tst_greycardmasks PRIVATE ${ORT_LIB})
-    target_compile_definitions(tst_greycardmasks PRIVATE WINNOW_HAVE_ORT)
+    target_include_directories(tst_modelmasks PRIVATE ${ORT_INCLUDE_DIR})
+    target_link_libraries(tst_modelmasks PRIVATE ${ORT_LIB})
+    target_compile_definitions(tst_modelmasks PRIVATE WINNOW_HAVE_ORT)
 endif()
 # tst_lensprofile tests Develop/lensdb.cpp + Develop/lensprofile.h -- lensfun lens profile
 # correction (distortion, TCA, vignetting) -- against liblensfun's own answers
@@ -589,11 +589,6 @@ target_link_libraries(tst_cameraprofile PRIVATE winnow_test_color)
 # single at D65; a DNG keeps only its ColorMatrix pair; the profile WB solves round-trip.
 winnow_add_unit_test(tst_winnowstandard  unit/tst_winnowstandard.cpp)
 target_link_libraries(tst_winnowstandard PRIVATE winnow_test_color)
-# tst_greycardtrials pins the trial machinery of Develop/greycard.h for the trials still
-# pending (F2, M1-M5): the Rory-only gate, the key part and the headless arguments.
-# Retired with greycard.h.
-winnow_add_unit_test(tst_greycardtrials  unit/tst_greycardtrials.cpp)
-target_link_libraries(tst_greycardtrials PRIVATE winnow_test_color)
 # tst_gamutop pins the Oklab gamut op (Develop/gamutop.h, ported from greycard): the
 # original's own property tests with its bounds, run on the port; an in-gamut scene
 # color renders the same bytes through it as through the plain matrix.

@@ -1,6 +1,6 @@
 #include "Main/mainwindow.h"
-#include "Develop/greycard.h"
 #include "Develop/bodybaselinelearner.h"
+#include "Utilities/inference/roremfill.h"
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
@@ -162,6 +162,8 @@ void MW::setupPlatform()
         totalMB = Linux::totalMemoryMB();
     #endif
     if (totalMB > 0) G::memoryAbortMB = G::computeMemoryAbortMB(totalMB);
+    /* Inpaint Fast/Best keep their models loaded by the machine's memory (tiers). */
+    RoremFill::setMachineMemoryMB(totalMB);
     /*
     qDebug().nospace() << "MW::setupPlatform Memory: total=" << totalMB
                        << " MB, available=" << G::availableMemoryMB
@@ -1767,12 +1769,6 @@ void MW::createStatusBar()
     statusBar()->addWidget(rawJpgStatusBtn);
     slideShowStatusLabel->setPixmap(QPixmap(":/images/icon16/slideshow.png"));
     statusBar()->addWidget(slideShowStatusLabel);
-    /* Greycard trials badge (Develop/greycard.h): says the trials are on, so a
-       screenshot records it. Hidden unless isRory has trials on. */
-    greycardStatusLabel = new QLabel;
-    greycardStatusLabel->setObjectName("greycardStatusLabel");
-    statusBar()->addWidget(greycardStatusLabel);
-    updateGreycardBadge();
 
     setThreadRunStatusInactive();
 
@@ -3089,14 +3085,18 @@ void MW::createDevelopDock()
     developDockFeatures = developDock->features();   // remember for setDevelopPanelEnabled()
 
     /* Dock content = live scopes strip (histogram + vectorscope) above the property tree,
-       both inside the dock's scroll area. The scopes keep a fixed height. The strip's "Histogram" header collapses / expands it; the state is persisted. */
+       both inside the dock's scroll area. The scopes keep a fixed height. The strip's "Scopes" header collapses / expands it; the state is persisted. */
     developScopesVisible = settings->value("Develop/scopesVisible", true).toBool();
-    /* Which scopes the strip shows (picked from the strip's right-click menu or the
-       Develop menu's Scopes submenu: both / histogram / vectorscope). */
+    /* Which scopes the strip shows (picked from the strip's menus or the Develop menu's
+       Scopes submenu): the layout (both / histogram / right-hand scope) and what the
+       right-hand slot holds (vectorscope / waveform / RGB parade). */
     developScopesLayout = settings->value("Develop/scopesLayout", ScopesView::Both).toInt();
     if (developScopesLayout < ScopesView::Both ||
-        developScopesLayout > ScopesView::VectorscopeOnly)
+        developScopesLayout > ScopesView::RightOnly)
         developScopesLayout = ScopesView::Both;
+    developScopesSlot = settings->value("Develop/scopesSlot", ScopesView::Vectorscope).toInt();
+    if (developScopesSlot < ScopesView::Vectorscope || developScopesSlot > ScopesView::Parade)
+        developScopesSlot = ScopesView::Vectorscope;
     G::autoRunDenoise = settings->value("Develop/autoRunDenoise", true).toBool();
     // factory settings (see MW::loadSettings); a missing key keeps the factory value
     factorySetting(G::autoRemoveCA, "Develop/autoRemoveCA", false, true);
@@ -3104,10 +3104,6 @@ void MW::createDevelopDock()
     G::autoRemoveCA = settings->value("Develop/autoRemoveCA", G::autoRemoveCA).toBool();
     G::autoLensProfile =
         settings->value("Develop/autoLensProfile", G::autoLensProfile).toBool();
-    /* Greycard trials (Develop/greycard.h). Read for everyone, but active() also needs
-       G::isRory, so a stored "on" can never reach another user's renders. */
-    G::greycard.enabled = settings->value("Greycard/enabled", false).toBool();
-    G::greycard.removeEuler = settings->value("Greycard/removeSteps", 4).toInt() == 25;
     /* The Raw panel's decode row (Develop/rawrender.h RawRender::Quality; Assess). Until
        2026-11-30 these were greycard trial settings: a machine that had Better chosen
        (Greycard/demosaic 4 = Dual AMaZE with Greycard/denoiseTier 2 = balanced) or Assess
@@ -3133,13 +3129,19 @@ void MW::createDevelopDock()
             settings->setValue(k[1], settings->value(k[0]));
         settings->remove(k[0]);
     }
-    for (const char *old : {"Greycard/demosaic", "Greycard/denoiseTier",
-                            "Greycard/denoiseNetTier", "Greycard/decodeCompare",
-                            "Greycard/hlOpposed", "Greycard/hlFill", "Greycard/hlFillGate",
-                            "Greycard/hlFillFadeFirst", "Greycard/standardColor",
-                            "Greycard/gamutOp", "Greycard/greyEdgeAwb",
-                            "Greycard/vignetteCorner", "Greycard/proofRows"})
-        settings->remove(old);
+    /* Inpaint's engine: the greycard trial M5 Remove tool (Develop/Replace/mode 5, its
+       sampler Greycard/removeSteps 4 or 25) became Inpaint's Fast and Best on
+       2026-11-30. A machine left on Remove comes back on Inpaint with its sampler. */
+    if (settings->value("Develop/Replace/mode").toInt() == 5) {
+        settings->setValue("Develop/Replace/mode", int(FillSpotGeom::Object));
+        if (!settings->contains("Develop/Replace/inpaintEngine"))
+            settings->setValue("Develop/Replace/inpaintEngine",
+                               settings->value("Greycard/removeSteps", 4).toInt() == 25
+                                   ? int(FillSpotGeom::Best) : int(FillSpotGeom::Fast));
+    }
+    /* Every greycard trial is adopted or dropped (notes/GreycardPlan.md): the rest of
+       its settings (Greycard/enabled, the retired trials' switches) go. */
+    settings->remove("Greycard");
     RawRender::setQuality(settings->value("Develop/rawDecodeQuality", 0).toInt() == 1
                               ? RawRender::Quality::Better : RawRender::Quality::Faster);
     decodeAssess = settings->value("Develop/rawDecodeAssess", false).toBool();
@@ -3240,6 +3242,7 @@ void MW::createDevelopDock()
     developScrollLayout->addWidget(developAlertRows);
 
     scopesView = new ScopesView(developContainer);
+    scopesView->setScopeSlot(static_cast<ScopesView::ScopeSlot>(developScopesSlot));
     scopesView->setScopeLayout(static_cast<ScopesView::ScopeLayout>(developScopesLayout));
     scopesView->setExpanded(developScopesVisible);
     developScrollLayout->addWidget(scopesView);
@@ -3352,12 +3355,16 @@ void MW::createDevelopDock()
     developSpotMode = qBound(int(FillSpotGeom::Spot),
                              settings->value("Develop/Replace/mode",
                                              int(FillSpotGeom::Spot)).toInt(),
-                             int(FillSpotGeom::Remove));
-    /* Remove is a Greycard trial (M5): without the trials it is not offered. */
-    if (developSpotMode == FillSpotGeom::Remove && !G::greycard.trialsOn())
-        developSpotMode = FillSpotGeom::Spot;
+                             FillSpotGeom::kLastKind);
     replacePanel = new ReplacePanel(developContainer);
     replacePanel->setMode(developSpotMode);
+    /* Inpaint's engine (Patch / Fast / Best): sticky; a Fast or Best whose models were
+       removed since falls to Patch without asking, until chosen again. */
+    connect(replacePanel, &ReplacePanel::engineChosen, this, [this](int e) {
+        setInpaintEngine(e);
+    });
+    setInpaintEngine(settings->value("Develop/Replace/inpaintEngine",
+                                     int(FillSpotGeom::Patch)).toInt(), false);
     replacePanel->setPreviewShown(developProperties->isSpotsShown());
     replacePanel->setVisible(false);            // shown while the spot tool is armed
     developScrollLayout->addWidget(replacePanel);
@@ -3458,21 +3465,19 @@ void MW::createDevelopDock()
     scopesView->setVectorscopeSkinLine(settings->value("Develop/vectorscopeSkinLine", false).toBool());
     connect(scopesView, &ScopesView::vectorscopeSkinLineChanged, this,
             [this](bool on){ settings->setValue("Develop/vectorscopeSkinLine", on); });
-    /* The strip's "Histogram" header: collapse / expand the scopes (the layout is kept). */
+    /* The strip's "Scopes" header: collapse / expand the scopes (the layout is kept). */
     connect(scopesView, &ScopesView::expandToggled, this, &MW::setDevelopScopesVisible);
     /* Right-click any scope: the scope's own items (if any) plus the scopes-layout menu. */
     connect(scopesView, &ScopesView::menuRequested, this, &MW::showDevelopScopesMenu);
     connect(scopesView, &ScopesView::clipLampClicked, this, &MW::toggleClipOverlay);
     scopesView->setClipLamps(true, false);                           // clipping lamps
-    connect(scopesView, &ScopesView::scopeSlotChanged, this,
-            [this](int) { updateDevelopScopes(developShownImage); });
     developDock->setFloating(false);
     developDock->setVisible(true);
     /* Floor the dock so the MW splitter cannot squeeze the Edits bar's trailing buttons
        ([+] [eye] [:]) out of sight. The panels live in a QScrollArea that scrolls
        VERTICALLY only, so a too-narrow dock CLIPS the bar rather than refusing to shrink
        -- the dock is the only place the limit can be enforced. barMinimumWidth is the
-       bar's own layout minimum (arrow, "Scope", combo, gaps, three buttons), so
+       bar's own layout minimum (arrow, "Masks", combo, gaps, three buttons), so
        it tracks the font and any control added to the bar instead of going stale like the
        hand-picked 275 it replaces; the scrollbar's width is reserved on top, because the
        bar loses that much whenever the block below it is tall enough to need one. */

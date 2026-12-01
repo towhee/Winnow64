@@ -8,7 +8,7 @@
 #include <thread>
 
 /*
-    Greycard trial M2, EoMT-S. See the header; the rules are greycard's sky.rs
+    Scene (EoMT), ported from greycard. See the header; the rules are greycard's sky.rs
     (letterbox, queries, label_at, gate) and landscape.rs (Group, measure, gate).
 */
 

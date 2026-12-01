@@ -4,7 +4,7 @@
 #include "Main/global.h"
 
 /*
-    Greycard trial M1, BiRefNet lite. See the header.
+    Subject (BiRefNet), ported from greycard. See the header.
 */
 
 BiRefNet::BiRefNet(const QString &onnxPath)

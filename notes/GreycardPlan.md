@@ -6,9 +6,11 @@ three things: Develop features Winnow lacks, better algorithms, and better or di
 masking/replacement models. Plus the question the review was asked for: greycard is
 praised for accurate color, so how does Winnow do?
 
-Every change below goes in behind **`G::greycard`** (default off) until a final
-decision. Where a change replaces existing behavior, it ships as an A/B choice, not a
-replacement, so the two can be compared on the same frame.
+**FINAL STATUS (2026-11-30): every trial is adopted, done or dropped, and the trial
+machinery (Develop/greycard.h, `G::greycard`, its Preferences group, badge, tool
+argument and the ModelStore trial flag) is deleted.** This file is kept as the
+review's record. What follows was written while the trials were live: every change went
+in behind **`G::greycard`** (default off) until a final decision.
 
   ┌──────┬─────────┬─────────────────────────────────────────────────────────────────────────────────────┐
   │ Code │ Status  │                                        Item                                         │                                        
@@ -43,15 +45,15 @@ replacement, so the two can be compared on the same frame.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ A4   │ Done    │ Capture-sharpen dots: measured, no fix needed                                       │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M1   │ Built   │ BiRefNet-lite subject mask: built 2026-11-29 as a Model mask, untested in-app       │
+  │ M1   │ Adopted │ BiRefNet-lite: Subject/Background (BiRefNet) beside Subject, 2026-11-30             │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M2   │ Built   │ EoMT sky/landscape masks: built 2026-11-29 (+ skyseg+EoMT sky), untested in-app     │
+  │ M2   │ Adopted │ EoMT scene masks (+ skyseg+EoMT sky), Scene (EoMT) submenu, 2026-11-30             │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M3   │ Built   │ SAM 2.1 small object mask: built 2026-11-29 as an Object variant, untested in-app   │
+  │ M3   │ Adopted │ Object (SAM 2.1) beside Object, 2026-11-30                                          │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M4   │ Built   │ SAM 3 people parts: built 2026-11-29 (all people, no one-person choice), untested   │
+  │ M4   │ Adopted │ SAM 3 people parts, People (SAM 3) submenu, 2026-11-30; encoder hosted on winnow.ca │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M5   │ Built   │ RORem removal: built 2026-11-29 as Replace > Remove, CPU, untested in-app           │
+  │ M5   │ Adopted │ RORem as Inpaint's Fast/Best engines (Patch = LaMa), CPU, memory tiers, 2026-11-30 │
   └──────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────┘
 
 
@@ -100,6 +102,27 @@ parade in the vectorscope's slot, chosen from its right-click menu (ScopesView::
 offerWaveform and setOfferWaveform removed). Mask-limited ("Selection") scopes and
 greycard's pointer readout were never built and are dropped. Documentation.md 11.20.5.
 Left behind `G::greycard`: M1-M5 only.
+
+**Adopted 2026-11-30 (fifth and last port): M1-M5, for every user; the machinery
+deleted.** The model masks sit BESIDE Winnow's own, named by model: Object (SAM 2.1)
+after the Automatic group, then a submenu each for Subject (BiRefNet), Scene (EoMT) and
+People (SAM 3). SAM 3's fp32 image encoder is hosted on winnow.ca
+(sam3_image_encoder_fp32-1.onnx); the other files stay on greycard's pinned Hugging Face
+commits. RORem is folded into Inpaint as greycard's Fill has it: an Engine row of Patch
+(LaMa / MI-GAN), Fast (LCM 4) and Best (Euler 25), sticky (Develop/Replace/
+inpaintEngine, also Preferences > Develop), stamped on each area ("engine"), with
+greycard's memory tiers deciding what stays loaded (15 / 23 / 30 GiB) and every fill
+kept on disk (<CacheLocation>/Fills). Unlike greycard it runs on the CPU and is offered
+wherever ORT is built in; anything it cannot fill falls back to Patch. The trial's
+"remove" spots read as Inpaint + Fast; Develop/Replace/mode 5 and Greycard/removeSteps
+migrate, then the Greycard/ settings group is removed. Deleted: Develop/greycard.h,
+Preferences::addGreycard, the status badge, the "|greycard=4" render-key part, the
+greycard=1 tool argument (developrender, --cameramatch), ModelInfo::trial and
+ModelStore::shown(), tst_greycardtrials; tst_greycardmasks became tst_modelmasks, and
+its two failing cases were fixed (the EoMT doubt fixture's logit was a sure sky; SAM 3's
+crop square took its scale as float, 1.3f x 200 = 259, now double as greycard's Python).
+Licence files added for BiRefNet, EoMT, SAM 3 and CreativeML Open RAIL++-M.
+Documentation.md 11.6.13 (the port's record), 11.16.1.6 and 11.18.7.
 
 **Decided 2026-11-28:**
 - Reading and porting GPL code is fine (the old "do not read RawTherapee" rule is lifted;

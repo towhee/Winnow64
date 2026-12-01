@@ -1,6 +1,6 @@
 /*
-    HighlightOpposed -- greycard trial A2, darktable's "inpaint opposed" on the mosaic
-    (ImageFormats/Raw/highlightopposed.h).
+    HighlightOpposed -- ported from greycard (its trial A2), darktable's "inpaint
+    opposed" on the mosaic (ImageFormats/Raw/highlightopposed.h).
 
     The first four are greycard's own tests for its port (highlights.rs), on this port,
     with greycard's bounds: an unclipped mosaic is left alone, a clipped green takes the

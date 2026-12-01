@@ -12,8 +12,8 @@
 class InferenceSession;
 
 /*
-    GREYCARD TRIAL M4: People parts from SAM 3 (Meta, the SAM License), asked for by
-    name -- a phrase from a fixed table -- as a Model mask (Develop/modelmask.h). Winnow
+    PEOPLE (SAM 3), a model mask: People parts from SAM 3 (Meta, the SAM License),
+    asked for by name -- a phrase from a fixed table -- as a Model mask (Develop/modelmask.h). Winnow
     had these only for iPhone ProRAW (the embedded mattes). Ported from greycard's
     sam3.rs (crates/greycard-ai/src, GPL-3.0-or-later), with its Pillow resampler (see
     the notice in the .cpp, MIT-CMU).
@@ -101,8 +101,10 @@ public:
     static std::vector<uint8_t> pillowBilinear(const uint8_t *rgb, int w, int h,
                                                int outW, int outH);
     /* greycard's crop rule (iris.py): a square about box (pixels), scale times its
-       longer side and at least minSide, no larger than the picture, moved inside it. */
-    static QRect square(const float box[4], float scale, int picW, int picH, float minSide);
+       longer side and at least minSide, no larger than the picture, moved inside it.
+       scale is a double as Python's is: 1.3f * 200 truncates to 259, not 260. */
+    static QRect square(const float box[4], double scale, int picW, int picH,
+                        double minSide);
     /* The parts of a 288 mask over cut, four-connected, each boxed [x0,y0,x1,y1) in
        cells; a part under three cells across is dropped. */
     static std::vector<QRect> components(const std::vector<float> &mask, int side, float cut);

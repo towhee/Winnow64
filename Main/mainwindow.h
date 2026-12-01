@@ -57,7 +57,7 @@
 #include "Main/keywordauditjob.h"
 #include "Dialogs/keywordauditdlg.h"
 class KeywordSuggester;
-class DecodeCompare;          // greycard A1 (Develop/decodecompare.h)
+class DecodeCompare;          // Raw panel Assess (Develop/decodecompare.h)
 class RawPanel;
 #include "Cache/cachedb.h"
 #include "Dialogs/catalogrootsdlg.h"
@@ -167,7 +167,7 @@ class ThumbSizeControl;
 struct VersionSnapshot;
 struct TrashedImage;
 struct KeywordRewrite;
-struct ModelMaskCache;         // Greycard trial mask models (mainwindow.cpp)
+struct ModelMaskCache;         // model mask sessions (mainwindow.cpp)
 class QNetworkAccessManager;
 namespace LensDb { struct Shot; }
 namespace Segmenter { class Job; struct Segmentation; }
@@ -1343,12 +1343,9 @@ private slots:
        the sort/filter model, so it MUST run on the GUI thread. */
     int developOrientationDegrees(const WorkingImage &work, const QString &fPath) const;
     void invalidateDevelopAfterRotation(const QString &fPath);
-    /* A renderer-wide setting changed without any recipe changing (Faster / Better, a
-       greycard trial): drop Develop's in-memory frames and intermediates, then
-       re-render. */
+    /* A renderer-wide setting changed without any recipe changing (Faster / Better):
+       drop Develop's in-memory frames and intermediates, then re-render. */
     void invalidateDevelopRenderer(bool keepCompareFrames = false);
-    /* The status-bar badge: "greycard" while trials are on. */
-    void updateGreycardBadge();
     /* J in Develop, a histogram lamp or Develop > Show Clipping toggles painting black
        clipping blue and white clipping red over the loupe; rebuilt from each frame
        shown (updateDevelopScopes calls updateClipOverlay). */
@@ -1381,13 +1378,14 @@ private slots:
        geometry stage's INPUT space -- can map onto it. Called with each applied render;
        cheap when nothing changed. */
     void pushDevelopGeometryToView();
-    /* Expand/collapse the scopes strip below its "Histogram" header, repopulating the
+    /* Expand/collapse the scopes strip below its "Scopes" header, repopulating the
        scopes when it is shown; persists. */
     void setDevelopScopesVisible(bool isVisible);
-    /* Apply a scopes-strip choice picked from the scopes context menu or the Develop
-       menu's Scopes submenu: both scopes / histogram only / vectorscope only / hidden.
-       Persists the layout and the visibility. */
-    void setDevelopScopesChoice(int choice);
+    /* Apply a scopes-strip choice picked from the scopes menus or the Develop menu's
+       Scopes submenu: `layout` is a ScopesView::ScopeLayout or kDevelopScopesHidden,
+       `slot` the ScopesView::ScopeSlot for the right-hand scope (-1 keeps the current
+       one). Persists the layout, the slot and the visibility. */
+    void setDevelopScopesChoice(int layout, int slot);
     /* Right-click in the scopes strip: `menu` arrives part-built with whatever items the
        scope under the cursor added; append the shared scopes-layout section and show it
        at globalPos. The menu is owned by the emitting scope (stack), so this must not
@@ -1395,6 +1393,8 @@ private slots:
     void showDevelopScopesMenu(QMenu *menu, QPoint globalPos);
     /* Tick the Scopes submenu item matching the strip's current state (aboutToShow). */
     void syncDevelopScopesMenu();
+    /* Append the shared scopes section (developScopesActions, grouped by separators). */
+    void addDevelopScopesItems(QMenu *menu);
     /* Show/hide the Develop Transform panel (action-row toggle / "R"); persists. */
     void toggleDevelopTransform();
     /* Arm/disarm the spot tool on the loupe in developSpotMode (the Replace menu, the
@@ -1407,6 +1407,12 @@ private slots:
        Object), Show repairs, Turn off (while armed) and Help, like the New mask button's
        tool menu. Opens at the cursor (also from S). */
     void showDevelopReplaceMenu();
+    /* Inpaint's engine (FillSpotGeom::Engine), from the Replace panel's Engine row and
+       Preferences > Develop. Fast and Best offer their download first; declined (or no
+       ONNX runtime in the build) keeps Patch. Persists as Develop/Replace/inpaintEngine
+       and pushes the result to the panel and the loupe. Returns the engine set.
+       offerDownload false: a Fast/Best not on disk falls to Patch without asking. */
+    int setInpaintEngine(int engine, bool offerDownload = true);
     /* "W" in Develop mode: arm/disarm the Basic panel's white-balance dropper. Transform
        claims W for Warp while it is active (arbiter rule 1a), so this only runs when no
        Transform session is up. */
@@ -2269,15 +2275,20 @@ private:
     QAction *screenSamplerAction = nullptr;
     BarBtn *developMaskTintBtn = nullptr;  // mask overlay tint on/off (O)
     BarBtn *developPresetBtn = nullptr;    // shows the Recipes panel's Presets section
-    /* Scopes-strip "choice" = a ScopesView::ScopeLayout, or this sentinel for hidden. */
+    /* Scopes-strip layout = a ScopesView::ScopeLayout, or this sentinel for hidden. */
     static constexpr int kDevelopScopesHidden = -1;
-    /* Scopes strip choice: one exclusive checkable action per state. They fill both the
-       Develop menu's Scopes submenu and the strip's right-click menu (no shortcut). */
+    /* Scopes strip choice: one exclusive checkable action per state (layout x right-hand
+       scope). They fill the Develop menu's Scopes submenu, the strip header's menu and
+       every scope's right-click menu (no shortcut). Order = menu order. */
+    enum DevelopScopesItem {
+        ScopesHistOnly,
+        ScopesVectOnly, ScopesWaveOnly, ScopesParadeOnly,
+        ScopesBothVect, ScopesBothWave, ScopesBothParade,
+        ScopesHide,
+        ScopesItemCount
+    };
     QActionGroup *developScopesGroup = nullptr;
-    QAction *developScopesBothAction = nullptr;
-    QAction *developScopesHistAction = nullptr;
-    QAction *developScopesVectAction = nullptr;
-    QAction *developScopesHideAction = nullptr;
+    QAction *developScopesActions[ScopesItemCount] = {};
     QAction *developClipOverlayAction = nullptr;    // Develop > Show Clipping (J)
     QAction *developPeakOverlayAction = nullptr;    // Develop > Focus Peaking (Shift+J)
     // developTransformAction (R) and toggleMaskOverlayAction (O) live with the docks
@@ -2558,7 +2569,6 @@ private:
     QLabel *subfolderStatusLabel;
     BarBtn *rawJpgStatusBtn;
     QLabel *slideShowStatusLabel;
-    QLabel *greycardStatusLabel = nullptr;  // greycard trials badge (isRory only)
     QLabel *cacheStatusLabel;
     Progress *progress = nullptr;    // created in createDataModel, before any row driver runs
     /* Progress rows added at runtime (ImageCache is owned by Progress itself).
@@ -3262,10 +3272,11 @@ private:
     std::shared_ptr<const WorkingImage> adoptCompareDenoised(
         const QString &fPath, const EditParams &base,
         const std::shared_ptr<const WorkingImage> &clean);
-    /* Which scopes the strip shows (ScopesView::ScopeLayout, cycled by "G" and persisted
-       in Develop/scopesLayout). Held as an int so mainwindow.h needs no scopes
-       include. */
+    /* Which scopes the strip shows (ScopesView::ScopeLayout, persisted in
+       Develop/scopesLayout) and what its right-hand slot holds (ScopesView::ScopeSlot,
+       persisted in Develop/scopesSlot). */
     int developScopesLayout = 0;
+    int developScopesSlot = 0;
     /* The History dock's list of develop actions (hover previews a state, a click reverts
        to it). DevelopProperties owns the timeline it views. */
     HistoryView *historyView = nullptr;
@@ -3310,6 +3321,8 @@ private:
     /* The Spot tool armed by S and chosen in the Replace menu (FillSpotGeom::Kind: Spot,
        Heal, Clone, Fill, Object); persists as Develop/Replace/mode. */
     int developSpotMode = FillSpotGeom::Spot;
+    /* Inpaint's engine (FillSpotGeom::Engine), set by setInpaintEngine. */
+    int developInpaintEngine = FillSpotGeom::Patch;
     /* Develop Fill Replace panel: the controls for developSpotMode, below Transform.
        Shown while the spot tool is armed; its [X] turns the tool off. */
     ReplacePanel *replacePanel = nullptr;
@@ -3606,7 +3619,7 @@ private:
        that ROI resolves at ~1024 px and only the ROI is encoded -- fine structure needs the
        resolution, and the encoder's input is a fixed 1024^2 either way. Outputs the FULL oriented
        guide dims (gw,gh) plus the encoded sub-rect within them. False + nothing cached on failure. */
-    /* sam21: the Greycard trial M3 encoder (Sam21Predictor, sam21* below) instead. */
+    /* sam21: Object (SAM 2.1)'s encoder (Sam21Predictor, sam21* below) instead. */
     bool ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
                              const EditParams &base, int degrees, const QRectF &normRoi,
                              int &gw, int &gh, QRect &crop, bool sam21 = false);
@@ -3618,14 +3631,14 @@ private:
     int    developObjectGuideW = 0, developObjectGuideH = 0;
     QRect  developObjectCrop;
     class ObjectMaskPredictor *objectMaskPredictor = nullptr;
-    /* GREYCARD TRIAL M3: an Object submask with "model":"sam2.1s" (Develop/modelmask.h)
+    /* Object (SAM 2.1): an Object submask with "model":"sam2.1s" (Develop/modelmask.h)
        decodes on SAM 2.1 small instead, with its own cached encode (same fields). */
     class Sam21Predictor *sam21Predictor = nullptr;
     QString sam21ImagePath;
     QRectF  sam21Roi;
     int     sam21GuideW = 0, sam21GuideH = 0;
     QRect   sam21Crop;
-    /* GREYCARD TRIALS M1, M2, M4 (MaskTool::Model, Develop/modelmask.h): the coverage of
+    /* The model masks (MaskTool::Model, Develop/modelmask.h): the coverage of
        one Model submask -- BiRefNet's subject, an EoMT scene part, a SAM 3 people part --
        registered in the Object Mask's store under modelRefKey (path + model + part).
        Each model's per-image answer is kept (modelMaskCache: one image, the last

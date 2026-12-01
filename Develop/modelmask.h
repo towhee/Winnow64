@@ -8,11 +8,12 @@
 #include "Utilities/modelstore.h"
 
 /*
-    GREYCARD TRIAL MASKS M1-M4 (notes/GreycardPlan.md section 4.4): one table for what
-    the mask tools menu offers, what a submask is called, which model files it needs and
-    how MW::ensureModelMask builds it. isRory-only, offered while G::greycard.trialsOn();
-    a saved submask whose trial is off or whose model is absent renders blank (with an
-    issue logged), as an AI mask with no model always has.
+    THE MODEL MASKS: one table for what the mask tools menu offers beside Winnow's own
+    Subject, Sky and Object (a submenu per model, named for it), what a submask is
+    called, which model files it needs and how MW::ensureModelMask builds it. Ported
+    from greycard (greycard trials M1-M4 until 2026-11-30; notes/GreycardPlan.md section
+    4.4). A saved submask whose model is absent renders blank (with an issue logged), as
+    an AI mask with no model always has; choosing one offers the download.
 
       M1  BiRefNet lite (Utilities/inference/birefnet.h)   Subject, Background
       M2  EoMT-S COCO panoptic (eomtscene.h)              Sky (skyseg + EoMT), Sky,
@@ -36,7 +37,7 @@ struct Entry {
     const char *tip;
 };
 
-inline const char *kSam21 = "sam2.1s";      // M3's "model" value on an Object submask
+inline const char *kSam21 = "sam2.1s";      // Object (SAM 2.1)'s "model" value
 
 /* The menu's sections, in order, each a heading and its entries. */
 struct Section {
@@ -49,24 +50,24 @@ inline const QVector<Section> &sections()
     static const QVector<Section> s = {
         {"Subject (BiRefNet)", {
             {"birefnet", "subject", "Subject (BiRefNet)",
-             "Greycard trial M1: BiRefNet lite finds the subject, in place of U^2-Net."},
+             "BiRefNet lite finds the subject: a newer model than Subject's U^2-Net."},
             {"birefnet", "background", "Background (BiRefNet)",
-             "Greycard trial M1: everything but BiRefNet lite's subject."}}},
+             "Everything but BiRefNet lite's subject."}}},
         {"Scene (EoMT)", {
             {"eomt", "skyfused", "Sky (skyseg + EoMT)",
-             "Greycard trial M2: Winnow's sky matte with EoMT's sky in place of "
-             "SegFormer's (whose license is non-commercial)."},
+             "Winnow's sky matte with EoMT's sky in place of SegFormer's (whose "
+             "license is non-commercial)."},
             {"eomt", "sky", "Sky (EoMT)",
-             "Greycard trial M2: EoMT's own sky, gated: none when it is not sure."},
-            {"eomt", "water", "Water (EoMT)", "Greycard trial M2: river, sea and water."},
-            {"eomt", "foliage", "Foliage (EoMT)", "Greycard trial M2: trees and bushes."},
-            {"eomt", "mountain", "Mountain (EoMT)", "Greycard trial M2: hills and mountains."},
-            {"eomt", "building", "Building (EoMT)", "Greycard trial M2: buildings, houses "
+             "EoMT's own sky, gated: none when it is not sure."},
+            {"eomt", "water", "Water (EoMT)", "River, sea and water."},
+            {"eomt", "foliage", "Foliage (EoMT)", "Trees and bushes."},
+            {"eomt", "mountain", "Mountain (EoMT)", "Hills and mountains."},
+            {"eomt", "building", "Building (EoMT)", "Buildings, houses "
              "and roofs."},
-            {"eomt", "people", "People (EoMT)", "Greycard trial M2: every person, as one "
+            {"eomt", "people", "People (EoMT)", "Every person, as one "
              "class (Winnow's addition; its gate is untuned)."}}},
         {"People (SAM 3)", {
-            {"sam3", "person", "Person (SAM 3)", "Greycard trial M4: every person."},
+            {"sam3", "person", "Person (SAM 3)", "Every person."},
             {"sam3", "face", "Face (SAM 3)", ""},
             {"sam3", "facial skin", "Facial Skin (SAM 3)", ""},
             {"sam3", "eyebrows", "Eyebrows (SAM 3)", ""},
@@ -118,7 +119,7 @@ inline QString label(const QString &json)
     return QString("%1 %2").arg(model, part).trimmed();
 }
 
-/* Is an Object submask the SAM 2.1 trial's (M3)? */
+/* Is an Object submask Object (SAM 2.1)'s? */
 inline bool isSam21Object(const QString &json)
 {
     return QJsonDocument::fromJson(json.toUtf8()).object().value("model").toString()

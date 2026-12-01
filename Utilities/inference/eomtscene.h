@@ -10,8 +10,8 @@
 class InferenceSession;
 
 /*
-    GREYCARD TRIAL M2: the scene from EoMT-S (Kerssies et al. 2025, MIT; DINOv2 backbone,
-    Apache-2.0), COCO panoptic at 640, greycard's ONNX export. ONE run labels every pixel
+    SCENE (EoMT), a model mask: the scene from EoMT-S (Kerssies et al. 2025, MIT;
+    DINOv2 backbone, Apache-2.0), COCO panoptic at 640, greycard's ONNX export. ONE run labels every pixel
     among COCO's 133 classes, and the Sky, Water, Foliage, Mountain, Building and People
     masks are all read from that one labeling (Model masks, Develop/modelmask.h). It is
     also the semantic half of "Sky (skyseg + EoMT)", where its soft sky map takes the

@@ -10,8 +10,8 @@
 class InferenceSession;
 
 /*
-    GREYCARD TRIAL M3: the Object mask on SAM 2.1 Hiera SMALL (Meta, Apache-2.0; the
-    onnx-community export greycard ships) in place of Winnow's SAM 2 tiny on cv::dnn
+    OBJECT (SAM 2.1): the Object mask on SAM 2.1 Hiera SMALL (Meta, Apache-2.0; the
+    onnx-community export greycard ships) beside Winnow's SAM 2 tiny on cv::dnn
     (Utilities/objectmaskpredictor.h). The same two phases and the same caller contract
     as ObjectMaskPredictor, so MW::ensureObjectMask drives either: setImage() once an
     image (the encoder), refine() once a brush edit (the decoder). Ported from
