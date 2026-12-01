@@ -1,7 +1,6 @@
 #include "Develop/whitebalance.h"
 #include "Develop/colorspace.h"
 #include "Develop/cameraprofile.h"
-#include "Develop/greycard.h"
 #include <cmath>
 #include <numbers>
 #include <algorithm>
@@ -487,9 +486,9 @@ bool autoWhiteBalance(const WorkingImage &img, float &kelvin, float &tint)
 
 bool autoWhiteEstimate(const WorkingImage &img, float out[3])
 {
-    /* GREYCARD TRIAL C5: grey-edge first when the trial is on; the bright-pixel average
-       below stands when it is off, or when grey-edge finds too little to go on. */
-    if (G::greycard.greyEdgeAwbActive() && greyEdgeEstimate(img, out)) return true;
+    /* Grey-edge first; the bright-pixel average stands when grey-edge finds too little
+       to go on. */
+    if (greyEdgeEstimate(img, out)) return true;
     return brightAverageEstimate(img, out);
 }
 
@@ -548,7 +547,7 @@ bool brightAverageEstimate(const WorkingImage &img, float out[3])
 }
 
 /*
-    GREYCARD TRIAL C5 -- GREY-EDGE AUTO WHITE BALANCE. Ported from greycard-core's
+    GREY-EDGE AUTO WHITE BALANCE. Ported from greycard-core's
     color.rs auto_neutral (GPL-3.0-or-later, Copyright Jess Olmstead), itself after van de
     Weijer, Gevers and Gijsenij, "Edge-based color constancy" (2007): the mean DIFFERENCE
     between neighboring surfaces is grey, where grey-world takes the mean surface to be.
@@ -557,7 +556,7 @@ bool brightAverageEstimate(const WorkingImage &img, float out[3])
     frame filled with sky, sea or a saturated subject.
 
     In camera space (a raw's WorkingImage is still camera-native here), on a grid 512
-    points across, as greycard samples it:
+    points across, as the original samples it:
       1. usable points: every channel above 0.5% of white, none above 95% of it;
       2. at each point whose right and lower neighbors are usable, each channel's
          gradient length (fewer than 300 such points: the usable points, grey-world);
@@ -665,7 +664,7 @@ bool greyEdgeEstimate(const WorkingImage &img, float out[3])
     return true;
 }
 
-/* ---- Greycard trial C2: the same solves against a camera PROFILE ------------------ */
+/* ---- The same solves against a camera PROFILE (Develop/profilewb.h) ---------------- */
 
 bool solveNeutralProfile(const Dcp::Profile &p, const CameraColor &cam,
                          const float camRgb[3], float &kelvin, float &tint)

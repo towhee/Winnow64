@@ -12,8 +12,8 @@
 #include "Develop/CameraMatch/cameramatch.h"
 
 /*
-    CAMERA MATCH RUNNER -- greycard trial C4, plan 4.1.1 steps 1-5 and 8: from raw files
-    to fitted profiles on disk. No GUI; the sheet (cameramatchsheet.*) and the headless
+    CAMERA MATCH RUNNER -- from raw files to fitted profiles on disk
+    (notes/Documentation.md, "Camera Match"). No GUI; the sheet (cameramatchsheet.*) and the headless
     Winnow --cameramatch both drive it from a worker thread.
 
       Survey        each raw's body (canonical model) and picture style / adaptive

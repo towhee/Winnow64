@@ -1,5 +1,5 @@
 /*
-    Greycard F1, soft proofing (Develop/softproof.h).
+    Soft proofing (Develop/softproof.h; from greycard's trial F1, adopted 2026-11-30).
 
     Two mechanisms are pinned here, one per kind of target:
 
@@ -25,7 +25,6 @@
 #include "Develop/outputtransform.h"
 #include "Develop/workingimage.h"
 #include "Develop/colorspace.h"
-#include "Develop/greycard.h"
 #include "Lcms2/lcms2.h"
 
 namespace {
@@ -102,7 +101,6 @@ class TestSoftProof : public QObject
 {
     Q_OBJECT
 private slots:
-    void initTestCase() { G::greycard.enabled = false; }   // shipping output step
     void matrixWarning_data();
     void matrixWarning();
     void rec2020TargetMarksNothing();
@@ -245,7 +243,7 @@ void TestSoftProof::printerGamutCheck()
                ~0.002 linear, which the steep foot of the sRGB curve turns into up to 9
                output levels (measured 2026-11-30: 30 vs 39 at linear 0.013 vs 0.020).
                That is the container's precision, not lcms's, and it is stated in
-               Documentation.md 11.6.11. */
+               Documentation.md 11.44 (the display-boundary fallback). */
             for (int c = 0; c < 3; ++c) {
                 const double a = srgbToLinear(pp[i * 3 + c]);
                 const double b = srgbToLinear(pd[i * 3 + c]);

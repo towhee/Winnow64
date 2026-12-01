@@ -7,10 +7,11 @@
 #include <memory>
 
 /*
-    GREYCARD TRIAL F2 -- a luma WAVEFORM and an RGB PARADE of the image shown in the loupe
-    (notes/GreycardPlan.md F2). Shown in the vectorscope's slot of the scopes strip when
-    chosen from its right-click menu, with trials on (ScopesView::setScopeSlot);
-    session state, so the persisted strip layout is untouched.
+    A luma WAVEFORM and an RGB PARADE of the image shown in the loupe (from greycard's
+    trial F2, adopted 2026-11-30; Documentation.md 11.20.5). Shown in the vectorscope's
+    slot of the scopes strip when chosen from its right-click menu
+    (ScopesView::setScopeSlot); session state, so the persisted strip layout is
+    untouched.
 
     x is the picture's x, y the level (black at the bottom); a cell's brightness is the
     log of how many samples fall there. The parade is the same per channel, R G B side

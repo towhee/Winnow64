@@ -10,7 +10,7 @@
 #include "ImageFormats/Dcp/dcp.h"
 
 /*
-    CAMERA MATCH -- greycard trial C4 (notes/GreycardPlan.md section 4.1.1): the maker's
+    CAMERA MATCH (notes/Documentation.md, "Camera Match"): the maker's
     picture style fitted from the JPEG every raw carries, and written as an ordinary DNG
     camera profile (form A: a ForwardMatrix, a ProfileLookTable and a ProfileToneCurve),
     so the Profile row, hover, presets and the sidecar's cameraProfile key all work on it
@@ -23,7 +23,7 @@
 
     WHAT IS FITTED, against what. A Frame is a list of block pairs: Winnow's develop of
     the raw at defaults (x, linear working space, after stage 0 with Winnow Standard as
-    a DCP -- CameraProfileStore::synthesizeStandard, dual illuminant) and the camera's
+    a DCP -- CameraProfileStore::winnowStandard, dual illuminant) and the camera's
     JPEG over the same block (y, linear sRGB). The fitted profile renders, per pixel:
 
         x -> ForwardMatrix change (M, a 3x3 in linear ProPhoto, rows summing to 1)
@@ -33,11 +33,11 @@
              and roll-off above output 0.60 (Develop/cameracurve.h)
           -> sRGB
 
-    in the order the DCP applies (Develop/outputlook.h), and the fit runs in that order
-    (plan 4.1.1 step 6): the curve on the neutrals first (a white-preserving matrix and
-    a table that holds greys cannot move a neutral, so the curve is fitted alone), then
-    the camera's blocks are taken back through the curve's inverse, then the matrix,
-    then the table on what the matrix leaves.
+    in the order the DCP applies (Develop/outputlook.h), and the fit runs in that order:
+    the curve on the neutrals first (a white-preserving matrix and a table that holds
+    greys cannot move a neutral, so the curve is fitted alone), then the camera's blocks
+    are taken back through the curve's inverse, then the matrix, then the table on what
+    the matrix leaves.
 
     EXPOSURE stays with the Exposure slider: each frame gets the EV that lands its median
     Oklab L on the camera's, as the camera-JPEG harness does. The group's median EV is
@@ -49,9 +49,6 @@
     through Develop::InputMatrixUnexposed (old and new profile), Develop::
     ApplyProfileTables and OutputTransform::ToImage16 -- the code the app renders with --
     never the fitter's own model. Held out over five folds, by frame.
-
-    BEHIND G::greycard: only the Rory build reaches the sheet, and the Camera Match folder
-    is listed only while the trials are on (CameraProfileStore::forModel).
 */
 namespace CameraMatch {
 
@@ -69,7 +66,7 @@ constexpr int kSatDivs = 8;
 constexpr int kValDivs = 8;
 
 /* Frames a group needs before it is fitted at all, and before the sheet stops warning
-   that the fit is thin (greycard's 20 to 40 a group). */
+   that the fit is thin (20 to 40 a group is the method's advice). */
 constexpr int kMinFrames = 8;
 constexpr int kGoodFrames = 20;
 

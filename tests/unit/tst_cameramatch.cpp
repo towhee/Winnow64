@@ -1,5 +1,5 @@
 /*
-    Greycard trial C4 -- Camera Match (Develop/CameraMatch/cameramatch.h): the fit of a
+    Camera Match (Develop/CameraMatch/cameramatch.h): the fit of a
     camera's picture style, written as a DCP.
 
     WHY THIS TEST EXISTS. The fit is only worth anything if (a) the profile it writes
@@ -11,7 +11,7 @@
     with the real render. The fit must find a look that renders those frames, HELD OUT,
     far closer than Winnow Standard does. Also pinned: neutrals stay neutral through the
     composed ForwardMatrix, the .dcp round trip, the monochrome detection, and that Auto
-    tone mapping takes a Camera Match profile's own curve only while the trials are on.
+    tone mapping takes a Camera Match profile's own curve.
 */
 
 #include <QtTest>
@@ -24,7 +24,6 @@
 #include "Develop/colorspace.h"
 #include "Develop/develop.h"
 #include "Develop/editparams.h"
-#include "Develop/greycard.h"
 #include "Develop/huesatmap.h"
 #include "Develop/outputtransform.h"
 #include "Develop/whitebalance.h"
@@ -39,8 +38,6 @@ class TstCameraMatch : public QObject
     Q_OBJECT
 
 private slots:
-    void initTestCase();
-    void cleanupTestCase();
     void forwardMatrixHoldsNeutral();
     void identityLookKeepsTheInputMatrix();
     void dcpRoundTrip();
@@ -49,32 +46,11 @@ private slots:
     void autoTakesTheProfileCurve();
 
 private:
-    bool savedRory = false;
-    G::Greycard savedGreycard;
-
     static CameraColor sonyCam(float kelvin = 5200.0f);
     static Look truthLook();
     static std::vector<Frame> frames(const std::shared_ptr<const Dcp::Profile> &truth,
                                      int n, int blocks, unsigned seed, bool grey = false);
 };
-
-void TstCameraMatch::initTestCase()
-{
-    savedRory = G::isRory;
-    savedGreycard = G::greycard;
-    G::isRory = true;
-    G::greycard.enabled = true;
-    /* The output finish the fit is scored through: keep it the shipping one so the
-       numbers here do not move with the C3 trial. */
-    G::greycard.gamutOp = false;
-}
-
-void TstCameraMatch::cleanupTestCase()
-{
-    G::isRory = savedRory;
-    G::greycard = savedGreycard;
-    G::Greycard::holdA.store(false);
-}
 
 CameraColor TstCameraMatch::sonyCam(float kelvin)
 {
@@ -141,7 +117,7 @@ std::vector<Frame> TstCameraMatch::frames(const std::shared_ptr<const Dcp::Profi
         Frame fr;
         fr.path = QString("synthetic%1").arg(f);
         fr.cam = sonyCam(float(4500.0 + 2500.0 * u(rng)));
-        fr.base = CameraProfileStore::synthesizeStandard(fr.cam, true);
+        fr.base = CameraProfileStore::winnowStandard(fr.cam);
         if (fr.base) CameraProfile::resolveAsShot(*fr.base, fr.cam);
         const double frameGain = std::exp2(0.6 * (u(rng) - 0.5));  // scene brightness
         for (int b = 0; b < blocks; ++b) {
@@ -180,7 +156,7 @@ std::vector<Frame> TstCameraMatch::frames(const std::shared_ptr<const Dcp::Profi
 void TstCameraMatch::forwardMatrixHoldsNeutral()
 {
     const CameraColor cam = sonyCam();
-    const auto base = CameraProfileStore::synthesizeStandard(cam, true);
+    const auto base = CameraProfileStore::winnowStandard(cam);
     QVERIFY(base);
     QVERIFY(base->dual());
     const auto p = MakeProfile(*base, truthLook(), "Standard");
@@ -207,7 +183,7 @@ void TstCameraMatch::identityLookKeepsTheInputMatrix()
     /* M = identity: the composed ForwardMatrix is the base's own derived one, so at
        either illuminant the profile's input matrix IS the base's. */
     const CameraColor cam = sonyCam();
-    const auto base = CameraProfileStore::synthesizeStandard(cam, true);
+    const auto base = CameraProfileStore::winnowStandard(cam);
     QVERIFY(base);
     const auto p = MakeProfile(*base, Look(), "Identity");
     for (int c = 0; c < 2; ++c) {
@@ -225,7 +201,7 @@ void TstCameraMatch::identityLookKeepsTheInputMatrix()
 
 void TstCameraMatch::dcpRoundTrip()
 {
-    const auto base = CameraProfileStore::synthesizeStandard(sonyCam(), true);
+    const auto base = CameraProfileStore::winnowStandard(sonyCam());
     QVERIFY(base);
     const auto p = MakeProfile(*base, truthLook(), "Standard");
     QTemporaryDir dir;
@@ -251,7 +227,7 @@ void TstCameraMatch::dcpRoundTrip()
 
 void TstCameraMatch::fitRecoversASyntheticStyle()
 {
-    const auto base = CameraProfileStore::synthesizeStandard(sonyCam(), true);
+    const auto base = CameraProfileStore::winnowStandard(sonyCam());
     QVERIFY(base);
     const std::shared_ptr<const Dcp::Profile> truth = MakeProfile(*base, truthLook(), "Truth");
     const std::vector<Frame> fr = frames(truth, 10, 400, 7);
@@ -288,7 +264,7 @@ void TstCameraMatch::fitRecoversASyntheticStyle()
 
 void TstCameraMatch::monochromeIsDetected()
 {
-    const auto base = CameraProfileStore::synthesizeStandard(sonyCam(), true);
+    const auto base = CameraProfileStore::winnowStandard(sonyCam());
     QVERIFY(base);
     const std::shared_ptr<const Dcp::Profile> truth = MakeProfile(*base, truthLook(), "Truth");
     const std::vector<Frame> fr = frames(truth, 3, 300, 11, /*grey*/true);
@@ -311,7 +287,7 @@ void TstCameraMatch::monochromeIsDetected()
 void TstCameraMatch::autoTakesTheProfileCurve()
 {
     const CameraColor cam0 = sonyCam();
-    const auto base = CameraProfileStore::synthesizeStandard(cam0, true);
+    const auto base = CameraProfileStore::winnowStandard(cam0);
     QVERIFY(base);
     const std::shared_ptr<const Dcp::Profile> p = MakeProfile(*base, truthLook(), "Std");
 
@@ -335,13 +311,8 @@ void TstCameraMatch::autoTakesTheProfileCurve()
         return q;
     };
     using VT = OutputTransform::ViewTransform;
-    G::Greycard::holdA.store(false);
     QCOMPARE(render(VT::Auto), render(VT::ProfileCurve));
     QVERIFY(render(VT::Auto) != render(VT::Filmic));
-    /* Trials held off (A): Auto is Standard roll-off, as for any other profile. */
-    G::Greycard::holdA.store(true);
-    QCOMPARE(render(VT::Auto), render(VT::Filmic));
-    G::Greycard::holdA.store(false);
 }
 
 QTEST_MAIN(TstCameraMatch)

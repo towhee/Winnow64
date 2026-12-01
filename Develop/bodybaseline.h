@@ -7,8 +7,8 @@
 #include <vector>
 
 /*
-    PER-BODY BASELINE EXPOSURE, LEARNED FROM THE CAMERA'S OWN JPEG -- greycard plan C6
-    (notes/GreycardPlan.md). Adobe's table (Develop/baselineexposure.h) gives every body
+    PER-BODY BASELINE EXPOSURE, LEARNED FROM THE CAMERA'S OWN JPEG (notes/
+    Documentation.md 11.2.2.2). Adobe's table (Develop/baselineexposure.h) gives every body
     it lists the brightness Lightroom adds before anything else; a body it does not list
     (a camera newer than the table) gets the flat BaselineExposure::kUnlistedEv. This
     replaces that guess with a measurement: for kFrames of the body's own raws, the

@@ -48,9 +48,6 @@ private:
     void addTableView();
     void addUtilities();
     void addGreycard();                         // isRory only
-    static QStringList greycardStandardColorLabels();
-    static QStringList greycardDenoiseLabels();
-    static QStringList greycardDemosaicLabels();
     static QStringList greycardRemoveLabels();
 
     /* items we will want to modify dynamically in itemChange (returned from addItem)

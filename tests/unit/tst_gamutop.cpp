@@ -5,17 +5,16 @@
 
 #include "Develop/colorspace.h"
 #include "Develop/gamutop.h"
-#include "Develop/greycard.h"
 #include "Develop/outputtransform.h"
 #include "Develop/workingimage.h"
-#include "Main/global.h"
 
 /*
-    GREYCARD TRIAL C3, the Oklab gamut op (Develop/gamutop.h). The properties greycard's
-    own tests hold its op to (greycard-render/src/gamut/tests.rs), with greycard's bounds,
-    run on the port -- so a slip in the port shows as greycard's own test failing -- plus
-    the integration: the op is absent unless the trial is active, and with it on a color
-    inside the output and under the knees renders exactly as before.
+    The Oklab gamut op (Develop/gamutop.h, ported from greycard). The properties
+    greycard's own tests hold its op to (greycard-render/src/gamut/tests.rs), with its
+    bounds, run on the port -- so a slip in the port shows as the original's own test
+    failing -- plus the integration: through OutputTransform a color inside the output
+    and under the knees renders as the plain matrix renders it, and a color far outside
+    does not.
 
     Working space Rec.2020 (ColorSpaceMath::kWorking, greycard's too); outputs sRGB, P3
     and Adobe RGB, as greycard tests them.
@@ -102,8 +101,6 @@ class TstGamutOp : public QObject
 {
     Q_OBJECT
 private slots:
-    void init();
-    void cleanup();
     void rollAndBoundCurves();
     void railPutsEveryOutputUnderWhite();
     void railLeavesAColorUnderItsKnee();
@@ -113,25 +110,8 @@ private slots:
     void thresholdsOfOneMoveNothingInside();
     void thresholdsOfOneBringAColorToTheEdgeAtItsHue();
     void largestMoveInsideSrgb();
-    void absentUnlessTheTrialIsActive();
-    void outputStageOnInRangeUnchanged();
-private:
-    bool savedRory = false;
-    G::Greycard savedGreycard;
+    void outputStageInRangeIsThePlainMatrix();
 };
-
-void TstGamutOp::init()
-{
-    savedRory = G::isRory;
-    savedGreycard = G::greycard;
-}
-
-void TstGamutOp::cleanup()
-{
-    G::isRory = savedRory;
-    G::greycard = savedGreycard;
-    G::Greycard::holdA.store(false);
-}
 
 void TstGamutOp::rollAndBoundCurves()
 {
@@ -359,38 +339,15 @@ void TstGamutOp::largestMoveInsideSrgb()
     QVERIFY2(worst < 2.4f, qPrintable(QString::number(worst)));
 }
 
-void TstGamutOp::absentUnlessTheTrialIsActive()
+void TstGamutOp::outputStageInRangeIsThePlainMatrix()
 {
-    G::greycard.enabled = true;
-    G::greycard.gamutOp = true;
-    G::isRory = false;
-    QVERIFY(!G::greycard.gamutOpActive());
-    G::isRory = true;
-    QVERIFY(G::greycard.gamutOpActive());
-    QVERIFY(G::greycard.key().contains(":gm1"));
-    G::greycard.gamutOp = false;
-    QVERIFY(!G::greycard.gamutOpActive());
-    QVERIFY(!G::greycard.key().contains(":gm1"));
-    G::greycard.gamutOp = true;
-    G::Greycard::holdA.store(true);
-    QVERIFY(!G::greycard.gamutOpActive());
-    QVERIFY(G::greycard.key().isEmpty());
-    G::Greycard::holdA.store(false);
-
-    QString err;
-    bool input = true;
-    G::Greycard g;
-    QCOMPARE(G::parseToolArg(g, "gc.gamut", "0", err, input), 1);
-    QVERIFY(!g.gamutOp);
-    QVERIFY(!input);                    // output stage: developrender takes it
-    QCOMPARE(G::parseToolArg(g, "gc.gamut", "yes", err, input), -1);
-}
-
-void TstGamutOp::outputStageOnInRangeUnchanged()
-{
-    /* A scene image of muted colors well inside sRGB and under the knees renders the same
-       bytes with the trial on as off; a saturated Rec.2020 green does not, and keeps
-       more of its hue than the per-channel clamp. */
+/*
+    Through OutputTransform::ToImage (Standard roll-off, sRGB out): a scene image of
+    muted colors well inside sRGB and under the knees renders as the plain chain renders
+    it -- the curve per channel, the Rec.2020 -> sRGB matrix, the per-channel clamp, the
+    sRGB transfer -- to the 8-bit tables' one level; a saturated Rec.2020 green, which
+    the op brings in at held hue instead, does not.
+*/
     WorkingImage img;
     img.width = 64;
     img.height = 2;
@@ -410,20 +367,46 @@ void TstGamutOp::outputStageOnInRangeUnchanged()
         img.rgb[o + 1] = 0.30f + 0.2f * t;     // Rec.2020 green: far outside sRGB
         img.rgb[o + 2] = 0.02f;
     }
-    QImage off, on;
+    QImage out;
     OutputTransform t;
-    G::isRory = true;
-    G::greycard.enabled = false;
-    QVERIFY(t.ToImage(img, off, OutputTransform::Space::sRGB,
+    QVERIFY(t.ToImage(img, out, OutputTransform::Space::sRGB,
                       OutputTransform::ViewTransform::Filmic));
-    G::greycard.enabled = true;
-    G::greycard.gamutOp = true;
-    QVERIFY(t.ToImage(img, on, OutputTransform::Space::sRGB,
-                      OutputTransform::ViewTransform::Filmic));
-    for (int x = 0; x < img.width; ++x)
-        QCOMPARE(on.pixel(x, 0), off.pixel(x, 0));
+
+    /* The plain chain, exact maths, clamped per channel. */
+    const M3 to = ToOut(ColorSpace::LinearSRGB);
+    auto encode = [](float v) {
+        v = std::clamp(v, 0.0f, 1.0f);
+        const float e = v <= 0.0031308f ? 12.92f * v
+                                        : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+        return int(std::lround(e * 255.0f));
+    };
+    auto plain = [&](int x, int y, int rgb[3]) {
+        const size_t o = (size_t(y) * img.width + size_t(x)) * 3;
+        float v[3], w[3];
+        for (int k = 0; k < 3; ++k) v[k] = OutputTransform::StandardRollOff(img.rgb[o + k]);
+        Mul(to, v, w);
+        for (int k = 0; k < 3; ++k) rgb[k] = encode(w[k]);
+    };
+    for (int x = 0; x < img.width; ++x) {
+        int ref[3];
+        plain(x, 0, ref);
+        const QRgb p = out.pixel(x, 0);
+        const int got[3] = {qRed(p), qGreen(p), qBlue(p)};
+        for (int k = 0; k < 3; ++k)
+            QVERIFY2(std::abs(got[k] - ref[k]) <= 1,
+                     qPrintable(QString("x %1 ch %2: %3 vs %4").arg(x).arg(k)
+                                    .arg(got[k]).arg(ref[k])));
+    }
     int differ = 0;
-    for (int x = 0; x < img.width; ++x) differ += on.pixel(x, 1) != off.pixel(x, 1);
+    for (int x = 0; x < img.width; ++x) {
+        int ref[3];
+        plain(x, 1, ref);
+        const QRgb p = out.pixel(x, 1);
+        const int got[3] = {qRed(p), qGreen(p), qBlue(p)};
+        bool moved = false;
+        for (int k = 0; k < 3; ++k) moved |= std::abs(got[k] - ref[k]) > 1;
+        differ += moved;
+    }
     QVERIFY(differ > img.width / 2);
 }
 

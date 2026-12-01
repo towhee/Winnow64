@@ -13,35 +13,33 @@ replacement, so the two can be compared on the same frame.
   ┌──────┬─────────┬─────────────────────────────────────────────────────────────────────────────────────┐
   │ Code │ Status  │                                        Item                                         │                                        
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C1   │ Done    │ Dual-illuminant Winnow Standard (not a win against Sony's JPEG)                     │
+  │ C1   │ Adopted │ Dual-illuminant Winnow Standard, for everyone 2026-11-30                            │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C2   │ Done    │ White balance inside the camera matrix                                              │
+  │ C2   │ Adopted │ White balance inside the camera matrix, for everyone 2026-11-30                     │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C3   │ Done    │ Oklab gamut op at output                                                            │
+  │ C3   │ Adopted │ Oklab gamut op at output, scene-referred only, for everyone 2026-11-30              │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C4   │ Built   │ Camera Match: fitter, runner, sheet; unit-tested, not yet run on real frames         │
+  │ C4   │ Adopted │ Camera Match, for everyone 2026-11-30; still not run on real frames                 │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C5   │ Done    │ Grey-edge Auto white balance                                                        │
+  │ C5   │ Adopted │ Grey-edge Auto white balance, for everyone 2026-11-30                               │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ C6   │ Built   │ Per-body baseline: learned automatically for unlisted bodies, untested in-app       │
+  │ C6   │ Adopted │ Per-body baseline learned for unlisted bodies (for everyone since built)            │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F1   │ Built   │ Soft proofing and gamut warning: built 2026-11-30 (Shift+S), untested in-app        │
+  │ F1   │ Adopted │ Soft proofing + gamut warning (Shift+S), 16-bit rows only, for everyone 2026-11-30  │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F2   │ Partial │ Waveform and RGB parade done; mask-limited scopes to do                             │
+  │ F2   │ Adopted │ Waveform + RGB parade as built, for everyone 2026-11-30; mask-limited scopes dropped │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F3   │ Done    │ Clipping lamps and overlay (J)                                                      │
+  │ F3   │ Adopted │ Clipping lamps and overlay (J, Develop > Show Clipping), for everyone 2026-11-30    │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F3   │ Done    │ Clipping lamps and overlay (J)                                                      │
+  │ F4   │ Adopted │ Focus peaking (Shift+J), for everyone 2026-11-30; thresholds untuned                │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F4   │ Done    │ Focus peaking (Shift+J), thresholds untuned                                         │
+  │ F5   │ Adopted │ Vignetting held at lens corner, for everyone 2026-11-30 (kIdentity 1 bump)          │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ F5   │ Done    │ Vignetting held at lens corner                                                      │
+  │ A1   │ Adopted │ Dual AMaZE (Better) + Markesteijn 3-pass, Assess, for everyone 2026-11-30           │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ A1   │ Built   │ RCD, AMaZE, duals (RCD/AMaZE + VNG4), decode compare; X-Trans Markesteijn + net     │
+  │ A2   │ Adopted │ Opposed inpaint + hl-1 learned fill, fade first, Bayer, for everyone 2026-11-30     │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ A2   │ Done    │ Opposed inpaint done; learned highlight fill to do done                             │
-  ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ A3   │ To do   │ greycard's learned raw denoise                                                      │
+  │ A3   │ Adopted │ Learned raw denoise (balanced) as Better's, for everyone 2026-11-30; no real raw    │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ A4   │ Done    │ Capture-sharpen dots: measured, no fix needed                                       │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
@@ -56,6 +54,52 @@ replacement, so the two can be compared on the same frame.
   │ M5   │ Built   │ RORem removal: built 2026-11-29 as Replace > Remove, CPU, untested in-app           │
   └──────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────┘
 
+
+**Adopted 2026-11-30: C1-C6 moved into Winnow for every user**, no longer behind
+`G::greycard` (step one of retiring Develop/greycard.h). Documentation.md 11.6.10
+(Winnow Standard as a Profile), 11.6.11 (The Oklab Gamut Op), 11.6.12 (Camera Match),
+11.28.8 (grey-edge Auto) and 11.2.2.2 (learned baselines); the remaining trials are
+11.6.13 and 11.6.14. Two departures from the trials as built: C3 runs only on a
+scene-referred render (a JPEG / TIFF / HEIC keeps DisplayGamutClip, fitted to
+Lightroom), and existing edits take the new color with no schema step (DevelopRevision
+kIdentity 1, kEdited 6). Tests: tst_winnowstandard, tst_greycardtrials (the trial
+machinery for what is left).
+
+**Adopted 2026-11-30 (second port): A1-A3, the raw decode, for every user.** The Raw
+panel's Faster / Better radios and Assess are no longer behind `G::greycard`, and
+RawRender::Quality (Develop/rawrender.h, persisted Develop/rawDecodeQuality) replaces
+G::Greycard's DemosaicAlgo, DenoiseTier and DecodeChoice. Faster = AHD + PMRID (as
+before); Better = Dual AMaZE + the balanced learned network (Bayer v15 and X-Trans
+balanced, renamed learned_denoise[_xtrans].onnx, ImageFormats/Raw/learneddenoise.h);
+on X-Trans, Faster = XTransDirectional with no raw denoise and Better = Markesteijn
+3-pass + the X-Trans network. The highlight rebuild (A2) runs under both: opposed +
+hl-1 fill, fade first, on every Bayer decode (kDemosaicRevision 5); hl-2, fill-first,
+and the Fast/Best tiers, RCD, AMaZE and Dual RCD were dropped as choices (kept in the
+libraries and their tests). A machine set to the trial's Better keeps it once
+(Greycard/ keys migrated, then removed). Documentation.md 10.1.2, 10.1.4 and 11.17.6.
+Tests: tst_learneddenoise (renamed; both networks pass on CPU and CoreML in the release
+build, 2026-11-30, synthetic frames only), tst_highlightopposed, tst_highlightfill,
+tst_demosaic, tst_modelstore.
+
+**Adopted 2026-11-30 (third port): F1, F3, F4 and F5, for every user.** Soft proofing
+(Develop/softproof.h) with the printer proof on 16-bit rows only (the
+"16-bit printer proof rows" preference and gc.proof16 removed; the display-boundary
+conversion is now only the fallback); settings moved Greycard/proof* ->
+Develop/softProof* once. The clipping lamps and J overlay (F3) and focus peaking
+(Shift+J, F4) for everyone, in the shortcuts help, the Develop help and the Develop
+menu (Show Clipping, Focus Peaking; Soft Proof always shown). Vignetting held at the
+lens corner (F5) always on (gc.vig and Greycard/vignetteCorner removed), covered by
+the not-yet-shipped kEdited 6 / kIdentity 1 bump. With F5 gone no trial changes a
+shipping render, so the ` hold-to-compare and G::Greycard::holdA were removed, the
+badge reads just "greycard", G::greycardFlags went, and the body-baseline learner no
+longer waits for trials to be off. Documentation.md 11.20.4, 11.24.3, 11.44. Left
+behind `G::greycard`: F2 (waveform, parade) and M1-M5.
+
+**Adopted 2026-11-30 (fourth port): F2 as built, for every user.** The waveform and RGB
+parade in the vectorscope's slot, chosen from its right-click menu (ScopesView::
+offerWaveform and setOfferWaveform removed). Mask-limited ("Selection") scopes and
+greycard's pointer readout were never built and are dropped. Documentation.md 11.20.5.
+Left behind `G::greycard`: M1-M5 only.
 
 **Decided 2026-11-28:**
 - Reading and porting GPL code is fine (the old "do not read RawTherapee" rule is lifted;
@@ -76,7 +120,7 @@ and overlay), F4 (focus peaking), F5 (vignetting at the corner), and two parts o
 (the DCP writer; the Sony style/DRO reader), F2 (waveform, parade), and A2 (opposed
 highlights and the learned fill, 2026-11-29), and A3 (greycard's learned denoise through
 the ORT layer, 2026-11-29; built and unit-tested, not yet run on a real raw).
-Documentation.md §11.6.10 and §11.6.11.
+Documentation.md §11.6.10-11.6.13.
 Measured: C1 + C2 against the camera JPEG on warm frames (below, under C1 + C2), not a
 win. A4 measured: no dots at ISO 4000, nothing to fix. C4 BUILT 2026-11-29 (fitter,
 runner, sheet, `Winnow --cameramatch`; tst_cameramatch on synthetic frames; not yet run

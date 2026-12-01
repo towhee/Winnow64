@@ -14,7 +14,7 @@ BUGS / TO DO
 - Explain what A4 (Capture-sharpen dots: measured) does and why.
 - Soft proofing background like Lightroom?  Change shortcut Spot and Softproof?
 - Close spot panel if another tool is chosen like a mask.
-- RoREM show progress immediatel - I had to wait ~20 seconds before the popup appeared.
+- RoREM show progress immediately - I had to wait ~20 seconds before the popup appeared.
 - Winnow can start woth filters and the 'Clear folters' button disabled.  Also can start
   with no filters and 'Clear filters' enabled.
 - Rotate in browse, still not rotated in develop for

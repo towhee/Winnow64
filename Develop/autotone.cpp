@@ -2,7 +2,7 @@
 #include "Develop/develop.h"
 #include "Develop/workingimagecache.h"
 #include "Develop/whitebalance.h"
-#include "Develop/greycardwb.h"
+#include "Develop/profilewb.h"
 
 #include <QElapsedTimer>
 #include <algorithm>
@@ -242,9 +242,9 @@ AutosResult ApplyPresetAutos(const WorkingImage &work, bool wb, bool tone, EditP
     AutosResult res;
     if (wb) {
         float k = 0.0f, t = 0.0f;
-        /* Greycard trial C2: against the profile this image renders with, when a trial
-           is active (Develop/greycardwb.h); else the built-in solve, as always. */
-        res.wbOk = GreycardWb::autoWhiteBalance(work, p.cameraProfile, k, t);
+        /* Against the profile this image renders with (Develop/profilewb.h); the
+           built-in solve when it has none. */
+        res.wbOk = ProfileWb::autoWhiteBalance(work, p.cameraProfile, k, t);
         if (res.wbOk) {
             p.temp = k;
             p.tint = t;

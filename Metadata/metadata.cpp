@@ -740,14 +740,19 @@ static QString denoiserKeyPart(const RawRender::Choice &render, const QString &b
 }
 
 /*
-    The revision of the shared mosaic stages (RawDecoder::kDemosaicRevision: hot pixels and
-    the demosaic) as a key part, present only for Winnow-engine renders (the Apple engine
-    runs neither), so a change there misses exactly the previews it changed.
+    The revision of the shared mosaic stages (RawDecoder::kDemosaicRevision: hot pixels,
+    the highlight rebuild and the demosaic) as a key part, present only for Winnow-engine
+    renders (the Apple engine runs neither), so a change there misses exactly the
+    previews it changed. Then the decode quality (RawRender::qualityKey: "" for Faster,
+    so a Faster key is what it was before Better existed): Better's demosaic and its
+    denoiser make different pixels, so a flip misses the other quality's previews.
 */
 static QString demosaicKeyPart(const RawRender::Choice &render)
 {
-    if (RawDecoder::kDemosaicRevision == 0 || render.apple) return QString();
-    return QString("|demosaic=%1").arg(RawDecoder::kDemosaicRevision);
+    if (render.apple) return QString();
+    const QString q = RawRender::qualityKey(RawRender::quality());
+    if (RawDecoder::kDemosaicRevision == 0) return q;
+    return QString("|demosaic=%1").arg(RawDecoder::kDemosaicRevision) + q;
 }
 
 /*  The engine and Apple parts come from the RENDERER, per image since 2026-10-14

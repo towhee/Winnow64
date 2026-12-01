@@ -13,7 +13,7 @@
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Raw/pmrid.h"
 #include "ImageFormats/Raw/pmridcache.h"
-#include "Develop/greycard.h"
+#include "Develop/rawrender.h"
 #include "Cache/devpreviewcache.h"
 #include "Cache/catalog.h"
 #include "Cache/mountsnapshot.h"
@@ -613,6 +613,10 @@ QString MW::developDiagnostics()
     rpt << "\n" << "  G::useRaw = " << G::s(G::useRaw);
     rpt << "\n" << "  default raw renderer = " << RawRender::defaultChoice().label()
         << "   (G::decodeRawEngine; each image may choose its own -- Develop/rawrender.h)";
+    rpt << "\n" << "  decode quality = "
+        << (RawRender::quality() == RawRender::Quality::Better ? "Better" : "Faster")
+        << "   Assess = " << (decodeAssess ? "on" : "off")
+        << "   (the Raw panel's Decode row; Winnow engine only)";
     rpt << "\n";
 
     /* PROBES: the switches defined together in global.cpp. Reported as one block so a
@@ -767,7 +771,7 @@ QString MW::developDiagnostics()
         << G::s(int(PmridCache::instance().currentBytes() / (1024 * 1024))) << " MB"
         << "   this image = "
         << (PmridCache::instance().get(
-                fPath, currentImageIso(), G::Greycard::denoisedPart(G::greycard.decodeKey()))
+                fPath, currentImageIso(), RawRender::qualityKey(RawRender::quality()))
                 ? "cached" : "no");
     rpt << "\n" << "  developDenoiseInFlightKey = "
         << (developDenoiseInFlightKey.isEmpty() ? "(idle)" : developDenoiseInFlightKey);

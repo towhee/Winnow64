@@ -17,7 +17,6 @@
 #include "Develop/localcontrast.h"
 #include "Develop/artblur.h"
 #include "Develop/areashrink.h"
-#include "Develop/greycard.h"
 #include "Develop/CameraMatch/cameramatch.h"
 #include "Main/global.h"
 #include <QtConcurrent>
@@ -993,7 +992,6 @@ void Develop::ApplyProfileTables(WorkingImage &img, const EditParams &p)
         look->curvePerChannel = img.cam.gainMap &&
                                 img.cam.profile == img.cam.embeddedProfile;
         look->autoProfileCurve =
-            G::greycard.active() &&
             img.cam.profile->calibrationSignature == QLatin1String(CameraMatch::kSignature);
         /* ...and hands over to the roll-off later (CameraCurve::kProRawKneeY). */
         if (look->curvePerChannel)
@@ -1194,9 +1192,8 @@ bool Develop::Apply(WorkingImage &img, const EditParams &p, StageTimings *t)
     if (p.isIdentity()) {                                // see the note below
         /* A profile attached under an identity recipe can only be a file's DEFAULT one
            (isIdentity() requires an empty name; CameraProfileStore::resolve gives an
-           iPhone ProRAW its embedded profile, and with the greycard trial C1/C2 on, any
-           raw its synthesised Winnow Standard -- matrix only, no look). Its matrix is in
-           the pixels already
+           iPhone ProRAW its embedded profile, and any other raw its synthesised Winnow
+           Standard -- matrix only, no look). Its matrix is in the pixels already
            (ToWorkingSpace); its look must still reach the output stage, or the file's
            curve would appear only once something was edited. No profile: no look. */
         img.look.reset();

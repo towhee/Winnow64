@@ -563,7 +563,7 @@ bool Sony::parse(MetadataParameters &p,
         p.hash = &sonyMakerHash;
         ifd->readIFD(p);
 
-        /* Picture style and DRO (Camera Match, greycard trial C4). 0xB020 is the
+        /* Picture style and DRO (Camera Match). 0xB020 is the
            Creative Style / Creative Look name, ASCII; a short one ("ST", "VV2") sits
            inline in the entry's value field. 0xB025 is the Dynamic Range Optimizer,
            int32u. Values per ExifTool's Sony table, checked against ARWs from the ILCE-1,

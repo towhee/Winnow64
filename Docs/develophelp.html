@@ -28,6 +28,9 @@
 <tr><td colspan="2"><b>Viewing</b></td></tr>
 <tr><td><b>\</b></td><td>Before / After: no edits against the current edits.</td></tr>
 <tr><td><b>Opt/Alt + \</b></td><td>Compare with the camera's embedded preview.</td></tr>
+<tr><td><b>J</b></td><td>Show clipping: pure white painted red, pure black blue.  Outside Develop, J is Jump to Row.</td></tr>
+<tr><td><b>Shift + J</b></td><td>Focus peaking: the sharpest edges painted green.</td></tr>
+<tr><td><b>Shift + S</b></td><td>Soft proof: show the photo as it will look in the chosen output.</td></tr>
 <tr><td><b>Space</b> (held)</td><td>Borrow the zoom / pan while a mask, spot or crop tool is active: click toggles zoom, drag pans.  Release to go back to the tool.</td></tr>
 <tr><td colspan="2"><b>Sliders</b></td></tr>
 <tr><td><b>Left / Right</b></td><td>Nudge the focused slider.  Click or Tab to a slider to give it focus.</td></tr>
@@ -89,6 +92,39 @@
 <p>Masks and spot heals are specific to the image they were made on and are never copied by an adjustment.  The exception is a <b>Subject</b>, <b>Sky</b> or <b>Background</b> mask: Winnow finds the subject or the sky in each image itself, so adding one with several images selected gives every selected image its own, and the adjustments you make inside it apply to all of them.</p>
 
 <p>A crop or straighten is copied, proportionally, to every selected image.  Paste Settings (and applying a preset) also apply to the whole selection, and those do carry the crop and spot heals, because you asked for that exact recipe.</p>
+
+<h2>Checking the picture</h2>
+<p>These change only what you see in the loupe, never the edits or an export, and each
+stays on until you turn it off or quit.  All three are also in the <b>Develop</b>
+menu.</p>
+
+<p><b>Clipping.</b>  The two small lamps in the top corners of the histogram light when
+some of the picture is pure black (left) or pure white (right), in the color of the
+channels that clipped: red, green or blue for one, yellow, magenta or cyan for two,
+white for all three.  Click either lamp, or press <b>J</b>, to paint the clipped parts
+on the photo: white clipping red, black clipping blue.</p>
+
+<p><b>Focus peaking.</b>  <b>Shift + J</b> paints the sharpest edges green, so you can
+see where the focus landed.  It is most telling at 1:1, where the loupe shows the full
+resolution.</p>
+
+<p><b>Soft proof.</b>  <b>Develop &gt; Soft Proof</b> chooses an output to preview:
+sRGB, Display P3, Adobe RGB, Rec.2020, or a printer's ICC profile.  <b>Shift + S</b>
+turns the proof on and off, and a badge in the bottom left corner of the loupe names
+it; click the badge to turn it off.</p>
+
+<p>For a printer profile you can also choose the rendering intent: <b>Perceptual</b>
+compresses all colors to fit, <b>Relative Colorimetric</b> keeps the colors that fit
+and clips the rest.</p>
+
+<p><b>Gamut Warning</b> paints mid grey wherever a color cannot be reproduced in the
+proof's output, so you can see what will change before you export or print.</p>
+
+<p><b>Waveform and RGB parade.</b>  Right-click the vectorscope and choose
+<b>Waveform</b> or <b>RGB parade</b> to show one in its place.  Left to right they
+follow the picture; up and down is brightness, black at the bottom.  The parade shows
+red, green and blue side by side.  Choose <b>Vectorscope</b> from the same menu to go
+back.</p>
 
 <h2>Raw Files</h2>
 <p>The <b>Raw</b> panel, at the top of the Develop dock, chooses what is developed: either the raw data or the embedded preview image every camera saves in its raw files.  These choices apply to the whole image, underneath Global and every mask.</p>

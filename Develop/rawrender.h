@@ -39,20 +39,41 @@ struct Choice
     bool operator!=(const Choice &o) const { return !(*this == o); }
 
     /* WorkingImageCache's tag: "w", or "a" + the pin ("a0" = newest), then for Winnow the
-       decode trials active NOW that change the CLEAN base (G::Greycard::cleanPart of
-       decodeKey, empty unless a greycard decode trial is on: "w|hl1|dm1"; the A3
-       denoiser part is left out, since the clean base does not depend on it). Defined
-       in rawrender.cpp, so this header does not pull in Develop/greycard.h. */
+       decode quality NOW (qualityKey: "w" Faster, "w|better" Better). */
     QString tag() const;
-    /* The same with a (clean-part) decode key captured earlier: RawFormat::Decode reads
-       the key once at its start and files everything it makes under that answer. */
-    QString tagWith(const QString &decodeKey) const {
-        return apple ? "a" + QString::number(applePin) : "w" + decodeKey;
+    /* The same with a quality key captured earlier: RawFormat::Decode reads the quality
+       once at its start and files everything it makes under that answer. */
+    QString tagWith(const QString &qualityKey) const {
+        return apple ? "a" + QString::number(applePin) : "w" + qualityKey;
     }
     /* For the panel's history row and diagnostics: "Winnow", "Apple Raw (newest)",
        "Apple Raw 9". */
     QString label() const;
 };
+
+/*
+    THE DECODE QUALITY -- how the Winnow engine decodes, the Raw panel's "Decode:" radios
+    (notes/Documentation.md 11.17.6, "Faster and Better"). APP-WIDE, like the default
+    engine, not a recipe key: it changes how a raw becomes pixels, not the edit.
+
+        Faster  AHD demosaic; "Denoise raw" by PMRID, then AHD (Bayer only).
+        Better  Dual AMaZE demosaic (AMaZE where there is detail, VNG4 where flat, the
+                threshold from the frame's noise); "Denoise raw" by the learned network,
+                which denoises and demosaics in one pass, Bayer and X-Trans
+                (ImageFormats/Raw/learneddenoise.h). X-Trans demosaics with Markesteijn.
+
+    The Apple engine ignores it. Read on any thread (atomic); set on the GUI thread by
+    MW::setDecodeQuality, persisted as Develop/rawDecodeQuality. The highlight rebuild
+    (opposed inpaint + learned fill) is the same under both.
+*/
+enum class Quality { Faster = 0, Better = 1 };
+Quality quality();
+void setQuality(Quality q);
+/* What each base made under q is filed under, on top of its renderer: the clean base
+   (WorkingImageCache, through Choice::tag), the full-strength denoised one (PmridCache's
+   variant, MW's keys) and the render keys (Metadata). "" for Faster, so a Faster key is
+   what it was before Better existed. */
+inline QString qualityKey(Quality q) { return q == Quality::Better ? "|better" : QString(); }
 
 /* The app-wide default: what an image with no choice of its own renders with. */
 Choice defaultChoice();

@@ -119,9 +119,8 @@ public:
     int shutterCount = 0;
     /* The camera's picture style ("Standard", "Vivid", Sony's Creative Look "ST"...) and
        its adaptive tone setting (Sony DRO "Off", "Auto", "Lv3"...), from the MakerNote;
-       empty when the parser does not read them. For Camera Match (greycard trial C4),
-       which fits one look per body x style from frames with the adaptive setting off.
-       Not persisted. */
+       empty when the parser does not read them. For Camera Match, which fits one look
+       per body x style from frames with the adaptive setting off. Not persisted. */
     QString pictureStyle;
     QString adaptiveTone;
     QString gpsCoord;

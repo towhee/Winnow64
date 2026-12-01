@@ -56,12 +56,11 @@ public:
     void clear();
     void setMarker(int r, int g, int b);   // loupe cursor readout on both scopes
     void clearMarker();
-    void setClipLamps(bool on, bool overlay);   // greycard F3 (HistogramView)
-    /* GREYCARD TRIAL F2: what the vectorscope's slot shows -- 0 the vectorscope, 1 a luma
-       waveform, 2 an RGB parade. Session state; the choices are offered in the slot's
-       right-click menu only while offerWaveform (trials on). */
+    void setClipLamps(bool on, bool overlay);   // HistogramView's clipping lamps
+    /* What the vectorscope's slot shows -- 0 the vectorscope, 1 a luma waveform, 2 an
+       RGB parade (from greycard's trial F2). Session state; the choices are offered at
+       the top of the slot's right-click menu. */
     void setScopeSlot(int slot);
-    void setOfferWaveform(bool on);
     bool waveformShown() const;
     void setWaveData(const WaveData &d);
     void setVectorscopeZoom(double z);     // apply a persisted/initial zoom
@@ -80,8 +79,8 @@ signals:
        MW appends the shared scopes-layout section and execs it. The menu lives on the
        emitting scope's stack, so the receiver must handle it synchronously. */
     void menuRequested(QMenu *menu, QPoint globalPos);
-    void clipLampClicked();                    // greycard F3: a histogram lamp
-    void scopeSlotChanged(int slot);           // greycard F2: MW refills the scopes
+    void clipLampClicked();                    // a histogram clipping lamp
+    void scopeSlotChanged(int slot);           // MW refills the scopes
 
 protected:
     /* Consume double-clicks landing on the strip's margins so they do not bubble to
@@ -108,9 +107,8 @@ private:
     bool expanded = true;
     HistogramView *histogram;
     VectorscopeView *vectorscope;
-    WaveformView *waveform = nullptr;           // greycard F2
+    WaveformView *waveform = nullptr;           // waveform / parade
     int scopeSlot = 0;
-    bool offerWaveform = false;
     void relayMenu(QMenu *menu, QPoint globalPos);
     ToneRegionSlider *tone;
     QVBoxLayout *leftCol = nullptr;     // histogram + tone slider column

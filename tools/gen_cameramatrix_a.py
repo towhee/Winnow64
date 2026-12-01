@@ -2,7 +2,7 @@
 """
 Generate ImageFormats/Raw/cameramatrixa.cpp: the StdA (tungsten, 2856 K) XYZ->camera
 matrix for each body, the second illuminant Winnow Standard needs to interpolate between
-two calibrations the way a DNG profile does (greycard trial C1, notes/GreycardPlan.md).
+two calibrations the way a DNG profile does (CameraProfileStore::winnowStandard).
 
 Source: rawler's camera definitions (dnglab, rawler/data/cameras/<maker>/*.toml,
 LGPL-2.1), which carry Adobe's ColorMatrix for illuminant A and for D65.
@@ -131,8 +131,8 @@ TEMPLATE = '''#include "ImageFormats/Raw/cameramatrix.h"
 
 /*
     Model -> XYZ->camera matrix for illuminant A (StdA, 2856 K), * 10000 -- the warm
-    partner of cameramatrix.cpp's D65 matrix, for the greycard trial "dual-illuminant
-    Winnow Standard" (C1 in notes/GreycardPlan.md).
+    partner of cameramatrix.cpp's D65 matrix, for the dual-illuminant Winnow Standard
+    (CameraProfileStore::winnowStandard).
 
     From rawler's camera definitions (dnglab, rawler/data/cameras, LGPL-2.1; Adobe's
     ColorMatrix values), commit {commit}. Keyed by the cameramatrix.cpp key each body

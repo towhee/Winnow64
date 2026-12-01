@@ -68,7 +68,8 @@ inline constexpr int kDenoiserRevision = 1;
 /*
     Revision of the shared MOSAIC stages the Winnow engine runs for every format --
     hot-pixel suppression (hotpixel.cpp), the demosaic (demosaic.cpp) and highlight
-    reconstruction (highlightrecon.cpp) -- folded into the devPreview / developed-thumbnail key
+    reconstruction (highlightopposed.cpp + highlightfill.cpp on Bayer, highlightrecon.cpp
+    otherwise) -- folded into the devPreview / developed-thumbnail key
     for Winnow-engine renders only (Metadata::demosaicKeyPart): the Apple engine never
     runs it, so its previews keep their keys. BUMP when a demosaic change alters pixels.
     0 = never bumped (no key part).
@@ -86,8 +87,14 @@ inline constexpr int kDenoiserRevision = 1;
                      color instead of fading to neutral from the first clip: faint
                      stains on blown white paint survive, as in Lightroom. See
                      highlightrecon.cpp.
+      5  2026-11-30  Bayer highlights rebuilt on the mosaic by darktable's opposed
+                     inpaint, then faded to neutral where two channels clipped and filled
+                     by greycard's learned highlight fill (hl-1): a blown sun or lamp is
+                     a lit disk, not a flat plateau. Adopted from greycard trial A2. The
+                     decode quality (Faster / Better) is a key part of its own
+                     (Metadata demosaicKeyPart), not a revision.
 */
-inline constexpr int kDemosaicRevision = 4;
+inline constexpr int kDemosaicRevision = 5;
 
 } // namespace RawDecoder
 

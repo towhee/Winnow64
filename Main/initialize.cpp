@@ -1157,7 +1157,7 @@ void MW::createImageView()
     }
 
     connect(imageView, &ImageView::togglePick, this, &MW::togglePick);
-    /* Greycard F1: a click on the soft proof badge turns the proof off. */
+    /* A click on the soft proof badge turns the proof off. */
     connect(imageView, &ImageView::proofBadgeClicked, this, [this] {
         if (developProof.on) toggleSoftProof();
     });
@@ -1767,8 +1767,8 @@ void MW::createStatusBar()
     statusBar()->addWidget(rawJpgStatusBtn);
     slideShowStatusLabel->setPixmap(QPixmap(":/images/icon16/slideshow.png"));
     statusBar()->addWidget(slideShowStatusLabel);
-    /* Greycard trials badge (Develop/greycard.h): says which side of the A/B is on
-       screen, so a screenshot records it. Hidden unless isRory has trials on. */
+    /* Greycard trials badge (Develop/greycard.h): says the trials are on, so a
+       screenshot records it. Hidden unless isRory has trials on. */
     greycardStatusLabel = new QLabel;
     greycardStatusLabel->setObjectName("greycardStatusLabel");
     statusBar()->addWidget(greycardStatusLabel);
@@ -2613,7 +2613,7 @@ void MW::createDevelopDock()
     if (G::isLogger) G::log("MW::createDevelopDock");
     developProperties = new DevelopProperties(this, settings);
     /* A camera body Adobe's baseline table does not list gets its brightness learned
-       from its own JPEGs in the background (Develop/bodybaseline.h, greycard plan C6).
+       from its own JPEGs in the background (Develop/bodybaseline.h).
        Started here because the panel is what re-renders when a body is learned. */
     {
         BodyBaselineLearner *learner = BodyBaselineLearner::instance();
@@ -2814,7 +2814,7 @@ void MW::createDevelopDock()
     connect(developProperties, &DevelopProperties::devPreviewUpdated,
             this, &MW::devPreviewUpdated);
 
-    /* GREYCARD TRIAL C4: "Fit camera look..." in the Profile row. The sheet surveys the
+    /* Camera Match: "Fit camera look..." in the Profile row. The sheet surveys the
        raws in view (the filtered thumbnails), each file once. */
     connect(developProperties, &DevelopProperties::fitCameraLookRequested, this, [this] {
         QStringList paths;
@@ -3107,36 +3107,53 @@ void MW::createDevelopDock()
     /* Greycard trials (Develop/greycard.h). Read for everyone, but active() also needs
        G::isRory, so a stored "on" can never reach another user's renders. */
     G::greycard.enabled = settings->value("Greycard/enabled", false).toBool();
-    G::greycard.standardColor = static_cast<G::Greycard::StandardColor>(
-        qBound(0, settings->value("Greycard/standardColor",
-                                  int(G::greycard.standardColor)).toInt(), 2));
-    G::greycard.denoiseTier = static_cast<G::Greycard::DenoiseTier>(
-        qBound(0, settings->value("Greycard/denoiseTier",
-                                  int(G::greycard.denoiseTier)).toInt(), 3));
     G::greycard.removeEuler = settings->value("Greycard/removeSteps", 4).toInt() == 25;
-    /* A1: the demosaic, and the tier the Raw panel's Network radio picks (the last one
-       chosen; a stored greycard tier seeds it). */
-    G::greycard.demosaicAlgo = static_cast<G::Greycard::DemosaicAlgo>(
-        qBound(0, settings->value("Greycard/demosaic", 0).toInt(),
-               G::Greycard::kDemosaicCount - 1));
-    {
-        const int tier = int(G::greycard.denoiseTier);
-        const int net = settings->value("Greycard/denoiseNetTier",
-                                        tier > 0 ? tier : int(G::greycard.denoiseNetTier)).toInt();
-        G::greycard.denoiseNetTier = static_cast<G::Greycard::DenoiseTier>(qBound(1, net, 3));
+    /* The Raw panel's decode row (Develop/rawrender.h RawRender::Quality; Assess). Until
+       2026-11-30 these were greycard trial settings: a machine that had Better chosen
+       (Greycard/demosaic 4 = Dual AMaZE with Greycard/denoiseTier 2 = balanced) or Assess
+       on keeps it, once. The old keys go, with the ones C1-C6 retired the same day. */
+    if (!settings->contains("Develop/rawDecodeQuality")
+        && settings->contains("Greycard/demosaic")) {
+        const bool better = settings->value("Greycard/demosaic").toInt() == 4
+                            && settings->value("Greycard/denoiseTier").toInt() == 2;
+        settings->setValue("Develop/rawDecodeQuality", better ? 1 : 0);
+        settings->setValue("Develop/rawDecodeAssess",
+                           settings->value("Greycard/decodeCompare", false).toBool());
     }
-    for (const G::GreycardFlag &f : G::greycardFlags)
-        G::greycard.*f.field = settings->value(f.setting, G::greycard.*f.field).toBool();
-    /* Greycard F1, the soft proof: the target, intent and warning are remembered, the
-       proof itself always starts off (Develop/softproof.h). */
+    /* The soft proof's remembered target, intent, warning and printer profile were
+       greycard trial F1's until 2026-11-30: moved to Develop/, once. */
+    static const char *const proofKeys[][2] = {
+        {"Greycard/proofTarget", "Develop/softProofTarget"},
+        {"Greycard/proofIntent", "Develop/softProofIntent"},
+        {"Greycard/proofGamutWarning", "Develop/softProofGamutWarning"},
+        {"Greycard/proofPrinterProfile", "Develop/softProofPrinterProfile"},
+    };
+    for (const auto &k : proofKeys) {
+        if (settings->contains(k[0]) && !settings->contains(k[1]))
+            settings->setValue(k[1], settings->value(k[0]));
+        settings->remove(k[0]);
+    }
+    for (const char *old : {"Greycard/demosaic", "Greycard/denoiseTier",
+                            "Greycard/denoiseNetTier", "Greycard/decodeCompare",
+                            "Greycard/hlOpposed", "Greycard/hlFill", "Greycard/hlFillGate",
+                            "Greycard/hlFillFadeFirst", "Greycard/standardColor",
+                            "Greycard/gamutOp", "Greycard/greyEdgeAwb",
+                            "Greycard/vignetteCorner", "Greycard/proofRows"})
+        settings->remove(old);
+    RawRender::setQuality(settings->value("Develop/rawDecodeQuality", 0).toInt() == 1
+                              ? RawRender::Quality::Better : RawRender::Quality::Faster);
+    decodeAssess = settings->value("Develop/rawDecodeAssess", false).toBool();
+    /* The soft proof: the target, intent and warning are remembered, the proof itself
+       always starts off (Develop/softproof.h). */
     developProof.target = SoftProof::TargetFromInt(
-        settings->value("Greycard/proofTarget", 0).toInt());
-    developProof.intent = settings->value("Greycard/proofIntent", 0).toInt() == 1
+        settings->value("Develop/softProofTarget", 0).toInt());
+    developProof.intent = settings->value("Develop/softProofIntent", 0).toInt() == 1
                               ? SoftProof::Intent::Relative
                               : SoftProof::Intent::Perceptual;
-    developProof.gamutWarning = settings->value("Greycard/proofGamutWarning", false).toBool();
+    developProof.gamutWarning =
+        settings->value("Develop/softProofGamutWarning", false).toBool();
     developProof.printerProfile =
-        settings->value("Greycard/proofPrinterProfile", QString()).toString();
+        settings->value("Develop/softProofPrinterProfile", QString()).toString();
     if (!developProof.printerProfile.isEmpty()
         && !QFileInfo::exists(developProof.printerProfile))
         developProof.printerProfile.clear();      // moved or deleted since
@@ -3385,14 +3402,14 @@ void MW::createDevelopDock()
     rawPanel->setVisible(false);                 // syncRawPanel reveals it for raw
     developScrollLayout->addWidget(rawPanel);
     developProperties->bindRawPanel(rawPanel);
-    /* Greycard A1 + A3: Faster / Better and Assess, and the decode compare behind them. */
+    /* Faster / Better and Assess, and the decode compare behind them. */
     developRawPanel = rawPanel;
-    connect(rawPanel, &RawPanel::greycardDecodeChanged, this, &MW::setDecodeChoice);
-    connect(rawPanel, &RawPanel::greycardAssessChanged, this, &MW::setDecodeAssess);
+    connect(rawPanel, &RawPanel::decodeQualityChanged, this, &MW::setDecodeQuality);
+    connect(rawPanel, &RawPanel::decodeAssessChanged, this, &MW::setDecodeAssess);
     decodeCompare = new DecodeCompare(this);
     connect(decodeCompare, &DecodeCompare::changed, this,
             [this]{ updateDecodeCompareTable(); }, Qt::QueuedConnection);
-    syncGreycardDecodeUi();
+    syncDecodeUi();
 
     ScopeHeader *developScopeHeader = new ScopeHeader(developContainer);
     developProperties->bindScopeHeader(developScopeHeader);
@@ -3446,8 +3463,7 @@ void MW::createDevelopDock()
     /* Right-click any scope: the scope's own items (if any) plus the scopes-layout menu. */
     connect(scopesView, &ScopesView::menuRequested, this, &MW::showDevelopScopesMenu);
     connect(scopesView, &ScopesView::clipLampClicked, this, &MW::toggleClipOverlay);
-    scopesView->setClipLamps(G::greycard.trialsOn(), false);         // greycard F3
-    scopesView->setOfferWaveform(G::greycard.trialsOn());            // greycard F2
+    scopesView->setClipLamps(true, false);                           // clipping lamps
     connect(scopesView, &ScopesView::scopeSlotChanged, this,
             [this](int) { updateDevelopScopes(developShownImage); });
     developDock->setFloating(false);
@@ -4572,7 +4588,7 @@ void MW::setOperationMode(G::OperationMode mode)
     if (developProperties && mode != G::OperationMode::Develop) {
         developProperties->flushAll();
         WorkingImageCache::instance().setPinned(QString());   // no edit session now
-        /* Greycard A1: the compare's bases and frames are for the edit session. */
+        /* Assess: the compare's bases and frames are for the edit session. */
         if (decodeCompare) decodeCompare->stop();
         clearCompareFrames();
         updateDecodeCompareTable();

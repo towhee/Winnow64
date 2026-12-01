@@ -24,9 +24,9 @@ public:
     void clear();
     void setMarker(int r, int g, int b);   // pixel under the loupe cursor: vertical channel ticks
     void clearMarker();
-    /* GREYCARD TRIAL F3: the two clipping lamps (shadows top-left, highlights top-right),
-       lit in the color of the channels at 0 / 255. on = shown at all (trials on);
-       overlay = the J overlay is up, drawn as a ring round each lamp. */
+    /* The two clipping lamps (shadows top-left, highlights top-right), lit in the color
+       of the channels at 0 / 255. on = shown at all (always, in Develop); overlay = the
+       J overlay is up, drawn as a ring round each lamp. */
     void setClipLamps(bool on, bool overlay);
     QSize sizeHint() const override;
 

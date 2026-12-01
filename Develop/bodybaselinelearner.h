@@ -7,18 +7,18 @@
 #include <QWaitCondition>
 
 /*
-    THE BODY BASELINE LEARNER -- greycard plan C6, the measuring half of
-    Develop/bodybaseline.h (the store). One background thread for the whole app, started
+    THE BODY BASELINE LEARNER -- the measuring half of Develop/bodybaseline.h (the
+    store). One background thread for the whole app, started
     by MW and stopped on quit.
 
     It sleeps until BodyBaseline::Notice wakes it with a body Adobe's table does not
     list, then measures that body's files ONE AT A TIME, at the lowest priority, and
     only while the app is quiet: no folder load starting or running, every row's
-    metadata read, no memory overrun latched, no greycard trial on (a trial changes the
-    render being measured), and 5 s since the last such file was noticed. A frame is the
-    same measurement Camera Match makes (CameraMatch::PrepareFrame + SolveExposure: the
-    in-house decode with the lens profile, the largest embedded JPEG registered onto
-    it, the Exposure that lands the default render's median Oklab L on the camera's).
+    metadata read, no memory overrun latched, and 5 s since the last such file was
+    noticed. A frame is the same measurement Camera Match makes (CameraMatch::
+    PrepareFrame + SolveExposure: the in-house decode with the lens profile, the largest
+    embedded JPEG registered onto it, the Exposure that lands the default render's
+    median Oklab L on the camera's).
     A frame is skipped when the maker's adaptive tone setting is on (Sony DRO today,
     ImageMetadata::adaptiveTone): it brightens the camera's JPEG scene by scene.
 

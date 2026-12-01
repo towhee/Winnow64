@@ -175,8 +175,8 @@ bool       autoWhiteBalance(const WorkingImage &img, float &kelvin, float &tint)
 /* autoWhiteBalance's neutral estimate itself, in the space img is in (camera-native for
    a raw). False when the image gives nothing usable. */
 bool       autoWhiteEstimate(const WorkingImage &img, float out[3]);
-/* The two estimators autoWhiteEstimate chooses between: the shipping bright-pixel
-   average, and greycard's grey-edge (trial C5, used while G::greycard says so). */
+/* The two estimators autoWhiteEstimate chooses between: grey-edge first, the
+   bright-pixel average when grey-edge finds too little to go on. */
 bool       brightAverageEstimate(const WorkingImage &img, float out[3]);
 bool       greyEdgeEstimate(const WorkingImage &img, float out[3]);
 
@@ -185,12 +185,12 @@ bool       greyEdgeEstimate(const WorkingImage &img, float out[3]);
 SkinPick   skinTarget(float r, float g, float b, double target[3], float *hueErrorDeg);
 
 /*
-    GREYCARD TRIAL C2 (Develop/greycard.h): the dropper, the skin dropper and Auto,
-    solved against a camera PROFILE's chain instead of the built-in D65 one. Under a
-    profile the white balance is inside the profile's matrix, so the white that renders
-    a sample neutral (or onto the skin line) is the profile's answer, not solve()'s.
-    camRgb is the sample in CAMERA-NATIVE values (before toWorkingColor). Used while a
-    trial is active, for any profile -- the trial's synthesised Winnow Standard or a DCP.
+    The dropper, the skin dropper and Auto, solved against a camera PROFILE's chain
+    instead of the built-in D65 one. Under a profile the white balance is inside the
+    profile's matrix, so the white that renders a sample neutral (or onto the skin line)
+    is the profile's answer, not solve()'s. camRgb is the sample in CAMERA-NATIVE values
+    (before toWorkingColor). Used for any profile -- Winnow Standard's synthesised one or
+    a DCP (Develop/profilewb.h); the built-in solves serve a camera with none.
 */
 bool       solveNeutralProfile(const Dcp::Profile &p, const CameraColor &cam,
                                const float camRgb[3], float &kelvin, float &tint);

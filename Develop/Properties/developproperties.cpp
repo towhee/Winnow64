@@ -13,7 +13,7 @@
 #include "ImageFormats/Dng/dng.h"
 #include "Develop/cameraprofile.h"
 #include "Develop/greycard.h"
-#include "Develop/greycardwb.h"
+#include "Develop/profilewb.h"
 #include "Cache/devpreviewcache.h"
 #include "Develop/editrotate.h"
 #include "Develop/Properties/scopeheader.h"
@@ -5344,10 +5344,10 @@ void DevelopProperties::onWbSampled(double nx, double ny, bool skin)
     const float camRgb[3] = {sr, sg, sb};   // camera-native, for the profile solves
     toWorkingColor(*work, sr, sg, sb);
 
-    /* GREYCARD TRIAL C2 (Develop/greycardwb.h): with a trial active, solve against the
-       profile the render uses; nullptr otherwise, and the built-in solves stand. */
+    /* Solve against the profile the render uses (Develop/profilewb.h); nullptr when it
+       has none, and the built-in solves stand. */
     const EditStack es = stackCache.value(currentImagePath);
-    const auto prof = GreycardWb::profileFor(
+    const auto prof = ProfileWb::profileFor(
         *work, es.scopes.isEmpty() ? QString() : es.scopes[0].params.cameraProfile);
 
     float k = 0.0f, t = 0.0f;
@@ -5419,7 +5419,7 @@ void DevelopProperties::setWbPreset(int preset)
         const EditStack es = stackCache.value(currentImagePath);
         const QString prof = es.scopes.isEmpty() ? QString()
                                                  : es.scopes[0].params.cameraProfile;
-        if (!work || !GreycardWb::autoWhiteBalance(*work, prof, k, t)) {
+        if (!work || !ProfileWb::autoWhiteBalance(*work, prof, k, t)) {
             if (G::popup)
                 G::popup->showPopup("Auto white balance could not find a neutral "
                                     "reference in this image.", 2000);
@@ -6282,7 +6282,7 @@ static const char *kBuiltInProfileLabel = "Winnow Standard";
    different statement, and the only one of the two the user can act on. */
 static const char *kNoProfilesLabel = "No profiles installed for this camera";
 
-/* GREYCARD TRIAL C4: the action row at the foot of the Profile dropdown, told apart from
+/* CAMERA MATCH: the action row at the foot of the Profile dropdown, told apart from
    every profile name by its data (no profile can be called this: a control character). */
 static const char *kFitCameraLookData = "\x01fitcameralook";
 static const char *kFitCameraLookLabel = "Fit camera look\u2026";
@@ -6472,7 +6472,7 @@ void DevelopProperties::repopulateCameraProfileCombo()
         cameraProfileCombo->insertSeparator(cameraProfileCombo->count());
         for (const CameraProfileStore::Entry &e : found) {
             /* A Camera Match profile fitted under an older develop or fit says so: what
-               it was fitted against has moved (plan 4.1.1, staleness). The DATA stays
+               it was fitted against has moved (CameraMatch::IsStale). The DATA stays
                the bare name, so the stored choice still finds it. */
             const bool stale = CameraProfileStore::isCameraMatchPath(e.path) &&
                                CameraMatch::IsStale(e.path);
@@ -6501,17 +6501,16 @@ void DevelopProperties::repopulateCameraProfileCombo()
                 it->setFlags(it->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsSelectable));
     }
 
-    /* GREYCARD TRIAL C4: the Camera Match sheet, at the foot. An action row; choosing
-       it leaves the selection where it was (see the activated handler). */
-    if (G::greycard.trialsOn() && !CameraProfileStore::cameraMatchRoot().isEmpty()) {
+    /* Camera Match: the sheet, at the foot. An action row; choosing it leaves the
+       selection where it was (see the activated handler). */
+    if (!CameraProfileStore::cameraMatchRoot().isEmpty()) {
         cameraProfileCombo->insertSeparator(cameraProfileCombo->count());
         cameraProfileCombo->addItem(QString::fromUtf8(kFitCameraLookLabel),
                                     QString(kFitCameraLookData));
         cameraProfileCombo->setItemData(
             cameraProfileCombo->count() - 1,
             QString("Fit the camera's own picture style from the JPEGs inside the raw "
-                    "files in view, and save it as a profile for each body and style "
-                    "(greycard trial C4)."),
+                    "files in view, and save it as a profile for each body and style."),
             Qt::ToolTipRole);
     }
 
@@ -6861,7 +6860,7 @@ int DevelopProperties::autoViewTransform() const
         return profileHasToneCurve() ? int(OutputTransform::ViewTransform::ProfileCurve)
                                      : int(OutputTransform::ViewTransform::None);
     /* A Camera Match profile's Auto is its own curve (OutputLook::autoProfileCurve). */
-    if (G::greycard.active() && !currentImagePath.isEmpty()) {
+    if (!currentImagePath.isEmpty()) {
         const EditStack &s = stackCache[currentImagePath];
         const QString name = s.scopes.isEmpty() ? QString() : s.scopes[0].params.cameraProfile;
         const auto prof = CameraProfileStore::instance().resolve(currentFileColor(), name);
@@ -11787,9 +11786,6 @@ bool DevelopProperties::renderMatchesStoredRecipe() const
     image looks like". So does Point Color's Visualize Range, which greys most of it.
 */
     if (previewActive) return false;
-    /* The greycard hold-to-compare's A side (MW::setGreycardHold) is a view, not this
-       image's render with trials on. */
-    if (G::Greycard::holdA.load()) return false;
     if (pointColorVisualize) return false;
     if (!spotsShown) return false;
     if (currentImagePath.isEmpty()) return false;

@@ -92,7 +92,7 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     rowLay->setSpacing(2);
     rowLay->addLayout(leftCol, 3);      // histogram column left, wider
     rowLay->addWidget(vectorscope, 2);  // vectorscope right
-    waveform = new WaveformView(body);  // greycard F2: in the vectorscope's slot
+    waveform = new WaveformView(body);  // in the vectorscope's slot (setScopeSlot)
     waveform->setVisible(false);
     rowLay->addWidget(waveform, 0);
 
@@ -174,31 +174,29 @@ void ScopesView::setScopeLayout(ScopeLayout layout)
     const bool showVec  = (layout != HistogramOnly);
     histogram->setVisible(showHist);
     tone->setVisible(showHist);
-    const bool wave = showVec && offerWaveform && scopeSlot != 0;
+    const bool wave = showVec && scopeSlot != 0;
     vectorscope->setVisible(showVec && !wave);
     waveform->setVisible(wave);
     rowLay->setStretch(0, showHist ? (showVec ? 3 : 1) : 0);   // histogram column
     rowLay->setStretch(1, showVec && !wave ? (showHist ? 2 : 1) : 0);   // vectorscope
-    rowLay->setStretch(2, wave ? (showHist ? 2 : 1) : 0);      // waveform (F2)
+    rowLay->setStretch(2, wave ? (showHist ? 2 : 1) : 0);      // waveform / parade
 }
 
 void ScopesView::relayMenu(QMenu *menu, QPoint globalPos)
 {
-    /* GREYCARD TRIAL F2: the slot's choices ahead of the scope's own items. */
-    if (offerWaveform) {
-        QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().first();
-        const char *labels[3] = {"Vectorscope", "Waveform", "RGB parade"};
-        QList<QAction *> added;
-        for (int s = 0; s < 3; ++s) {
-            QAction *a = new QAction(labels[s], menu);
-            a->setCheckable(true);
-            a->setChecked(scopeSlot == s);
-            connect(a, &QAction::triggered, this, [this, s] { setScopeSlot(s); });
-            added << a;
-        }
-        menu->insertActions(first, added);
-        if (first) menu->insertSeparator(first);
+    /* The slot's choices (from greycard's trial F2) ahead of the scope's own items. */
+    QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().first();
+    const char *labels[3] = {"Vectorscope", "Waveform", "RGB parade"};
+    QList<QAction *> added;
+    for (int s = 0; s < 3; ++s) {
+        QAction *a = new QAction(tr(labels[s]), menu);
+        a->setCheckable(true);
+        a->setChecked(scopeSlot == s);
+        connect(a, &QAction::triggered, this, [this, s] { setScopeSlot(s); });
+        added << a;
     }
+    menu->insertActions(first, added);
+    if (first) menu->insertSeparator(first);
     emit menuRequested(menu, globalPos);
 }
 
@@ -210,13 +208,6 @@ void ScopesView::setScopeSlot(int slot)
     if (slot) waveform->setMode(slot == 2 ? WaveformView::Parade : WaveformView::Luma);
     setScopeLayout(curLayout);
     emit scopeSlotChanged(scopeSlot);
-}
-
-void ScopesView::setOfferWaveform(bool on)
-{
-    if (offerWaveform == on) return;
-    offerWaveform = on;
-    setScopeLayout(curLayout);
 }
 
 bool ScopesView::waveformShown() const

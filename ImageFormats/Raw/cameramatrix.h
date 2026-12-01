@@ -41,7 +41,7 @@ const char *cameraMatrixKey(const QString &model);
     like a DNG profile's ColorMatrix1/2. False for a body with no such pair; the caller
     then stays on the single D65 matrix.
 
-    Used only by the greycard trial C1 (G::Greycard::dualIlluminant).
+    Used by Winnow Standard (CameraProfileStore::winnowStandard).
 */
 bool xyzToCamStdAForModel(const QString &model, float m[3][3]);
 

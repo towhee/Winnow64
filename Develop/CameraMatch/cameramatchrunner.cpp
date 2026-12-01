@@ -6,7 +6,6 @@
 #include "Develop/develop.h"
 #include "Develop/developrevision.h"
 #include "Develop/editparams.h"
-#include "Develop/greycard.h"
 #include "Develop/lensdb.h"
 #include "Develop/lensprofile.h"
 #include "Develop/outputtransform.h"
@@ -297,7 +296,7 @@ bool PrepareFrame(const QString &path, Frame &out, QString &why, const QAtomicIn
     }
 
     /* Stage 0 under Winnow Standard as a DCP: the base the look composes onto. */
-    out.base = CameraProfileStore::synthesizeStandard(small.cam, /*dual*/true);
+    out.base = CameraProfileStore::winnowStandard(small.cam);
     if (!out.base) { why = QStringLiteral("no camera matrix"); return false; }
     out.cam = small.cam;
     out.cam.profile.reset();
@@ -459,7 +458,6 @@ bool Write(const Group &g, const GroupResult &r, const QStringList &files,
     o["fitVersion"] = kFitVersion;
     o["developEdited"] = DevelopRevision::kEdited;
     o["developIdentity"] = DevelopRevision::kIdentity;
-    o["greycard"] = G::greycard.key();
     o["fitted"] = QDateTime::currentDateTime().toString(Qt::ISODate);
     o["body"] = g.model;
     o["style"] = StyleName(g);

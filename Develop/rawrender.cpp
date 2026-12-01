@@ -1,7 +1,6 @@
 #include "Develop/rawrender.h"
 #include "Develop/editparams.h"
 #include "Develop/editstack.h"
-#include "Develop/greycard.h"
 #include "Main/global.h"
 #ifdef Q_OS_MAC
 #include "ImageFormats/Raw/applerawdecode.h"
@@ -9,6 +8,7 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <atomic>
 
 namespace RawRender {
 
@@ -21,8 +21,20 @@ QString Choice::label() const
 
 QString Choice::tag() const
 {
-    /* The CLEAN base's key: the denoiser does not change it (G::Greycard::cleanPart). */
-    return tagWith(apple ? QString() : G::Greycard::cleanPart(G::greycard.decodeKey()));
+    return tagWith(apple ? QString() : qualityKey(quality()));
+}
+
+static std::atomic<int> gQuality{int(Quality::Faster)};
+
+Quality quality()
+{
+    return gQuality.load(std::memory_order_relaxed) == int(Quality::Better)
+               ? Quality::Better : Quality::Faster;
+}
+
+void setQuality(Quality q)
+{
+    gQuality.store(int(q), std::memory_order_relaxed);
 }
 
 Choice defaultChoice()

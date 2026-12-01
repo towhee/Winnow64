@@ -5,7 +5,6 @@
 
 #include "ImageFormats/Raw/cameramodel.h"
 #include "ImageFormats/Raw/cameramatrix.h"
-#include "Develop/greycard.h"
 
 #include <QtConcurrent/QtConcurrent>
 #include <QDir>
@@ -332,16 +331,6 @@ QList<CameraProfileStore::Entry> CameraProfileStore::deriveBases(const QList<Ent
 
 QList<CameraProfileStore::Entry> CameraProfileStore::forModel(const QString &cameraModel)
 {
-    QList<Entry> out = forModelAll(cameraModel);
-    /* Camera Match (greycard trial C4) is behind the trial switch: off, its profiles are
-       not offered, and a recipe naming one renders as a profile not installed. */
-    if (!G::greycard.trialsOn())
-        out.removeIf([](const Entry &e) { return isCameraMatchPath(e.path); });
-    return out;
-}
-
-QList<CameraProfileStore::Entry> CameraProfileStore::forModelAll(const QString &cameraModel)
-{
     QList<Entry> real;
     QString matchedKey;
     {
@@ -445,9 +434,9 @@ std::shared_ptr<const Dcp::Profile> CameraProfileStore::profile(const QString &c
 std::shared_ptr<const Dcp::Profile> CameraProfileStore::resolve(const CameraColor &cam,
                                                                 const QString &profileName)
 {
-    /* Winnow Standard is nullptr -- the built-in matrix -- unless the greycard trial
-       C1/C2 replaces it with a synthesised profile (winnowStandard; nullptr when off).
-       That includes a name that no longer resolves, which renders as Winnow Standard. */
+    /* Winnow Standard is its synthesised profile (winnowStandard), or nullptr -- the
+       built-in matrix -- for a camera with no matrix to build one from. That includes a
+       name that no longer resolves, which renders as Winnow Standard. */
     if (profileName == QLatin1String(EditParams::kBuiltInProfile)) return winnowStandard(cam);
     if (profileName == QLatin1String(EditParams::kEmbeddedProfile)) return cam.embeddedProfile;
     if (profileName.isEmpty())
@@ -456,47 +445,39 @@ std::shared_ptr<const Dcp::Profile> CameraProfileStore::resolve(const CameraColo
     return winnowStandard(cam);
 }
 
-std::shared_ptr<const Dcp::Profile> CameraProfileStore::winnowStandard(const CameraColor &cam)
+std::shared_ptr<const Dcp::Profile> CameraProfileStore::winnowStandard(const CameraColor &cam,
+                                                                      bool dual)
 {
 /*
-    GREYCARD TRIAL C1 + C2 (Develop/greycard.h, notes/GreycardPlan.md): Winnow Standard
-    as an in-memory DNG camera profile -- ColorMatrix only, no ForwardMatrix, no tables,
-    no curve -- so it renders through CameraProfile::camToWorking like any DCP:
+    Winnow Standard as an in-memory DNG camera profile -- ColorMatrix only, no
+    ForwardMatrix, no tables, no curve -- so it renders through CameraProfile::camToWorking
+    like any DCP:
 
-      C2  the white balance is INSIDE the matrix, re-derived per temperature (the
-          chosen white's camera neutral, then the DNG no-ForwardMatrix chain: invert the
-          color matrix, adapt that white to D50), instead of libraw's fixed matrix with
-          working-space gains in front of it.
-      C1  two calibrations, StdA and D65, interpolated in mired at that temperature.
+      white balance INSIDE the matrix, re-derived per temperature (the chosen white's
+          camera neutral, then the DNG no-ForwardMatrix chain: invert the color matrix,
+          adapt that white to D50), not libraw's fixed matrix with working-space gains
+          in front of it;
+      two calibrations, StdA and D65, interpolated in mired at that temperature, as a
+          two-illuminant DNG profile does.
 
-    The matrices are the ones Winnow Standard already uses, so the two renderings differ
-    only in HOW they are applied: a raw's D65 matrix is cam.xyzToCam (cameramatrix.cpp),
-    paired with its StdA partner from cameramatrixa.cpp; a DNG's are its own
-    ColorMatrix1/2 (and AnalogBalance / CameraCalibration) from IFD 0.
+    The matrices: a raw's D65 matrix is cam.xyzToCam (cameramatrix.cpp), paired with its
+    StdA partner from cameramatrixa.cpp; a DNG's are its own ColorMatrix1/2 (and
+    AnalogBalance / CameraCalibration) from IFD 0.
 
     Riding the profile path is what makes everything downstream agree for free: the
     as-shot re-solve (CameraProfile::resolveAsShot), buildPointCoeffs skipping the
     working-space gains, the mask layers getting theirs back once stage 0 is spent, and
-    the Temp readout. nullptr -- the shipping built-in path -- when the trial is off, or
-    for a camera with no matrix to build from.
+    the Temp readout. nullptr -- the built-in matrix path -- for a camera with no matrix.
 
-    Built per call: a handful of 3x3 copies, against a render. Not cached, so a toggle in
-    Preferences can never meet a stale entry.
+    dual = false builds the single-illuminant (D65) profile: the tests' reference, and
+    what a body without a StdA partner gets anyway. Built per call: a handful of 3x3
+    copies, against a render.
 */
-    using SC = G::Greycard::StandardColor;
-    const SC mode = G::greycard.effectiveStandardColor();
-    if (mode == SC::Off) return nullptr;
-    return synthesizeStandard(cam, mode == SC::DualIlluminant);
-}
-
-std::shared_ptr<const Dcp::Profile> CameraProfileStore::synthesizeStandard(
-    const CameraColor &cam, bool dual)
-{
     if (!cam.valid) return nullptr;
 
     auto p = std::make_shared<Dcp::Profile>();
     p->uniqueCameraModel = cam.cameraModel;
-    p->name = QStringLiteral("Winnow Standard (greycard trial)");
+    p->name = QStringLiteral("Winnow Standard");
 
     if (cam.embeddedProfile) {
         /* A DNG. Winnow Standard reads ColorMatrix2 (else 1) and AnalogBalance from the
@@ -532,8 +513,8 @@ std::shared_ptr<const Dcp::Profile> CameraProfileStore::synthesizeStandard(
 
         /* The StdA partner only where it was published WITH this D65 matrix (the
            generator checks), and only if the decoder really used the table's matrix. A
-           body without one renders single-illuminant (CameraWb) -- still the trial's
-           chain, minus the interpolation. */
+           body without one renders single-illuminant -- the same chain, minus the
+           interpolation. */
         bool sameD65 = true;
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)

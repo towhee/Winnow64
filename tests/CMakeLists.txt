@@ -140,7 +140,7 @@ add_library(winnow_test_color STATIC
     ${CMAKE_SOURCE_DIR}/Develop/cameraprofilestore.cpp
     # develop.cpp's BaselineEv asks the learned per-body baselines (Qt Core only)
     ${CMAKE_SOURCE_DIR}/Develop/bodybaseline.cpp
-    # the store synthesises the greycard trial's Winnow Standard from the matrix tables
+    # the store synthesises Winnow Standard's profile from the matrix tables
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramatrix.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramatrixa.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/cameramodel.cpp
@@ -347,8 +347,8 @@ winnow_test_link_opencv(tst_fslocalalign PRIVATE opencv_core opencv_imgproc)
 winnow_add_unit_test(tst_highlightrecon unit/tst_highlightrecon.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightrecon.cpp)
 winnow_test_link_opencv(tst_highlightrecon PRIVATE opencv_core)
-# tst_highlightopposed pins greycard trial A2 (ImageFormats/Raw/highlightopposed.cpp, the
-# opposed inpaint on the mosaic): greycard's own tests for it, plus a hued clip whose
+# tst_highlightopposed pins the highlight rebuild adopted from greycard trial A2
+# (ImageFormats/Raw/highlightopposed.cpp, the opposed inpaint on the mosaic): greycard's own tests for it, plus a hued clip whose
 # hue must survive, a flat blown sky with no colored lines, and the headroom rescale.
 winnow_add_unit_test(tst_highlightopposed unit/tst_highlightopposed.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightopposed.cpp)
@@ -363,23 +363,24 @@ winnow_add_unit_test(tst_highlightfill unit/tst_highlightfill.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/highlightopposed.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/HighlightFill/highlightfill.qrc)
 winnow_test_link_opencv(tst_highlightfill PRIVATE opencv_core)
-# tst_greycarddenoise pins greycard trial A3 (ImageFormats/Raw/greycarddenoise.cpp: the
-# noise estimate, the Vst, the tiling and its checks) without a model. With
-# WINNOW_GREYCARD_DENOISE_MODEL naming one of greycard's .onnx files it also runs the
-# network through Winnow's ORT layer, CPU against the accelerator. Links the ORT backend
-# for real where the app found ONNX Runtime (macOS), else its stub, which skips that case.
-winnow_add_unit_test(tst_greycarddenoise unit/tst_greycarddenoise.cpp
-    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/greycarddenoise.cpp
+# tst_learneddenoise pins Better's raw denoise (ImageFormats/Raw/learneddenoise.cpp, ported
+# from greycard: the noise estimate, the Vst, the tiling and its checks) without a model.
+# With WINNOW_LEARNED_DENOISE_MODEL / WINNOW_LEARNED_DENOISE_XTRANS_MODEL naming the Bayer /
+# X-Trans .onnx it also runs the network through Winnow's ORT layer, CPU against the
+# accelerator. Links the ORT backend for real where the app found ONNX Runtime (macOS),
+# else its stub, which skips those cases.
+winnow_add_unit_test(tst_learneddenoise unit/tst_learneddenoise.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/learneddenoise.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/modelstore.cpp
     ${CMAKE_SOURCE_DIR}/Dialogs/modeldownloaddlg.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
-target_link_libraries(tst_greycarddenoise PRIVATE Qt6::Network)
-winnow_test_link_opencv(tst_greycarddenoise PRIVATE opencv_core)
+target_link_libraries(tst_learneddenoise PRIVATE Qt6::Network)
+winnow_test_link_opencv(tst_learneddenoise PRIVATE opencv_core)
 if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
-    target_include_directories(tst_greycarddenoise PRIVATE ${ORT_INCLUDE_DIR})
-    target_link_libraries(tst_greycarddenoise PRIVATE ${ORT_LIB})
-    target_compile_definitions(tst_greycarddenoise PRIVATE WINNOW_HAVE_ORT)
+    target_include_directories(tst_learneddenoise PRIVATE ${ORT_INCLUDE_DIR})
+    target_link_libraries(tst_learneddenoise PRIVATE ${ORT_LIB})
+    target_compile_definitions(tst_learneddenoise PRIVATE WINNOW_HAVE_ORT)
 endif()
 # tst_greycardmasks pins greycard trials M2, M4 and M5 without their models: RORem's
 # samplers' schedules, noise, latent hole, window, depth, prefill, level match and
@@ -449,7 +450,7 @@ winnow_add_unit_test(tst_displaycolor unit/tst_displaycolor.cpp
     ${WINNOW_LCMS_SOURCES})
 winnow_test_link_opencv(tst_displaycolor PRIVATE opencv_core)
 
-# tst_softproof guards greycard F1 (Develop/softproof.h): the output stage's gamut
+# tst_softproof guards soft proofing (Develop/softproof.h): the output stage's gamut
 # warning against each matrix space, and the printer chain's lcms GAMUTCHECK marking
 # exactly the colors outside the proof profile (profiles synthesised with lcms).
 winnow_add_unit_test(tst_softproof unit/tst_softproof.cpp
@@ -582,21 +583,26 @@ target_link_libraries(tst_huesatmap PRIVATE winnow_test_color)
 winnow_add_unit_test(tst_cameraprofile  unit/tst_cameraprofile.cpp)
 target_link_libraries(tst_cameraprofile PRIVATE winnow_test_color)
 
-# tst_greycardstandard pins the greycard trial C1 + C2 (Develop/greycard.h): absent unless
-# G::isRory AND enabled; the StdA table pairs only with the D65 row the render uses; the
-# as-shot neutral still renders to (1,1,1); dual == single at D65; a DNG keeps only its
-# ColorMatrix pair.
-winnow_add_unit_test(tst_greycardstandard  unit/tst_greycardstandard.cpp)
-target_link_libraries(tst_greycardstandard PRIVATE winnow_test_color)
-# tst_gamutop pins greycard trial C3 (Develop/gamutop.h): greycard's own property tests
-# for its Oklab gamut op, with greycard's bounds, run on the port; absent unless the trial
-# is active; an in-gamut scene color renders the same bytes with it on.
+# tst_winnowstandard pins Winnow Standard as a dual-illuminant profile
+# (CameraProfileStore::winnowStandard): every user gets it; the StdA table pairs only
+# with the D65 row the render uses; the as-shot neutral still renders to (1,1,1); dual ==
+# single at D65; a DNG keeps only its ColorMatrix pair; the profile WB solves round-trip.
+winnow_add_unit_test(tst_winnowstandard  unit/tst_winnowstandard.cpp)
+target_link_libraries(tst_winnowstandard PRIVATE winnow_test_color)
+# tst_greycardtrials pins the trial machinery of Develop/greycard.h for the trials still
+# pending (F2, M1-M5): the Rory-only gate, the key part and the headless arguments.
+# Retired with greycard.h.
+winnow_add_unit_test(tst_greycardtrials  unit/tst_greycardtrials.cpp)
+target_link_libraries(tst_greycardtrials PRIVATE winnow_test_color)
+# tst_gamutop pins the Oklab gamut op (Develop/gamutop.h, ported from greycard): the
+# original's own property tests with its bounds, run on the port; an in-gamut scene
+# color renders the same bytes through it as through the plain matrix.
 winnow_add_unit_test(tst_gamutop  unit/tst_gamutop.cpp)
 target_link_libraries(tst_gamutop PRIVATE winnow_test_color)
-# tst_cameramatch pins greycard trial C4 (Develop/CameraMatch/cameramatch.h): synthetic
+# tst_cameramatch pins Camera Match (Develop/CameraMatch/cameramatch.h): synthetic
 # frames rendered through a known style; the fit renders them, held out, far closer than
 # Winnow Standard; ForwardMatrix rows hold D50; identity look keeps the input matrix; .dcp
-# round trip; monochrome; Auto takes a Camera Match profile's curve only with trials on.
+# round trip; monochrome; Auto takes a Camera Match profile's curve.
 winnow_add_unit_test(tst_cameramatch  unit/tst_cameramatch.cpp
     ${CMAKE_SOURCE_DIR}/Develop/CameraMatch/cameramatch.cpp)
 target_link_libraries(tst_cameramatch PRIVATE winnow_test_develop)

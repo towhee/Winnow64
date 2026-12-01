@@ -102,24 +102,18 @@ public:
     /* An image whose DEFAULT profile is its embedded one. */
     static bool defaultsToEmbedded(const CameraColor &cam);
 
-    /* Winnow Standard as a synthesised ColorMatrix-only profile, for the greycard trial
-       C1/C2 (Develop/greycard.h). nullptr while the trial is off -- the built-in path --
-       and for a camera with no matrix. What resolve() returns for Winnow Standard. */
-    static std::shared_ptr<const Dcp::Profile> winnowStandard(const CameraColor &cam);
-
-    /* The same profile built whatever the trial switch says: ColorMatrix only, two
-       illuminants when dual and the camera has a StdA partner. What winnowStandard()
-       returns while C1/C2 is on, and the base a Camera Match fit (C4) is fitted against
-       and composed onto (Develop/CameraMatch). nullptr for a camera with no matrix. */
-    static std::shared_ptr<const Dcp::Profile> synthesizeStandard(const CameraColor &cam,
-                                                                  bool dual);
+    /* Winnow Standard as a synthesised ColorMatrix-only profile: what resolve() returns
+       for Winnow Standard, and the base a Camera Match fit is fitted against and composed
+       onto (Develop/CameraMatch). Two illuminants (StdA + D65) when the camera has a StdA
+       partner; dual = false builds the D65-only profile. nullptr for a camera with no
+       matrix -- the built-in path. */
+    static std::shared_ptr<const Dcp::Profile> winnowStandard(const CameraColor &cam,
+                                                              bool dual = true);
 
     /*
-        GREYCARD TRIAL C4 (Camera Match): the folder fitted profiles are written to, inside
-        ownRoot() so the ordinary sweep finds them. Empty when ownRoot() is. A profile in
-        it is listed only while the greycard trials are on (G::Greycard::trialsOn), and
-        never contributes a "Camera Base": its matrices are Winnow Standard's, not a
-        maker's.
+        CAMERA MATCH: the folder fitted profiles are written to, inside ownRoot() so the
+        ordinary sweep finds them. Empty when ownRoot() is. A profile in it never
+        contributes a "Camera Base": its matrices are Winnow Standard's, not a maker's.
     */
     static QString cameraMatchRoot();
     static bool isCameraMatchPath(const QString &path);
@@ -187,9 +181,6 @@ private:
     /* By name, so a synthesised base sits where the user expects to find it rather than
        tacked on after the real profiles. */
     static QList<Entry> sorted(QList<Entry> list);
-
-    /* forModel() without the Camera Match filter. */
-    QList<Entry> forModelAll(const QString &cameraModel);
 
     void scan();                            // runs on the worker thread
 

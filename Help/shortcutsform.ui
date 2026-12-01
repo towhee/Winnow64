@@ -647,7 +647,7 @@
          <string>J or =</string>
         </property>
         <property name="text">
-         <string>Enter row #</string>
+         <string>Enter row #. In Develop, J shows clipping instead; = still jumps</string>
         </property>
        </item>
        <item>
@@ -1594,6 +1594,39 @@
         </property>
         <property name="text">
          <string>Off: opens the Replace menu to choose Spot, Heal, Clone, Fill or Inpaint. On: turns the Replace tool off</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Show Clipping</string>
+        </property>
+        <property name="text">
+         <string>J</string>
+        </property>
+        <property name="text">
+         <string>Paints pure white red and pure black blue on the photo. Also Develop &gt; Show Clipping, or click a histogram corner lamp. Outside Develop J is Jump to Row</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Focus Peaking</string>
+        </property>
+        <property name="text">
+         <string>Shift + J</string>
+        </property>
+        <property name="text">
+         <string>Paints the sharpest edges green to check focus. Also Develop &gt; Focus Peaking</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Soft Proof</string>
+        </property>
+        <property name="text">
+         <string>Shift + S</string>
+        </property>
+        <property name="text">
+         <string>Shows the photo as it will look in the chosen output (Develop &gt; Soft Proof sets the target); click the badge at the bottom left to turn it off</string>
         </property>
        </item>
        <item>

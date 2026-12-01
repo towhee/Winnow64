@@ -294,7 +294,7 @@ set(WINNOW_SOURCES
     ImageFormats/Raw/highlightrecon.cpp
     ImageFormats/Raw/highlightopposed.cpp
     ImageFormats/Raw/highlightfill.cpp
-    ImageFormats/Raw/greycarddenoise.cpp
+    ImageFormats/Raw/learneddenoise.cpp
     ImageFormats/Raw/losslessjpeg.cpp
     ImageFormats/Raw/rawcolor.cpp
     ImageFormats/Raw/pmrid.cpp
@@ -596,7 +596,7 @@ set(WINNOW_HEADERS
     Develop/cameraprofile.h
     Develop/cameraprofilestore.h
     Develop/greycard.h
-    Develop/greycardwb.h
+    Develop/profilewb.h
     Develop/CameraMatch/cameramatch.h
     Develop/CameraMatch/cameramatchrunner.h
     Develop/CameraMatch/cameramatchsheet.h
@@ -754,7 +754,7 @@ set(WINNOW_HEADERS
     ImageFormats/Raw/highlightrecon.h
     ImageFormats/Raw/highlightopposed.h
     ImageFormats/Raw/highlightfill.h
-    ImageFormats/Raw/greycarddenoise.h
+    ImageFormats/Raw/learneddenoise.h
     ImageFormats/Raw/losslessjpeg.h
     ImageFormats/Raw/rawcolor.h
     ImageFormats/Raw/pmrid.h

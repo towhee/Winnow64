@@ -73,7 +73,7 @@ class TitleBarStrip;
 #include "Develop/Properties/developproperties.h"
 #include "Undo/undocommands.h"
 #include "Develop/workingimage.h"
-#include "Develop/softproof.h"               // MW::developProof (greycard F1)
+#include "Develop/softproof.h"               // MW::developProof
 #include "Develop/developstackcache.h"   // MW::developStackCache (interactive proxy)
 #include "Develop/Scopes/scopesview.h"
 #include "Develop/Transform/transformpanel.h"
@@ -1343,25 +1343,21 @@ private slots:
        the sort/filter model, so it MUST run on the GUI thread. */
     int developOrientationDegrees(const WorkingImage &work, const QString &fPath) const;
     void invalidateDevelopAfterRotation(const QString &fPath);
-    /* A renderer-wide setting changed without any recipe changing (a greycard trial):
-       drop Develop's in-memory frames and intermediates, then re-render. */
+    /* A renderer-wide setting changed without any recipe changing (Faster / Better, a
+       greycard trial): drop Develop's in-memory frames and intermediates, then
+       re-render. */
     void invalidateDevelopRenderer(bool keepCompareFrames = false);
-    /* Greycard hold-to-compare (`, Develop, isRory with trials on): true renders every
-       trial as A (shipping) until released; see G::Greycard::holdA. */
-    void setGreycardHold(bool hold);
-    /* The status-bar badge: "greycard B" while trials are on, "greycard A" while held.
-       Also brings the Raw panel's greycard radios and the decode compare in step with
-       the trial settings (syncGreycardDecodeUi), so a Preferences change shows there. */
+    /* The status-bar badge: "greycard" while trials are on. */
     void updateGreycardBadge();
-    /* GREYCARD TRIAL F3: J in Develop (or a histogram lamp) toggles painting black
+    /* J in Develop, a histogram lamp or Develop > Show Clipping toggles painting black
        clipping blue and white clipping red over the loupe; rebuilt from each frame
        shown (updateDevelopScopes calls updateClipOverlay). */
     void toggleClipOverlay();
-    /* GREYCARD TRIAL F4: Shift+J in Develop toggles focus peaking -- the sharpest parts of
-       the frame shown, painted green -- in the same overlay image as F3. */
+    /* Shift+J in Develop or Develop > Focus Peaking toggles focus peaking -- the
+       sharpest parts of the frame shown, painted green -- in the same overlay image. */
     void togglePeakOverlay();
     void updateClipOverlay(const QImage &shown);
-    /* GREYCARD TRIAL F1, soft proofing (Develop/softproof.h): Shift+S in Develop, the
+    /* Soft proofing (Develop/softproof.h): Shift+S in Develop, the
        Develop > Soft Proof submenu, or a click on the loupe's proof badge (which turns
        it off). setSoftProof applies a whole spec: persists the target, intent and
        warning, updates the badge and re-renders. */
@@ -2282,6 +2278,8 @@ private:
     QAction *developScopesHistAction = nullptr;
     QAction *developScopesVectAction = nullptr;
     QAction *developScopesHideAction = nullptr;
+    QAction *developClipOverlayAction = nullptr;    // Develop > Show Clipping (J)
+    QAction *developPeakOverlayAction = nullptr;    // Develop > Focus Peaking (Shift+J)
     // developTransformAction (R) and toggleMaskOverlayAction (O) live with the docks
 
     // Embellish
@@ -3222,35 +3220,36 @@ private:
     QScrollArea *developScroll = nullptr;
     int developSwipeAxis = 0;
     bool developScopesVisible = true;
-    bool developClipOverlay = false;            // greycard F3, session only
-    bool developPeakOverlay = false;            // greycard F4, session only
-    /* Greycard F1. on is session only; the rest is Greycard/proof* in the settings. */
+    bool developClipOverlay = false;            // J, session only
+    bool developPeakOverlay = false;            // Shift+J, session only
+    /* The soft proof. on is session only; the rest is Develop/softProof* settings. */
     SoftProof::Spec developProof;
     QMenu *developSoftProofMenu = nullptr;
 
-    /* GREYCARD TRIALS A1 + A3, the Raw panel's Faster / Better radios and Assess
-       checkbox (Develop/decodecompare.h). setDecodeChoice applies a radio click: sets
-       the demosaic and denoiser, then shows the kept frame of that choice if there is
-       one (showCompareFrame), else re-renders -- from a kept base when Assess made it.
-       Each faithful full-resolution frame is kept per decode key while Assess is on
-       (rememberCompareFrame), so a second visit is a swap, not a render. */
+    /* THE RAW PANEL'S DECODE ROW: Faster / Better (RawRender::Quality, app-wide,
+       Develop/rawrender.h) and the Assess checkbox (Develop/decodecompare.h).
+       setDecodeQuality applies a radio click: sets the quality, then shows the kept
+       frame of that choice if there is one (showCompareFrame), else re-renders -- from
+       a kept base when Assess made it. Each faithful full-resolution frame is kept per
+       quality while Assess is on (rememberCompareFrame), so a second visit is a swap,
+       not a render. Persisted as Develop/rawDecodeQuality and Develop/rawDecodeAssess. */
     RawPanel *developRawPanel = nullptr;
     DecodeCompare *decodeCompare = nullptr;
+    bool decodeAssess = false;
     struct CompareFrame {
         QImage out, shown;          // as onDevelopFullResReady had them
         QByteArray recipe;          // developRecipeKey when rendered
         Geometry geom;              // the geometry applied
     };
-    QHash<QString, CompareFrame> developCompareFrames;  // by G::greycard.decodeKey()
+    QHash<int, CompareFrame> developCompareFrames;      // by int(RawRender::quality())
     QString developCompareFramesPath;                   // the image they are of
-    void setDecodeChoice(bool better);
+    void setDecodeQuality(bool better);
     void setDecodeAssess(bool on);
-    /* The raw denoiser changed (Faster/Better, or Preferences' network tier): forget
-       which images it could not denoise (rawDenoiseUnsupported / rawDenoiseFailed) --
-       an X-Trans raw Faster's PMRID cannot touch, Better's network can -- and re-grey
-       the dock by the new answer. */
+    /* The raw denoiser changed (Faster/Better): forget which images it could not denoise
+       (rawDenoiseUnsupported / rawDenoiseFailed) -- an X-Trans raw Faster's PMRID cannot
+       touch, Better's network can -- and re-grey the dock by the new answer. */
     void resetRawDenoiseVerdicts();
-    void syncGreycardDecodeUi();
+    void syncDecodeUi();
     void ensureDecodeCompare(const QString &fPath);
     void updateDecodeCompareTable();
     bool showCompareFrame();

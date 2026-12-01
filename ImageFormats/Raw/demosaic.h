@@ -22,7 +22,7 @@ public:
         Bayer algorithms. A Bayer mosaic smaller than 4x4 always takes Bilinear (PPG / AHD
         read two photosites out). Fuji X-Trans has no H/V structure for PPG or AHD to use:
         Bilinear gives XTransWindow there, Ppg / Ahd give XTransDirectional, and the
-        greycard algorithms give Markesteijn (below).
+        float algorithms (Rcd .. DualAmaze) give Markesteijn (below).
 
         Bilinear  3x3 same-color average. Fast and soft; zips color along edges.
         Ppg       Patterned Pixel Grouping (Chuan-kai Lin): green from the flattest of four
@@ -31,7 +31,8 @@ public:
                   horizontal and vertical candidates chosen per pixel by CIELab
                   homogeneity. The quality default.
 
-        GREYCARD TRIAL A1 (Develop/greycard.h, G::Greycard::demosaic; isRory only):
+        From greycard (trial A1, adopted 2026-11-30). The decode uses DualAmaze for
+        Better (RawRender::Quality); the others are kept, selected by nothing:
         Rcd       Ratio Corrected Demosaicing (Luis Sanz Rodriguez): green by ratio-
                   corrected, gradient-weighted estimates blended by a directional
                   statistic. darktable's default. Sharp, clean on round edges and point
@@ -51,7 +52,7 @@ public:
                   directions from the hexagon of greens round each site, then red and
                   blue as color differences, the directions averaged where YPbPr
                   homogeneity picks them. Three passes refine green in four more
-                  directions: the sharper, and what every greycard algorithm above
+                  directions: the sharper, and what every float algorithm above
                   gives on X-Trans, as greycard resolves a Bayer method on an X-Trans
                   frame to its X-Trans default. On Bayer they give Ahd.
         These run on a WHITE-BALANCED float copy of the mosaic, as their references
@@ -94,7 +95,7 @@ public:
              const QAtomicInt *abort = nullptr,
              const std::function<void(int, int)> &progress = {});
 
-    /* Dual's noise model (GreycardDenoise::Measure: variance = a * level + b per
+    /* Dual's noise model (LearnedDenoise::Measure: variance = a * level + b per
        channel, white = 1, before the white balance). Set before Run; without one Dual
        falls back to RawTherapee's tile search for its threshold. */
     void setNoiseModel(const float a[3], const float b[3]);

@@ -62,7 +62,6 @@
 */
 
 #include "opencv2/core.hpp"
-#include "Develop/greycard.h"
 #include <algorithm>
 #include <cmath>
 
@@ -197,11 +196,13 @@ struct Frame {
     double pxToDist = 1.0;          // pixel distance -> distortion/TCA units
     double pxToVig = 1.0;           // pixel distance -> vignetting units
     double pxToManual = 1.0;        // pixel distance -> frame radius (1 = the corner)
-    /* GREYCARD TRIAL F5: evaluate the vignetting polynomial at min(r, 1), the corner the
-       lens was calibrated to, instead of extrapolating past it. Only a frame larger than
-       the calibration's reaches r > 1: a full-frame lens on a GFX, an APS-C lens on a
-       full-frame body in full-frame mode. Read once per frame, not per pixel. */
-    bool vigHoldAtCorner = false;
+    /* Evaluate the vignetting polynomial at min(r, 1), the corner the lens was
+       calibrated to, instead of extrapolating past it (greycard's rule, adopted from its
+       trial F5 2026-11-30). Only a frame larger than the calibration's reaches r > 1: a
+       full-frame lens on a GFX, an APS-C lens on a full-frame body in full-frame mode,
+       where the polynomial past its range can run away. Always on; a field so the
+       tests can compare with the extrapolation. */
+    bool vigHoldAtCorner = true;
 
     Frame() = default;
     Frame(const Coeffs &k, int W, int H)
@@ -218,7 +219,6 @@ struct Frame {
         const double shortHalf = (std::min(W, H) - 1) / 2.0;
         cx = (W - 1) / 2.0 + shortHalf * k.centerX;
         cy = (H - 1) / 2.0 + shortHalf * k.centerY;
-        vigHoldAtCorner = G::greycard.vignetteCornerActive();
     }
 };
 

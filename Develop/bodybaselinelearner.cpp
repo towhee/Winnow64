@@ -8,7 +8,6 @@
 #include "Develop/bodybaseline.h"
 #include "Develop/develop.h"
 #include "Develop/editparams.h"
-#include "Develop/greycard.h"
 #include "Main/global.h"
 
 namespace {
@@ -64,7 +63,7 @@ bool BodyBaselineLearner::quiet() const
 {
     return !G::stop.load() && !G::isModifyingDatamodel.load() &&
            G::allMetadataAttempted.load() && !G::memoryOverrunFlag.load() &&
-           !G::greycard.active() && BodyBaseline::MsSinceNotice() >= kQuietMs;
+           BodyBaseline::MsSinceNotice() >= kQuietMs;
 }
 
 bool BodyBaselineLearner::measure(const QString &path, float &ev, QString &why)

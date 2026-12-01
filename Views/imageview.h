@@ -314,8 +314,8 @@ public slots:
        stretched straight over the pixmap -- it must NOT go through maskNormToItem. */
     void setSharpenMaskImage(const QImage &mask);
     void clearSharpenMaskImage();
-    /* GREYCARD TRIAL F3: the clipping overlay (MW::updateClipOverlay), ARGB in displayed
-       space like the sharpen mask, transparent where nothing clips. */
+    /* The clipping overlay (J) and focus peaking (Shift+J), MW::updateClipOverlay: ARGB
+       in displayed space like the sharpen mask, transparent where nothing is painted. */
     void setClipOverlayImage(const QImage &overlay);
     void clearClipOverlayImage();
 
@@ -335,7 +335,7 @@ public slots:
        chip also labels the scaled-up thumbnail a cache miss shows (renderingChipText). */
     void setRenderingHint(const QString &msg);
     void clearRenderingHint();
-    /* Greycard F1: the soft proof's badge, bottom left of the loupe in Develop ("Proof:
+    /* The soft proof's badge, bottom left of the loupe in Develop ("Proof:
        sRGB · gamut"). Empty hides it. A click on it emits proofBadgeClicked. */
     void setProofBadge(const QString &text);
     /* Op-indicator content for the on-canvas chip, pushed by MW when it rebuilds the
@@ -526,7 +526,7 @@ public slots:
            { return maskEditMode || spotEditMode || (scopeHasMask && maskTintShown()); }
 
 signals:
-    void proofBadgeClicked();               // greycard F1: MW turns the proof off
+    void proofBadgeClicked();               // MW turns the soft proof off
     void togglePick();
     void updateStatus(bool, QString, QString);
     void setCentralMessage(QString msg);
@@ -1115,7 +1115,7 @@ private:
     qreal   scopeMaskOutlineOpacity = 0.0;          // 0 = not drawn; driven by outlineFade
     QVariantAnimation *outlineFade = nullptr;       // hold, then fade the outline out
     QImage  sharpenMaskImage;                       // sharpening gate, grayscale (displayed space)
-    QImage  clipOverlayImage;                       // greycard F3 clipping paint (displayed space)
+    QImage  clipOverlayImage;                       // clipping / peaking, displayed space
     /* The mask overlay tint starts HIDDEN and is shown only by an explicit toggle (the
        tint button, "M"/"O", the scope menu) -- by request, 2026-10-07: the automatic
        re-show on scope selection got in the way. When to auto-show is to be decided. */

@@ -5,7 +5,7 @@
 #include <limits>
 
 /*
-    GREYCARD TRIAL C3. Ported from greycard-render/src/gamut.rs (GPL-3.0-or-later,
+    Ported from greycard-render/src/gamut.rs (GPL-3.0-or-later,
     Copyright Jess Olmstead); see the header for what the op does and why. Function
     names follow greycard's so the two can be read side by side: roll_at = RollAt,
     reach_along = ReachAlong, and so on.

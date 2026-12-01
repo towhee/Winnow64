@@ -11,8 +11,9 @@
 struct RawImage;
 
 /*
-    GREYCARD TRIAL A2, SECOND PART -- THE LEARNED HIGHLIGHT FILL (hl-1, and hl-2's size
-    gate), after the opposed rebuild (Develop/greycard.h, notes/GreycardPlan.md A2).
+    THE LEARNED HIGHLIGHT FILL (hl-1, and hl-2's size gate, unused), after the opposed
+    rebuild on every Bayer decode (adopted from greycard trial A2 2026-11-30; notes/
+    Documentation.md 10.1.2).
 
     Ported from greycard's crates/greycard-core/src/develop/highlight_fill/ and its
     reference, scripts/highlight-fill-oracle/ (oracle.py, SPEC.md), with the trained

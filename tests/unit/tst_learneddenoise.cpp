@@ -1,6 +1,6 @@
 /*
-    GreycardDenoise -- greycard trial A3, greycard's learned raw denoise
-    (ImageFormats/Raw/greycarddenoise.h).
+    LearnedDenoise -- Better's raw denoise, ported from greycard
+    (ImageFormats/Raw/learneddenoise.h).
 
     Without a model (always run):
       o the Vst's algebraic inverse undoes its forward transform exactly;
@@ -12,7 +12,8 @@
         "network" hands every photosite back in its own channel);
       o the tile check refuses a NaN answer and an answer far from its input, and passes
         an honest one;
-      o the trial's switch parses (gc.dn) and folds into decodeKey and key;
+      o Better's networks: one Bayer and one X-Trans, listed for everyone, and the
+        quality key Faster leaves empty;
       o X-Trans: the planar weights are exact on a plane (a noiseless ramp reads
         silent), the estimate recovers a known model at four phases to greycard's
         tolerances, the canonical offset is found at all 36 phases, the X-Trans tiling
@@ -21,9 +22,9 @@
         hands each photosite back in its own channel, at all 36 phases and at sizes that
         are not whole tiles; the check refuses a NaN and a far answer.
 
-    With a model (WINNOW_GREYCARD_DENOISE_MODEL names a greycard Bayer denoise .onnx,
-    WINNOW_GREYCARD_DENOISE_XTRANS_MODEL an X-Trans one; skipped otherwise, and in a
-    build without ONNX Runtime): the network, run through Winnow's ORT layer on a noisy
+    With a model (WINNOW_LEARNED_DENOISE_MODEL names the Bayer network,
+    learned_denoise.onnx, WINNOW_LEARNED_DENOISE_XTRANS_MODEL the X-Trans one; skipped
+    otherwise, and in a build without ONNX Runtime): the network, run through Winnow's ORT layer on a noisy
     synthetic scene at the session's fixed side (608 packed; 1200 for X-Trans), comes
     back closer to the clean scene than the noisy input was, on the CPU and on the
     platform accelerator, and the two agree.
@@ -33,11 +34,12 @@
 #include <cmath>
 #include <random>
 
-#include "ImageFormats/Raw/greycarddenoise.h"
-#include "Develop/greycard.h"
+#include "ImageFormats/Raw/learneddenoise.h"
+#include "Develop/rawrender.h"
+#include "Utilities/modelstore.h"
 #include "Utilities/inference/inferencesession.h"
 
-using namespace GreycardDenoise;
+using namespace LearnedDenoise;
 
 namespace {
 
@@ -135,7 +137,7 @@ Network xtransIdentityNet(const Vst &vst, int *calls, int *bad)
 
 }   // namespace
 
-class TstGreycardDenoise : public QObject
+class TstLearnedDenoise : public QObject
 {
     Q_OBJECT
 
@@ -301,37 +303,27 @@ private slots:
         QVERIFY(why.contains("stabilized units"));
     }
 
-    void trialSwitchFoldsIntoTheKeys()
+    void betterHasOneNetworkPerMosaic()
     {
-        G::Greycard g;
-        QString err;
-        bool input = false;
-        QCOMPARE(G::parseToolArg(g, "gc.dn", "best", err, input), 1);
-        QVERIFY(input);
-        QCOMPARE(int(g.denoiseTier), 3);
-        QCOMPARE(G::parseToolArg(g, "gc.dn", "1", err, input), 1);
-        QCOMPARE(int(g.denoiseTier), 1);
-        QCOMPARE(G::parseToolArg(g, "gc.dn", "loud", err, input), -1);
-        QVERIFY(err.contains("gc.dn"));
-
-        const bool wasRory = G::isRory;
-        G::isRory = true;
-        g.enabled = true;
-        g.hlOpposed = false;
-        g.denoiseTier = G::Greycard::DenoiseTier::Best;
-        QCOMPARE(g.decodeKey(), QString("|dn3"));
-        QVERIFY(g.key().contains(":dn3"));
-        g.hlOpposed = true;
-        g.hlFill = false;
-        QCOMPARE(g.decodeKey(), QString("|hl1|dn3"));
-        g.denoiseTier = G::Greycard::DenoiseTier::Off;
-        QCOMPARE(g.decodeKey(), QString("|hl1"));
-        QVERIFY(!g.key().contains(":dn"));
-        g.denoiseTier = G::Greycard::DenoiseTier::Fast;
-        g.enabled = false;
-        QVERIFY(g.decodeKey().isEmpty());
-        QVERIFY(g.key().isEmpty());
-        G::isRory = wasRory;
+        /* What choosing Better downloads: the Bayer network, then the X-Trans one, both
+           listed for everyone (not trial rows) and pinned to a commit. */
+        const QVector<ModelStore::Model> ms = Models();
+        QCOMPARE(ms.size(), 2);
+        QCOMPARE(int(ms[0]), int(ModelStore::Model::LearnedDenoise));
+        QCOMPARE(int(ms[1]), int(ModelStore::Model::LearnedDenoiseXTrans));
+        for (ModelStore::Model m : ms) {
+            const ModelStore::ModelInfo &mi = ModelStore::info(m);
+            QVERIFY2(!mi.trial, mi.fileName);
+            QVERIFY2(mi.directUrl && QByteArray(mi.directUrl).contains("/resolve/"),
+                     mi.fileName);
+        }
+        /* The caches file Faster's bases under no key part, so they are what they were
+           before Better existed; Better's under one of their own. */
+        QVERIFY(RawRender::qualityKey(RawRender::Quality::Faster).isEmpty());
+        QVERIFY(!RawRender::qualityKey(RawRender::Quality::Better).isEmpty());
+        RawRender::Choice winnow;
+        QCOMPARE(winnow.tagWith(RawRender::qualityKey(RawRender::Quality::Faster)),
+                 QString("w"));
     }
 
     void xtransPlanarWeightsAndSilentRamp()
@@ -502,9 +494,9 @@ private slots:
 
     void networkDenoisesAndBackendsAgree()
     {
-        const QString path = qEnvironmentVariable("WINNOW_GREYCARD_DENOISE_MODEL");
+        const QString path = qEnvironmentVariable("WINNOW_LEARNED_DENOISE_MODEL");
         if (path.isEmpty() || !QFile::exists(path))
-            QSKIP("set WINNOW_GREYCARD_DENOISE_MODEL to a greycard denoise .onnx");
+            QSKIP("set WINNOW_LEARNED_DENOISE_MODEL to the Bayer network (learned_denoise.onnx)");
         if (!InferenceSession::BackendCompiledIn()) QSKIP("no ONNX Runtime in this build");
 
         const int W = 1024, H = 1024, dx = 1, dy = 0;     // GRBG, one whole tile
@@ -593,9 +585,9 @@ private slots:
 
     void xtransNetworkDenoisesAndBackendsAgree()
     {
-        const QString path = qEnvironmentVariable("WINNOW_GREYCARD_DENOISE_XTRANS_MODEL");
+        const QString path = qEnvironmentVariable("WINNOW_LEARNED_DENOISE_XTRANS_MODEL");
         if (path.isEmpty() || !QFile::exists(path))
-            QSKIP("set WINNOW_GREYCARD_DENOISE_XTRANS_MODEL to a greycard X-Trans .onnx");
+            QSKIP("set WINNOW_LEARNED_DENOISE_XTRANS_MODEL to the X-Trans network");
         if (!InferenceSession::BackendCompiledIn()) QSKIP("no ONNX Runtime in this build");
 
         const int W = 1100, H = 1000;                   // a phase off canonical, 4 tiles
@@ -681,5 +673,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstGreycardDenoise)
-#include "tst_greycarddenoise.moc"
+QTEST_GUILESS_MAIN(TstLearnedDenoise)
+#include "tst_learneddenoise.moc"

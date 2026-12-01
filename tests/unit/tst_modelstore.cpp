@@ -75,8 +75,8 @@ private slots:
     void catalogIsWellFormed()
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
-        // + SkySegFormer, SigLipImage, 3 + 3 (X-Trans) greycard A3, 22 greycard M1-M5 files
-        QCOMPARE(cat.size(), 39);
+        // + SkySegFormer, SigLipImage, learned denoise (Bayer + X-Trans), 22 greycard M1-M5
+        QCOMPARE(cat.size(), 35);
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {
@@ -88,13 +88,15 @@ private slots:
             const QString h = QString::fromLatin1(mi.sha256);
             QCOMPARE(h.size(), 64);
             QVERIFY2(!h.contains(QRegularExpression("[^0-9a-f]")), mi.fileName);
-            /* A Winnow-hosted model is one flat .onnx; a greycard M1-M5 file keeps the
-               name its graph refers to, in its model's subdirectory. */
+            /* A Winnow-hosted model is one flat .onnx. A file from a pinned third-party
+               commit (directUrl) is too (the learned denoise networks), unless it is a
+               greycard M1-M5 file, which keeps the name its graph refers to, in its
+               model's subdirectory. */
             const QString f = QString::fromLatin1(mi.fileName);
             if (mi.directUrl) {
-                QVERIFY2(mi.trial, mi.fileName);
-                QVERIFY2(f.contains('/') && !f.startsWith('/') && !f.contains(".."),
-                         mi.fileName);
+                QVERIFY2(!f.startsWith('/') && !f.contains(".."), mi.fileName);
+                if (mi.trial) QVERIFY2(f.contains('/'), mi.fileName);
+                else QVERIFY2(f.endsWith(".onnx") && !f.contains('/'), mi.fileName);
             }
             else {
                 QVERIFY2(f.endsWith(".onnx") && !f.contains('/'), mi.fileName);
@@ -103,16 +105,19 @@ private slots:
         }
     }
 
-    /* A trial model (greycard A3) is in the catalog, so it downloads and verifies like
-       any other, but the Manage dialog's list (shown()) carries it only for isRory. */
+    /* A trial model (greycard M1-M5) is in the catalog, so it downloads and verifies
+       like any other, but the Manage dialog's list (shown()) carries it only for isRory.
+       The learned denoise networks, adopted from the trials, are listed for everyone. */
     void trialModelsListedForRoryOnly()
     {
         const bool was = G::isRory;
         int trials = 0;
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
             if (mi.trial) ++trials;
-        QCOMPARE(trials, 28);
-        QVERIFY(ModelStore::info(Model::GreycardDenoiseBest).trial);
+        QCOMPARE(trials, 22);
+        QVERIFY(ModelStore::info(Model::RoremLoraData).trial);
+        QVERIFY(!ModelStore::info(Model::LearnedDenoise).trial);
+        QVERIFY(!ModelStore::info(Model::LearnedDenoiseXTrans).trial);
         G::isRory = false;
         QCOMPARE(ModelStore::shown().size(), ModelStore::catalog().size() - trials);
         for (const ModelStore::ModelInfo &mi : ModelStore::shown()) QVERIFY(!mi.trial);
@@ -161,8 +166,13 @@ private slots:
             if (mi.directUrl) {
                 QVERIFY2(QRegularExpression("/resolve/[0-9a-f]{40}/").match(u).hasMatch(),
                          qPrintable(u));
-                const QString name = QString::fromLatin1(mi.fileName).section('/', -1);
-                QVERIFY2(u.endsWith("/" + name), qPrintable(u));
+                /* A file of a multi-file model keeps its upstream name: its graph finds
+                   its .onnx_data by name. A flat single-file model (the learned denoise
+                   networks) may be renamed on disk. */
+                const QString f = QString::fromLatin1(mi.fileName);
+                if (f.contains('/'))
+                    QVERIFY2(u.endsWith("/" + f.section('/', -1)), qPrintable(u));
+                else QVERIFY2(u.endsWith(".onnx"), qPrintable(u));
                 continue;
             }
             QString stem = QString::fromLatin1(mi.fileName);

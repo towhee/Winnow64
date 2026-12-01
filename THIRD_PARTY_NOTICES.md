@@ -103,14 +103,17 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   LightCraft contributors. MIT: [lightcraft](licenses/lightcraft.txt).
 
 - **[greycard](https://github.com/jessolmstead/greycard)**. Ported from greycard
-  (@6986f89), pre-release trials behind `Develop/greycard.h`: the Oklab gamut op in
-  `Develop/gamutop.cpp` (`crates/greycard-render/src/gamut.rs`, itself written from
-  Björn Ottosson's gamut clipping and ACES 1.3 Reference Gamut Compression) and the
-  grey-edge auto white balance in `Develop/whitebalance.cpp`
-  (`crates/greycard-core/src/color.rs`, `auto_neutral`, after van de Weijer, Gevers and
-  Gijsenij 2007). Copyright Jess Olmstead. GPL-3.0-or-later, used here under
-  GPL-3.0: [GPL-3.0](LICENSE).
-  Also the opposed highlight inpaint in `ImageFormats/Raw/highlightopposed.cpp`
+  (@6986f89): the Oklab gamut op in `Develop/gamutop.cpp`
+  (`crates/greycard-render/src/gamut.rs`, itself written from Björn Ottosson's gamut
+  clipping and ACES 1.3 Reference Gamut Compression) and the grey-edge auto white
+  balance in `Develop/whitebalance.cpp` (`crates/greycard-core/src/color.rs`,
+  `auto_neutral`, after van de Weijer, Gevers and Gijsenij 2007). Copyright Jess
+  Olmstead. GPL-3.0-or-later, used here under GPL-3.0: [GPL-3.0](LICENSE). Camera
+  Match (`Develop/CameraMatch/`) follows greycard-match's method (`docs/camera-match.md`:
+  fitting the camera's own JPEGs, its regularization and monochrome test), written
+  anew as a DNG profile fit.
+  The raw decode stages below were trials and are adopted (2026-11-30). The opposed
+  highlight inpaint in `ImageFormats/Raw/highlightopposed.cpp`
   (`crates/greycard-core/src/develop/highlights.rs`), which greycard ported from
   [darktable](https://www.darktable.org) (`src/iop/hlreconstruct/opposed.c` and
   `segbased.c`; copyright the darktable developers; the algorithm by Hanno Schwalm
@@ -124,32 +127,32 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   trained by the author on the author's own photographs). The oracle fixtures are in
   `tests/fixtures/highlightfill`. Copyright Jess Olmstead. GPL-3.0-or-later, used here
   under GPL-3.0: [GPL-3.0](LICENSE).
-  Also the learned raw denoise in `ImageFormats/Raw/greycarddenoise.cpp`: the tiling and
+  Also the learned raw denoise of the Better decode in
+  `ImageFormats/Raw/learneddenoise.cpp`: the tiling and
   its checks (`crates/greycard-ai/src/denoise.rs`), the variance-stabilizing transform
   (`crates/greycard-core/src/develop/denoise.rs`, `Vst`, after Makitalo and Foi) and the
   frame noise estimate (`crates/greycard-core/src/develop/noise.rs`). Copyright Jess
-  Olmstead. GPL-3.0-or-later, used here under GPL-3.0: [GPL-3.0](LICENSE). Its three
-  networks are greycard's own, trained by the author (`tools/denoise`) and downloaded on
-  demand, not shipped: `greycard_denoise_fast.onnx`, `_balanced.onnx` and `_best.onnx` are
-  byte for byte `denoise-v19.onnx`, `denoise-v15.onnx` and `denoise-v20.onnx` from
+  Olmstead. GPL-3.0-or-later, used here under GPL-3.0: [GPL-3.0](LICENSE). Its Bayer
+  network is greycard's own, trained by the author (`tools/denoise`) and downloaded on
+  demand, not shipped: `learned_denoise.onnx` is byte for byte `denoise-v15.onnx` from
   [huggingface.co/jessolmstead/greycard-denoise](https://huggingface.co/jessolmstead/greycard-denoise)
-  @0b468a8. GPL-3.0: [GPL-3.0](LICENSE). Its Fujifilm X-Trans half, from greycard
+  @39bced6. GPL-3.0: [GPL-3.0](LICENSE). Its Fujifilm X-Trans half, from greycard
   @b79fa10a: the X-Trans tiling and phase-keeping mirror (`denoise.rs`, `run_xtrans`,
   `XMirror`), the X-Trans noise residual (`noise.rs`) with the plane-exact weights of
-  `crates/greycard-core/src/develop/sites.rs`, and three more networks, downloaded on
-  demand: `greycard-denoise-xtrans/xtrans-fast.onnx`, `xtrans-balanced.onnx` and
-  `xtrans-best.onnx`, byte for byte from the same repository @39bced6. Copyright Jess
+  `crates/greycard-core/src/develop/sites.rs`, and its X-Trans network, downloaded on
+  demand: `learned_denoise_xtrans.onnx` is byte for byte `xtrans-balanced.onnx` from the
+  same repository @39bced6. Copyright Jess
   Olmstead. GPL-3.0-or-later (networks GPL-3.0), used here under GPL-3.0:
   [GPL-3.0](LICENSE).
-  Also the Greycard trial masks and Remove tool (M1-M5, `Develop/modelmask.h`): the
-  BiRefNet, EoMT, SAM 2.1 and SAM 3 pre- and post-processing in
+  Also, still pre-release trials behind `Develop/greycard.h`, the Greycard trial masks
+  and Remove tool (M1-M5, `Develop/modelmask.h`): the BiRefNet, EoMT, SAM 2.1 and SAM 3 pre- and post-processing in
   `Utilities/inference/birefnet.cpp`, `eomtscene.cpp`, `sam21predictor.cpp` and
   `sam3people.cpp` (`crates/greycard-ai/src/subject.rs`, `sky.rs`, `landscape.rs`,
   `sam.rs`, `sam3.rs`), and RORem's sampler, prefill and compositing in
   `Utilities/inference/roremfill.cpp` (`remove.rs`, `remove/start.rs`, `fill.rs`), from
   greycard @59c2826. Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
   [GPL-3.0](LICENSE).
-  Also the float-mosaic demosaics of trial A1, from greycard's Rust ports @6986f89
+  Also the float-mosaic demosaics (Better uses Dual AMaZE; adopted 2026-11-30), from greycard's Rust ports @6986f89
   (`crates/greycard-core/src/develop/rcd.rs`, `amaze.rs`, `vng4.rs`, `dual.rs`): RCD in
   `ImageFormats/Raw/demosaicrcd.cpp`, AMaZE in `ImageFormats/Raw/demosaicamaze.cpp`, and
   VNG4 and the dual demosaic in `ImageFormats/Raw/demosaicdual.cpp`; and, from greycard

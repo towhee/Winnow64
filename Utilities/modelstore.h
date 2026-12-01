@@ -19,8 +19,8 @@ class QWidget;
 
     Together those nine are ~1.2 GB, and most users never touch the features that need
     them, so bundling them made every DMG and installer that much larger for nothing.
-    Three more (greycard_denoise_*.onnx, 34 MB) are a pre-release trial's (ModelInfo::
-    trial): downloaded the same way, listed only for G::isRory (shown()).
+    The pre-release trials' files (ModelInfo::trial, Develop/greycard.h) download the
+    same way and are listed only for G::isRory (shown()).
 
     ModelStore is the single seam for "where is model X?". Before it, nine call sites each
     inlined QDir(QCoreApplication::applicationDirPath()).filePath("<x>.onnx").
@@ -60,9 +60,7 @@ enum class Model {
     Sam2Encoder,    // sam2_encoder.onnx
     Sam2Decoder,    // sam2_decoder.onnx
     SigLipImage,    // siglip2_image.onnx (Audit Keywords: image embeddings)
-    GreycardDenoiseFast,        // greycard_denoise_fast.onnx     (greycard trial A3)
-    GreycardDenoiseBalanced,    // greycard_denoise_balanced.onnx (greycard trial A3)
-    GreycardDenoiseBest,        // greycard_denoise_best.onnx     (greycard trial A3)
+    LearnedDenoise,             // learned_denoise.onnx (Better's raw denoise, Bayer)
     /* Greycard trials M1-M5 (notes/GreycardPlan.md 4.4). Each is one FILE of a model
        kept in its own subdirectory under the greycard store id, with the names the
        graphs refer to (an .onnx and its external .onnx_data must sit side by side and
@@ -92,11 +90,7 @@ enum class Model {
     RoremLcmUnet512,            //    .../unet-lcm-512.onnx (the 4-step LoRA graphs)
     RoremLcmUnet1024,           //    .../unet-lcm-1024.onnx
     RoremLoraData,              //    .../unet-lora.onnx_data
-    /* Greycard trial A3 on X-Trans: greycard's three Fujifilm X-Trans tiers, from its
-       pinned Hugging Face commit (directUrl), one subdirectory for the three. */
-    GreycardDenoiseXTransFast,      // greycard-denoise-xtrans/xtrans-fast.onnx
-    GreycardDenoiseXTransBalanced,  //    .../xtrans-balanced.onnx
-    GreycardDenoiseXTransBest       //    .../xtrans-best.onnx
+    LearnedDenoiseXTrans        // learned_denoise_xtrans.onnx (Better's, Fujifilm X-Trans)
 };
 
 struct ModelInfo {

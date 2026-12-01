@@ -7,8 +7,8 @@
 #include <vector>
 
 /*
-    GREYCARD TRIAL A2 -- "INPAINT OPPOSED" HIGHLIGHT RECONSTRUCTION ON THE MOSAIC
-    (Develop/greycard.h, notes/GreycardPlan.md A2).
+    "INPAINT OPPOSED" HIGHLIGHT RECONSTRUCTION ON THE MOSAIC, every Bayer decode
+    (adopted from greycard trial A2 2026-11-30; notes/Documentation.md 10.1.2).
 
     Ported from greycard's crates/greycard-core/src/develop/highlights.rs
     (github.com/jessolmstead/greycard @6986f89, Copyright Jess Olmstead), itself a port

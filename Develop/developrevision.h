@@ -40,12 +40,24 @@
                              DisplayGamutClip'd, not bled (outputtransform.cpp). No schema step: no value of
                              the curve reproduces the old clip, so there is nothing to
                              remap.
+      kEdited 6  2026-11-30  (with kIdentity 1) Winnow Standard is a dual-illuminant
+      kIdentity 1            profile with the white balance inside its matrix
+                             (CameraProfileStore::winnowStandard), the output finishes
+                             through the Oklab gamut op (Develop/gamutop.h), and Auto
+                             white balance is grey-edge (WhiteBalance::greyEdgeEstimate).
+                             Every raw's default render changes, hence kIdentity. No
+                             schema step (decided 2026-11-30): existing edits take the
+                             new color; no remap reproduces the old matrix or clip.
+                             The same bump covers lens vignetting held at the
+                             calibration's corner (LensProfile::Frame::vigHoldAtCorner,
+                             greycard F5, adopted the same day, before either shipped):
+                             a frame larger than the lens's calibration changes.
 */
 
 namespace DevelopRevision {
 
-constexpr int kEdited   = 5;
-constexpr int kIdentity = 0;
+constexpr int kEdited   = 6;
+constexpr int kIdentity = 1;
 
 /* The key part for a base key: identity renders carry the "R" prefix
    (Metadata::defaultRenderKey), recipes do not. Empty when the relevant revision is 0. */

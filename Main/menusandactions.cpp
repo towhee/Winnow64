@@ -1,5 +1,4 @@
 #include "Main/mainwindow.h"
-#include "Develop/greycard.h"
 #include "Cache/devpreviewcache.h"
 #include "Utilities/panelbuttonbar.h"
 #include "Undo/undomanager.h"
@@ -3165,11 +3164,26 @@ void MW::createDevelopMenu()
     developScopesMenu->addSeparator();
     developScopesMenu->addAction(developScopesHideAction);
     connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
-    /* Greycard F1: Soft Proof, built as it opens; shown only with greycard trials on
-       (MW::updateGreycardBadge). */
+    /* The loupe overlays and the soft proof. Their keys (J, Shift+J, Shift+S) are taken
+       in MW::eventFilter, since J is Jump to Row outside Develop, so the key is shown in
+       the text rather than bound to the action. Ticked by the toggles. */
+    developClipOverlayAction = developMenu->addAction(tr("Show Clipping") + "\tJ");
+    developClipOverlayAction->setObjectName("developClipOverlay");
+    developClipOverlayAction->setCheckable(true);
+    developClipOverlayAction->setToolTip(
+        tr("Paint pure black blue and pure white red on the photo. The histogram's "
+           "corner lamps light when a channel clips; a click on either toggles this too."));
+    connect(developClipOverlayAction, &QAction::triggered, this, &MW::toggleClipOverlay);
+    developPeakOverlayAction = developMenu->addAction(tr("Focus Peaking") + "\tShift+J");
+    developPeakOverlayAction->setObjectName("developPeakOverlay");
+    developPeakOverlayAction->setCheckable(true);
+    developPeakOverlayAction->setToolTip(
+        tr("Paint the sharpest edges of the picture green, to check focus. Most telling "
+           "at 1:1."));
+    connect(developPeakOverlayAction, &QAction::triggered, this, &MW::togglePeakOverlay);
+    /* Soft Proof, built as it opens. */
     developSoftProofMenu = developMenu->addMenu(tr("Soft Proof"));
     connect(developSoftProofMenu, &QMenu::aboutToShow, this, &MW::buildDevelopSoftProofMenu);
-    developSoftProofMenu->menuAction()->setVisible(G::greycard.trialsOn());
     developMenu->addAction(exportDevelopedAction);
     /* Export with preset: the same batch as exportDevelopedAction but with no dialog, one
        item per saved export preset. Rebuilt from the store on every show, the way
@@ -4564,7 +4578,7 @@ void MW::syncDevelopMenuEnabled()
     const QList<QAction *> modeLocal {
         developNewScopeAction, developAddToMaskAction, toggleMaskOverlayAction,
         developSpotAction, developWbSamplerAction, screenSamplerAction,
-        developBeforeAfterAction,
+        developBeforeAfterAction, developClipOverlayAction, developPeakOverlayAction,
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction
     };
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
@@ -4574,7 +4588,7 @@ void MW::syncDevelopMenuEnabled()
        QMenu (no action of its own), and it is meaningless with no saved presets. */
     /* The Scopes submenu is Develop-local too (it drives the Develop dock's strip). */
     if (developScopesMenu) developScopesMenu->setEnabled(inDevelop);
-    if (developSoftProofMenu) developSoftProofMenu->setEnabled(inDevelop);   // greycard F1
+    if (developSoftProofMenu) developSoftProofMenu->setEnabled(inDevelop);
 
     if (developExportPresetMenu) {
         if (!exportPresets) exportPresets = new ExportPresets(settings, this);

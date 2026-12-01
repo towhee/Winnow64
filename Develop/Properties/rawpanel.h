@@ -68,11 +68,9 @@ public:
        and the Scope row. setCollapsed is programmatic (persists, no signal). */
     void setCollapsed(bool collapsed);
     bool isCollapsed() const { return collapsed; }
-    /* GREYCARD A1 + A3 (isRory, trials on): the "Decode:" Faster / Better radios and
-       the Assess checkbox under "Render using", Winnow engine only. shown false hides
-       them. choice: G::Greycard::DecodeChoice (0 Other: neither radio, 1 Faster,
-       2 Better). Silent. */
-    void setGreycardDecode(bool shown, int choice, bool assess);
+    /* The "Decode:" Faster / Better radios (RawRender::Quality) and the Assess checkbox
+       under "Render using", shown on the Winnow engine only. Silent. */
+    void setDecode(bool better, bool assess);
 
 signals:
     void tipsRequested();                         // [?]
@@ -85,10 +83,10 @@ signals:
     void applyPresetChanged(const QString &name); // "Apply:" preset; empty = No preset
     void denoiseLumaChanged(int value0to100);
     void denoiseChromaChanged(int value0to100);
-    /* Greycard A1 + A3: Faster (false) or Better (true) was clicked. */
-    void greycardDecodeChanged(bool better);
-    /* Greycard: the Assess checkbox was clicked. */
-    void greycardAssessChanged(bool on);
+    /* Faster (false) or Better (true) was clicked. */
+    void decodeQualityChanged(bool better);
+    /* The Assess checkbox was clicked. */
+    void decodeAssessChanged(bool on);
 
 protected:
     void paintEvent(QPaintEvent *) override;      // gradient behind the header band
@@ -114,11 +112,10 @@ private:
     QRadioButton *prevRadio    = nullptr;
     QWidget      *rawBlock     = nullptr;         // Demosaic + Denoise (Embedded hides)
     QWidget      *engineBlock  = nullptr;         // the "Render using" row
-    QWidget      *trialBlock   = nullptr;         // greycard decode row (Winnow only)
+    QWidget      *decodeBlock  = nullptr;         // the "Decode:" row (Winnow only)
     QRadioButton *fasterRadio  = nullptr;
     QRadioButton *betterRadio  = nullptr;
     QCheckBox    *assessCheck  = nullptr;
-    bool          trialsShown  = false;
     QComboBox    *engineCombo  = nullptr;
     QComboBox    *presetCombo  = nullptr;         // "Apply:"
     QList<int>    appleVersions;                  // this image's, newest first

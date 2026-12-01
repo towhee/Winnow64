@@ -38,9 +38,9 @@
     interactive denoise.
 
     KEY: the SOURCE file (a version key maps to its source, like WorkingImageCache) plus
-    ISO, which conditions the noise model, plus a decode VARIANT: the greycard decode
-    trials (G::Greycard::decodeKey, "" unless one is on), which change the base made
-    from the denoised mosaic. A decode passes the variant it captured at its start. Winnow engine only -- the callers consult it
+    ISO, which conditions the noise model, plus a decode VARIANT: the decode quality
+    (RawRender::qualityKey, "" for Faster), since Better's base is the learned network's,
+    not PMRID's. A decode passes the variant it captured at its start. Winnow engine only -- the callers consult it
     only on that engine, since the Apple engine has no mosaic to denoise.
 
     MEMORY: an entry is W*H*12 bytes (~600 MB at 50 MP). Byte-budgeted LRU; the most

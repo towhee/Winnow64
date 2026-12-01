@@ -516,7 +516,7 @@ void TestDemosaic::flatNoiseDoesNotTurnIntoAMaze()
     const double bil = Anisotropy(Run(raw, Demosaic::Bilinear));
     const double rcd = Anisotropy(Run(raw, Demosaic::Rcd));
     const double vng = Anisotropy(Run(raw, Demosaic::Vng4));
-    /* Dual WITH the noise model the decode measures (GreycardDenoise::Measure): the
+    /* Dual WITH the noise model the decode measures (LearnedDenoise::Measure): the
        noise here is level-independent, variance = sigma^2 = 4 * (1/12) * 0.035^2. A
        frame this noisy holds no flat tile, so without the model RawTherapee's search
        gives up and Dual is RCD -- pinned too. */

@@ -3,8 +3,8 @@
 
 /*
     Model -> XYZ->camera matrix for illuminant A (StdA, 2856 K), * 10000 -- the warm
-    partner of cameramatrix.cpp's D65 matrix, for the greycard trial "dual-illuminant
-    Winnow Standard" (C1 in notes/GreycardPlan.md).
+    partner of cameramatrix.cpp's D65 matrix, for the dual-illuminant Winnow Standard
+    (CameraProfileStore::winnowStandard).
 
     From rawler's camera definitions (dnglab, rawler/data/cameras, LGPL-2.1; Adobe's
     ColorMatrix values), commit e3f7cded75f550efe4432ec99080464952d5bb16. Keyed by the cameramatrix.cpp key each body

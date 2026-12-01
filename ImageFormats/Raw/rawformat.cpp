@@ -6,8 +6,7 @@
 #include "ImageFormats/Raw/pmridcache.h"
 #include "ImageFormats/Raw/highlightopposed.h"
 #include "ImageFormats/Raw/highlightfill.h"
-#include "ImageFormats/Raw/greycarddenoise.h"
-#include "Develop/greycard.h"
+#include "ImageFormats/Raw/learneddenoise.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Develop/workingimage.h"
 #include "Develop/develop.h"
@@ -127,7 +126,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                        std::shared_ptr<const WorkingImage> *outClean,
                        bool *outDenoiseApplied,
                        const RawRender::Choice *render,
-                       TrialRun *trial)
+                       AssessRun *assess)
 {
 /*
     Shared, camera-agnostic pipeline:
@@ -168,40 +167,22 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        when an Apple decode soft-fails over to Winnow below: the tag says what the
        recipe asked for, which is what the next lookup will ask for too. */
     const RawRender::Choice choice = render ? *render : RawRender::defaultChoice();
-    /* GREYCARD DECODE TRIALS (Develop/greycard.h decodeKey; A2, the opposed highlight
-       rebuild and the learned fill, and A3, the learned denoise). Read ONCE, here: the hold-to-compare key flips the trial from
-       the GUI thread, and a decode must make and file its pixels under one answer --
-       the cache tag, the PmridCache variant and the algorithm all follow decodeKey. */
-    const QString decodeKey = choice.apple ? QString()
-                              : trial      ? trial->decodeKey
-                                           : G::greycard.decodeKey();
-    const bool hlOpposed = decodeKey.contains(QLatin1String("|hl1"));
-    const bool hlFill = hlOpposed && decodeKey.contains(QLatin1String(":f"));
-    const bool hlFillGate = hlFill && decodeKey.contains(QLatin1String(":f2"));
-    const bool hlFillFadeFirst = decodeKey.contains(QLatin1String(":f1n"))
-                                 || decodeKey.contains(QLatin1String(":f2n"));
-    /* A3: greycard's learned denoise makes the Denoise raw base ("|dn<tier>"). */
-    GreycardDenoise::Tier dnTier = GreycardDenoise::Tier::Off;
-    if (const qsizetype at = decodeKey.indexOf(QLatin1String("|dn")); at >= 0)
-        dnTier = static_cast<GreycardDenoise::Tier>(
-            qBound(0, decodeKey.mid(at + 3, 1).toInt(), 3));
-    /* A1: the demosaic. On X-Trans AHD is the shipping XTransDirectional and every
-       greycard algorithm is Markesteijn (Demosaic::Run); dt.demosaic says so below. */
-    const G::Greycard::DemosaicAlgo dmAlgo = G::Greycard::demosaicOf(decodeKey);
-    Demosaic::Algorithm demAlgo = Demosaic::Ahd;
-    switch (dmAlgo) {
-    case G::Greycard::DemosaicAlgo::Ahd:       demAlgo = Demosaic::Ahd;       break;
-    case G::Greycard::DemosaicAlgo::Rcd:       demAlgo = Demosaic::Rcd;       break;
-    case G::Greycard::DemosaicAlgo::Dual:      demAlgo = Demosaic::Dual;      break;
-    case G::Greycard::DemosaicAlgo::Amaze:     demAlgo = Demosaic::Amaze;     break;
-    case G::Greycard::DemosaicAlgo::DualAmaze: demAlgo = Demosaic::DualAmaze; break;
-    }
-    dt.demosaic = G::Greycard::demosaicName(dmAlgo);
-    /* Each base filed under what it depends on (G::Greycard::cleanPart / denoisedPart):
-       the clean one not under the denoiser, greycard's denoised one not under the
-       demosaic. */
-    const QString renderTag = choice.tagWith(G::Greycard::cleanPart(decodeKey));
-    const QString pmridVariant = G::Greycard::denoisedPart(decodeKey);
+    /* THE DECODE QUALITY (RawRender::Quality: the Raw panel's Faster / Better), read
+       ONCE, here: the user can flip it from the GUI thread mid-decode, and a decode must
+       make and file its pixels under one answer -- the cache tag, the PmridCache variant
+       and the algorithms all follow it. An Assess decode (assess) names its own. */
+    const RawRender::Quality quality = choice.apple ? RawRender::Quality::Faster
+                                       : assess     ? assess->quality
+                                                    : RawRender::quality();
+    const bool better = quality == RawRender::Quality::Better;
+    /* Better: the dual demosaic (AMaZE where there is detail, VNG4 where flat) and the
+       learned network for the Denoise raw base. On X-Trans Faster's demosaic is
+       XTransDirectional and Better's Markesteijn (Demosaic::Run); dt.demosaic says so
+       below. */
+    const Demosaic::Algorithm demAlgo = better ? Demosaic::DualAmaze : Demosaic::Ahd;
+    dt.demosaic = better ? "Dual AMaZE" : "AHD";
+    const QString renderTag = choice.tagWith(RawRender::qualityKey(quality));
+    const QString pmridVariant = RawRender::qualityKey(quality);
     auto work = std::make_shared<WorkingImage>();
     work->rawRenderTag = renderTag;
     bool decoded = false;
@@ -320,9 +301,9 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     std::shared_ptr<const WorkingImage> pmridHit;
     std::optional<PmridCache::Claim> pmridClaim;
     bool pmridPending = false;          // InFlight elsewhere: awaitPmrid() before use
-    /* A compare decode (trial) runs the denoiser itself, to time it, and keeps out of
-       the cache: it neither reuses nor publishes. */
-    if (wantPmrid && !trial) {
+    /* An Assess decode runs the denoiser itself, to time it, and keeps out of the
+       cache: it neither reuses nor publishes. */
+    if (wantPmrid && !assess) {
         lap();
         const PmridCache::Result r =
             PmridCache::instance().tryAcquire(file.fileName(), m.ISONum, pmridHit,
@@ -402,17 +383,17 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         Demosaic demosaic;
         RawColor color;
 
-        /* GREYCARD TRIAL A1: Dual's threshold follows the noise of the mosaic it is
+        /* Better's dual demosaic: its threshold follows the noise of the mosaic it is
            about to demosaic -- the sensor's for the clean base, PMRID's output for the
            denoised one -- measured before the opposed rebuild rewrites the clipped
-           photosites (greycard measures there too). */
+           photosites. */
         auto prepareDemosaic = [&](const RawImage &mosaic) {
             demosaic.clearNoiseModel();
             /* No Dual on X-Trans (Markesteijn runs there): nothing to measure. */
             if (!Demosaic::IsDual(demAlgo) || mosaic.pattern == CfaPattern::XTrans) return;
-            GreycardDenoise::NoiseModel nm;
+            LearnedDenoise::NoiseModel nm;
             double ms = 0.0;
-            if (GreycardDenoise::Measure(mosaic, nm, &ms)) demosaic.setNoiseModel(nm.a, nm.b);
+            if (LearnedDenoise::Measure(mosaic, nm, &ms)) demosaic.setNoiseModel(nm.a, nm.b);
             dt.dualNoiseMs += ms;
         };
         auto logDual = [&](const char *which) {
@@ -425,15 +406,28 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                        .arg(d.flatShare * 100.0, 0, 'f', 1));
         };
 
-        /* GREYCARD TRIAL A2: the opposed rebuild on a mosaic, with the as-shot balance
-           ToCameraNative will use (Characterise is its own first half). True when it
-           ran -- then the post-demosaic ReconstructHighlights is skipped, since every
-           photosite filled here would count as clipped again, and opposedFade runs in
-           its place. False (not Bayer, no balance): the shipping rebuild stands. */
-        /* With the LEARNED fill on (greycard A2, second part; ImageFormats/Raw/
-           highlightfill.h) opposedOn also reads the fill's clip codes off the mosaic
-           BEFORE opposed rewrites it, and caps opposed's fills at the ceiling, the
-           brightest channel's clip: greycard's classical fill, the fill's input. */
+        /*
+            THE HIGHLIGHT REBUILD (adopted from greycard trial A2 2026-11-30; notes/
+            Documentation.md 10.1.2, "Opposed Inpaint and the Learned Fill"). Two
+            halves:
+
+            opposedOn, on a MOSAIC before the demosaic: darktable's opposed inpaint
+            (ImageFormats/Raw/highlightopposed.h) with the as-shot balance
+            ToCameraNative will use (Characterise is its own first half). It first
+            reads the learned fill's clip codes off the mosaic, BEFORE opposed
+            rewrites it, and caps opposed's fills at the ceiling, the brightest
+            channel's clip: greycard's classical fill, what the fill was trained on.
+            True when it ran. False (not Bayer, no balance): the post-demosaic
+            RawColor::ReconstructHighlights stands, as it does for X-Trans and every
+            non-Bayer sensor.
+
+            opposedFade, on the camera picture after the demosaic: the fade to neutral
+            where two channels clipped (HighlightOpposed::Fade, LightCraft's; opposed
+            alone turns bright whites pink there), THEN the learned fill (ImageFormats/
+            Raw/highlightfill.h, hl-1). Fading first matters: the fill would otherwise
+            lift opposed's faint two-channel pink into a pink bloom on blown white
+            bokeh.
+        */
         struct FillInput {
             HighlightFill::Codes codes;     // empty: no fill
             float ceiling = 0.0f;           // white-balanced units
@@ -442,19 +436,17 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         auto opposedOn = [&](RawImage &mosaic, HighlightOpposed::Stats &st,
                              FillInput &fill) -> bool {
             fill = FillInput();
-            if (!hlOpposed) return false;
             CameraColor cc;
             RawColor::Characterise(mosaic.xyzToCam, mosaic.camMul, cc, mosaic.asShotStated);
-            if (hlFill) {
-                float level[3];
-                HighlightOpposed::MeasureLevels(mosaic, level);
-                fill.codes = HighlightFill::MosaicCodes(mosaic, level);
-                for (int c = 0; c < 3; ++c)
-                    fill.ceiling = std::max(fill.ceiling, cc.asShotMul[c] * level[c]);
+            float level[3];
+            HighlightOpposed::MeasureLevels(mosaic, level);
+            fill.codes = HighlightFill::MosaicCodes(mosaic, level);
+            for (int c = 0; c < 3; ++c)
+                fill.ceiling = std::max(fill.ceiling, cc.asShotMul[c] * level[c]);
+            if (fill.ceiling > 0.0f)
                 for (int c = 0; c < 3; ++c)
                     fill.clips[c] = cc.asShotMul[c] * level[c]
                                     * HighlightOpposed::kClipMagic / fill.ceiling;
-            }
             const float cap = fill.codes.empty() ? 0.0f : fill.ceiling;
             const int n = HighlightOpposed::Apply(mosaic, cc.asShotMul, &st, cap);
             if (G::isLogger && n >= 0)
@@ -465,101 +457,78 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             if (n < 0) fill = FillInput();
             return n >= 0;
         };
-        /* ...and after the demosaic: the learned fill when it is on, then the fade to
-           neutral where two channels clipped (HighlightOpposed::Fade: opposed alone
-           turns bright whites pink there) on every pixel the fill did not change. */
-        auto opposedFade = [hlFillGate, hlFillFadeFirst](WorkingImage &img, const HighlightOpposed::Stats &st,
-                                        const FillInput &fill) {
-            HighlightFill::Changes changes;
-            /* Fade first (the default): the fill reads opposed's pink two-channel whites
-               already neutral, so it cannot lift them into a pink bloom; but a fill's
-               rim then meets a faded neighbor with a harder edge. Fill first: the fill
-               reads greycard's classical fill exactly, as trained, and the fade covers
-               only the pixels it left alone. greycard.h, hlFillFadeFirst. */
-            if (hlFillFadeFirst)
-                HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
-                                       img.cam.asShotMul, st.level);
-            const HighlightFill::Weights *weights =
-                fill.codes.empty() ? nullptr : HighlightFill::BuiltIn();
-            if (!fill.codes.empty() && !weights)
+        auto opposedFade = [](WorkingImage &img, const HighlightOpposed::Stats &st,
+                              const FillInput &fill) {
+            HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
+                                   img.cam.asShotMul, st.level);
+            if (fill.codes.empty()) return;
+            const HighlightFill::Weights *weights = HighlightFill::BuiltIn();
+            if (!weights) {
                 G::issueDedup("Warning", "The learned highlight fill's weights are missing "
                               "from this build; the classical fill stands", "RawFormat");
-            if (weights) {
-                float toWorking[3][3];
-                for (int i = 0; i < 3; ++i)
-                    for (int j = 0; j < 3; ++j)
-                        toWorking[i][j] = img.cam.camToWorking[i][j] * img.cam.asShotMul[j];
-                HighlightFill::Stats fs;
-                const int n = HighlightFill::FillCamera(
-                    img.rgb.data(), img.width, img.height, fill.codes, fill.clips, toWorking,
-                    fill.ceiling, *weights,
-                    hlFillGate ? HighlightFill::Hl2() : HighlightFill::Hl1(), 1.0, &changes,
-                    &fs);
-                if (n < 0) changes = HighlightFill::Changes();
-                if (G::isLogger)
-                    G::log("RawFormat::Decode learned fill",
-                           QString("%1: %2 regions, %3 px changed, %4 tiles, %5 ms")
-                               .arg(hlFillGate ? "hl-2" : "hl-1").arg(fs.regions).arg(n)
-                               .arg(fs.tiles).arg(fs.ms, 0, 'f', 1));
+                return;
             }
-            if (!hlFillFadeFirst)
-                HighlightOpposed::Fade(img.rgb.data(), img.width, img.height,
-                                       img.cam.asShotMul, st.level,
-                                       changes.bits.empty() ? nullptr : changes.bits.data(),
-                                       changes.stride);
+            float toWorking[3][3];
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    toWorking[i][j] = img.cam.camToWorking[i][j] * img.cam.asShotMul[j];
+            HighlightFill::Stats fs;
+            const int n = HighlightFill::FillCamera(
+                img.rgb.data(), img.width, img.height, fill.codes, fill.clips, toWorking,
+                fill.ceiling, *weights, HighlightFill::Hl1(), 1.0, nullptr, &fs);
+            if (G::isLogger)
+                G::log("RawFormat::Decode learned fill",
+                       QString("%1 regions, %2 px changed, %3 tiles, %4 ms")
+                           .arg(fs.regions).arg(n).arg(fs.tiles).arg(fs.ms, 0, 'f', 1));
         };
 
         /* PMRID pre-demosaic denoise of mosaic (MUTATED in place -- pass a copy if the
            mosaic is still needed), then demosaic + RawColor: the full-strength base.
            nullptr when PMRID did not run (non-Bayer, no model) or a stage failed; then
            mosaic is unmodified (Apply returns true iff it changed it). */
-        /* GREYCARD TRIAL A3: makeDenoised's twin, greycard's network in place of PMRID
-           and AHD (ImageFormats/Raw/greycarddenoise.h). The noise is measured on the
+        /* BETTER: makeDenoised's twin, the learned network in place of PMRID and the
+           demosaic (ImageFormats/Raw/learneddenoise.h). The noise is measured on the
            mosaic BEFORE the opposed rebuild and the network reads the rebuilt one, as in
-           greycard. A tier whose model is not downloaded makes nothing (and says so)
-           rather than PMRID's base, which would be filed under the tier's key. mosaic
-           is left as it came (the rebuild is on a copy), so a run that fails leaves it
-           for the clean demosaic as makeDenoised promises. */
+           greycard. A network that is not downloaded makes nothing (and says so) rather
+           than PMRID's base, which would be filed under Better's key. mosaic is left as
+           it came (the rebuild is on a copy), so a run that fails leaves it for the clean
+           demosaic as makeDenoised promises. */
         auto makeLearned = [&](RawImage &mosaic, bool withProgress)
             -> std::shared_ptr<WorkingImage> {
             lap();
             const bool xtrans = mosaic.pattern == CfaPattern::XTrans;
-            if (!GreycardDenoise::IsSupportedBuild(dnTier, xtrans)) {
+            if (!LearnedDenoise::IsSupportedBuild(xtrans)) {
                 G::issueDedup("Warning",
-                              QString("Greycard denoise (%1%2) is not downloaded: Denoise raw "
-                                      "did nothing. Choose the tier again in Preferences > "
-                                      "Greycard trials, or Better in the Raw panel, to "
-                                      "download it.")
-                                  .arg(xtrans ? "X-Trans " : "",
-                                       GreycardDenoise::TierName(dnTier)),
+                              QString("Better's %1noise removal is not downloaded: Denoise "
+                                      "raw did nothing. Choose Better in the Raw panel "
+                                      "again to download it.")
+                                  .arg(xtrans ? "X-Trans " : ""),
                               "RawFormat::Decode");
                 return nullptr;
             }
-            GreycardDenoise::NoiseModel noise;
+            LearnedDenoise::NoiseModel noise;
             double noiseMs = 0.0;
-            if (!GreycardDenoise::Measure(mosaic, noise, &noiseMs)) return nullptr;
+            if (!LearnedDenoise::Measure(mosaic, noise, &noiseMs)) return nullptr;
             HighlightOpposed::Stats hlStats;
             FillInput hlFillIn;
             std::optional<RawImage> rebuilt;
-            if (hlOpposed) {
-                rebuilt.emplace(mosaic);
-                if (!opposedOn(*rebuilt, hlStats, hlFillIn)) rebuilt.reset();
-            }
+            rebuilt.emplace(mosaic);
+            if (!opposedOn(*rebuilt, hlStats, hlFillIn)) rebuilt.reset();
             const bool opposed = rebuilt.has_value();
             const RawImage &in = opposed ? *rebuilt : mosaic;
             CameraColor cc;
             RawColor::Characterise(in.xyzToCam, in.camMul, cc, in.asShotStated);
-            GreycardDenoise::ProgressFn prog;
+            LearnedDenoise::ProgressFn prog;
             if (withProgress) prog = [&stage](int d, int t) { stage(250, 750, d, t); };
             std::vector<float> rgbDen;
-            GreycardDenoise::Stats gs;
+            LearnedDenoise::Stats gs;
             QString why;
-            const bool ran = GreycardDenoise::Apply(in, cc.asShotMul, noise, dnTier,
-                                                    rgbDen, abort, prog, &gs, &why);
+            const bool ran = LearnedDenoise::Apply(in, cc.asShotMul, noise, rgbDen, abort,
+                                                   prog, &gs, &why);
             dt.pmridMs = lap();
             if (!ran) {
                 if (!aborted())
-                    G::issueDedup("Error", "Greycard denoise did not run: " + why,
+                    G::issueDedup("Error", "Better's noise removal did not run: " + why,
                                   "RawFormat::Decode", -1, file.fileName());
                 return nullptr;
             }
@@ -573,14 +542,13 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             den->cam.cameraModel = m.model;
             StampRenderInfo(file.fileName(), den->cam);
             if (G::isLogger)
-                G::log("RawFormat::Decode greycard denoise",
-                       QString("%1: %2").arg(GreycardDenoise::TierName(dnTier), gs.Summary()));
+                G::log("RawFormat::Decode learned denoise", gs.Summary());
             return den;
         };
 
         auto makeDenoised = [&](RawImage &mosaic, bool withProgress)
             -> std::shared_ptr<WorkingImage> {
-            if (dnTier != GreycardDenoise::Tier::Off) return makeLearned(mosaic, withProgress);
+            if (better) return makeLearned(mosaic, withProgress);
             lap();
             PMRID::ProgressFn pmridProg;
             std::function<void(int, int)> denProg;
@@ -592,12 +560,12 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                                               &dt.pmrid);
             dt.pmridMs = lap();
             if (!applied || aborted()) return nullptr;
-            prepareDemosaic(mosaic);                                       // A1 Dual
+            prepareDemosaic(mosaic);                                       // Better: Dual
             lap();
             HighlightOpposed::Stats hlStats;
             FillInput hlFillIn;
             const bool opposed = opposedOn(mosaic, hlStats, hlFillIn);    // after PMRID
-            lap();          // the demosaic alone, for the A1 compare's timings
+            lap();          // the demosaic alone, for Assess's timings
             std::vector<float> rgbDen;
             auto den = std::make_shared<WorkingImage>();
             const bool demosaiced =
@@ -624,18 +592,16 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             if (denoiseRaw) demProg = [&stage](int d, int t) { stage(0, 250, d, t); };
             else if (denoiseProgress) demProg = [&stage](int d, int t) { stage(0, 1000, d, t); };
             lap();
-            /* A2 on a COPY: raw is still the PMRID input below, which must see the
-               sensor's own clipped values. */
-            prepareDemosaic(raw);                                          // A1 Dual
+            /* The opposed rebuild on a COPY: raw is still the PMRID input below, which
+               must see the sensor's own clipped values. */
+            prepareDemosaic(raw);                                          // Better: Dual
             lap();
             std::optional<RawImage> hl;
             HighlightOpposed::Stats hlStats;
             FillInput hlFillIn;
-            if (hlOpposed) {
-                hl.emplace(raw);
-                if (!opposedOn(*hl, hlStats, hlFillIn)) hl.reset();
-            }
-            lap();          // the demosaic alone, for the A1 compare's timings
+            hl.emplace(raw);
+            if (!opposedOn(*hl, hlStats, hlFillIn)) hl.reset();
+            lap();          // the demosaic alone, for Assess's timings
             if (!demosaic.Run(hl ? *hl : raw, rgb, demAlgo, abort, demProg)) {
                 errMsg = aborted() ? "Aborted" : "Demosaic failed (unsupported CFA pattern?).";
                 return false;
@@ -646,8 +612,8 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 errMsg = "Color conversion failed.";
                 return false;
             }
-            if (hl) opposedFade(*work, hlStats, hlFillIn);      // greycard A2
-            else RawColor::ReconstructHighlights(*work);   // blown highlights rebuilt
+            if (hl) opposedFade(*work, hlStats, hlFillIn);   // blown highlights rebuilt
+            else RawColor::ReconstructHighlights(*work);   // ...not Bayer: LightCraft's
             hl.reset();
             dt.cleanColorMs = lap();
             /* The camera profile a render may later select is found by MODEL, and nothing
@@ -673,9 +639,9 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 dt.valid = true;
                 if (outDenoiseApplied) *outDenoiseApplied = true;
             }
-            else if (pmridClaim || trial) {
+            else if (pmridClaim || assess) {
                 /* raw's last use, so denoise it in place -- no copy. A compare decode
-                   (trial) holds no claim: it publishes nothing. */
+                   (assess) holds no claim: it publishes nothing. */
                 if (auto den = makeDenoised(raw, true)) {
                     if (pmridClaim) pmridClaim->publish(den);
                     resultBase = den;
@@ -723,7 +689,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
     }
     if (dt.valid) {
         dt.totalMs = totalT.nsecsElapsed() / 1e6;
-        if (!trial) PublishDenoiseTiming(dt);
+        if (!assess) PublishDenoiseTiming(dt);
     }
     if (aborted()) { errMsg = "Aborted"; return false; }
 
@@ -733,10 +699,10 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        non-identity render below runs on a private copy so the cached image is never mutated. */
     if (!resultBase) resultBase = work;
     if (outWork) *outWork = resultBase;
-    /* A compare decode wants the base only: no identity render. */
-    if (trial) {
+    /* An Assess decode wants the base only: no identity render. */
+    if (assess) {
         dt.totalMs = totalT.nsecsElapsed() / 1e6;
-        trial->timing = dt;
+        assess->timing = dt;
         return true;
     }
 

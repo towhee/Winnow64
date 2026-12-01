@@ -59,19 +59,6 @@ const QVector<ModelInfo> &table()
           20551111LL,  "f0e30257c95ffb64787018804fe2a96cf35e0ca873a05c4e7545ecb57a584395", false },
         { Model::SigLipImage, "siglip2_image.onnx",     "Audit Keywords",     1,
           184834856LL, "092d5ea082a7d9d1a00f47b9c5fdee6a559793c1af673d3e2acf6a596970b56b", false },
-        /* Greycard trial A3 (ImageFormats/Raw/greycarddenoise.h): greycard's own Bayer
-           denoisers, GPL-3.0, byte for byte huggingface.co/jessolmstead/greycard-denoise
-           @0b468a8 (denoise-v19 / v15 / v20). trial = true: listed for isRory only.
-           Balanced is what the Raw panel's "Better (subtle)" decode downloads, so its
-           feature reads as that prompt should; Fast and Best are reached only from the
-           Preferences denoise tier. */
-        { Model::GreycardDenoiseFast, "greycard_denoise_fast.onnx", "Greycard denoise trial", 1,
-          4932834LL,   "319d024a39d3e31c95e99c91bb5c089691707cbf13f4f077c1c6e49d10235c49", false, true },
-        { Model::GreycardDenoiseBalanced, "greycard_denoise_balanced.onnx", "Better noise removal", 1,
-          9037296LL,   "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546", false, true },
-        { Model::GreycardDenoiseBest, "greycard_denoise_best.onnx", "Greycard denoise trial", 1,
-          20297204LL,  "c20aed71a45b2a984570e09d8456c54ce8eff43a334b54c7ebb480c21518f9be", false, true },
-
         /* Greycard trials M1-M5 (notes/GreycardPlan.md 4.4): the files greycard's own
            registry pins (crates/greycard-ai/src/registry.rs at 59c2826), byte for byte,
            each from its Hugging Face commit. Not on winnow.ca (directUrl), not run
@@ -151,22 +138,19 @@ const QVector<ModelInfo> &table()
         { Model::RoremLoraData, "rorem-mixed-fp16/unet-lora.onnx_data", "Remove (RORem) trial", 1,
           393502720LL, "2beaa20d700c59e191e51fd1d9a0698110a9354c6ec16b7c570ba96e7bff6d33", false, true,
           GC_RFAST("unet-lora.onnx_data") },
-        /* A3 on X-Trans (ImageFormats/Raw/greycarddenoise.h): greycard's Fujifilm tiers,
-           GPL-3.0, byte for byte huggingface.co/jessolmstead/greycard-denoise @39bced6
-           (greycard-ai registry.rs at b79fa10a: xtrans-fast-1 / -balanced-1 / -best-1).
-           Each tier's pair downloads with it (GreycardDenoise::ModelsFor), so balanced
-           is "Better noise removal" too. */
-#define GC_XTRANS(path) GC_HF("jessolmstead/greycard-denoise", "39bced6dec9a9d61ff07b888d55c814fa3cc9064", path)
-        { Model::GreycardDenoiseXTransFast, "greycard-denoise-xtrans/xtrans-fast.onnx", "Greycard denoise trial", 1,
-          4959937LL,   "ee4100d7899ee523b73b4c1dcc874455d088969ef04484f3c6f7b3fd34a0138f", false, true,
-          GC_XTRANS("xtrans-fast.onnx") },
-        { Model::GreycardDenoiseXTransBalanced, "greycard-denoise-xtrans/xtrans-balanced.onnx", "Better noise removal", 1,
-          9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false, true,
-          GC_XTRANS("xtrans-balanced.onnx") },
-        { Model::GreycardDenoiseXTransBest, "greycard-denoise-xtrans/xtrans-best.onnx", "Greycard denoise trial", 1,
-          20345043LL,  "3b483e25841561db314c9f864df3c6179271a9c278f18bdf83e25d9ac02654f0", false, true,
-          GC_XTRANS("xtrans-best.onnx") },
-#undef GC_XTRANS
+        /* Better's raw denoise (ImageFormats/Raw/learneddenoise.h): greycard's balanced
+           networks, Bayer v15 and X-Trans xtrans-balanced-1, GPL-3.0, byte for byte from
+           huggingface.co/jessolmstead/greycard-denoise @39bced6 (directUrl; not on
+           winnow.ca). Downloaded together when Better is first chosen
+           (LearnedDenoise::Models), 18 MB. */
+#define GC_DENOISE(path) GC_HF("jessolmstead/greycard-denoise", "39bced6dec9a9d61ff07b888d55c814fa3cc9064", path)
+        { Model::LearnedDenoise, "learned_denoise.onnx", "Better noise removal", 1,
+          9037296LL,   "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546", false, false,
+          GC_DENOISE("denoise-v15.onnx") },
+        { Model::LearnedDenoiseXTrans, "learned_denoise_xtrans.onnx", "Better noise removal", 1,
+          9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false, false,
+          GC_DENOISE("xtrans-balanced.onnx") },
+#undef GC_DENOISE
 #undef GC_RFAST
 #undef GC_ROREM
 #undef GC_SAM3
@@ -329,8 +313,8 @@ QString url(Model m)
        different weights. Never repoint this at an unversioned name. */
     static const QString kBase = QStringLiteral("https://winnow.ca/winnow/models/");
     const ModelInfo &mi = info(m);
-    /* A trial's file from its pinned third-party commit (ModelInfo::directUrl): the
-       commit is what fixes the bytes there, as the version does on winnow.ca. */
+    /* A file from its pinned third-party commit (ModelInfo::directUrl): the commit is
+       what fixes the bytes there, as the version does on winnow.ca. */
     if (mi.directUrl) return QString::fromLatin1(mi.directUrl);
     QString stem = QString::fromLatin1(mi.fileName);
     stem.chop(5);                                   // drop ".onnx"

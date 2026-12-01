@@ -1,7 +1,6 @@
 #include <QtTest>
 #include <cmath>
 #include "Develop/whitebalance.h"
-#include "Develop/greycard.h"
 #include "Develop/colorspace.h"
 
 /*
@@ -507,16 +506,14 @@ private slots:
     }
 
     /*
-        GREYCARD TRIAL C5, grey-edge Auto WB (WhiteBalance::greyEdgeEstimate). A frame
-        that is 85% smooth blue sky plus a small textured patch of greys, all under one
-        light. The bright-pixel average is pulled toward the sky's blue; grey-edge reads
-        the light from the patch's edges and lands on it. And with the trial off,
-        autoWhiteEstimate is the shipping average, bit for bit.
+        Grey-edge Auto WB (WhiteBalance::greyEdgeEstimate). A frame that is 85% smooth
+        blue sky plus a small textured patch of greys, all under one light. The
+        bright-pixel average is pulled toward the sky's blue; grey-edge reads the light
+        from the patch's edges and lands on it, and it is what autoWhiteEstimate (the
+        Auto button, a preset's Auto) answers with.
     */
     void greyEdgeIgnoresALargeSmoothSky()
     {
-        const bool savedRory = G::isRory;
-        const G::Greycard saved = G::greycard;
         WorkingImage img;
         img.width = 1024;
         img.height = 768;
@@ -560,17 +557,9 @@ private slots:
         QVERIFY2(std::fabs(std::log(bg / tbg)) > 0.2f,
                  qPrintable(QString("average b/g %1 (sky should pull it)").arg(bg)));
 
-        G::isRory = true;
-        G::greycard.enabled = false;
         float est[3];
         QVERIFY(WhiteBalance::autoWhiteEstimate(img, est));
-        for (int k = 0; k < 3; ++k) QCOMPARE(est[k], ba[k]);
-        G::greycard.enabled = true;
-        G::greycard.greyEdgeAwb = true;
-        QVERIFY(WhiteBalance::autoWhiteEstimate(img, est));
         for (int k = 0; k < 3; ++k) QCOMPARE(est[k], ge[k]);
-        G::greycard = saved;
-        G::isRory = savedRory;
     }
 };
 

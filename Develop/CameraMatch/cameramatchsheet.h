@@ -14,9 +14,8 @@ class QPushButton;
 class QTreeWidget;
 
 /*
-    THE CAMERA MATCH SHEET -- greycard trial C4 (notes/GreycardPlan.md 4.1.1, UI): opened
-    from "Fit camera look..." at the foot of the Profile row's dropdown, which is offered
-    only while the greycard trials are on.
+    THE CAMERA MATCH SHEET: opened from "Fit camera look..." at the foot of the Profile
+    row's dropdown.
 
     It surveys the raws in view (the filtered thumbnails of the folders or catalog query
     loaded), lists one row per body x picture style -- frames, how many were left out

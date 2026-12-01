@@ -3,7 +3,7 @@
 #include "Develop/rawrender.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Raw/pmrid.h"
-#include "ImageFormats/Raw/greycarddenoise.h"
+#include "ImageFormats/Raw/learneddenoise.h"
 #include "Utilities/versionkey.h"
 #include "Main/global.h"
 #include <QFile>
@@ -16,7 +16,7 @@
     never holds up developRenderPool (also one thread), which the renders need.
 */
 
-using GC = G::Greycard;
+using Q = RawRender::Quality;
 
 DecodeCompare::DecodeCompare(QObject *parent) : QObject(parent)
 {
@@ -32,34 +32,23 @@ DecodeCompare::~DecodeCompare()
     pool.waitForDone();
 }
 
-QString DecodeCompare::fasterKey()
+QString DecodeCompare::resultKey(bool denoised, RawRender::Quality q)
 {
-    return G::greycard.decodeKeyWith(GC::DemosaicAlgo::Ahd, GC::DenoiseTier::Off);
-}
-
-QString DecodeCompare::betterKey()
-{
-    return G::greycard.decodeKeyWith(GC::kBetterDemosaic, GC::kBetterDenoise);
-}
-
-QString DecodeCompare::resultKey(bool denoised, const QString &decodeKey)
-{
-    return denoised ? "d" + GC::denoisedPart(decodeKey) : "c" + GC::cleanPart(decodeKey);
+    return (denoised ? "d" : "c") + RawRender::qualityKey(q);
 }
 
 QList<DecodeCompare::Task> DecodeCompare::tasksFor(bool denoise) const
 {
 /*
     The clean bases first (quick, and all a flip needs when the image is not
-    denoised), then the denoised ones. Keys from the current A2 settings, so a change
-    there is a different task set.
+    denoised), then the denoised ones.
 */
     QList<Task> t;
-    t.append({false, fasterKey()});
-    t.append({false, betterKey()});
+    t.append({false, Q::Faster});
+    t.append({false, Q::Better});
     if (denoise) {
-        t.append({true, fasterKey()});
-        t.append({true, betterKey()});
+        t.append({true, Q::Faster});
+        t.append({true, Q::Better});
     }
     return t;
 }
@@ -68,7 +57,7 @@ void DecodeCompare::ensure(const ImageMetadata &m, bool denoise)
 {
     const QList<Task> tasks = tasksFor(denoise);
     QString sig = m.fPath + QString("|iso=%1").arg(m.ISONum);
-    for (const Task &t : tasks) sig += (t.denoise ? "|D" : "|C") + t.key;
+    for (const Task &t : tasks) sig += resultKey(t.denoise, t.quality) + "|";
 
     std::shared_ptr<QAtomicInt> abort;
     quint64 gen;
@@ -76,7 +65,7 @@ void DecodeCompare::ensure(const ImageMetadata &m, bool denoise)
         QMutexLocker lock(&mutex);
         if (sig == signature) return;               // done, or being done
         /* A different image (or ISO): forget the old one. The same image with more to
-           do (Denoise raw turned on, an A2 switch): keep what is made. */
+           do (Denoise raw turned on): keep what is made. */
         if (m.fPath != fPath || m.ISONum != iso) results.clear();
         if (abortFlag) abortFlag->storeRelease(1);  // the old job stops at its next poll
         abortFlag = std::make_shared<QAtomicInt>(0);
@@ -87,7 +76,7 @@ void DecodeCompare::ensure(const ImageMetadata &m, bool denoise)
         signature = sig;
         running = true;
         for (const Task &t : tasks) {
-            const QString k = resultKey(t.denoise, t.key);
+            const QString k = resultKey(t.denoise, t.quality);
             Result &r = results[k];
             if (r.state != State::Done) r = Result();
         }
@@ -157,7 +146,7 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
 
     for (const Task &t : tasks) {
         if (abort->loadAcquire()) break;
-        const QString key = resultKey(t.denoise, t.key);
+        const QString key = resultKey(t.denoise, t.quality);
         {
             QMutexLocker lock(&mutex);
             if (gen != generation) return;
@@ -166,17 +155,14 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
 
         /* Known up front not to run here: say so rather than decode for nothing. */
         Result r;
-        const GC::DenoiseTier tier = t.key.contains("|dn")
-            ? static_cast<GC::DenoiseTier>(t.key.mid(t.key.indexOf("|dn") + 3, 1).toInt())
-            : GC::DenoiseTier::Off;
-        if (t.denoise && tier == GC::DenoiseTier::Off && !PMRID::IsSupportedBuild()) {
+        const bool better = t.quality == Q::Better;
+        if (t.denoise && !better && !PMRID::IsSupportedBuild()) {
             r.state = State::Skipped;
             r.note = "not available";
             setResult(gen, key, r);
             continue;
         }
-        if (t.denoise && tier != GC::DenoiseTier::Off &&
-            !GreycardDenoise::IsSupportedBuild(static_cast<GreycardDenoise::Tier>(tier))) {
+        if (t.denoise && better && !LearnedDenoise::IsSupportedBuild()) {
             r.state = State::Skipped;
             r.note = "not downloaded";
             setResult(gen, key, r);
@@ -192,8 +178,8 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
             setResult(gen, key, r);
             continue;
         }
-        RawFormat::TrialRun trial;
-        trial.decodeKey = t.key;
+        RawFormat::AssessRun assess;
+        assess.quality = t.quality;
         std::shared_ptr<const WorkingImage> work;
         bool applied = false;
         QImage unused;
@@ -203,11 +189,11 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
         /* No recipe: with one (even an identity one) a clean decode would also make the
            saved-edit denoised base whenever Auto run is on. */
         const bool ok = rf->Decode(file, m, unused, nullptr, abort.get(), &work, t.denoise,
-                                   prog, nullptr, &applied, &winnow, &trial);
+                                   prog, nullptr, &applied, &winnow, &assess);
         file.close();
         if (abort->loadAcquire()) break;
 
-        const RawFormat::DenoiseTiming &dt = trial.timing;
+        const RawFormat::DenoiseTiming &dt = assess.timing;
         if (!ok || !work) {
             r.state = State::Failed;
             r.note = rf->lastError();
@@ -221,11 +207,11 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
             r.base = work;
             if (!t.denoise) {
                 r.ms = dt.cleanDemosaicMs + dt.dualNoiseMs;
-                /* Filed under its own tag (WorkingImage::rawRenderTag, the clean part of
-                   t.key), which is what a render asks for once the radio selects it. */
+                /* Filed under its own tag (WorkingImage::rawRenderTag, of t.quality),
+                   which is what a render asks for once the radio selects it. */
                 WorkingImageCache::instance().put(m.fPath, work);
             }
-            else if (tier == GC::DenoiseTier::Off) {
+            else if (!better) {
                 r.ms = dt.pmridMs + dt.denDemosaicMs + dt.dualNoiseMs;
             }
             else {
@@ -234,7 +220,8 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
             if (G::isLogger)
                 G::log("DecodeCompare::run",
                        QString("%1 %2: %3 ms (decode %4 ms)")
-                           .arg(t.denoise ? "denoised" : "clean", t.key)
+                           .arg(t.denoise ? "denoised" : "clean",
+                                better ? "Better" : "Faster")
                            .arg(r.ms, 0, 'f', 0).arg(dt.totalMs, 0, 'f', 0));
         }
         setResult(gen, key, r);
@@ -251,11 +238,11 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
 }
 
 std::shared_ptr<const WorkingImage> DecodeCompare::denoised(const QString &path, int isoNum,
-                                                            const QString &variant) const
+                                                            RawRender::Quality q) const
 {
     QMutexLocker lock(&mutex);
     if (path != fPath || isoNum != iso) return nullptr;
-    const auto it = results.constFind("d" + variant);
+    const auto it = results.constFind(resultKey(true, q));
     return it == results.constEnd() ? nullptr : it->base;
 }
 
@@ -263,16 +250,15 @@ QList<DecodeCompare::Row> DecodeCompare::rows() const
 {
     QMutexLocker lock(&mutex);
     QList<Row> out;
-    const GC::DecodeChoice choice = G::greycard.decodeChoice();
-    auto rowOf = [&](Variant v, bool better, bool denoised, const QString &label,
-                     const QString &key) {
+    const Q current = RawRender::quality();
+    auto rowOf = [&](Variant v, bool better, bool denoised, const QString &label) {
         Row row;
         row.variant = v;
         row.better = better;
         row.denoise = denoised;
         row.label = label;
-        row.current = choice == (better ? GC::DecodeChoice::Better : GC::DecodeChoice::Faster);
-        const auto it = results.constFind(resultKey(denoised, key));
+        row.current = current == (better ? Q::Better : Q::Faster);
+        const auto it = results.constFind(resultKey(denoised, better ? Q::Better : Q::Faster));
         if (it == results.constEnd()) {
             row.state = State::Skipped;
             row.note = denoised ? "Denoise raw off" : QString();
@@ -285,12 +271,9 @@ QList<DecodeCompare::Row> DecodeCompare::rows() const
         }
         out.append(row);
     };
-    const QString net = QString("Network (%1)").arg(GreycardDenoise::TierName(
-        static_cast<GreycardDenoise::Tier>(GC::kBetterDenoise)));
-    rowOf(Variant::FasterDemosaic, false, false, "AHD", fasterKey());
-    rowOf(Variant::FasterDenoise, false, true, "PMRID", fasterKey());
-    rowOf(Variant::BetterDemosaic, true, false,
-          GC::demosaicName(GC::kBetterDemosaic), betterKey());
-    rowOf(Variant::BetterDenoise, true, true, net, betterKey());
+    rowOf(Variant::FasterDemosaic, false, false, "AHD");
+    rowOf(Variant::FasterDenoise, false, true, "PMRID");
+    rowOf(Variant::BetterDemosaic, true, false, "Dual AMaZE");
+    rowOf(Variant::BetterDenoise, true, true, "Network");
     return out;
 }

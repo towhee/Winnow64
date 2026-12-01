@@ -211,22 +211,20 @@ void RawPanel::buildUi()
     dl->addWidget(engineCombo, 1);
     eb->addWidget(demRow);
 
-    /* GREYCARD TRIALS A1 + A3: how Winnow's engine decodes, as two choices (the same
-       app-wide trial settings Preferences > Greycard trials sets item by item; see
-       G::Greycard::DecodeChoice):
-         Faster  AHD + PMRID, the shipping decode
-         Better  Dual AMaZE (AMaZE + VNG4) + greycard's balanced denoise network
-       Hidden unless greycard trials are on, and on the Apple engine, which has
-       neither. "Assess" decodes the image both ways in the background, times each
-       stage (a table in the loupe's bottom right corner) and makes a flip a swap. */
-    trialBlock = new QWidget(rawBlock);
-    trialBlock->setAttribute(Qt::WA_TranslucentBackground);
+    /* How Winnow's engine decodes, app-wide (RawRender::Quality):
+         Faster  AHD + PMRID, the default
+         Better  Dual AMaZE (AMaZE + VNG4) + the learned denoise network
+       Hidden on the Apple engine, which has neither. "Assess" decodes the image both
+       ways in the background, times each stage (a table in the loupe's bottom right
+       corner) and makes a flip a swap. */
+    decodeBlock = new QWidget(rawBlock);
+    decodeBlock->setAttribute(Qt::WA_TranslucentBackground);
     /* Laid out as the "Render using" row (margins, caption width, 6 px to the first
        control) so Faster lines up with the combo's left edge. */
-    QHBoxLayout *tl = new QHBoxLayout(trialBlock);
+    QHBoxLayout *tl = new QHBoxLayout(decodeBlock);
     tl->setContentsMargins(10, 0, 10, 0);
     tl->setSpacing(6);
-    QLabel *decodeLbl = new QLabel(tr("Decode:"), trialBlock);
+    QLabel *decodeLbl = new QLabel(tr("Decode:"), decodeBlock);
     decodeLbl->setStyleSheet(capCss);
     decodeLbl->setToolTip(tr("How Winnow turns raw files into pictures. Applies to "
                              "every raw file, not just this one."));
@@ -235,12 +233,12 @@ void RawPanel::buildUi()
                              + G::textColor.name() + "; }"
                              "QRadioButton:disabled { color: "
                              + G::disabledColor.name() + "; }";
-    QButtonGroup *choiceGroup = new QButtonGroup(trialBlock);
+    QButtonGroup *choiceGroup = new QButtonGroup(decodeBlock);
     choiceGroup->setExclusive(true);
-    fasterRadio = new QRadioButton(tr("Faster"), trialBlock);
+    fasterRadio = new QRadioButton(tr("Faster"), decodeBlock);
     fasterRadio->setToolTip(tr("Opens raw files and removes noise quickly. Winnow's "
                                "standard choice."));
-    betterRadio = new QRadioButton(tr("Better (subtle)"), trialBlock);
+    betterRadio = new QRadioButton(tr("Better (subtle)"), decodeBlock);
     betterRadio->setToolTip(tr("A little finer detail, and smoother skies and other "
                                "plain areas in noisy photos. It also removes noise from "
                                "the raw files of most Fujifilm cameras, which Faster "
@@ -254,22 +252,22 @@ void RawPanel::buildUi()
         tl->addWidget(r);
         /* clicked, not toggled: only the user's click is a choice. */
         connect(r, &QRadioButton::clicked, this, [this, r]{
-            emit greycardDecodeChanged(r == betterRadio);
+            emit decodeQualityChanged(r == betterRadio);
         });
     }
     tl->addStretch(1);
-    assessCheck = new QCheckBox(tr("Assess"), trialBlock);
+    assessCheck = new QCheckBox(tr("Assess"), decodeBlock);
     assessCheck->setStyleSheet("QCheckBox { background: transparent; }");
     assessCheck->setToolTip(tr("Prepare this image both ways in the background, so "
                                "Faster and Better switch quickly, and show how long each "
                                "takes in the corner of the picture. Uses extra memory "
                                "(about 1.2 GB for a 24-megapixel image) while the image "
                                "is open in Develop."));
-    connect(assessCheck, &QCheckBox::clicked, this, &RawPanel::greycardAssessChanged);
+    connect(assessCheck, &QCheckBox::clicked, this, &RawPanel::decodeAssessChanged);
     tl->addWidget(assessCheck);
-    trialBlock->setVisible(false);
+    decodeBlock->setVisible(!engineApple);
     /* In rawBlock, not engineBlock: off macOS the engine row hides (one choice). */
-    rb->addWidget(trialBlock);
+    rb->addWidget(decodeBlock);
 
     /* "Apply:" -- a develop preset merged into every raw that has no edits yet, once its
        raw render (and raw denoise, when it gets one) has landed. An APP-WIDE choice, not
@@ -298,7 +296,7 @@ void RawPanel::buildUi()
                           decodeLbl->sizeHint().width());
     demLbl->setFixedWidth(capW);
     applyLbl->setFixedWidth(capW);
-    decodeLbl->setFixedWidth(capW);     // the greycard row: Faster under the combo
+    decodeLbl->setFixedWidth(capW);     // the Decode row: Faster under the combo
 
     /* Apple block: shown only while an Apple decoder renders -- the counterpart of the
        Winnow-only denoise block below. A rule, then "View cameras supported". */
@@ -555,27 +553,18 @@ void RawPanel::rebuildEngineCombo()
     if (engineBlock) engineBlock->setVisible(engineCombo->count() > 1);
 }
 
-void RawPanel::setGreycardDecode(bool shown, int choice, bool assess)
+void RawPanel::setDecode(bool better, bool assess)
 {
-    trialsShown = shown;
-    if (!trialBlock) return;
-    trialBlock->setVisible(shown && !engineApple);
-    if (!shown) return;
-    /* Other (a mix set in Preferences): neither radio. An exclusive group will not
-       uncheck its checked button, so it is opened for the moment. */
-    QButtonGroup *g = fasterRadio->group();
+    if (!decodeBlock) return;
     QSignalBlocker b1(fasterRadio), b2(betterRadio), b3(assessCheck);
-    g->setExclusive(false);
-    fasterRadio->setChecked(choice == 1);
-    betterRadio->setChecked(choice == 2);
-    g->setExclusive(true);
+    (better ? betterRadio : fasterRadio)->setChecked(true);
     assessCheck->setChecked(assess);
 }
 
 void RawPanel::setEngine(bool apple)
 {
     engineApple = apple;
-    if (trialBlock) trialBlock->setVisible(trialsShown && !apple);
+    if (decodeBlock) decodeBlock->setVisible(!apple);
     rebuildEngineCombo();
     /* PMRID denoise needs the CFA mosaic -> only meaningful on the Winnow engine. */
     if (denoiseBlock) denoiseBlock->setVisible(!apple);

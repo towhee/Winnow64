@@ -431,7 +431,7 @@ void TstDcp::realProfilesParse()
 void TstDcp::writeThenRead()
 {
 /*
-    Dcp::serialize (ImageFormats/Dcp/dcpwriter.h, greycard trial C4) is the inverse of
+    Dcp::serialize (ImageFormats/Dcp/dcpwriter.h, Camera Match) is the inverse of
     the reader: every tag a Profile carries comes back -- matrices to the writer's 1/10000
     rational step, tables and the tone curve exactly (FLOAT) -- and what is absent stays
     absent.

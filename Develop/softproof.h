@@ -6,8 +6,8 @@
 #include "Develop/outputtransform.h"
 
 /*
-    GREYCARD TRIAL F1: SOFT PROOFING AND THE GAMUT WARNING (notes/GreycardPlan.md 4.2,
-    Documentation.md 11.6.11). Develop only, isRory with greycard trials on.
+    SOFT PROOFING AND THE GAMUT WARNING (from greycard's trial F1, adopted 2026-11-30;
+    Documentation.md 11.44). Develop only.
 
     Shift+S in Develop (or Develop > Soft Proof) shows the picture as it will look in a
     chosen output, and optionally paints mid grey wherever a color falls outside it. A
@@ -19,7 +19,7 @@
 
       sRGB / Display P3 / Adobe RGB / Rec.2020   (matrix spaces)
           The loupe RENDERS INTO the target (OutputTransform::Space), through Winnow's
-          own output step -- the bleed, the display clip or the greycard gamut op --
+          own output step -- the bleed, the display clip or the Oklab gamut op --
           exactly as an export to that space would, then converts it to the display.
           So the proof IS the export, not lcms's idea of it. The gamut warning is
           painted by the output stage (OutputTransform::ToImage, gamutAlarm), the last
@@ -35,16 +35,14 @@
           the alarm set to the same mid grey. No paper simulation: the step to the
           display is relative, so paper white shows as white.
 
-          WHERE the proof runs is Spec::preciseRows (Preferences > Greycard trials >
-          "16-bit printer proof rows", G::Greycard::proofRows, default on):
-            on   inside the output step, row by row (OutputTransform::Proof::rows):
-                 each row is encoded at 16 bits and proofed 16-bit in, 8-bit out, so
-                 the frame comes back already for the display. Precise.
-            off  at the display boundary, on the 8-bit Rec.2020 frame (ToDisplay).
-                 Its levels are stretched by the conversion: up to ~9 output levels in
-                 the small channel of a saturated color near the gamut edge, which can
-                 band a smooth saturated gradient. Kept for comparison and as the
-                 fallback when the row transform cannot be built.
+          The proof runs INSIDE the output step, row by row (OutputTransform::Proof::
+          rows): each row is encoded at 16 bits and proofed 16-bit in, 8-bit out, so
+          the frame comes back already for the display. The FALLBACK, when that row
+          transform cannot be built, converts the 8-bit Rec.2020 frame at the display
+          boundary (ToDisplay), whose stretched levels move the small channel of a
+          saturated color near the gamut edge by up to ~9 output levels (it can band a
+          smooth saturated gradient). The trial let the user pick between the two;
+          rows won (2026-11-30).
 
     WHILE PROOFING, a loupe frame is not the picture's ordinary rendering: it is in the
     proof's space and may carry the warning's grey. MW marks it NOT faithful, so it never
@@ -54,9 +52,9 @@
 */
 namespace SoftProof
 {
-    /* Stored in QSettings (Greycard/proofTarget): append only. */
+    /* Stored in QSettings (Develop/softProofTarget): append only. */
     enum class Target { sRGB = 0, DisplayP3 = 1, AdobeRGB = 2, Rec2020 = 3, Printer = 4 };
-    /* Greycard/proofIntent. Printer profiles only. */
+    /* Develop/softProofIntent. Printer profiles only. */
     enum class Intent { Perceptual = 0, Relative = 1 };
 
     struct Spec
@@ -66,7 +64,9 @@ namespace SoftProof
         Intent intent = Intent::Perceptual;
         bool gamutWarning = false;      // off by default, as Lightroom's is
         QString printerProfile;         // ICC path, Target::Printer
-        bool preciseRows = true;        // MW copies G::Greycard::proofRows in per render
+        /* The 16-bit row proof for a printer (above). Always true in the app; false
+           only in the tests, to reach the display-boundary fallback. */
+        bool preciseRows = true;
 
         /* A printer target with no profile proofs nothing: treated as off. */
         bool active() const

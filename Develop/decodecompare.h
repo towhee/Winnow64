@@ -9,29 +9,29 @@
 #include <QThreadPool>
 #include <QAtomicInt>
 #include <memory>
-#include "Develop/greycard.h"
+#include "Develop/rawrender.h"
 #include "Develop/workingimage.h"
 #include "Metadata/imagemetadata.h"
 
 /*
-    GREYCARD TRIAL A1 -- ASSESS (the Raw panel's checkbox, G::Greycard::decodeCompare;
-    notes/Documentation.md 11.6.11).
+    ASSESS -- the Raw panel's checkbox beside Faster / Better (MW::decodeAssess;
+    notes/Documentation.md 11.17.6).
 
     While it is on, Develop decodes the current raw as each of the Raw panel's two
     choices, in the background, one after another:
 
                   clean base       Denoise raw base (only when the image is denoised)
         Faster    AHD              PMRID, then AHD
-        Better    Dual AMaZE       greycard's balanced network (it demosaics itself)
+        Better    Dual AMaZE       the learned network (it demosaics itself)
 
     Each clean base goes into WorkingImageCache under its own tag (the image is pinned
     there while it is open in Develop, so both stay), and each denoised one is kept
     here (PmridCache holds about one 50 MP base, so it cannot). Flipping the radio then
     renders from a kept base with no decode, and MW keeps each choice's full-resolution
-    frame once seen, so a second visit is instant (MW::setDecodeChoice).
+    frame once seen, so a second visit is instant (MW::setDecodeQuality).
 
     TIMINGS. Each row's time is the stage that differs, measured in that decode
-    (RawFormat::TrialRun): the demosaic alone (Dual's noise measurement included);
+    (RawFormat::AssessRun): the demosaic alone (Dual's noise measurement included);
     PMRID's model plus the demosaic after it; the network's whole run. The decodes run
     one at a time on their own thread, but share the CPU with whatever Develop is
     rendering, so a time taken during an edit reads high.
@@ -51,7 +51,7 @@ public:
         Variant variant = Variant::FasterDemosaic;
         bool better = false;        // a Better row, else Faster
         bool denoise = false;       // the Denoise raw stage, else the demosaic
-        QString label;              // "AHD", "PMRID", "Dual AMaZE", "Network (balanced)"
+        QString label;              // "AHD", "PMRID", "Dual AMaZE", "Network"
         State state = State::Pending;
         double ms = 0.0;            // the stage time (Done)
         int percent = 0;            // Running
@@ -77,10 +77,9 @@ public:
     /* The table, in display order: Faster's demosaic and denoise, Better's. */
     QList<Row> rows() const;
 
-    /* A kept DENOISED base: variant = G::Greycard::denoisedPart of the decode key.
-       Null when not made (yet). Thread-safe. */
+    /* A kept DENOISED base of quality q. Null when not made (yet). Thread-safe. */
     std::shared_ptr<const WorkingImage> denoised(const QString &fPath, int iso,
-                                                 const QString &variant) const;
+                                                 RawRender::Quality q) const;
 
 signals:
     void changed();                 // a row moved (emitted from the worker; queue it)
@@ -94,11 +93,9 @@ private:
         QString note;
         std::shared_ptr<const WorkingImage> base;
     };
-    struct Task { bool denoise; QString key; };     // key: the full decode key
+    struct Task { bool denoise; RawRender::Quality quality; };
 
-    static QString resultKey(bool denoised, const QString &decodeKey);
-    static QString fasterKey();     // the full decode keys of the two choices
-    static QString betterKey();
+    static QString resultKey(bool denoised, RawRender::Quality q);
     QList<Task> tasksFor(bool denoise) const;
     void run(quint64 gen, ImageMetadata m, QList<Task> tasks,
              std::shared_ptr<QAtomicInt> abort);

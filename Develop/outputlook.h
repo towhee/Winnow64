@@ -50,10 +50,9 @@ struct OutputLook {
     */
     bool curvePerChannel = false;
     /*
-        GREYCARD TRIAL C4: Auto tone mapping takes this profile's own curve (Profile
-        curve) instead of Standard roll-off. Set for a Camera Match profile
-        (Develop/CameraMatch/cameramatch.h, kSignature) while the trials are active:
-        its curve IS the camera's tone, fitted with everything else in the look, and
+        CAMERA MATCH: Auto tone mapping takes this profile's own curve (Profile curve)
+        instead of Standard roll-off. Set for a Camera Match profile
+        (Develop/CameraMatch/cameramatch.h, kSignature): its curve IS the camera's tone, fitted with everything else in the look, and
         rendering its LookTable under Standard roll-off is a look on the wrong tone.
         Adobe's Camera profiles keep the old rule (Auto = Standard roll-off).
     */

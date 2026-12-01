@@ -2,9 +2,9 @@
 """
 camjpeg.py -- score Winnow's develop against the camera's own embedded JPEG.
 
-The camera-JPEG harness of the greycard plan (notes/GreycardPlan.md, sections 2.1 and 3):
-greycard scores its default develop this way (its docs/camera-match.md), and the same
-measurement decides whether a greycard trial moves Winnow toward or away from the camera.
+The camera-JPEG harness: how far Winnow's default develop is from the camera's own
+rendering, the oracle for Camera Match's fitter (formfit) and for the learned body
+baselines (ev_match), and the A/B score of two decode or develop settings.
 Offline tooling: it shells out to exiftool for the embedded JPEG, which is fine here and
 never acceptable at runtime.
 
@@ -14,16 +14,16 @@ blocks (texture, clipping and the border dropped), match exposure per frame (the
 lands the median Oklab L on the camera's), and report Oklab dE, chroma ratio, hue shift.
 
 Usage:
-  camjpeg.py measure <list.tsv> <outdir> [--dump-args "greycard=1 gc.sc=dual"]
+  camjpeg.py measure <list.tsv> <outdir> [--dump-args "quality=better"]
                      [--render-args "view=1"] [--winnow PATH] [--render PATH]
-  camjpeg.py ab <list.tsv> <outdir> --a "gc.sc=off" --b "gc.sc=dual" [--temp K]
-      (input-stage keys -- gc.sc, temp, tint, engine -- go to --dumpworking; every
-       other gc.* trial, e.g. gc.gamut=1, goes to developrender)
-      both sides with greycard=1 plus the given dump args; prints the per-group delta.
+  camjpeg.py ab <list.tsv> <outdir> --a "quality=faster" --b "quality=better" [--temp K]
+      (decode keys -- quality, temp, tint, engine -- go to --dumpworking; any other
+       key=value goes to developrender)
+      both sides plus the given dump args; prints the per-group delta.
   camjpeg.py summary <outdir>/results.json
   camjpeg.py formfit <outdir>/results.json --group "ILCE-7RM5 DRO Off"
-      Camera Match's form question, held out: matrix + curve, then greycard's RGB
-      lattice (form B) vs the DCP HSV LookTable (form A). Section 4.1.1 of the plan.
+      Camera Match's form question, held out: matrix + curve, then an RGB lattice
+      (form B) vs the DCP HSV LookTable (form A). Documentation.md, "Camera Match".
 
 list.tsv: one raw per line, "path<TAB>group" (group = body + style, e.g. "ILCE-1 DRO Off").
 The list names personal files, so keep it out of the repository.
@@ -295,9 +295,9 @@ def cmd_summary(a, res=None):
           f"neutral chroma {np.hypot(*(ow[neutral, 1:] - oc[neutral, 1:]).T).mean():.4f}")
 
 
-# Arguments --dumpworking must take (the input stage: a .wkg is written after it). Every
-# other gc.* trial acts at the develop or output stage and goes to developrender.
-DUMP_KEYS = {'gc.sc', 'gc.hl', 'gc.hlfill', 'gc.hl2', 'gc.hlff', 'temp', 'tint', 'engine'}
+# Arguments --dumpworking must take (the input stage: a .wkg is written after it). Any
+# other key=value acts at the develop or output stage and goes to developrender.
+DUMP_KEYS = {'quality', 'temp', 'tint', 'engine'}
 
 
 def split_trial_args(args):
@@ -312,10 +312,9 @@ def cmd_ab(a):
     sides = {}
     for label, args in (('A', a.a), ('B', a.b)):
         dump, render = split_trial_args(args)
-        a.dump_args = ' '.join(x for x in ['greycard=1'] + dump +
+        a.dump_args = ' '.join(x for x in dump +
                                [base_dump, f'temp={a.temp}' if a.temp else ''] if x)
-        a.render_args = ' '.join(x for x in (['greycard=1'] + render if render else []) +
-                                 [base_render] if x)
+        a.render_args = ' '.join(x for x in render + [base_render] if x)
         print(f"== {label}: --dumpworking {a.dump_args} | developrender {a.render_args}",
               flush=True)
         sides[label] = cmd_measure(a, os.path.join(a.outdir, label), quiet=True)
@@ -328,8 +327,8 @@ def cmd_ab(a):
                   f"{tb[g]['dE'] - ta[g]['dE']:+8.4f} {ta[g]['dab']:7.4f} {tb[g]['dab']:7.4f}")
 
 # ---------------------------------------------------------------- formfit
-# Camera Match's form question (plan 4.1.1): after a shared 3x3 + 16-knot curve, does the
-# DCP's HSV LookTable (form A) fit the camera as well as greycard's RGB lattice (form B)?
+# Camera Match's form question: after a shared 3x3 + 16-knot curve, does the
+# DCP's HSV LookTable (form A) fit the camera as well as an RGB lattice (form B)?
 
 KN = np.linspace(0, 1, 16)
 

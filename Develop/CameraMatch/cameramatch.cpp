@@ -1079,7 +1079,7 @@ GroupResult FitGroup(const std::vector<Frame> &frames, const QString &style,
     res.dEFit = MeanDE(res.perFrame);
     res.dCFit = MeanDC(res.perFrame);
 
-    /* THE RADIAL TERM, measured and never fitted (plan 4.1.1 step 6): the Oklab L the
+    /* THE RADIAL TERM, measured and never fitted: the Oklab L the
        look leaves, regressed on radius squared; reported at the corner (r^2 = 0.5).
        Vignetting the camera corrected differently from the lens profile shows here. */
     double s1 = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;

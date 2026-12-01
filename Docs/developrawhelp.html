@@ -39,6 +39,31 @@ full-color pixels.  There are two engines:</p>
 noise reduction below, which is the reason to choose it.</li>
 </ul>
 
+<h2>Decode: Faster or Better</h2>
+<p>With the <b>Winnow</b> engine, <b>Decode</b> chooses how the sensor data becomes
+pixels.  It is one setting for all raw files, not saved with an image.</p>
+
+<ul>
+<li><b>Faster</b> &mdash; the standard demosaic and noise reduction.  Quick, and the
+default.</li>
+<li><b>Better (subtle)</b> &mdash; a finer demosaic that keeps fine detail with less
+false pattern in flat areas, and a learned noise reduction that removes noise and
+demosaics in one step.  Slower, and the difference is small at normal viewing sizes.
+The first time you choose it, Winnow asks to download its noise models (about
+18&nbsp;MB).</li>
+</ul>
+
+<p>Fujifilm X-Trans raw files can only be denoised with <b>Better</b>; with
+<b>Faster</b> the noise reduction group says so.</p>
+
+<p><b>Assess</b> decodes the current image both ways in the background and shows how
+long each took in the bottom right corner of the loupe.  Once both are ready, switching
+between Faster and Better is instant, so you can compare them on your own pictures.  It
+uses a lot of memory on large images, so turn it off when you are done.</p>
+
+<p>Blown highlights are rebuilt from the channels that did not clip, with either
+choice.</p>
+
 <h2>Apply</h2>
 <p><b>Apply</b> chooses a develop preset that is applied automatically to every raw file
 you open in Develop that has no edits yet &mdash; a starting point for all your raws,

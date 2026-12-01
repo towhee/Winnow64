@@ -322,14 +322,12 @@ void TestLensProfile::manualWithoutProfile()
     QVERIFY(std::abs(dst[centre] - src[centre]) <= std::abs(src[centre]) * 1e-3f);
 }
 
-/* GREYCARD TRIAL F5: with the trial active, a frame larger than the lens's calibration
-   (a full-frame lens's profile on a 0.79-crop body) takes the calibrated corner's gain
-   past r = 1 instead of the polynomial's extrapolation; inside r = 1 nothing changes,
-   and with the trial off the shipping extrapolation stands. */
+/* Vignetting held at the calibrated corner (from greycard's trial F5, adopted
+   2026-11-30): a frame larger than the lens's calibration (a full-frame lens's profile
+   on a 0.79-crop body) takes the corner's gain past r = 1 instead of the polynomial's
+   extrapolation, by default; inside r = 1 nothing changes. */
 void TestLensProfile::vignettingHeldAtCorner()
 {
-    const bool savedRory = G::isRory;
-    const G::Greycard saved = G::greycard;
     Coeffs k;
     k.vig = true;
     k.v[0] = -0.4f;
@@ -340,14 +338,10 @@ void TestLensProfile::vignettingHeldAtCorner()
     Amounts a;
     a.vignetting = 1.0f;
 
-    G::isRory = true;
-    G::greycard.enabled = false;
-    const Frame off(k, W, H);
-    QVERIFY(!off.vigHoldAtCorner);
-    G::greycard.enabled = true;
-    G::greycard.vignetteCorner = true;
     const Frame on(k, W, H);
-    QVERIFY(on.vigHoldAtCorner);
+    QVERIFY(on.vigHoldAtCorner);                            // the default
+    Frame off = on;
+    off.vigHoldAtCorner = false;                            // the old extrapolation
 
     const double cdx = (W - 1) / 2.0, cdy = (H - 1) / 2.0;
     QVERIFY(std::hypot(cdx, cdy) * on.pxToVig > 1.0);       // the corner is past r = 1
@@ -356,9 +350,6 @@ void TestLensProfile::vignettingHeldAtCorner()
     QVERIFY(std::abs(totalVignettingGain(k, a, off, cdx, cdy) - held) > 1e-3);
     const double mid = 0.4 / on.pxToVig;                    // r = 0.4, inside
     QCOMPARE(totalVignettingGain(k, a, on, mid, 0.0), totalVignettingGain(k, a, off, mid, 0.0));
-
-    G::greycard = saved;
-    G::isRory = savedRory;
 }
 
 QTEST_GUILESS_MAIN(TestLensProfile)

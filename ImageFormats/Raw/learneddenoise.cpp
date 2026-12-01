@@ -1,4 +1,4 @@
-#include "ImageFormats/Raw/greycarddenoise.h"
+#include "ImageFormats/Raw/learneddenoise.h"
 #include "Utilities/inference/inferencesession.h"
 #include "Utilities/modelstore.h"
 #include "Main/global.h"
@@ -14,14 +14,14 @@
 #include <memory>
 
 /*
-    See greycarddenoise.h. Names follow greycard's where a reader may want to set the two
+    See learneddenoise.h. Names follow greycard's where a reader may want to set the two
     side by side: block_rows -> EstimateWith, fit_bins -> (its tail), line_by -> LineBy,
     mosaic_line -> MosaicLine, run_bayer -> RunTiles, run_xtrans -> RunTilesXTrans,
     implausible_by -> ImplausibleBy, of_color -> OfColor, planar_weights ->
     PlanarWeights, XMirror -> XMirror.
 */
 
-namespace GreycardDenoise {
+namespace LearnedDenoise {
 
 namespace {
 
@@ -242,95 +242,79 @@ bool rggbOrigin(CfaPattern p, int &dx, int &dy)
 
 /* ---- the sessions ----------------------------------------------------------------- */
 
-ModelStore::Model modelOf(Tier t, bool xtrans)
+ModelStore::Model modelOf(bool xtrans)
 {
-    using M = ModelStore::Model;
-    switch (t) {
-    case Tier::Balanced: return xtrans ? M::GreycardDenoiseXTransBalanced : M::GreycardDenoiseBalanced;
-    case Tier::Best:     return xtrans ? M::GreycardDenoiseXTransBest : M::GreycardDenoiseBest;
-    default:             return xtrans ? M::GreycardDenoiseXTransFast : M::GreycardDenoiseFast;
-    }
+    return xtrans ? ModelStore::Model::LearnedDenoiseXTrans : ModelStore::Model::LearnedDenoise;
 }
 
-/* CoreML's compiled graph, per tier, mosaic and model version (see OrtBackend). */
-QString compileCacheDir(Tier t, bool xtrans)
+/* CoreML's compiled graph, per mosaic and model version (see OrtBackend). */
+QString compileCacheDir(bool xtrans)
 {
 #ifdef Q_OS_MAC
     const QString root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
                          + "/CoreML";
-    const QString stem = QString("greycard-denoise-%1%2-v")
-                             .arg(xtrans ? "xtrans-" : "", TierName(t));
-    const QString mine = stem + QString::number(ModelStore::info(modelOf(t, xtrans)).version);
+    const QString stem = QString("learned-denoise-%1v").arg(xtrans ? "xtrans-" : "");
+    const QString mine = stem + QString::number(ModelStore::info(modelOf(xtrans)).version);
     const QDir dir(root);
     for (const QString &old : dir.entryList({stem + "*"}, QDir::Dirs))
         if (old != mine) QDir(dir.filePath(old)).removeRecursively();
+    /* The trial's per-tier graphs (2026-11-29 to 30), named for its source. */
+    for (const QString &old : dir.entryList({"greycard-denoise-*"}, QDir::Dirs))
+        QDir(dir.filePath(old)).removeRecursively();
     return dir.filePath(mine);
 #else
-    Q_UNUSED(t)
     Q_UNUSED(xtrans)
     return {};
 #endif
 }
 
 /*
-    One session per tier, loaded on first use. The model files are downloaded on demand,
-    so a miss is not latched (the user may download it next); a file that is there but
-    fails to load is, until the file changes (InferenceSession::FileStamp), as LamaFill.
-    ORT's Run is thread-safe, so two decodes may share a session.
+    One session per mosaic kind, loaded on first use. The model files are downloaded on
+    demand, so a miss is not latched (the user may download it next); a file that is
+    there but fails to load is, until the file changes (InferenceSession::FileStamp), as
+    LamaFill. ORT's Run is thread-safe, so two decodes may share a session.
 */
-InferenceSession *sessionFor(Tier t, bool xtrans, double *loadMs)
+InferenceSession *sessionFor(bool xtrans, double *loadMs)
 {
     static QMutex mutex;
-    static std::unique_ptr<InferenceSession> sessions[2][4];
-    static QString failedStamp[2][4];
-    const int i = int(t), k = xtrans ? 1 : 0;
-    if (i < 1 || i > 3) return nullptr;
+    static std::unique_ptr<InferenceSession> sessions[2];
+    static QString failedStamp[2];
+    const int k = xtrans ? 1 : 0;
     QMutexLocker lock(&mutex);
-    std::unique_ptr<InferenceSession> &session = sessions[k][i];
+    std::unique_ptr<InferenceSession> &session = sessions[k];
     if (session && session->IsLoaded()) return session.get();
-    const QString path = ModelStore::path(modelOf(t, xtrans));
+    const QString path = ModelStore::path(modelOf(xtrans));
     if (path.isEmpty()) return nullptr;
     const QString stamp = InferenceSession::FileStamp(path);
-    if (stamp == failedStamp[k][i]) return nullptr;
+    if (stamp == failedStamp[k]) return nullptr;
     QElapsedTimer timer;
     timer.start();
     /* The one shape every tile has: packed for Bayer, in samples for X-Trans. */
     const int side = xtrans ? Tiling().xtransSide() : Tiling().packedSide();
     session = std::make_unique<InferenceSession>(
-        path, InferenceDevice::GPU, compileCacheDir(t, xtrans),
+        path, InferenceDevice::GPU, compileCacheDir(xtrans),
         FixedDims{{"h", side}, {"w", side}});
     if (loadMs) *loadMs = timer.nsecsElapsed() / 1e6;
-    const QString name = QString(xtrans ? "X-Trans %1" : "%1").arg(TierName(t));
+    const QString name = xtrans ? "X-Trans" : "Bayer";
     if (!session->IsLoaded()) {
-        G::issueDedup("Error", QString("Greycard denoise (%1) unavailable: its model did "
-                                       "not load").arg(name),
-                      "GreycardDenoise", -1, path);
-        failedStamp[k][i] = stamp;
+        G::issueDedup("Error", QString("Learned raw denoise (%1) unavailable: its model "
+                                       "did not load").arg(name),
+                      "LearnedDenoise", -1, path);
+        failedStamp[k] = stamp;
         session.reset();
         return nullptr;
     }
     if (G::isLogger)
-        G::log("GreycardDenoise session", QString("%1 on %2")
-                                              .arg(name, session->BackendName()));
+        G::log("LearnedDenoise session", QString("%1 on %2")
+                                             .arg(name, session->BackendName()));
     return session.get();
 }
 
 }   // namespace
 
-QVector<ModelStore::Model> ModelsFor(Tier t)
+QVector<ModelStore::Model> Models()
 {
-    if (t == Tier::Off) return {};
-    return {modelOf(t, false), modelOf(t, true)};
-}
-
-const char *TierName(Tier t)
-{
-    switch (t) {
-    case Tier::Fast:     return "fast";
-    case Tier::Balanced: return "balanced";
-    case Tier::Best:     return "best";
-    default:             return "off";
-    }
+    return {modelOf(false), modelOf(true)};
 }
 
 NoiseModel NoiseModel::afterGains(const float gains[3]) const
@@ -746,10 +730,10 @@ QString Stats::Summary() const
         .arg(std::sqrt(std::max(model.a[1] * 0.18f + model.b[1], 0.0f)), 0, 'g', 3);
 }
 
-bool IsSupportedBuild(Tier t, bool xtrans)
+bool IsSupportedBuild(bool xtrans)
 {
-    if (t == Tier::Off || !InferenceSession::BackendCompiledIn()) return false;
-    return ModelStore::isAvailable(modelOf(t, xtrans));
+    if (!InferenceSession::BackendCompiledIn()) return false;
+    return ModelStore::isAvailable(modelOf(xtrans));
 }
 
 bool Measure(const RawImage &raw, NoiseModel &model, double *ms)
@@ -776,7 +760,7 @@ bool Measure(const RawImage &raw, NoiseModel &model, double *ms)
     return true;
 }
 
-bool Apply(const RawImage &raw, const float asShotMul[3], const NoiseModel &model, Tier t,
+bool Apply(const RawImage &raw, const float asShotMul[3], const NoiseModel &model,
            std::vector<float> &rgbOut, const QAtomicInt *abort, const ProgressFn &progress,
            Stats *stats, QString *why)
 {
@@ -784,15 +768,14 @@ bool Apply(const RawImage &raw, const float asShotMul[3], const NoiseModel &mode
     total.start();
     auto fail = [why](const QString &w) { if (why) *why = w; return false; };
     int dx = 0, dy = 0;
-    if (t == Tier::Off) return fail("no tier");
     const bool xtrans = raw.pattern == CfaPattern::XTrans;
     if (!raw.isValid()) return fail("no mosaic");
     if (xtrans ? !XTransOffset(raw.xtrans, dx, dy) : !rggbOrigin(raw.pattern, dx, dy))
         return fail("neither a Bayer nor an X-Trans mosaic");
     double loadMs = 0.0;
-    InferenceSession *s = sessionFor(t, xtrans, &loadMs);
-    if (!s) return fail(QString("the %1%2 model is not downloaded, or did not load")
-                            .arg(xtrans ? "X-Trans " : "", TierName(t)));
+    InferenceSession *s = sessionFor(xtrans, &loadMs);
+    if (!s) return fail(QString("the %1 model is not downloaded, or did not load")
+                            .arg(xtrans ? "X-Trans" : "Bayer"));
     Stats st;
     st.backend = s->BackendName();
     st.model = model;
@@ -865,4 +848,4 @@ bool Apply(const RawImage &raw, const float asShotMul[3], const NoiseModel &mode
     return true;
 }
 
-} // namespace GreycardDenoise
+} // namespace LearnedDenoise

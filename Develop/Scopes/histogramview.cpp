@@ -161,9 +161,10 @@ void HistogramView::paintEvent(QPaintEvent *)
         }
     }
 
-    /* GREYCARD TRIAL F3: the clipping lamps. Each is lit in the color of the channels with
-       samples in its end bin -- red, green or blue for one; yellow, magenta or cyan for
-       two; white for all three (greycard's Clipping::mark) -- and dark when none clip. */
+    /* The clipping lamps (from greycard's trial F3). Each is lit in the color of the
+       channels with samples in its end bin -- red, green or blue for one; yellow,
+       magenta or cyan for two; white for all three (greycard's Clipping::mark) -- and
+       dark when none clip. */
     if (clipLamps) {
         p.setRenderHint(QPainter::Antialiasing, true);
         for (int side = 0; side < 2; ++side) {

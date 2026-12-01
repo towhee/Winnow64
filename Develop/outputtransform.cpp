@@ -1,7 +1,6 @@
 #include "Develop/outputtransform.h"
 #include "Develop/outputlook.h"
 #include "Develop/gamutop.h"
-#include "Develop/greycard.h"
 #include "Main/global.h"
 #include <QtConcurrent>
 #include <QThreadPool>
@@ -319,7 +318,7 @@ inline bool ViewClampsToWhite(OutputTransform::ViewTransform vt)
                                (WorkingImage::decoderToneMapped).
       Auto                     the image's default: Profile curve (or None) when the file's
                                gain table map has already tone-mapped it, Profile curve
-                               for a Camera Match profile (greycard C4), else Filmic.
+                               for a Camera Match profile, else Filmic.
       Profile curve, no curve  the selected profile carries no ProfileToneCurve (Adobe
                                Standard, a Camera Base, Winnow's own matrix), so there is
                                nothing to apply; it renders as Standard roll-off, the
@@ -342,8 +341,8 @@ inline OutputTransform::ViewTransform EffectiveView(OutputTransform::ViewTransfo
         if (img.cam.gainMap)
             return hasCurve ? OutputTransform::ViewTransform::ProfileCurve
                             : OutputTransform::ViewTransform::None;
-        /* A Camera Match profile (greycard trial C4) carries the camera's tone in its
-           curve: OutputLook::autoProfileCurve. */
+        /* A Camera Match profile carries the camera's tone in its curve:
+           OutputLook::autoProfileCurve. */
         if (hasCurve && img.look->autoProfileCurve)
             return OutputTransform::ViewTransform::ProfileCurve;
         return OutputTransform::ViewTransform::Filmic;
@@ -891,26 +890,31 @@ void RunRows(int H, RowFn processRows)
 }
 
 /*
-    GREYCARD TRIAL C3 (Develop/gamutop.h): with the trial active the output finishes
-    through greycard's Oklab gamut op in place of HighlightRolloff / DisplayGamutClip and
-    the per-channel clamp. Its input is the display-referred WORKING-space color (after
-    the view curve) and its matrix the output-primaries one, so it runs only where enc.m
-    is that matrix alone: not under AgX, whose outset is folded into enc.m and which
-    keeps its own gamut compression (as greycard's AgX keeps its rail). A scene takes
-    greycard's scene thresholds; a picture already rendered for a display takes
-    thresholds of one, so nothing inside its output moves. ProRAW's per-channel curve
-    keeps GamutClip (the callers test cp.perChannel). False: the shipping steps run.
+    THE OKLAB GAMUT OP (Develop/gamutop.h): a SCENE's output finishes through it in place
+    of HighlightRolloff and the per-channel clamp. Its input is the display-referred
+    WORKING-space color (after the view curve) and its matrix the output-primaries one,
+    so it runs only where enc.m is that matrix alone: not under AgX, whose outset is
+    folded into enc.m and which keeps its own gamut compression. ProRAW's per-channel
+    curve keeps GamutClip (the callers test cp.perChannel).
+
+    NOT for a picture already rendered for a display (ClipsGamut: a JPEG / TIFF / HEIC,
+    or a decoder-tone-mapped ProRAW). Its over-range output keeps DisplayGamutClip, which
+    was fitted to Lightroom's export (2026-11-12, kEdited 5): the op, at thresholds of
+    one, holds Oklab lightness where the clip holds luminance, so a pushed pink came out
+    18% darker and a color over white did not reach white. That also keeps the fused 1-D
+    table path for such a file.
+
+    False: HighlightRolloff / DisplayGamutClip run.
 */
 bool GamutOpFor(const WorkingImage &img, const Encoding &enc, const ViewMatrices &vm,
                 GamutOp::Op &op)
 {
-    if (!G::greycard.gamutOpActive() || !vm.preIdentity || !vm.postIdentity) return false;
+    if (ClipsGamut(img) || !vm.preIdentity || !vm.postIdentity) return false;
     GamutOp::M3 m{};
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             m.m[i][j] = enc.identity ? (i == j ? 1.0f : 0.0f) : enc.m[i * 3 + j];
-    return op.Init(m, img.space, ClipsGamut(img) ? GamutOp::Params::Edge()
-                                                 : GamutOp::Params::Scene());
+    return op.Init(m, img.space, GamutOp::Params::Scene());
 }
 
 /* The op on a working-space color, into the output's linear primaries, clamped. */

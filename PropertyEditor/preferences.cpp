@@ -8,8 +8,6 @@
 #include "Cache/devpreviewcache.h"
 #include "Develop/rawrender.h"
 #include "Develop/greycard.h"
-#include "Utilities/modelstore.h"
-#include "ImageFormats/Raw/greycarddenoise.h"
 #ifdef Q_OS_MAC
 #include "ImageFormats/Raw/applerawdecode.h"
 #endif
@@ -327,59 +325,11 @@ void Preferences::itemChange(QModelIndex idx)
             G::greycard.enabled = v.toBool();
             mw->settings->setValue("Greycard/enabled", G::greycard.enabled);
         }
-        else if (source.startsWith("Greycard/")) {
-            /* An on/off trial: the item's name is its settings key (G::greycardFlags). */
-            for (const G::GreycardFlag &f : G::greycardFlags)
-                if (source == QLatin1String(f.setting)) {
-                    G::greycard.*f.field = v.toBool();
-                    mw->settings->setValue(f.setting, v.toBool());
-                }
-        }
-        else if (source == "greycardDenoiseTier") {
-            /* A3. Choosing a tier downloads its model first (ModelStore asks, with the
-               size); declined or failed, the choice goes back to PMRID, since a tier
-               with no model would leave Denoise raw doing nothing. */
-            int dn = greycardDenoiseLabels().indexOf(v.toString());
-            if (dn > 0) {
-                /* The tier's Bayer and X-Trans networks together. */
-                const auto tier = static_cast<GreycardDenoise::Tier>(dn);
-                if (!(GreycardDenoise::IsSupportedBuild(tier, false)
-                      && GreycardDenoise::IsSupportedBuild(tier, true))
-                    && !ModelStore::ensure(GreycardDenoise::ModelsFor(tier), mw)) {
-                    dn = 0;
-                    setItemValue("greycardDenoiseTier", greycardDenoiseLabels().value(0));
-                }
-            }
-            if (dn >= 0) {
-                G::greycard.denoiseTier = static_cast<G::Greycard::DenoiseTier>(dn);
-                mw->settings->setValue("Greycard/denoiseTier", dn);
-            }
-            /* The tier last chosen, kept for when the tier comes back from PMRID. */
-            if (dn > 0) {
-                G::greycard.denoiseNetTier = static_cast<G::Greycard::DenoiseTier>(dn);
-                mw->settings->setValue("Greycard/denoiseNetTier", dn);
-            }
-            mw->resetRawDenoiseVerdicts();
-        }
-        else if (source == "greycardDemosaic") {
-            const int d = greycardDemosaicLabels().indexOf(v.toString());
-            if (d >= 0) {
-                G::greycard.demosaicAlgo = static_cast<G::Greycard::DemosaicAlgo>(d);
-                mw->settings->setValue("Greycard/demosaic", d);
-            }
-        }
         else if (source == "greycardRemoveSteps") {
             /* M5. The kept fills are keyed by the sampler, so the re-render makes new
                ones (slowly) where a Remove spot is on screen. */
             G::greycard.removeEuler = greycardRemoveLabels().indexOf(v.toString()) == 1;
             mw->settings->setValue("Greycard/removeSteps", G::greycard.removeEuler ? 25 : 4);
-        }
-        else if (source == "greycardStandardColor") {
-            const int sc = greycardStandardColorLabels().indexOf(v.toString());
-            if (sc >= 0) {
-                G::greycard.standardColor = static_cast<G::Greycard::StandardColor>(sc);
-                mw->settings->setValue("Greycard/standardColor", sc);
-            }
         }
         mw->updateGreycardBadge();
         mw->invalidateDevelopRenderer();
@@ -746,25 +696,6 @@ void Preferences::addItems()
     if (G::isRory) addUtilities();
 }
 
-QStringList Preferences::greycardStandardColorLabels()
-{
-    /* In G::Greycard::StandardColor order: the index IS the enum value. */
-    return {"Off (shipping)", "Camera-space WB, D65 matrix", "Dual illuminant, StdA + D65"};
-}
-
-QStringList Preferences::greycardDenoiseLabels()
-{
-    /* In G::Greycard::DenoiseTier order: the index IS the enum value. */
-    return {"PMRID (shipping)", "Greycard fast (5 MB)", "Greycard balanced (9 MB)",
-            "Greycard best (20 MB)"};
-}
-
-QStringList Preferences::greycardDemosaicLabels()
-{
-    /* In G::Greycard::DemosaicAlgo order: the index IS the enum value. */
-    return {"AHD (shipping)", "RCD", "Dual (RCD + VNG4)", "AMaZE", "Dual (AMaZE + VNG4)"};
-}
-
 QStringList Preferences::greycardRemoveLabels()
 {
     return {"LCM, 4 steps (fast)", "Euler, 25 steps (RORem's own)"};
@@ -773,9 +704,9 @@ QStringList Preferences::greycardRemoveLabels()
 void Preferences::addGreycard()
 {
 /*
-    GREYCARD TRIALS -- isRory only, pre-release. Every change ported or derived from
-    greycard sits behind these until it is adopted or dropped (Develop/greycard.h,
-    notes/GreycardPlan.md). Toggle to A/B on the same frame.
+    GREYCARD TRIALS -- isRory only, pre-release. The changes ported or derived from
+    greycard that are not yet adopted or dropped (Develop/greycard.h,
+    notes/GreycardPlan.md): the M1-M5 masks and the Remove tool.
 */
     i.name = "GreycardHeader";
     i.parentName = "???";
@@ -783,8 +714,8 @@ void Preferences::addGreycard()
     i.isDecoration = true;
     i.decorateGradient = true;
     i.captionText = "Greycard trials";
-    i.tooltip = "Experimental changes from the greycard review, for A/B comparison. "
-                "Pre-release; shown only in the Rory build.";
+    i.tooltip = "Experimental changes from the greycard review. Pre-release; shown "
+                "only in the Rory build.";
     i.hasValue = false;
     i.captionIsEditable = false;
     i.delegateType = DT_None;
@@ -793,70 +724,14 @@ void Preferences::addGreycard()
     i.name = "greycardEnabled";
     i.parentName = "GreycardHeader";
     i.captionText = "Enable greycard trials";
-    i.tooltip = "Master switch. Off renders exactly as the shipping build, whatever "
-                "the trials below are set to.";
+    i.tooltip = "Master switch for the model masks and the Remove tool. Off works "
+                "exactly as the shipping build.";
     i.hasValue = true;
     i.captionIsEditable = false;
     i.value = G::greycard.enabled;
     i.key = "greycardEnabled";
     i.delegateType = DT_Checkbox;
     i.type = "bool";
-    addItem(i);
-
-    i.name = "greycardStandardColor";
-    i.parentName = "GreycardHeader";
-    i.captionText = "Winnow Standard color (C1, C2)";
-    i.tooltip = "How a raw with no camera profile selected is converted to color. "
-                "Off: one D65 matrix with white balance as working-space gains. "
-                "Camera-space WB: the white balance moves inside the matrix, as a "
-                "DNG profile does. Dual illuminant: also blends a tungsten (StdA) "
-                "matrix with the D65 one by temperature. The WB dropper solves "
-                "against the profile in use while trials are on.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = greycardStandardColorLabels().value(int(G::greycard.standardColor));
-    i.key = "greycardStandardColor";
-    i.delegateType = DT_Combo;
-    i.type = "QString";
-    i.dropList = greycardStandardColorLabels();
-    addItem(i);
-
-    i.name = "greycardDenoiseTier";
-    i.parentName = "GreycardHeader";
-    i.captionText = "Raw denoise network (A3)";
-    i.tooltip = "Which network makes the Denoise raw base. PMRID: the shipping denoiser, "
-                "then Winnow's demosaic. Greycard: greycard's own network, trained on "
-                "raws from five camera makers, which denoises and demosaics in one pass; "
-                "fast, balanced and best trade speed for detail. The Denoise raw amounts "
-                "blend it as before. Choosing a greycard tier downloads its model first. "
-                "Changes the decode. Bayer raws, Winnow engine.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = greycardDenoiseLabels().value(int(G::greycard.denoiseTier));
-    i.key = "greycardDenoiseTier";
-    i.delegateType = DT_Combo;
-    i.type = "QString";
-    i.dropList = greycardDenoiseLabels();
-    addItem(i);
-
-    i.name = "greycardDemosaic";
-    i.parentName = "GreycardHeader";
-    i.captionText = "Demosaic (A1)";
-    i.tooltip = "How Winnow's raw engine turns the color mosaic into full color. AHD: "
-                "the shipping demosaic. RCD: darktable's default, sharp and clean on "
-                "round edges and points of light. AMaZE: RawTherapee's, the sharpest on "
-                "fine regular detail. Dual: RCD or AMaZE where there is detail and VNG4 "
-                "where the picture is flat, against the image's measured noise, so noisy "
-                "skies do not turn into a maze (AMaZE + VNG4 is greycard's default). The "
-                "Raw panel's Faster sets AHD, its Better sets Dual (AMaZE + VNG4). "
-                "Changes the decode. Bayer raws, Winnow engine.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = greycardDemosaicLabels().value(int(G::greycard.demosaicAlgo));
-    i.key = "greycardDemosaic";
-    i.delegateType = DT_Combo;
-    i.type = "QString";
-    i.dropList = greycardDemosaicLabels();
     addItem(i);
 
     i.name = "greycardRemoveSteps";
@@ -874,69 +749,6 @@ void Preferences::addGreycard()
     i.type = "QString";
     i.dropList = greycardRemoveLabels();
     addItem(i);
-
-    /* The on/off trials (G::greycardFlags): caption and tooltip by settings key. */
-    struct Caption { const char *setting, *caption, *tooltip; };
-    static const Caption captions[] = {
-        {"Greycard/gamutOp", "Oklab gamut op at output (C3)",
-         "Finish every render through greycard's gamut op: a color outside the output "
-         "is brought in at its Oklab hue and lightness instead of being clipped per "
-         "channel, and bright channels roll toward white. Does not apply under the "
-         "Soft roll-off (AgX) view, which has its own."},
-        {"Greycard/vignetteCorner", "Vignetting held at lens corner (F5)",
-         "Evaluate the lens profile's vignetting at most at the corner it was "
-         "calibrated to, instead of extrapolating past it. Matters only when the frame "
-         "is larger than the lens's calibration (a full-frame lens on medium format)."},
-        {"Greycard/greyEdgeAwb", "Grey-edge Auto white balance (C5)",
-         "Auto white balance reads the color of the light from the edges between "
-         "surfaces (grey-edge), weighted toward the camera's own white, instead of "
-         "averaging the brightest pixels. A large sky, sea or saturated subject no "
-         "longer pulls it."},
-        {"Greycard/hlOpposed", "Opposed highlight rebuild on the mosaic (A2)",
-         "Rebuild clipped highlights before the demosaic with darktable's \"inpaint "
-         "opposed\" (each clipped photosite from the other two colors around it, with a "
-         "color offset measured at the clip's edge) instead of Winnow's rebuild after "
-         "it. Changes the decode, so turning it on or off, or holding ` to compare, "
-         "decodes the raw again once. Bayer raws only."},
-        {"Greycard/hlFill", "Learned highlight fill after it (A2)",
-         "After the opposed rebuild, greycard's learned highlight fill: a small network "
-         "reads each clipped area's size, depth and rim color, and lifts and colors its "
-         "inside, so a blown lamp, sun or sky is no longer a flat plateau at the clip. "
-         "Needs the opposed rebuild. Changes the decode."},
-        {"Greycard/hlFillGate", "Learned fill leaves large areas (hl-2)",
-         "greycard's hl-2: clipped areas deeper than about 200 px, and areas near them, "
-         "keep the opposed rebuild, since the network never saw one that large. Off is "
-         "hl-1, the fill everywhere. Changes the decode."},
-        {"Greycard/hlFillFadeFirst", "Fade before the learned fill",
-         "Neutralize bright whites where two channels clipped BEFORE the learned fill "
-         "reads them, so it cannot lift a faint pink into a pink bloom (blown white "
-         "bokeh, skies). Off: the fill reads the opposed rebuild exactly as greycard "
-         "trained it, and the fade covers only what it left alone, which gives a "
-         "softer rim on a rebuilt sun. Changes the decode."},
-        {"Greycard/proofRows", "16-bit printer proof rows (F1)",
-         "Soft proofing against a printer profile converts each row of the render at "
-         "16 bits, inside the output step. Off: the 8-bit frame is converted at the "
-         "display instead, which can band a smooth saturated gradient a little. "
-         "Matrix proofs (sRGB, P3, Adobe RGB, Rec.2020) are unaffected."},
-    };
-    for (const G::GreycardFlag &f : G::greycardFlags) {
-        /* Assess lives in the Raw panel, beside the Faster / Better it compares. */
-        if (qstrcmp(f.setting, "Greycard/decodeCompare") == 0) continue;
-        const Caption *c = nullptr;
-        for (const Caption &k : captions)
-            if (qstrcmp(k.setting, f.setting) == 0) c = &k;
-        i.name = QString::fromLatin1(f.setting);        // e.g. "Greycard/gamutOp"
-        i.parentName = "GreycardHeader";
-        i.captionText = c ? c->caption : f.setting;
-        i.tooltip = c ? c->tooltip : "";
-        i.hasValue = true;
-        i.captionIsEditable = false;
-        i.value = G::greycard.*f.field;
-        i.key = i.name;
-        i.delegateType = DT_Checkbox;
-        i.type = "bool";
-        addItem(i);
-    }
 }
 
 QWidget *Preferences::addSlider(ItemInfo &i)

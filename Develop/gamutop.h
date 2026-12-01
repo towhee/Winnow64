@@ -4,7 +4,8 @@
 #include "Develop/colorspace.h"
 
 /*
-    GREYCARD TRIAL C3 -- THE GAMUT OP (Develop/greycard.h, notes/GreycardPlan.md).
+    THE GAMUT OP -- how every render's output stage brings a color into the output
+    (OutputTransform::ToImage / ToImage16, GamutOpFor).
 
     Ported from greycard's crates/greycard-render/src/gamut.rs (github.com/jessolmstead/
     greycard @6986f89, Copyright Jess Olmstead, GPL-3.0-or-later; see
@@ -33,8 +34,10 @@
     and a fixed 20 halvings find where the ray's depth past the faces meets a spring to
     the chord (the straight line from grey through the color). See reachAlong().
 
-    Thresholds: Scene() for a raw's scene, Edge() (thresholds of one: nothing inside the
-    output moves) for a picture already rendered for a display.
+    Thresholds: Scene() for a raw's scene, the only one Winnow renders with. Edge()
+    (thresholds of one: nothing inside the output moves) is the original's choice for a
+    picture already rendered for a display; Winnow keeps DisplayGamutClip there, fitted
+    to Lightroom (OutputTransform, GamutOpFor), so Edge() lives on for the port's tests.
 
     Most pixels never reach the Oklab maths: a color inside the output whose smallest
     channel keeps 15% of its brightest, and under the rail's knee, returns after one

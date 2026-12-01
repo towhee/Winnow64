@@ -10,16 +10,18 @@
     the exact computation, and only a hair of them off at all.
 
     The reference below re-implements the exact chain independently of the code under
-    test, so a change to either side has to be made twice to pass.
+    test, so a change to either side has to be made twice to pass. The one stage it
+    borrows is a scene's gamut finish, the Oklab gamut op (Develop/gamutop.h), which is
+    held to its own property tests in tst_gamutop.
 */
 #include <QtTest>
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include "Develop/gamutop.h"
 #include "Develop/outputtransform.h"
 #include "Develop/workingimage.h"
 #include "Develop/colorspace.h"
-#include "Develop/greycard.h"
 
 namespace {
 
@@ -52,6 +54,36 @@ int ExactByte(float v, bool sceneReferred)
                                                       : Clamp01Ref(v)) * 255.0f));
 }
 
+/* A scene's gamut finish (OutputTransform's GamutOpFor): the Oklab gamut op from the
+   working space (linear sRGB here, WorkingImage's default) into the output's linear
+   primaries, m (row-major; null = the identity), scene thresholds, clamped. */
+void GamutOpRef(const float *m, float v[3])
+{
+    GamutOp::M3 m3{};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            m3.m[i][j] = m ? m[i * 3 + j] : (i == j ? 1.0f : 0.0f);
+    GamutOp::Op op;
+    if (!op.Init(m3, ColorSpaceMath::ColorSpace::LinearSRGB, GamutOp::Params::Scene()))
+        return;
+    const float c[3] = {v[0], v[1], v[2]};
+    op.Apply(c, v);
+}
+
+/* One pixel of the exact sRGB chain: per channel for a display-referred picture; for a
+   scene, the curve, the gamut op, the transfer. */
+void ExactSrgbPixel(const float in[3], bool sceneReferred, int out[3])
+{
+    if (!sceneReferred) {
+        for (int c = 0; c < 3; ++c) out[c] = ExactByte(in[c], false);
+        return;
+    }
+    float v[3];
+    for (int c = 0; c < 3; ++c) v[c] = BaselineToneRef(in[c]);
+    GamutOpRef(nullptr, v);
+    for (int c = 0; c < 3; ++c) out[c] = int(std::lround(SrgbGammaRef(v[c]) * 255.0f));
+}
+
 /* sRGB -> Display P3 primaries, in linear. Independently stated here so the reference
    does not borrow the matrix from the code under test. */
 const float kSrgbToP3Ref[9] = {
@@ -72,12 +104,19 @@ void RolloffRef(float &r, float &g, float &b)
 
 /* The exact SPLIT chain: view curve, then the primaries matrix, then the rolloff, then
    the transfer. This is the path any non-sRGB output space takes -- and the path EVERY
-   render will take once the working space is wider than the output space. */
-void ExactP3Pixel(const float in[3], bool sceneReferred, int out[3])
+   render will take once the working space is wider than the output space. A scene's
+   matrix and rolloff are the gamut op instead. curve = false: ViewTransform::None. */
+void ExactP3Pixel(const float in[3], bool sceneReferred, int out[3], bool curve = true)
 {
     float v[3];
     for (int c = 0; c < 3; ++c)
-        v[c] = sceneReferred ? BaselineToneRef(in[c]) : in[c];
+        v[c] = sceneReferred && curve ? BaselineToneRef(in[c]) : in[c];
+    if (sceneReferred) {
+        GamutOpRef(kSrgbToP3Ref, v);
+        for (int c = 0; c < 3; ++c)
+            out[c] = int(std::lround(SrgbGammaRef(v[c]) * 255.0f));
+        return;
+    }
     const float r = v[0], g = v[1], b = v[2];
     v[0] = kSrgbToP3Ref[0]*r + kSrgbToP3Ref[1]*g + kSrgbToP3Ref[2]*b;
     v[1] = kSrgbToP3Ref[3]*r + kSrgbToP3Ref[4]*g + kSrgbToP3Ref[5]*b;
@@ -114,10 +153,6 @@ class TestOutputTransform : public QObject
     Q_OBJECT
 
 private slots:
-    /* These pin the SHIPPING output, byte for byte. The greycard trials are on by
-       default for the Rory build (G::Greycard::enabled, G::isRory), and C3 replaces the
-       output's gamut handling, so switch them off for this suite; tst_gamutop tests C3. */
-    void initTestCase() { G::greycard.enabled = false; }
     void sceneReferredMatchesExactWithinOne();
     void displayReferredMatchesExactWithinOne();
     void blackAndWhiteAreExact();
@@ -156,10 +191,12 @@ int TestOutputTransform::compare(const WorkingImage &img, qint64 &offBy, qint64 
         const uchar *line = out.constScanLine(y);
         for (int x = 0; x < img.width; ++x) {
             const size_t o = (size_t(y) * size_t(img.width) + size_t(x)) * 3;
+            const float in[3] = {img.rgb[o], img.rgb[o + 1], img.rgb[o + 2]};
+            int want[3];
+            ExactSrgbPixel(in, img.sceneReferred, want);
             for (int c = 0; c < 3; ++c) {
                 const int got = line[x * 3 + c];
-                const int want = ExactByte(img.rgb[o + c], img.sceneReferred);
-                const int d = std::abs(got - want);
+                const int d = std::abs(got - want[c]);
                 if (d > worst) worst = d;
                 if (d) ++offBy;
                 ++total;
@@ -169,9 +206,10 @@ int TestOutputTransform::compare(const WorkingImage &img, qint64 &offBy, qint64 
     return worst;
 }
 
-/* RAW (scene-referred): the baseline tone curve runs, so the rolloff can never fire and
-   EVERY pixel goes through the table. The ramp must reach past FilmicTone's saturation
-   (v=2.318) so the table's far end is exercised and not just assumed. */
+/* RAW (scene-referred): the baseline tone curve runs as a table, then the gamut op on
+   the curve's output (no fused table: the op's rail is cross-channel below white). The
+   ramp must reach past FilmicTone's saturation (v=2.318) so the table's far end is
+   exercised and not just assumed. */
 void TestOutputTransform::sceneReferredMatchesExactWithinOne()
 {
     const WorkingImage img = makeRamp(512, 384, 6.5f, /*sceneReferred*/true);
@@ -387,7 +425,8 @@ void TestOutputTransform::wideGamutSplitPathMatchesExactWithinOne()
     away exactly the over-range values HighlightRolloff exists to redistribute, and a
     brightened highlight would clip flat instead of desaturating.
 
-    Asserted on the split path, where the pass-through and the rolloff both run.
+    Asserted on the split path, where the pass-through and a scene's gamut finish (the
+    Oklab gamut op, whose rail rolls an over-white channel toward white) both run.
 */
 void TestOutputTransform::viewTransformNoneIsPassThrough()
 {
@@ -408,8 +447,8 @@ void TestOutputTransform::viewTransformNoneIsPassThrough()
     int want0[3], want1[3];
     const float p0[3] = {0.4f, 0.4f, 0.4f};
     const float p1[3] = {2.0f, 0.5f, 0.5f};
-    ExactP3Pixel(p0, /*sceneReferred*/false, want0);   // false => no view curve
-    ExactP3Pixel(p1, /*sceneReferred*/false, want1);
+    ExactP3Pixel(p0, /*sceneReferred*/true, want0, /*curve*/false);
+    ExactP3Pixel(p1, /*sceneReferred*/true, want1, /*curve*/false);
     for (int c = 0; c < 3; ++c) {
         QVERIFY(std::abs(int(line[c]) - want0[c]) <= 1);
         QVERIFY(std::abs(int(line[3 + c]) - want1[c]) <= 1);
@@ -675,6 +714,13 @@ void TestOutputTransform::outputBytesAreUnchanged()
         quint64 want;
     };
     /*
+        THE THREE scene Filmic HASHES MOVED ON 2026-11-30, deliberately: a scene's output
+        finishes through the Oklab gamut op (Develop/gamutop.h) in place of
+        HighlightRolloff and the per-channel clamp. "sRGB/None/display" (a display-referred
+        file keeps DisplayGamutClip) and "sRGB/AgX/scene" (AgX keeps its own compression)
+        did NOT move, which is what proves the op reached scenes under Filmic and nothing
+        else.
+
         THE FOUR Filmic HASHES MOVED AGAIN ON 2026-10-04, deliberately: Standard roll-off
         was refitted (lift + toe; see Develop/outputtransform.cpp). Again "sRGB/None/
         display" and "sRGB/AgX/scene" did NOT move -- the refit reached Filmic only.
@@ -692,16 +738,16 @@ void TestOutputTransform::outputBytesAreUnchanged()
          0xdd34c2eff5da0abfULL},
         {"sRGB/Filmic/scene",  OutputTransform::Space::sRGB,
          OutputTransform::ViewTransform::Filmic, true,  4.0f,
-         0x90890a4dd1bd752fULL},
+         0x739ac0fd5335201bULL},
         {"sRGB/AgX/scene",     OutputTransform::Space::sRGB,
          OutputTransform::ViewTransform::AgX,    true,  4.0f,
          0x1fc31ce2190d435dULL},
         {"P3/Filmic/scene",    OutputTransform::Space::DisplayP3,
          OutputTransform::ViewTransform::Filmic, true,  4.0f,
-         0xfdb1febbebe46621ULL},
+         0x56d9587bbd51d431ULL},
         {"Adobe/Filmic/scene", OutputTransform::Space::AdobeRGB,
          OutputTransform::ViewTransform::Filmic, true,  4.0f,
-         0xa20f1fe37a348028ULL},
+         0x5df4e776bc5ca4beULL},
     };
     for (const Case &c : cases) {
         const WorkingImage img = makeRamp(97, 53, c.vMax, c.scene);
@@ -732,6 +778,7 @@ void TestOutputTransform::outputBytesAreUnchanged()
     captured on macOS arm64. To re-capture it after a DELIBERATE pixel change, run this
     test with WINNOW_OT_WRITE_REFERENCE=<path to the png> and commit the file; the same
     rule as the hashes applies (notes/Documentation.md, "Changing an Existing Op's Math").
+    Re-captured 2026-11-30 for the scene gamut op (the hashes' note above).
 */
 void TestOutputTransform::output16WithinRounding()
 {

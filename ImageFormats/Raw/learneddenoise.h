@@ -1,5 +1,5 @@
-#ifndef GREYCARDDENOISE_H
-#define GREYCARDDENOISE_H
+#ifndef LEARNEDDENOISE_H
+#define LEARNEDDENOISE_H
 
 #include "ImageFormats/Raw/rawimage.h"
 #include <QAtomicInt>
@@ -11,21 +11,20 @@
 namespace ModelStore { enum class Model; }
 
 /*
-    GREYCARD TRIAL A3 -- GREYCARD'S LEARNED RAW DENOISE (Develop/greycard.h,
-    notes/GreycardPlan.md A3).
+    LEARNED RAW DENOISE -- what makes the "Denoise raw" base when the decode quality is
+    Better (RawRender::Quality; notes/Documentation.md 11.17.6).
 
     Ported from greycard (github.com/jessolmstead/greycard @6986f89, Copyright Jess
     Olmstead, GPL-3.0-or-later): the tiling and the checks of
     crates/greycard-ai/src/denoise.rs, the variance-stabilizing transform (Vst) of
     crates/greycard-core/src/develop/denoise.rs, and the frame noise estimate (the Bayer
     half of estimate_noise, its block rows and its Line::Mosaic fit) of
-    crates/greycard-core/src/develop/noise.rs. The networks are greycard's own three
-    Bayer tiers (tools/denoise, weights GPL-3.0, huggingface.co/jessolmstead/
-    greycard-denoise @0b468a8): fast v19 (1.2 M parameters), balanced v15 (2.3 M), best
-    v20 (5.3 M). X-Trans (greycard @b79fa10a): run_xtrans and XMirror of denoise.rs, the
-    X-Trans half of estimate_noise with planar_weights of develop/sites.rs, and the
-    three X-Trans tiers (@39bced6: xtrans-fast-1, -balanced-1, -best-1, the Bayer
-    tiers' shapes warm-started from them). See THIRD_PARTY_NOTICES.md.
+    crates/greycard-core/src/develop/noise.rs. The networks are greycard's own (tools/
+    denoise, weights GPL-3.0, huggingface.co/jessolmstead/greycard-denoise @39bced6):
+    its BALANCED tier, Bayer v15 (2.3 M parameters) and X-Trans xtrans-balanced-1. Its
+    fast and best tiers were tried (2026-11-29) and not adopted. X-Trans (greycard
+    @b79fa10a): run_xtrans and XMirror of denoise.rs, and the X-Trans half of
+    estimate_noise with planar_weights of develop/sites.rs. See THIRD_PARTY_NOTICES.md.
 
     WHAT IT IS. One network that denoises AND demosaics: it replaces PMRID and the AHD
     demosaic together, so it runs where they do, on the in-house engine's "Denoise raw"
@@ -71,18 +70,13 @@ namespace ModelStore { enum class Model; }
     back out, white = 1, clamped at 0 below: exactly what Demosaic::Run hands
     RawColor::ToCameraNative, so nothing after it changes.
 
-    Bayer (RGGB, BGGR, GRBG, GBRG) and X-Trans, each tier a network for each
-    (ModelsFor). Not ported: greycard's fp16 files, its tile from free GPU memory.
+    Bayer (RGGB, BGGR, GRBG, GBRG) and X-Trans, a network for each, downloaded together
+    on demand (Models). Not ported: greycard's fp16 files, its tile from free GPU memory.
 */
-namespace GreycardDenoise {
+namespace LearnedDenoise {
 
-/* In G::Greycard::DenoiseTier order: the value IS the enum's. */
-enum class Tier { Off = 0, Fast = 1, Balanced = 2, Best = 3 };
-
-const char *TierName(Tier t);       // "fast", "balanced", "best" ("off")
-
-/* A tier's two networks, Bayer then X-Trans: what choosing the tier downloads. */
-QVector<ModelStore::Model> ModelsFor(Tier t);
+/* The two networks, Bayer then X-Trans: what choosing Better downloads. */
+QVector<ModelStore::Model> Models();
 
 /* greycard's CfaPattern::xtrans() (0 R, 1 G, 2 B): what an X-Trans network reads. */
 extern const uint8_t kCanonicalXTrans[6][6];
@@ -189,9 +183,9 @@ struct Stats {
     QString Summary() const;        // one line, for the log
 };
 
-/* Can this tier run here on a Bayer (or an X-Trans) mosaic: an inference backend is
+/* Can the network run here on a Bayer (or an X-Trans) mosaic: an inference backend is
    compiled in and that network's file is downloaded? Cheap: no session load. */
-bool IsSupportedBuild(Tier t, bool xtrans = false);
+bool IsSupportedBuild(bool xtrans = false);
 
 /* Measure the noise of raw (black-subtracted, white = raw.white): call it BEFORE the
    opposed rebuild rewrites the clipped photosites. False for a mosaic neither Bayer nor
@@ -199,14 +193,14 @@ bool IsSupportedBuild(Tier t, bool xtrans = false);
 bool Measure(const RawImage &raw, NoiseModel &model, double *ms = nullptr);
 
 /* Denoise and demosaic raw (black-subtracted; after any mosaic highlight rebuild) with
-   tier's network: rgb gets Demosaic::Run's layout and units (see the top). asShotMul:
+   the network: rgb gets Demosaic::Run's layout and units (see the top). asShotMul:
    the decode's as-shot multipliers (CameraColor::asShotMul), normalized here to green =
-   1. model: Measure's. False when the tier cannot run (no backend, no model file for
+   1. model: Measure's. False when the network cannot run (no backend, no model file for
    the mosaic, neither Bayer nor X-Trans) or a tile failed; the reason is in why. */
-bool Apply(const RawImage &raw, const float asShotMul[3], const NoiseModel &model, Tier t,
+bool Apply(const RawImage &raw, const float asShotMul[3], const NoiseModel &model,
            std::vector<float> &rgb, const QAtomicInt *abort = nullptr,
            const ProgressFn &progress = {}, Stats *stats = nullptr, QString *why = nullptr);
 
-} // namespace GreycardDenoise
+} // namespace LearnedDenoise
 
-#endif // GREYCARDDENOISE_H
+#endif // LEARNEDDENOISE_H

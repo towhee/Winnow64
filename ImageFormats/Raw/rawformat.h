@@ -86,13 +86,13 @@ public:
        picks the engine and Apple version, gates PMRID (Winnow only), and tags the bases
        handed back (WorkingImage::rawRenderTag) for WorkingImageCache.
 
-       trial (GREYCARD A1 decode compare, MW::ensureDecodeCompare; null otherwise): make
-       the variant trial->decodeKey names instead of the live trial settings, run the
+       assess (the Raw panel's Assess, MW::ensureDecodeCompare; null otherwise): decode
+       at assess->quality instead of the app-wide RawRender::quality(), run the
        denoiser even when PmridCache holds its base (the point is to time it) and
        publish nothing there, skip the identity render into out (out is left null: the
        caller wants only outWork), and hand back the stage times in trial->timing. */
     struct DenoiseTiming;
-    struct TrialRun;
+    struct AssessRun;
     bool Decode(QFile &file, const ImageMetadata &m, QImage &out,
                 const EditParams *edit = nullptr,
                 const QAtomicInt *abort = nullptr,
@@ -102,7 +102,7 @@ public:
                 std::shared_ptr<const WorkingImage> *outClean = nullptr,
                 bool *outDenoiseApplied = nullptr,
                 const RawRender::Choice *render = nullptr,
-                TrialRun *trial = nullptr);
+                AssessRun *assess = nullptr);
 
     QString lastError() const { return errMsg; }
 
@@ -126,8 +126,8 @@ public:
         double denDemosaicMs = 0.0, denColorMs = 0.0;        // denoised base
         double blendMs = 0.0;       // saved-edit pass: Develop::BlendRawDenoise
         double pmridWaitMs = 0.0;   // PmridCache::acquire (blocked on another decode)
-        /* Greycard A1: the Bayer demosaic used ("AHD", "RCD", "Dual") and, for Dual,
-           the noise measurement its threshold came from (each base's own). */
+        /* The demosaic used ("AHD", "Dual AMaZE", X-Trans: "X-Trans directional",
+           Markesteijn's) and, for Dual, its noise measurement (each base's own). */
         QString demosaic;
         double dualNoiseMs = 0.0;
         QString pmridReuse;         // "" = PMRID ran here, "cached" / "waited" = reused
@@ -138,8 +138,8 @@ public:
     static DenoiseTiming LastDenoiseTiming();
 
     /* See Decode. */
-    struct TrialRun {
-        QString decodeKey;          // in: the variant (G::Greycard::decodeKeyWith)
+    struct AssessRun {
+        RawRender::Quality quality = RawRender::Quality::Faster;    // in
         DenoiseTiming timing;       // out: this decode's stage times
     };
 

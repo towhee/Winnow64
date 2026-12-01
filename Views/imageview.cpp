@@ -1602,7 +1602,7 @@ void ImageView::paintEvent(QPaintEvent *event)
         QPainter p(viewport());
         drawRenderingHint(p, chip);
     }
-    /* Greycard F1: the soft proof badge, also last for the same reason. */
+    /* The soft proof badge, also last for the same reason. */
     proofBadgeRect = QRect();
     if (!proofBadge.isEmpty() && G::operationMode == G::OperationMode::Develop) {
         QPainter p(viewport());
@@ -3952,7 +3952,7 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
             painter->restore();
         }
     }
-    /* GREYCARD TRIAL F3: the clipping paint, built from the frame on screen (so 1:1 with
+    /* The clipping and peaking paint, built from the frame on screen (so 1:1 with
        the pixmap, like the sharpen mask) and transparent where nothing clips. Nearest
        sampling: a clipped pixel must not smear into its neighbors at zoom. */
     if (!clipOverlayImage.isNull() && pmItem && pmItem->isVisible()
@@ -6940,7 +6940,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
 
     applyDeferredSpacePan();    // a Space change stashed mid-gesture takes effect here
 
-    /* Greycard F1: a click on the soft proof badge turns the proof off, ahead of every
+    /* A click on the soft proof badge turns the proof off, ahead of every
        tool, and is not also a click on the picture (no zoom on the release). */
     if (event->button() == Qt::LeftButton && !proofBadgeRect.isNull()
         && proofBadgeRect.contains(event->position().toPoint())) {

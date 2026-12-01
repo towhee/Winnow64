@@ -134,7 +134,7 @@ static void winnowTiffErrorHandler(const char *module, const char *fmt, va_list 
 
 /*
     Winnow --dumpworking <image> <out.wkg> [engine=apple] [temp=<K>] [tint=<t>]
-                         [denoise=1] [greycard=1] [gc.<trial>=<value> ...]
+                         [denoise=1] [quality=faster|better]
 
     HEADLESS CALIBRATION DUMP: decode one raw's sensor image with the in-house decoder
     (the same decodeRawWorking path the export's denoise base uses; engine=apple takes
@@ -156,13 +156,14 @@ static void winnowTiffErrorHandler(const char *module, const char *fmt, va_list 
                          camera profile, else as working-space gains after it
                          (Develop::buildPointCoeffs). Raws only.
       denoise=1          dump the full-strength "Denoise raw" base instead of the clean
-                         one: PMRID + AHD, or with greycard=1 gc.dn=<tier> greycard's
-                         learned denoise (A3). In-house engine, Bayer raws.
-      greycard=1 gc.sc=off|camwb|dual
-                         the greycard input-stage trials (Develop/greycard.h,
-                         G::parseToolArg), so C1/C2 can be scored headless: dump the
-                         same raw with gc.sc=off and gc.sc=dual, render both with the
-                         same developrender recipe, compare.
+                         one. In-house engine.
+      quality=faster|better
+                         the Raw panel's decode (RawRender::Quality; default faster):
+                         Faster = AHD, and PMRID + AHD for denoise=1 (Bayer only);
+                         Better = Dual AMaZE, and the learned network for denoise=1
+                         (Bayer and X-Trans; its model must be downloaded). Dump the
+                         same raw both ways and render both with one developrender
+                         recipe to compare them.
 */
 static int runDumpWorking(int argc, char *argv[], const QString &raw, const QString &out)
 {
@@ -176,15 +177,12 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
     for (int i = 4; i < argc; ++i) {
         const QString kv = QString::fromLocal8Bit(argv[i]);
         const QString k = kv.section('=', 0, 0), v = kv.section('=', 1);
-        QString err;
-        bool inputStage = false;
-        const int gc = G::parseToolArg(G::greycard, k, v, err, inputStage);
-        if (gc < 0) {
-            std::fprintf(stderr, "dumpworking: %s\n", qPrintable(err));
-            return 2;
-        }
-        if (gc > 0) continue;
         if (kv == "engine=apple") { appleEngine = true; continue; }
+        if (kv == "quality=faster" || kv == "quality=better") {
+            RawRender::setQuality(v == "better" ? RawRender::Quality::Better
+                                                : RawRender::Quality::Faster);
+            continue;
+        }
         if (kv == "denoise=1") { denoise = true; continue; }
         bool ok = false;
         if (k == "temp") { temp = v.toFloat(&ok); if (ok) continue; }
@@ -259,11 +257,10 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
     EditParams wb;
     wb.temp = temp;
     wb.tint = tint;
-    /* A greycard input trial attaches its profile exactly as a render does (only while a
-       trial is active, so a plain dump stays what it always was -- no profile attached,
-       not even a ProRAW's default one). ToWorkingSpace then puts the white balance
-       inside the matrix. */
-    if (G::greycard.active()) WorkingImageCache::AttachProfile(w, wb);
+    /* The profile attaches exactly as a render does -- Winnow Standard's synthesised one,
+       or a ProRAW's embedded default -- and ToWorkingSpace then puts the white balance
+       inside its matrix. */
+    WorkingImageCache::AttachProfile(w, wb);
     Develop::ToWorkingSpace(w, &wb);
     /* No profile: the matrix used the as-shot balance, and the app applies a Temp/Tint
        move as working-space gains relative to it (buildPointCoeffs). Same here. */
@@ -285,18 +282,15 @@ static int runDumpWorking(int argc, char *argv[], const QString &raw, const QStr
         std::fprintf(stderr, "dumpworking: cannot write %s\n", qPrintable(out));
         return 1;
     }
-    const QString dn = !denoise ? QString()
-                       : G::greycard.effectiveDenoiseTier() == G::Greycard::DenoiseTier::Off
-                           ? QString(", denoised by PMRID")
-                           : QString(", denoised by greycard tier %1")
-                                 .arg(int(G::greycard.denoiseTier));
+    const bool better = RawRender::quality() == RawRender::Quality::Better;
+    const QString dn = QString(better ? ", Better" : ", Faster")
+                       + (!denoise ? QString()
+                                   : better ? QString(", denoised by the learned network")
+                                            : QString(", denoised by PMRID"));
     std::fprintf(stdout, "dumpworking: %s -> %s (%dx%d, %d deg%s%s)\n", qPrintable(raw),
                  qPrintable(out), w.width, w.height, degrees,
-                 G::greycard.active()
-                     ? qPrintable(QString(", greycard sc=%1, profile %2")
-                                      .arg(int(G::greycard.standardColor))
-                                      .arg(w.cam.profile ? "attached" : "none"))
-                     : "",
+                 qPrintable(QString(", profile %1")
+                                .arg(w.cam.profile ? "attached" : "none")),
                  qPrintable(dn));
     return 0;
 }
@@ -358,9 +352,9 @@ static int runDumpWb(int argc, char *argv[])
 }
 
 /*
-    Winnow --cameramatch [--dry] [greycard=1 gc.<trial>=<v> ...] <raw|folder> ...
+    Winnow --cameramatch [--dry] [greycard=1] <raw|folder> ...
 
-    HEADLESS CAMERA MATCH (greycard trial C4, Develop/CameraMatch): survey the raws (a
+    HEADLESS CAMERA MATCH (Develop/CameraMatch): survey the raws (a
     folder contributes the files directly inside it), group them by body and picture
     style, and fit every group with enough frames whose style is read, writing
     "<Body> <Style>.dcp" and its .json into CameraProfileStore::cameraMatchRoot() -- the
@@ -368,13 +362,13 @@ static int runDumpWb(int argc, char *argv[])
     groups without fitting. Per group: frames used, Winnow Standard's dE against the
     camera JPEG, the fit's in-sample and held-out dE, the exposure offset and the light
     left at the corner. Beside an open Winnow is fine; a run takes seconds a frame.
+    It fits under the shipping render (greycard=1 is accepted; no trial left changes it).
 */
 static int runCameraMatch(int argc, char *argv[])
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     G::isAutomatedRun = true;
-    G::greycard.enabled = G::greycard.allowHeadless = true;
 
     bool dry = false;
     QStringList paths;
@@ -383,9 +377,8 @@ static int runCameraMatch(int argc, char *argv[])
         if (a == "--dry") { dry = true; continue; }
         if (a.contains('=') && !QFileInfo::exists(a)) {
             QString err;
-            bool inputStage = false;
-            if (G::parseToolArg(G::greycard, a.section('=', 0, 0), a.section('=', 1), err,
-                                inputStage) <= 0) {
+            if (G::parseToolArg(G::greycard, a.section('=', 0, 0), a.section('=', 1),
+                                err) <= 0) {
                 std::fprintf(stderr, "cameramatch: %s\n",
                              qPrintable(err.isEmpty() ? "unknown option " + a : err));
                 return 2;

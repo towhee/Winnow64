@@ -163,7 +163,7 @@ struct DualStats
     Dual: `detail` (RCD or AMaZE) where there is detail, VNG4 where flat
     (demosaicdual.cpp). noiseA / noiseB
     (both or neither): the mosaic's noise model BEFORE the white balance, variance =
-    a * level + b per channel at white = 1 (GreycardDenoise::Measure). With it the
+    a * level + b per channel at white = 1 (LearnedDenoise::Measure). With it the
     threshold follows the noise per lightness (greycard's DualContrast::Noise, what its
     pipeline uses); without it RawTherapee's tile search, which gives up -- RCD alone --
     on a frame too noisy to hold a flat tile.

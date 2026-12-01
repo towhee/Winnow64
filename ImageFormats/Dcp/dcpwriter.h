@@ -7,8 +7,8 @@
 #include "ImageFormats/Dcp/dcp.h"
 
 /*
-    DCP WRITER -- the inverse of Dcp::parseFile, for profiles Winnow synthesizes (greycard
-    trial C4, Camera Match: notes/GreycardPlan.md section 4.1.1, step 4).
+    DCP WRITER -- the inverse of Dcp::parseFile, for profiles Winnow synthesizes (Camera
+    Match, Develop/CameraMatch).
 
     Writes a little-endian TIFF with the DCP magic 0x4352 and ONE IFD holding every tag
     the Profile carries, in ascending tag order, nothing else. Types follow Adobe's own
