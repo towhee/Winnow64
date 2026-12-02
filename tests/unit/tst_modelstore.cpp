@@ -39,6 +39,7 @@ private:
     void placeFile(const QString &fileName, const QByteArray &content)
     {
         const QString path = QDir(ModelStore::dir()).filePath(fileName);
+        QDir().mkpath(QFileInfo(path).path());      // a model's subdirectory
         QFile f(path);
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(content);
@@ -55,6 +56,8 @@ private:
     {
         QDir d(ModelStore::dir());
         for (const QFileInfo &fi : d.entryInfoList(QDir::Files)) QFile::remove(fi.absoluteFilePath());
+        for (const QFileInfo &fi : d.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+            QDir(fi.absoluteFilePath()).removeRecursively();
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
             ModelStore::invalidate(mi.id);
     }
@@ -75,8 +78,8 @@ private slots:
     void catalogIsWellFormed()
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
-        // + SkySegFormer, SigLipImage, learned denoise (Bayer + X-Trans), 22 greycard M1-M5
-        QCOMPARE(cat.size(), 35);
+        // + SkySegFormer, SigLipImage, learned denoise (Bayer + X-Trans), 9 greycard M1-M4
+        QCOMPARE(cat.size(), 22);
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {
@@ -110,8 +113,6 @@ private slots:
     {
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
             QVERIFY2(!QByteArray(mi.feature).contains("trial"), mi.fileName);
-        QCOMPARE(QByteArray(ModelStore::info(Model::RoremLoraData).feature),
-                 QByteArray("Inpaint Fast and Best"));
         QCOMPARE(QByteArray(ModelStore::info(Model::Sam3Encoder).feature),
                  QByteArray("People (SAM 3)"));
         QVERIFY(!ModelStore::info(Model::Sam3Encoder).directUrl);   // winnow.ca-hosted
@@ -123,7 +124,6 @@ private slots:
        other. */
     void trialFilesLiveInTheirModelDirectory()
     {
-        QCOMPARE(ModelStore::subdir(Model::RoremUnetData), QString("rorem-mixed-fp16"));
         QCOMPARE(ModelStore::subdir(Model::Sam21Decoder), QString("sam2.1-hiera-small-fp32"));
         QCOMPARE(ModelStore::subdir(Model::U2Net), QString());
         QVERIFY(ModelStore::path(Model::Sam3Presets).isEmpty());       // not downloaded
@@ -276,6 +276,22 @@ private slots:
         QCOMPARE(found.first(), QString("retired_model.onnx"));
         QCOMPARE(ModelStore::orphanBytes(),
                  qint64(QByteArray("left over from an older Winnow").size()));
+    }
+
+    /* A retired multi-file model (Inpaint Fast/Best's rorem-mixed-fp16) leaves files of
+       any extension in its own subdirectory: each is listed by its relative path, while
+       a live model's subdirectory file is not. */
+    void orphansInSubdirectoriesAreDetected()
+    {
+        placeFile("rorem-mixed-fp16/unet.onnx_data", "retired weights");
+        placeFile("rorem-mixed-fp16/time_ids.f16", "abc");
+        placeFile("sam3-fp16-top16-1/sam3_presets.bin", "a live catalog entry");
+
+        QVector<QString> found = ModelStore::orphans();
+        std::sort(found.begin(), found.end());
+        QCOMPARE(found, (QVector<QString>{"rorem-mixed-fp16/time_ids.f16",
+                                          "rorem-mixed-fp16/unet.onnx_data"}));
+        QCOMPARE(ModelStore::orphanBytes(), qint64(QByteArray("retired weights").size() + 3));
     }
 
     void removeDeletesFileAndSidecarEntry()

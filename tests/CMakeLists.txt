@@ -381,14 +381,11 @@ if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
     target_link_libraries(tst_learneddenoise PRIVATE ${ORT_LIB})
     target_compile_definitions(tst_learneddenoise PRIVATE WINNOW_HAVE_ORT)
 endif()
-# tst_modelmasks pins the models ported from greycard, without their weights: Inpaint
-# Fast/Best's (RORem) schedules, noise, latent hole, window, depth, prefill, level match
-# and plausibility checks (Utilities/inference/roremfill.cpp); EoMT's labeling and gates
-# on synthetic logits (eomtscene.cpp); SAM 3's phrase table, crop square and components
-# (sam3people.cpp); the Model mask table (Develop/modelmask.h) and Inpaint's engine on a
-# spot, with the trial "remove" kind read as Fast.
+# tst_modelmasks pins the models ported from greycard, without their weights: EoMT's
+# labeling and gates on synthetic logits (eomtscene.cpp); SAM 3's phrase table, crop
+# square and components (sam3people.cpp); the Model mask table (Develop/modelmask.h);
+# and Inpaint areas saved by the retired Fast/Best engines or the trial "remove" kind.
 winnow_add_unit_test(tst_modelmasks unit/tst_modelmasks.cpp
-    ${CMAKE_SOURCE_DIR}/Utilities/inference/roremfill.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/eomtscene.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/sam3people.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/modelstore.cpp

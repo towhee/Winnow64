@@ -52,37 +52,6 @@ Winnow offers to download the fill model.</p>
 <p>Cover the object entirely.  Anything left showing at the edge can guide the fill back
 into the shape you are removing.</p>
 
-<h3>Inpaint: Patch, Fast or Best</h3>
-<p>The Inpaint panel's <b>Engine</b> row chooses the model that makes the fill.  The
-choice is remembered, and it is also in <b>Preferences &gt; Develop &gt; Inpaint
-engine</b>.</p>
-
-<p><b>Patch</b> fills the area from its surroundings with a small model.  It is quick,
-and best for a small object on texture.</p>
-
-<p><b>Fast</b> and <b>Best</b> are a generative removal: they redraw what was behind the
-object.  Paint the object's shadow and reflection too, and they go with it.  Fast takes
-several seconds an area; Best takes about a minute, and is cleaner on a large area, where
-Fast can leave broken shapes.</p>
-
-<p>Fast and Best need a 5.5&nbsp;GB download, offered the first time you choose one; say
-<b>Not now</b> and Inpaint stays on Patch.  The first fill after starting Winnow also
-loads the model, which takes a little longer.  Each fill is kept, so it is not made again
-when you adjust the photo or open it another day.</p>
-
-<p>Press <b>Esc</b> while a Fast or Best fill is running to cancel it.  The fill stops
-after its current step, and the painted area is removed (History shows it as
-<b>Cancel inpaint</b>; Undo puts it back and fills it again).</p>
-
-<p>Fast and Best use about 5&nbsp;GB of memory while they fill.  On a computer with less
-than 16&nbsp;GB of RAM the model is reloaded for every fill, which is slower; with
-32&nbsp;GB or more it all stays loaded between fills.  Patch is light on memory and runs
-on any computer.</p>
-
-<p>The engine is saved with each area as you paint it, so changing it affects the next
-area, not the ones already made.  An area Fast or Best cannot fill &mdash; too large, or
-on a computer without the model &mdash; is filled with Patch instead.</p>
-
 <h2>The tool panel</h2>
 <p>While a tool is on, the <b>Replace</b> panel opens in the Develop Editor, under the
 histogram.  It names the tool in use (Spot, Heal, Clone, Fill or Inpaint) and says how to

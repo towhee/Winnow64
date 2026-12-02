@@ -244,7 +244,12 @@ void ManageModelsDlg::onDeleteOrphansClicked()
     if (box.exec() != QMessageBox::Yes) return;
 
     const QDir d(ModelStore::dir());
-    for (const QString &name : names) QFile::remove(d.filePath(name));
+    for (const QString &name : names) {
+        QFile::remove(d.filePath(name));
+        /* A retired model's subdirectory goes with its last file. */
+        const QString sub = QFileInfo(name).path();
+        if (sub != ".") d.rmpath(sub);
+    }
     refresh();
 }
 

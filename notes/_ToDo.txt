@@ -1,5 +1,6 @@
 WHAT'S NEW
 - Thumb size slider on status bar.
+- Add sort to status bar.
 - Match camera looks.
 - Waveforms.
 - Clipping indicator.

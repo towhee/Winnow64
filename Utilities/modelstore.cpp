@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -59,8 +60,8 @@ const QVector<ModelInfo> &table()
           20551111LL,  "f0e30257c95ffb64787018804fe2a96cf35e0ca873a05c4e7545ecb57a584395", false },
         { Model::SigLipImage, "siglip2_image.onnx",     "Audit Keywords",     1,
           184834856LL, "092d5ea082a7d9d1a00f47b9c5fdee6a559793c1af673d3e2acf6a596970b56b", false },
-        /* The model masks and Inpaint's Fast and Best (ported from greycard, its
-           trials M1-M5 until 2026-11-30; notes/GreycardPlan.md 4.4): the files
+        /* The model masks (ported from greycard, its trials M1-M4 until 2026-11-30;
+           notes/GreycardPlan.md 4.4; M5, Inpaint Fast/Best, removed 2026-12-01): the files
            greycard's own registry pins (crates/greycard-ai/src/registry.rs at 59c2826),
            byte for byte, each from its Hugging Face commit. Not on winnow.ca
            (directUrl), not run through tools/gen_model_catalog.sh. One subdirectory per
@@ -99,47 +100,6 @@ const QVector<ModelInfo> &table()
         { Model::Sam3Presets, "sam3-fp16-top16-1/sam3_presets.bin", "People (SAM 3)", 1,
           524962LL,    "a1c205ef7e4374a6a9072928339d957eb78f78efa01b5cf170fe0f6ff92d6917", false,
           GC_SAM3("sam3_presets.bin") },
-#define GC_ROREM(path) GC_HF("jessolmstead/greycard-rorem", "1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896", path)
-#define GC_RFAST(path) GC_HF("jessolmstead/greycard-rorem-fast", "b3551ec94e811043db42dae7ee9fdb11a9e6dc49", path)
-        { Model::RoremUnet512, "rorem-mixed-fp16/unet-512.onnx", "Inpaint Fast and Best", 1,
-          2520999LL,   "0cfff605ed573a5695ccee47b91fec586b03464f421c8ceb37834db2218e9796", false,
-          GC_ROREM("unet-512.onnx") },
-        { Model::RoremUnet1024, "rorem-mixed-fp16/unet-1024.onnx", "Inpaint Fast and Best", 1,
-          2521003LL,   "d81aed3cc00059e60e7c476be8aa679a9c78e3872cc73848bdd01b02c4b5fdf2", false,
-          GC_ROREM("unet-1024.onnx") },
-        { Model::RoremUnetData, "rorem-mixed-fp16/unet.onnx_data", "Inpaint Fast and Best", 1,
-          5134931840LL, "3c883667b7e45d131d0d45d1339e28d38dfa3c210a3258f2afb637e58cfe50a5", false,
-          GC_ROREM("unet.onnx_data") },
-        { Model::RoremVaeEnc512, "rorem-mixed-fp16/vae-encoder-512.onnx", "Inpaint Fast and Best", 1,
-          68427415LL,  "0d5368ce83a6a6a5cdcac5ffbb082f5102b9557441e7df8436949a0648290ca1", false,
-          GC_ROREM("vae-encoder-512.onnx") },
-        { Model::RoremVaeEnc1024, "rorem-mixed-fp16/vae-encoder-1024.onnx", "Inpaint Fast and Best", 1,
-          68427415LL,  "8175c93cb33d553325ce940be504a61adca76ec0fbe1ed41c8e5bc46402044e6", false,
-          GC_ROREM("vae-encoder-1024.onnx") },
-        { Model::RoremVaeDec512, "rorem-mixed-fp16/vae-decoder-512.onnx", "Inpaint Fast and Best", 1,
-          99084062LL,  "2acf1e075627ec41e68a243f048a5fd0bcee57548dc3b41eef4e5d101b2d8e6a", false,
-          GC_ROREM("vae-decoder-512.onnx") },
-        { Model::RoremVaeDec1024, "rorem-mixed-fp16/vae-decoder-1024.onnx", "Inpaint Fast and Best", 1,
-          99084064LL,  "25bcb399f90e732cac2fa8d28c15b61acf2872f095737c870df99160b34e1a7f", false,
-          GC_ROREM("vae-decoder-1024.onnx") },
-        { Model::RoremPromptEmbeds, "rorem-mixed-fp16/prompt_embeds.f16", "Inpaint Fast and Best", 1,
-          315392LL,    "739efee6b5c6deb2c4ecf3d1bf8908242e9e1a5b27ae8896d16fc904873b2eb0", false,
-          GC_ROREM("prompt_embeds.f16") },
-        { Model::RoremTextEmbeds, "rorem-mixed-fp16/text_embeds.f16", "Inpaint Fast and Best", 1,
-          2560LL,      "c2e5c4dff874db93dc53e5cc78d9c3fb3789f1342738729eb755c9fe5a2b82fa", false,
-          GC_ROREM("text_embeds.f16") },
-        { Model::RoremTimeIds, "rorem-mixed-fp16/time_ids.f16", "Inpaint Fast and Best", 1,
-          12LL,        "4c84e226abda27b53afd64b62938667278fc0d8b0babc9bbb0c384b49cde554c", false,
-          GC_ROREM("time_ids.f16") },
-        { Model::RoremLcmUnet512, "rorem-mixed-fp16/unet-lcm-512.onnx", "Inpaint Fast and Best", 1,
-          3419472LL,   "c12747ce96160ec6ad0c89a941fc70452ad8784d563594183a18a5cb905bfc62", false,
-          GC_RFAST("unet-lcm-512.onnx") },
-        { Model::RoremLcmUnet1024, "rorem-mixed-fp16/unet-lcm-1024.onnx", "Inpaint Fast and Best", 1,
-          3419476LL,   "0b5320148e08fc354f2b4e6b1f2f1927d8fb3c8bf2f522188db193d3ad90f4f2", false,
-          GC_RFAST("unet-lcm-1024.onnx") },
-        { Model::RoremLoraData, "rorem-mixed-fp16/unet-lora.onnx_data", "Inpaint Fast and Best", 1,
-          393502720LL, "2beaa20d700c59e191e51fd1d9a0698110a9354c6ec16b7c570ba96e7bff6d33", false,
-          GC_RFAST("unet-lora.onnx_data") },
         /* Better's raw denoise (ImageFormats/Raw/learneddenoise.h): greycard's balanced
            networks, Bayer v15 and X-Trans xtrans-balanced-1, GPL-3.0, byte for byte from
            huggingface.co/jessolmstead/greycard-denoise @39bced6 (directUrl; not on
@@ -153,8 +113,6 @@ const QVector<ModelInfo> &table()
           9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false,
           GC_DENOISE("xtrans-balanced.onnx") },
 #undef GC_DENOISE
-#undef GC_RFAST
-#undef GC_ROREM
 #undef GC_SAM3
 #undef GC_SAM21
 #undef GC_HF
@@ -417,10 +375,22 @@ QVector<QString> orphans()
     for (const ModelInfo &mi : table()) known.insert(QString::fromLatin1(mi.fileName));
 
     QVector<QString> out;
-    const QFileInfoList entries =
-        QDir(dir()).entryInfoList(QStringList() << "*.onnx", QDir::Files);
+    const QDir d(dir());
+    const QFileInfoList entries = d.entryInfoList(QStringList() << "*.onnx", QDir::Files);
     for (const QFileInfo &fi : entries)
         if (!known.contains(fi.fileName())) out << fi.fileName();
+    /* Every file in a model's subdirectory that no entry claims (any extension: the
+       multi-file models carry .onnx_data and the like). A partial download is swept at
+       startup, so a .part here is left alone. */
+    const QFileInfoList subs = d.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &sub : subs) {
+        QDirIterator it(sub.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString rel = d.relativeFilePath(it.next());
+            if (rel.endsWith(".part")) continue;
+            if (!known.contains(rel)) out << rel;
+        }
+    }
     return out;
 }
 
@@ -453,7 +423,7 @@ qint64 bytesOnDisk()
         QDir(dir()).entryInfoList(QStringList() << "*.onnx", QDir::Files);
     for (const QFileInfo &fi : entries) total += fi.size();
     /* The multi-file models' subdirectories, whose files are not all .onnx (.onnx_data,
-       the SAM 3 phrase table, RORem's prompt constants): what the catalog claims. */
+       the SAM 3 phrase table): what the catalog claims. */
     for (const ModelInfo &mi : table()) {
         if (!QByteArray(mi.fileName).contains('/')) continue;
         const QFileInfo fi(downloadedPath(mi));

@@ -45,7 +45,7 @@ using FixedDims = std::vector<std::pair<std::string, int64_t>>;
     handle half floats or integer buffers. F32 is the default and what every model before
     the greycard mask trials used. The others exist for graphs that will not take float:
     SAM 3's image encoder takes uint8, the SAM 2.1 decoder int64 labels, SAM 3's decoder
-    bool masks and int64 labels, RORem's UNet and VAE float16. An integer type's values
+    bool masks and int64 labels; float16 for half-precision graphs. An integer type's values
     are rounded; Bool is value != 0. Outputs are always returned as float, with `type`
     set to what the model gave.
 */

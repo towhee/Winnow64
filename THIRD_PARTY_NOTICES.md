@@ -149,9 +149,7 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   pre- and post-processing in
   `Utilities/inference/birefnet.cpp`, `eomtscene.cpp`, `sam21predictor.cpp` and
   `sam3people.cpp` (`crates/greycard-ai/src/subject.rs`, `sky.rs`, `landscape.rs`,
-  `sam.rs`, `sam3.rs`), and RORem's sampler, prefill and compositing in
-  `Utilities/inference/roremfill.cpp` (`remove.rs`, `remove/start.rs`, `fill.rs`), from
-  greycard @59c2826. Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
+  `sam.rs`, `sam3.rs`), from greycard @59c2826. Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
   [GPL-3.0](LICENSE).
   Also the float-mosaic demosaics (Better uses Dual AMaZE; adopted 2026-11-30), from greycard's Rust ports @6986f89
   (`crates/greycard-core/src/develop/rcd.rs`, `amaze.rs`, `vng4.rs`, `dual.rs`): RCD in
@@ -251,14 +249,6 @@ from winnow.ca (except SAM 3's image encoder, below):
   mask). [facebookresearch/sam3](https://github.com/facebookresearch/sam3), greycard's
   fp16 export; Winnow converts the image encoder to fp32 (`tools/export_sam3_fp32.py`)
   and hosts that file on winnow.ca. The SAM License (Meta): [SAM License](licenses/sam.txt).
-- **RORem** on SDXL inpainting, and greycard's LCM LoRA variant (Inpaint's Fast and
-  Best). [leeruibin/RORem](https://github.com/leeruibin/RORem), greycard's mixed fp16
-  export. CreativeML Open RAIL++-M: [OpenRAIL++-M](licenses/creativeml-openrail-m.txt).
-
-The RORem weights carry **use-based restrictions**: under paragraph 5 of the CreativeML
-Open RAIL++-M License, they may not be used for any of the uses listed in its
-Attachment A, and everyone who uses Inpaint's Fast or Best is bound by that paragraph.
-That restriction applies to the model files, not to Winnow.
 
 The SegFormer weights may be used **for non-commercial research or evaluation purposes
 only**, under the NVIDIA Source Code License for SegFormer. That restriction applies to

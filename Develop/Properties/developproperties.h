@@ -85,10 +85,6 @@ public:
         /* Lens > Lens Blur's "Show depth" (a view, so stackJob() only: never an
            export). The frame is drawn as the depth field with the focal range. */
         bool           lensVisualize = false;
-        /* Inpaint Fast/Best's cancel epoch when the job was built (RoremFill::cancel):
-           stackJob() stamps it, so Esc can stop this job's run. 0 = not cancellable
-           (stackJobFor: an export or devPreview build always fills). */
-        quint64        fillEpoch = 0;
     };
     StackRenderJob stackJob();
 
@@ -659,10 +655,6 @@ public slots:
     void onSpotToolToggled(bool active);
     void onSpotStrokeCommitted(const QString &paramsJson);
     void onSpotRemoveRequested(int index);      // a pin was clicked -> drop that spot
-    /* Esc stopped this Inpaint Fast/Best run (MW::cancelRunningInpaint): drop the spot
-       with that paramsJson from the current image, as one history step. False when the
-       current image has no such spot. */
-    bool cancelSpot(const QString &paramsJson);
     /* A Heal / Clone source pin was dragged to a new normalized offset. */
     void onSpotSourceMoved(int index, QPointF offset);
     /* A render of fPath landed: give each Heal / Clone spot that has no source yet the

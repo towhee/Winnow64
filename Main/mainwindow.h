@@ -1409,12 +1409,6 @@ private slots:
        Object), Show repairs, Turn off (while armed) and Help, like the New mask button's
        tool menu. Opens at the cursor (also from S). */
     void showDevelopReplaceMenu();
-    /* Inpaint's engine (FillSpotGeom::Engine), from the Replace panel's Engine row and
-       Preferences > Develop. Fast and Best offer their download first; declined (or no
-       ONNX runtime in the build) keeps Patch. Persists as Develop/Replace/inpaintEngine
-       and pushes the result to the panel and the loupe. Returns the engine set.
-       offerDownload false: a Fast/Best not on disk falls to Patch without asking. */
-    int setInpaintEngine(int engine, bool offerDownload = true);
     /* "W" in Develop mode: arm/disarm the Basic panel's white-balance dropper. Transform
        claims W for Warp while it is active (arbiter rule 1a), so this only runs when no
        Transform session is up. */
@@ -3336,8 +3330,6 @@ private:
     /* The Spot tool armed by S and chosen in the Replace menu (FillSpotGeom::Kind: Spot,
        Heal, Clone, Fill, Object); persists as Develop/Replace/mode. */
     int developSpotMode = FillSpotGeom::Spot;
-    /* Inpaint's engine (FillSpotGeom::Engine), set by setInpaintEngine. */
-    int developInpaintEngine = FillSpotGeom::Patch;
     /* Develop Fill Replace panel: the controls for developSpotMode, below Transform.
        Shown while the spot tool is armed; its [X] turns the tool off. */
     ReplacePanel *replacePanel = nullptr;
@@ -4219,7 +4211,6 @@ private:
     /* Develop mode shortcut arbiter, called from eventFilter on QEvent::ShortcutOverride.
        Returns true when it has consumed the key. */
     bool developShortcutIntercept(QEvent *event);
-    void cancelRunningInpaint();
     bool thumbViewHasFocus() const;     // the selection keys' gate in Develop mode
     /* Grey the Develop menu's mode-local items outside Develop mode (aboutToShow). */
     void syncDeveloperTestMenu();

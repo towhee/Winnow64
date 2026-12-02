@@ -5,7 +5,6 @@
 #include "PropertyEditor/propertywidgets.h"   // Slider
 #include "Utilities/gradientheader.h"
 
-#include <QButtonGroup>
 #include <QLabel>
 #include <QPushButton>
 #include <QGridLayout>
@@ -46,42 +45,9 @@ QString ReplacePanel::modeHint(int mode)
                   "to fill it from its surroundings.");
     case FillSpotGeom::Object:
         return tr("Paint over an object, with a little margin, to remove it with a "
-                  "regenerative (AI) fill. With Fast or Best, paint its shadow and "
-                  "reflection too.");
+                  "regenerative (AI) fill.");
     default:
         return tr("Click a blemish: it is healed from a nearby source picked for you.");
-    }
-}
-
-QString ReplacePanel::engineName(int engine)
-{
-    switch (engine) {
-    case FillSpotGeom::Fast: return tr("Fast");
-    case FillSpotGeom::Best: return tr("Best");
-    default:                 return tr("Patch");
-    }
-}
-
-QString ReplacePanel::engineHint(int engine)
-{
-    switch (engine) {
-    case FillSpotGeom::Fast:
-        return tr("A generative removal (RORem) in 4 steps: it redraws what was behind "
-                  "the object, its shadow and reflection. Several seconds an area on the "
-                  "CPU; on a large area it can draw shards where Best draws shapes. "
-                  "Needs about 5 GB of memory while it fills. Below 16 GB of RAM the "
-                  "model is reloaded for every fill, which is slower; with 32 GB or "
-                  "more it all stays loaded between fills.");
-    case FillSpotGeom::Best:
-        return tr("The same generative removal in 25 steps: the cleanest result on a "
-                  "large area. About a minute an area on the CPU, several at full "
-                  "detail. Needs about 5 GB of memory while it fills. Below 16 GB of "
-                  "RAM the model is reloaded for every fill, which is slower; with 32 "
-                  "GB or more it all stays loaded between fills.");
-    default:
-        return tr("Fills the area from its surroundings with a small model (LaMa). "
-                  "Quick, and best for a small object on texture. Light on memory: "
-                  "it runs on any machine.");
     }
 }
 
@@ -214,47 +180,6 @@ void ReplacePanel::buildUi()
         "QPushButton { background: transparent; min-width: 0; padding: 2px 12px; }"
         "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }";
 
-    /* -------- Inpaint only: which model fills (FillSpotGeom::Engine) --------
-       Three exclusive buttons, every choice in view. Fast and Best greyed with their
-       reason when this build cannot run them; while not downloaded they stay live and
-       a click offers the download (MW::setInpaintEngine). */
-    engineRow = new QWidget(this);
-    engineRow->setAttribute(Qt::WA_TranslucentBackground);
-    QVBoxLayout *er = new QVBoxLayout(engineRow);
-    er->setContentsMargins(0, 6, 0, 0);
-    er->setSpacing(4);
-    QHBoxLayout *eb = new QHBoxLayout;
-    eb->setContentsMargins(0, 0, 0, 0);
-    eb->setSpacing(6);
-    QLabel *engineLbl = new QLabel(tr("Engine:"), engineRow);
-    engineLbl->setStyleSheet(G::labelCss(G::textColor));
-    eb->addWidget(engineLbl);
-    engineGroup = new QButtonGroup(this);
-    engineGroup->setExclusive(true);
-    const QString checkedCss = btnCss + "QPushButton:checked { background: "
-                               + G::appleBlue.name() + "; color: white; }";
-    for (int e : {int(FillSpotGeom::Patch), int(FillSpotGeom::Fast),
-                  int(FillSpotGeom::Best)}) {
-        QPushButton *b = new QPushButton(engineName(e), engineRow);
-        b->setCheckable(true);
-        b->setStyleSheet(checkedCss);
-        b->setToolTip(engineHint(e));
-        engineGroup->addButton(b, e);
-        eb->addWidget(b);
-    }
-    eb->addStretch(1);
-    er->addLayout(eb);
-    engineNote = new QLabel(engineRow);
-    engineNote->setStyleSheet(G::labelCss(G::disabledColor));
-    engineNote->setWordWrap(true);
-    er->addWidget(engineNote);
-    connect(engineGroup, &QButtonGroup::idClicked, this, [this](int e) {
-        /* The panel follows MW's answer (setEngine): a declined download keeps Patch. */
-        setEngine(currentEngine);
-        emit engineChosen(e);
-    });
-    setEngine(FillSpotGeom::Patch);
-
     /* -------- Fill / Object: [Replace] [Cancel] --------
        The painted area accumulates until Replace. Return/Enter and Esc work wherever
        the focus is (MW::developShortcutIntercept -> ImageView::spotToolKey); the
@@ -338,7 +263,6 @@ void ReplacePanel::buildUi()
     body->addWidget(hintLbl);
     body->addWidget(strokesLbl);
     body->addWidget(sizeRow);
-    body->addWidget(engineRow);
     body->addWidget(paintBtns);
     body->addWidget(spotTools);
     lay->addLayout(body);
@@ -356,7 +280,6 @@ void ReplacePanel::setMode(int mode)
     hintLbl->setText(modeHint(mode));
     strokesLbl->setVisible(paintArea);
     paintBtns->setVisible(paintArea);
-    engineRow->setVisible(mode == FillSpotGeom::Object);
     spotTools->setVisible(mode == FillSpotGeom::Spot);
     updateSpotTools();
 }
@@ -372,46 +295,6 @@ void ReplacePanel::setPendingPaint(bool hasPending)
         : tr("Paint over what to replace first  (then Return or Enter)"));
     if (hasPending && !wasEnabled && paintBtns->isVisibleTo(this) && isVisible())
         replaceBtn->setFocus(Qt::OtherFocusReason);
-}
-
-void ReplacePanel::setEngine(int engine)
-{
-    currentEngine = engine;
-    if (QAbstractButton *b = engineGroup->button(engine)) {
-        const QSignalBlocker block(engineGroup);
-        b->setChecked(true);
-    }
-    updateEngineNote();
-}
-
-void ReplacePanel::setEngineState(bool canRun, bool downloaded)
-{
-    engineCanRun = canRun;
-    engineDownloaded = downloaded;
-    for (int e : {int(FillSpotGeom::Fast), int(FillSpotGeom::Best)}) {
-        QAbstractButton *b = engineGroup->button(e);
-        b->setEnabled(canRun);
-        b->setToolTip(canRun ? engineHint(e)
-                             : tr("Not in this build: it was made without the ONNX "
-                                  "runtime the generative models need."));
-    }
-    updateEngineNote();
-}
-
-void ReplacePanel::updateEngineNote()
-{
-    /* What the choice means, or why Fast and Best are not offered. */
-    QString note;
-    if (!engineCanRun)
-        note = tr("Fast and Best are not in this build (no ONNX runtime).");
-    else if (!engineDownloaded)
-        note = tr("Fast and Best download their models (5.5 GB) the first time you "
-                  "choose one.");
-    else if (FillSpotGeom::isGenerative(currentEngine))
-        note = tr("The first fill loads a 5 GB model. Each fill is kept, so it is made "
-                  "only once.");
-    engineNote->setText(note);
-    engineNote->setVisible(!note.isEmpty());
 }
 
 void ReplacePanel::setSpotCounts(int onImage, int copied)

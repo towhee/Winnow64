@@ -53,7 +53,8 @@ in behind **`G::greycard`** (default off) until a final decision.
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
   │ M4   │ Adopted │ SAM 3 people parts, People (SAM 3) submenu, 2026-11-30; encoder hosted on winnow.ca │
   ├──────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────┤
-  │ M5   │ Adopted │ RORem as Inpaint's Fast/Best engines (Patch = LaMa), CPU, memory tiers, 2026-11-30 │
+  │ M5   │ Adopted │ RORem as Inpaint's Fast/Best engines (Patch = LaMa), CPU, memory tiers, 2026-11-30  │
+  │      │ REMOVED │ 2026-12-01: too large (5.5 GB) and slow (CPU only) for now; Documentation 11.18.7   │
   └──────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────┘
 
 

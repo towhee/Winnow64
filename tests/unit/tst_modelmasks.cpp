@@ -2,7 +2,6 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
-#include "Utilities/inference/roremfill.h"
 #include "Utilities/inference/eomtscene.h"
 #include "Utilities/inference/sam3people.h"
 #include "Develop/modelmask.h"
@@ -10,165 +9,22 @@
 
 /*
     The models ported from greycard, without their weights: the parts that are
-    arithmetic. Inpaint Fast/Best's (RORem) two samplers' schedules are diffusers' (the
-    values greycard's remove.rs tests pin), its noise is the seed's, its hole reaches the
-    latents, its window and depth are fill.rs's; EoMT's labeling and gates on synthetic
-    logits; SAM 3's phrase table, crop square and components; the Model mask table and
-    Inpaint's engine on a spot.
+    arithmetic. EoMT's labeling and gates on synthetic logits; SAM 3's phrase table, crop
+    square and components; the Model mask table; and an Inpaint area saved by the
+    retired Fast/Best engines (or the trial's "remove" kind) still reads as Inpaint.
 */
 class TestModelMasks : public QObject
 {
     Q_OBJECT
 private slots:
-    void lcmTimestepsAreDiffusers();
-    void cancelMakesEarlierJobsStale();
-    void eulerScheduleIsDiffusers();
-    void noiseIsTheSeedsAndStandard();
-    void aThinStrokeReachesTheLatents();
-    void windowIsTheHoleWithContext();
-    void depthIsTheDistanceToTheKnown();
-    void prefillHasNothingOfTheHole();
-    void levelMatchesAnOffset();
-    void anUnrelatedAnswerIsRefused();
     void eomtLabelsASureSky();
     void eomtDoubtsAnUnsureSky();
     void sam3PhraseTableReads();
     void sam3SquareIsGreycards();
     void sam3ComponentsSplitTwoEyes();
     void modelMaskTable();
-    void inpaintEngineRoundTrips();
+    void retiredInpaintEnginesReadAsInpaint();
 };
-
-void TestModelMasks::lcmTimestepsAreDiffusers()
-{
-    /* remove.rs: "At 4 and 0.99 that is 999, 759, 499, and 259, the first skipped." */
-    QCOMPARE(RoremFill::lcmTimesteps(4, 0.99), (std::vector<int>{759, 499, 259}));
-}
-
-void TestModelMasks::cancelMakesEarlierJobsStale()
-{
-    /* Esc (RoremFill::cancel) stops every job built before it, none after, and never
-       an unstamped one (0: export and devPreview builds always fill). */
-    QVERIFY(RoremFill::isStale(1, 2));
-    QVERIFY(!RoremFill::isStale(2, 2));
-    QVERIFY(!RoremFill::isStale(0, 5));
-    const quint64 before = RoremFill::epoch();
-    QVERIFY(before != 0);
-    RoremFill::cancel();
-    QVERIFY(RoremFill::isStale(before, RoremFill::epoch()));
-    QVERIFY(!RoremFill::isStale(RoremFill::epoch(), RoremFill::epoch()));
-    QVERIFY(!RoremFill::running());
-    QVERIFY(!RoremFill::takeCancelled());
-}
-
-void TestModelMasks::eulerScheduleIsDiffusers()
-{
-    std::vector<float> ts, sig;
-    RoremFill::schedule(25, 0.99, ts, sig);
-    QCOMPARE(int(ts.size()), 24);                 // 25 at 0.99: the first skipped
-    QCOMPARE(ts.front(), 921.0f);                 // leading spacing, offset 1
-    QCOMPARE(ts.back(), 1.0f);
-    QCOMPARE(int(sig.size()), 25);
-    QCOMPARE(sig.back(), 0.0f);
-    for (size_t i = 1; i < sig.size(); ++i) QVERIFY(sig[i] < sig[i - 1]);
-    /* sigma = sqrt((1 - acp) / acp) at t = 921 of the scaled-linear schedule. */
-    QVERIFY(std::abs(sig.front() - 9.3381f) < 1e-3f);
-}
-
-void TestModelMasks::noiseIsTheSeedsAndStandard()
-{
-    const auto a = RoremFill::normals(100000, 42), b = RoremFill::normals(100000, 42);
-    QCOMPARE(a, b);
-    QVERIFY(RoremFill::normals(8, 43) != RoremFill::normals(8, 42));
-    const double mean = std::accumulate(a.begin(), a.end(), 0.0) / a.size();
-    double var = 0;
-    for (float v : a) var += (v - mean) * (v - mean);
-    var /= a.size();
-    QVERIFY(std::abs(mean) < 0.02);
-    QVERIFY(std::abs(var - 1.0) < 0.03);
-}
-
-void TestModelMasks::aThinStrokeReachesTheLatents()
-{
-    /* One pixel off the cell's top left still puts the cell in the hole (Pool::Any). */
-    std::vector<uint8_t> hole(16 * 16, 0);
-    hole[9 * 16 + 9] = 1;
-    const auto m = RoremFill::latentMask(hole, 16);
-    QCOMPARE(m, (std::vector<float>{0, 0, 0, 1}));
-}
-
-void TestModelMasks::windowIsTheHoleWithContext()
-{
-    /* 10 px hole, depth 5: the margin is the 32 px floor; 74 grows to 80, far side. */
-    QCOMPARE(RoremFill::window(QRect(100, 100, 10, 10), 5.0f, 1000, 1000),
-             QRect(68, 68, 80, 80));
-    /* At the frame's edge the growth goes to the near side. */
-    const QRect r = RoremFill::window(QRect(990, 0, 10, 10), 5.0f, 1000, 1000);
-    QCOMPARE(r.right(), 999);
-    QCOMPARE(r.width() % 8, 0);
-    QCOMPARE(r.top(), 0);
-}
-
-void TestModelMasks::depthIsTheDistanceToTheKnown()
-{
-    /* A 7 x 7 hole in a 9 x 9 box: the middle is four steps from the known ring. */
-    std::vector<uint8_t> hole(81, 0);
-    for (int y = 1; y < 8; ++y)
-        for (int x = 1; x < 8; ++x) hole[y * 9 + x] = 1;
-    QCOMPARE(RoremFill::depth(hole, 9, 9), 4.0f);
-}
-
-void TestModelMasks::prefillHasNothingOfTheHole()
-{
-    const int w = 32, h = 24;
-    std::vector<float> rgb(size_t(w) * h * 3, 0.25f);
-    std::vector<uint8_t> hole(size_t(w) * h, 0);
-    for (int y = 8; y < 16; ++y)
-        for (int x = 10; x < 20; ++x) {
-            hole[y * w + x] = 1;
-            for (int c = 0; c < 3; ++c) rgb[(y * w + x) * 3 + c] = 1.0f;   // the object
-        }
-    const auto out = RoremFill::prefilled(rgb, hole, w, h);
-    for (size_t i = 0; i < out.size(); ++i) QVERIFY(std::abs(out[i] - 0.25f) < 1e-4f);
-}
-
-void TestModelMasks::levelMatchesAnOffset()
-{
-    const int w = 96, h = 96;
-    std::vector<float> img(size_t(w) * h * 3), dec(img.size());
-    std::vector<uint8_t> hole(size_t(w) * h, 0);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            hole[y * w + x] = (x >= 40 && x < 56 && y >= 40 && y < 56);
-            for (int c = 0; c < 3; ++c) {
-                const float v = 0.4f + 0.002f * x;
-                img[(y * w + x) * 3 + c] = v;
-                dec[(y * w + x) * 3 + c] = v - 0.05f;          // the fp16 VAE runs dark
-            }
-        }
-    const RoremFill::Level lv = RoremFill::level(img, hole, dec, w, h, 24, 8);
-    for (int c = 0; c < 3; ++c) {
-        QCOMPARE(lv.gain[c], 1.0f);                // a narrow ring: an offset alone
-        QVERIFY(std::abs(lv.offset[c] - 0.05f) < 1e-3f);
-    }
-}
-
-void TestModelMasks::anUnrelatedAnswerIsRefused()
-{
-    const int w = 64, h = 64;
-    std::vector<float> img(size_t(w) * h * 3), other(img.size());
-    std::vector<uint8_t> hole(size_t(w) * h, 0);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-            for (int c = 0; c < 3; ++c) {
-                img[(y * w + x) * 3 + c] = (x / 8 + y / 8) % 2 ? 0.8f : 0.2f;
-                other[(y * w + x) * 3 + c] = (x / 8 + y / 8) % 2 ? 0.2f : 0.8f;
-            }
-    QString why;
-    QVERIFY(RoremFill::plausible(img, hole, img, w, h, &why));
-    QVERIFY(!RoremFill::plausible(img, hole, other, w, h, &why));
-    QVERIFY(!why.isEmpty());
-}
 
 /* 200 queries, all "no object" but query 0, whose class is `cls` at probability set by
    `logit`, and whose mask is the top half of the square. */
@@ -282,29 +138,25 @@ void TestModelMasks::modelMaskTable()
     QVERIFY(ModelMask::find("eomt", "foliage"));
 }
 
-void TestModelMasks::inpaintEngineRoundTrips()
+void TestModelMasks::retiredInpaintEnginesReadAsInpaint()
 {
     using namespace FillSpotGeom;
     std::vector<Stroke> st{{0.05, false, {0.5, 0.5, 0.6, 0.6}}};
-    /* Patch writes no "engine": an Inpaint area saved before Fast/Best reads the same. */
+    /* No "engine" is written any more. */
     QVERIFY(!toJson(0.0, Object, st).contains("engine"));
-    QCOMPARE(parse(toJson(0.0, Object, st)).engine, int(Patch));
-    for (int e : {int(Fast), int(Best)}) {
-        const Parsed p = parse(toJson(0.0, Object, st, e));
+    /* An area saved by Fast or Best (2026-11-30 to 2026-12-01) is an Inpaint area. */
+    for (const char *e : {"fast", "best"}) {
+        const Parsed p = parse(QString(R"({"feather":0,"kind":"object","engine":"%1",)"
+                                       R"("strokes":[{"size":0.05,"erase":false,)"
+                                       R"("pts":[0.5,0.5,0.6,0.6]}]})").arg(e));
         QCOMPARE(p.kind, int(Object));
-        QCOMPARE(p.engine, e);
+        QVERIFY(p.valid());
     }
-    /* Only Inpaint has an engine; Fill ignores one. */
-    QVERIFY(!toJson(0.0, Fill, st, Best).contains("engine"));
-    QCOMPARE(parse(toJson(0.0, Fill, st, Best)).engine, int(Patch));
-    /* The greycard trial's "remove" kind (until 2026-11-30) is Inpaint, Fast. */
+    /* The greycard trial's "remove" kind (until 2026-11-30) is Inpaint. */
     const Parsed old = parse(R"({"feather":0,"kind":"remove","strokes":[{"size":0.05,)"
                              R"("erase":false,"pts":[0.5,0.5,0.6,0.6]}]})");
     QCOMPARE(old.kind, int(Object));
-    QCOMPARE(old.engine, int(Fast));
     QVERIFY(isPaintArea(old.kind));
-    QCOMPARE(int(RoremFill::steps(Fast)), int(RoremFill::Steps::Lcm4));
-    QCOMPARE(int(RoremFill::steps(Best)), int(RoremFill::Steps::Euler25));
 }
 
 QTEST_MAIN(TestModelMasks)

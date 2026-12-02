@@ -1186,8 +1186,7 @@ void ImageView::commitSpotPaint()
     spotPending.clear();
     notifySpotPending();
     viewport()->update();
-    emit spotStrokeCommitted(FillSpotGeom::toJson(spotFeather, spotReplaceMode,
-                                                  strokes, spotInpaintEngine));
+    emit spotStrokeCommitted(FillSpotGeom::toJson(spotFeather, spotReplaceMode, strokes));
 }
 
 void ImageView::cancelSpotPaint()

@@ -21,7 +21,7 @@
       { "size": <double diameter / long edge, 0..1>,
         "feather": <double 0..100>,
         "kind": "spot" | "heal" | "clone" | "fill" | "object",  // the mode
-        "engine": "fast" | "best",            // object only; absent = LaMa (Patch)
+        "engine": "fast" | "best",            // RETIRED (Inpaint Fast/Best): ignored
         "pts": [x0,y0, x1,y1, ...],           // single stroke, output-normalized 0..1
         "strokes": [ { "size": <double>, "erase": <bool>,
                        "pts": [x0,y0, ...] }, ... ],
@@ -42,12 +42,12 @@
       fill   : painted area; chunked exemplar heal, each chunk from its own local
                source, the model as fallback.
       object : painted area; regenerative model fill (an object leaves no clean source),
-               the panel's Inpaint. "engine" chooses the model (Engine below): Patch is
-               LaMa or MI-GAN; Fast and Best are RORem's generative removal
-               (Utilities/inference/roremfill.h), routed in MW applySpots and never to
-               the LaMa / MI-GAN engines.
-      remove : the greycard trial M5 kind (until 2026-11-30), read as object + Fast,
-               the trial's default sampler. Never written.
+               the panel's Inpaint, by LaMa or MI-GAN (G::useLamaSpotFill).
+      remove : the greycard trial M5 kind (until 2026-11-30), read as object. Never
+               written.
+    "engine" was Inpaint's Fast / Best choice (RORem generative removal, 2026-11-30 to
+    2026-12-01), removed as too large and slow for now (notes/Documentation.md). An
+    area saved with one still parses, and is filled like any other Inpaint area.
     "src" is the source offset (dx as a fraction of the frame width, dy of the height)
     from the stroke's centroid. Heal/Clone store it once the engine has chosen one
     (DevelopProperties::adoptSpotSources) and when the user drags the source pin; absent
@@ -56,23 +56,10 @@
 namespace FillSpotGeom {
 
 /* Values are the Replace panel / ImageView mode ids, and persisted (Develop/Replace/
-   mode); Heal and Clone were appended. 5 was the greycard trial's Remove, now
-   Object's Fast and Best engines: never reuse it. */
+   mode); Heal and Clone were appended. 5 was the greycard trial's Remove: never reuse
+   it. */
 enum Kind { Spot = 0, Fill = 1, Object = 2, Heal = 3, Clone = 4 };
 constexpr int kLastKind = Clone;
-
-/* Which model makes an Object (Inpaint) area (from greycard's Fill: Patch, Fast, Best,
-   adopted 2026-11-30). Patch is LaMa or MI-GAN (G::useLamaSpotFill); Fast is RORem
-   with greycard's 4-step LCM distillation (3 UNet calls); Best is RORem's own 25
-   Euler steps (24 calls). Persisted as the spot's "engine" and as the panel's choice
-   (Develop/Replace/inpaintEngine): append only. */
-enum Engine { Patch = 0, Fast = 1, Best = 2 };
-
-inline const char *engineName(int e)
-{
-    return e == Fast ? "fast" : e == Best ? "best" : "patch";
-}
-inline bool isGenerative(int e) { return e == Fast || e == Best; }
 
 inline const char *kindName(int k)
 {
@@ -101,7 +88,6 @@ struct Parsed {
     double sizeFrac   = 0.04;   // diameter / long edge (single-stroke form)
     double featherPct = 50.0;
     int    kind       = Fill;   // Kind; legacy spots parse as Fill
-    int    engine     = Patch;  // Engine, Object only
     std::vector<double> pts;    // single-stroke form: flat x,y 0..1
     std::vector<Stroke> strokes;// painted-area form (takes precedence when non-empty)
     bool   hasSrc     = false;  // heal/clone: "src" present
@@ -124,10 +110,6 @@ inline Parsed parse(const QString &paramsJson)
     p.kind = (k == "spot")  ? Spot  : (k == "object") ? Object
            : (k == "heal")  ? Heal  : (k == "clone")  ? Clone
            : (k == "remove") ? Object : Fill;
-    if (p.kind == Object) {
-        const QString e = o.value("engine").toString();
-        p.engine = e == "best" ? Best : e == "fast" || k == "remove" ? Fast : Patch;
-    }
     const QJsonArray src = o.value("src").toArray();
     if (src.size() == 2) {
         p.hasSrc = true;
@@ -160,10 +142,8 @@ inline QString toJson(double sizeFrac, double featherPct, const std::vector<doub
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
-/* Painted-area form (Fill and Object): the ordered add/erase stroke list. engine is
-   written for an Object area that is not Patch. */
-inline QString toJson(double featherPct, int kind, const std::vector<Stroke> &strokes,
-                      int engine = Patch)
+/* Painted-area form (Fill and Object): the ordered add/erase stroke list. */
+inline QString toJson(double featherPct, int kind, const std::vector<Stroke> &strokes)
 {
     QJsonArray sa;
     for (const Stroke &st : strokes) {
@@ -175,7 +155,6 @@ inline QString toJson(double featherPct, int kind, const std::vector<Stroke> &st
     }
     QJsonObject o;
     o["feather"] = featherPct; o["kind"] = kindName(kind); o["strokes"] = sa;
-    if (kind == Object && isGenerative(engine)) o["engine"] = engineName(engine);
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 

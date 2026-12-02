@@ -59,9 +59,10 @@ enum class Model {
     Sam2Decoder,    // sam2_decoder.onnx
     SigLipImage,    // siglip2_image.onnx (Audit Keywords: image embeddings)
     LearnedDenoise,             // learned_denoise.onnx (Better's raw denoise, Bayer)
-    /* Ported from greycard: the model masks and Inpaint's Fast and Best
-       (notes/GreycardPlan.md 4.4). Each is one FILE of a model kept in its own
-       subdirectory under the greycard store id, with the names the graphs refer to (an
+    /* Ported from greycard: the model masks (notes/GreycardPlan.md 4.4; Inpaint's
+       Fast and Best, RORem, were removed 2026-12-01 as too large and slow for now).
+       Each is one FILE of a model kept in its own subdirectory under the greycard
+       store id, with the names the graphs refer to (an
        .onnx and its external .onnx_data must sit side by side and keep their names).
        Downloaded from the pinned Hugging Face commit greycard fetches
        (ModelInfo::directUrl), not from winnow.ca, so the bytes are greycard's and the
@@ -76,19 +77,6 @@ enum class Model {
     Sam3Encoder,                // M4 sam3_image_encoder_fp32.onnx (winnow.ca, converted)
     Sam3Decoder,                //    sam3-fp16-top16-1/sam3_decoder.onnx
     Sam3Presets,                //    sam3-fp16-top16-1/sam3_presets.bin (phrase table)
-    RoremUnet512,               // M5 rorem-mixed-fp16/unet-512.onnx
-    RoremUnet1024,              //    .../unet-1024.onnx
-    RoremUnetData,              //    .../unet.onnx_data (5.1 GB, both graphs' weights)
-    RoremVaeEnc512,             //    .../vae-encoder-512.onnx
-    RoremVaeEnc1024,            //    .../vae-encoder-1024.onnx
-    RoremVaeDec512,             //    .../vae-decoder-512.onnx
-    RoremVaeDec1024,            //    .../vae-decoder-1024.onnx
-    RoremPromptEmbeds,          //    .../prompt_embeds.f16
-    RoremTextEmbeds,            //    .../text_embeds.f16
-    RoremTimeIds,               //    .../time_ids.f16
-    RoremLcmUnet512,            //    .../unet-lcm-512.onnx (the 4-step LoRA graphs)
-    RoremLcmUnet1024,           //    .../unet-lcm-1024.onnx
-    RoremLoraData,              //    .../unet-lora.onnx_data
     LearnedDenoiseXTrans        // learned_denoise_xtrans.onnx (Better's, Fujifilm X-Trans)
 };
 
@@ -143,7 +131,9 @@ bool ensure(const QVector<Model> &need, QWidget *parent);
 
 /* Files in dir() that no catalog entry claims -- models a newer Winnow dropped. Listed in
    the Manage dialog for the user to delete; never removed automatically, because a
-   downgrade would then have to re-fetch them. */
+   downgrade would then have to re-fetch them. Paths are relative to dir(): a flat
+   "*.onnx", or any file in a model's subdirectory ("rorem-mixed-fp16/unet.onnx_data",
+   what Inpaint Fast/Best left behind). */
 QVector<QString> orphans();
 qint64           orphanBytes();
 
@@ -154,7 +144,7 @@ qint64 bytesOnDisk();        // total of everything in dir()
    ModelInfo::directUrl when it has one. */
 QString url(Model);
 
-/* A trial model's subdirectory of dir() ("rorem-mixed-fp16"), for the graphs that load
+/* A trial model's subdirectory of dir() ("sam2.1-hiera-small-fp32"), for the graphs that load
    their external data by file name from beside themselves. "" for a flat model. */
 QString subdir(Model);
 

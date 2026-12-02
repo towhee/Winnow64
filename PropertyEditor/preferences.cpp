@@ -11,8 +11,6 @@
 #include "ImageFormats/Raw/applerawdecode.h"
 #endif
 #include "Cache/thumbcache.h"
-#include "Develop/fillspot.h"
-#include "Utilities/inference/roremfill.h"
 
 // this works because propertyeditor and preferences are friend classes of MW
 extern MW *mw;
@@ -316,13 +314,6 @@ void Preferences::itemChange(QModelIndex idx)
             }
             break;
         }
-    }
-
-    /* Inpaint's engine: MW::setInpaintEngine offers Fast/Best's download and answers
-       with what it set (reflectInpaintEngine), Patch when declined. */
-    if (source == "inpaintEngine") {
-        const int e = inpaintEngineLabels().indexOf(v.toString());
-        if (e >= 0) mw->setInpaintEngine(e);
     }
 
     if (source == "autoLensProfile") {
@@ -683,17 +674,6 @@ void Preferences::addItems()
     addMetadataPanel();
     addTableView();
     if (G::isRory) addUtilities();
-}
-
-QStringList Preferences::inpaintEngineLabels()
-{
-    /* FillSpotGeom::Engine order: Patch, Fast, Best. */
-    return {"Patch (LaMa)", "Fast", "Best"};
-}
-
-void Preferences::reflectInpaintEngine(int engine)
-{
-    setItemValue("inpaintEngine", inpaintEngineLabels().value(engine));
 }
 
 QWidget *Preferences::addSlider(ItemInfo &i)
@@ -1766,32 +1746,6 @@ void Preferences::addDevPreviews()
     i.type = "QString";
     i.dropList.clear();
     for (const RawRender::Choice &c : rawRendererChoices()) i.dropList << c.label();
-    addItem(i);
-
-    /* Inpaint's engine (the Replace panel's Engine row, MW::setInpaintEngine). Fast and
-       Best are left out of a build without the ONNX runtime; the tooltip says so. */
-    i.name = "inpaintEngine";
-    i.parentName = "DevPreviewHeader";
-    i.captionText = "Inpaint engine";
-    i.tooltip = RoremFill::canRun()
-        ? "Which model the Replace tool's Inpaint fills with. Patch (LaMa) is quick and "
-          "best for a small object on texture. Fast and Best are a generative removal "
-          "(RORem) that also takes the object's shadow and reflection: Fast in 4 steps, "
-          "several seconds an area; Best in 25, about a minute. They download 5.5 GB "
-          "the first time you choose one. Areas already painted keep their engine."
-        : "Which model the Replace tool's Inpaint fills with. Fast and Best are not in "
-          "this build: it was made without the ONNX runtime they need.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = inpaintEngineLabels().value(mw->developInpaintEngine);
-    i.key = "inpaintEngine";
-    i.delegateType = DT_Combo;
-    i.type = "QString";
-    i.dropList.clear();
-    i.dropList << inpaintEngineLabels().value(FillSpotGeom::Patch);
-    if (RoremFill::canRun())
-        i.dropList << inpaintEngineLabels().value(FillSpotGeom::Fast)
-                   << inpaintEngineLabels().value(FillSpotGeom::Best);
     addItem(i);
 }
 

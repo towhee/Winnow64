@@ -1,10 +1,11 @@
 #include "Main/mainwindow.h"
 #include "Develop/bodybaselinelearner.h"
-#include "Utilities/inference/roremfill.h"
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
 #include "Main/thumbsizecontrol.h"
+#include <QDir>
+#include <QStandardPaths>
 #ifdef Q_OS_LINUX
 #include "Utilities/linux.h"
 #endif
@@ -162,8 +163,6 @@ void MW::setupPlatform()
         totalMB = Linux::totalMemoryMB();
     #endif
     if (totalMB > 0) G::memoryAbortMB = G::computeMemoryAbortMB(totalMB);
-    /* Inpaint Fast/Best keep their models loaded by the machine's memory (tiers). */
-    RoremFill::setMachineMemoryMB(totalMB);
     /*
     qDebug().nospace() << "MW::setupPlatform Memory: total=" << totalMB
                        << " MB, available=" << G::availableMemoryMB
@@ -3155,15 +3154,18 @@ void MW::createDevelopDock()
             settings->setValue(k[1], settings->value(k[0]));
         settings->remove(k[0]);
     }
-    /* Inpaint's engine: the greycard trial M5 Remove tool (Develop/Replace/mode 5, its
-       sampler Greycard/removeSteps 4 or 25) became Inpaint's Fast and Best on
-       2026-11-30. A machine left on Remove comes back on Inpaint with its sampler. */
-    if (settings->value("Develop/Replace/mode").toInt() == 5) {
+    /* The greycard trial M5 Remove tool (Develop/Replace/mode 5) became Inpaint. */
+    if (settings->value("Develop/Replace/mode").toInt() == 5)
         settings->setValue("Develop/Replace/mode", int(FillSpotGeom::Object));
-        if (!settings->contains("Develop/Replace/inpaintEngine"))
-            settings->setValue("Develop/Replace/inpaintEngine",
-                               settings->value("Greycard/removeSteps", 4).toInt() == 25
-                                   ? int(FillSpotGeom::Best) : int(FillSpotGeom::Fast));
+    /* Inpaint's Fast and Best engines (RORem, 2026-11-30) were removed on 2026-12-01 as
+       too large and slow for now: their setting goes, and so does their cache of kept
+       fills (<cache>/Fills; nothing else writes there). Their downloaded models (about
+       6 GB) are left for Manage AI Models to list as unused files. */
+    settings->remove("Develop/Replace/inpaintEngine");
+    {
+        QDir fills(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                   + "/Fills");
+        if (fills.exists()) fills.removeRecursively();
     }
     /* Every greycard trial is adopted or dropped (notes/GreycardPlan.md): the rest of
        its settings (Greycard/enabled, the retired trials' switches) go. */
@@ -3384,13 +3386,6 @@ void MW::createDevelopDock()
                              FillSpotGeom::kLastKind);
     replacePanel = new ReplacePanel(developContainer);
     replacePanel->setMode(developSpotMode);
-    /* Inpaint's engine (Patch / Fast / Best): sticky; a Fast or Best whose models were
-       removed since falls to Patch without asking, until chosen again. */
-    connect(replacePanel, &ReplacePanel::engineChosen, this, [this](int e) {
-        setInpaintEngine(e);
-    });
-    setInpaintEngine(settings->value("Develop/Replace/inpaintEngine",
-                                     int(FillSpotGeom::Patch)).toInt(), false);
     replacePanel->setPreviewShown(developProperties->isSpotsShown());
     replacePanel->setVisible(false);            // shown while the spot tool is armed
     developScrollLayout->addWidget(replacePanel);
