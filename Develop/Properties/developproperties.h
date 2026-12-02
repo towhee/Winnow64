@@ -706,6 +706,7 @@ public slots:
     void rawHelp();                               // Raw panel help ([?] and its context menu)
     void transformHelp();                         // Transform panel help ([?] and its context menu)
     void spotHelp();                              // Replace tools help (menu + panel [?])
+    void patternCropHelp();                       // Effects > Patterns "Crop warning"
     void versionsHelp();                          // "What changed" on the settings-updated alert
 
     /* ---- Develop presets (the Presets dock) --------------------------------------

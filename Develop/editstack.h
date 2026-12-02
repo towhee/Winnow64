@@ -249,6 +249,12 @@ struct Geometry {
        on. MW sets it on the render job and sameDevelopGeometry compares it, so a fold
        switching on or off counts as the frame changing shape, exactly as a crop does. */
     bool   renderFolds = false;
+    /* RENDER-TIME ONLY, like renderFolds: the kaleidoscope FOLD WINDOW (normalized in the
+       geometry stage's output, as the crop is). Identity except while the crop tool shows
+       the uncropped canvas: then it is the crop the image had when the session (or the
+       image, or the last level / rectify / reset) began, so the pattern is folded as it was
+       under that crop and carried on past it (CropTransform::Kaleido::winX). */
+    double foldX = 0.0, foldY = 0.0, foldW = 1.0, foldH = 1.0, foldAspect = 0.0;
 
     bool cropIsIdentity() const {
         return cropX == 0.0 && cropY == 0.0 && cropW == 1.0 && cropH == 1.0;

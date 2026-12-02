@@ -13050,6 +13050,15 @@ static void applyLensBlur(QImage &out, const DevelopProperties::StackRenderJob &
    the composite, through the same geometry stage, at the frame's size. The geometry is
    resolution-independent (normalized crop, proportional straighten / warp), so running
    it at the mask's own resolution and scaling after lands on the same pixels. */
+/* A scope's kaleidoscope with the render's fold window (Geometry::foldX) set. */
+static CropTransform::Kaleido kaleidoFor(const EditParams &p, const Geometry &g)
+{
+    CropTransform::Kaleido k = CropTransform::Kaleido::from(p);
+    k.winX = g.foldX; k.winY = g.foldY; k.winW = g.foldW; k.winH = g.foldH;
+    k.winAspect = g.foldAspect;
+    return k;
+}
+
 static QImage kaleidoMaskInFrame(const std::vector<float> &mask, int mw, int mh,
                                  int degrees, const Geometry &geometry, QSize frame,
                                  bool smooth)
@@ -13425,7 +13434,7 @@ QImage developCompositeStack(const WorkingImage &src,
                                  : QImage();
             if (m && cov.isNull()) continue;
             if (fold) {
-                const CropTransform::Kaleido k = CropTransform::Kaleido::from(p);
+                const CropTransform::Kaleido k = kaleidoFor(p, job.geometry);
                 if (cov.isNull()) {
                     frame = CropTransform::applyKaleidoscope(frame, k);
                     if (maskedOnly) alpha.fill(255);
@@ -13445,7 +13454,7 @@ QImage developCompositeStack(const WorkingImage &src,
             else unionCoverage(alpha, cov);
         }
         if (jobIn.global.hasKaleido()) {
-            const CropTransform::Kaleido k = CropTransform::Kaleido::from(jobIn.global);
+            const CropTransform::Kaleido k = kaleidoFor(jobIn.global, job.geometry);
             frame = CropTransform::applyKaleidoscope(frame, k);
             if (maskedOnly)
                 alpha = CropTransform::applyKaleidoscope(alpha, k)
@@ -15492,6 +15501,8 @@ static bool sameDevelopGeometry(const Geometry &a, const Geometry &b)
         a.cropW != b.cropW || a.cropH != b.cropH || a.cropAspect != b.cropAspect ||
         a.straighten != b.straighten || a.hasWarp != b.hasWarp ||
         a.show != b.show || a.renderFolds != b.renderFolds) return false;
+    if (a.renderFolds && (a.foldX != b.foldX || a.foldY != b.foldY || a.foldW != b.foldW ||
+                          a.foldH != b.foldH || a.foldAspect != b.foldAspect)) return false;
     if (a.hasWarp)
         for (int i = 0; i < 8; ++i) if (a.quad[i] != b.quad[i]) return false;
     return true;
@@ -15501,12 +15512,12 @@ bool MW::developKaleidoSuppressed() const
 {
 /*
     True when a render must leave the kaleidoscope OFF even though the recipe has one:
-    while the crop overlay is editing (you crop the real photo, not the mirror), and
     while an overlay drawn in the geometry stage's input space is up (a mask tool, a
     committed mask's tint, the spot brush) -- the fold has no inverse to map those
-    through. ImageView::unfoldedFrameNeedChanged re-renders when the latter flips.
+    through -- and while the crop tool's level (Cmd) or warp (Opt) modifier is held, so
+    the line or quad is traced on the photo. ImageView::unfoldedFrameNeedChanged
+    re-renders when it flips. The crop overlay itself keeps the pattern (developCropFold).
 */
-    if (developCropEditing && !developCropShowResult) return true;
     return imageView && imageView->needsUnfoldedFrame();
 }
 
@@ -15574,6 +15585,7 @@ void MW::renderDevelopPreview(bool fullRes)
     if (developCropEditing && !developCropShowResult) {
         mj.geometry.cropX = 0.0; mj.geometry.cropY = 0.0;
         mj.geometry.cropW = 1.0; mj.geometry.cropH = 1.0; mj.geometry.cropAspect = 0.0;
+        developCropFold(mj.geometry);   // the pattern stays as it was under the old crop
     }
     const bool kaleidoSuppressed = jobHasKaleido(mj) && developKaleidoSuppressed();
     if (kaleidoSuppressed) stripKaleidos(mj);
@@ -16822,6 +16834,7 @@ void MW::renderDevelopFullResAsync()
     if (cropSuppressed) {                 // suppress crop, keep warp (see renderDevelopPreview)
         mj.geometry.cropX = 0.0; mj.geometry.cropY = 0.0;
         mj.geometry.cropW = 1.0; mj.geometry.cropH = 1.0; mj.geometry.cropAspect = 0.0;
+        developCropFold(mj.geometry);
     }
     const bool kaleidoSuppressed = jobHasKaleido(mj) && developKaleidoSuppressed();
     if (kaleidoSuppressed) stripKaleidos(mj);
@@ -17207,9 +17220,37 @@ Geometry MW::developRenderGeometry() const
     Geometry g = job.geometry;
     if (developCropEditing && !developCropShowResult) {
         g.cropX = 0.0; g.cropY = 0.0; g.cropW = 1.0; g.cropH = 1.0; g.cropAspect = 0.0;
+        developCropFold(g);
     }
     g.renderFolds = jobHasKaleido(job) && !developKaleidoSuppressed();
     return g;
+}
+
+void MW::developCropFold(Geometry &g) const
+{
+/*
+    THE PATTERN STAYS PUT WHILE CROPPING (2026-12-02, user's call). Effects > Patterns
+    folds the CROPPED frame, so a new crop makes a new pattern. While the crop tool shows
+    the uncropped canvas, the fold is run in a window -- the crop the image had when the
+    window was captured -- so the area inside the old crop is exactly the pattern the user
+    was looking at, and the pattern carries on past it. Only the window's pixels are
+    sampled, so a straightened image's transparent corner wedges (outside its auto-crop)
+    are never folded in. The new crop's pattern renders when the session ends.
+
+    The window is captured once per image (lazily, by the first render that wants it),
+    not re-read from the stored crop, which every crop gesture commits: the scene must
+    not jump under the overlay after each drag. A level, rectify or reset changes the
+    canvas itself and recaptures (resetDevelopCropFold).
+*/
+    if (!developProperties || !dm) return;
+    const QString path = dm->currentKey;
+    if (developCropFoldPath != path) {
+        developCropFoldPath = path;
+        developCropFoldGeom = developProperties->currentGeometry();
+    }
+    const Geometry &w = developCropFoldGeom;
+    g.foldX = w.cropX; g.foldY = w.cropY; g.foldW = w.cropW; g.foldH = w.cropH;
+    g.foldAspect = w.cropAspect;
 }
 
 void MW::onDevelopFullResReady(const QImage &out, const QImage &shown,
@@ -19935,6 +19976,7 @@ void MW::enterDevelopCrop()
     developCropShowResult = false;               // start in editing (overlay), not result-preview
     /* Snapshot pre-session geometry so Esc (cancelDevelopTransform) can revert it. */
     developCropGeometryBackup = developProperties->currentGeometry();
+    resetDevelopCropFold();                      // the pattern's window: this crop
     transformPanel->setPreviewShown(false);      // eye reflects "editing", not "showing result"
     renderDevelopPreview(false);     // full frame (geometry suppressed); refits if it was cropped
     const Geometry g = developProperties->currentGeometry();
@@ -19962,6 +20004,7 @@ void MW::exitDevelopCrop()
     }
     developCropEditing = false;
     developCropShowResult = false;
+    resetDevelopCropFold();
     renderDevelopPreview(false);     // geometry applied -> cropped result
     syncDevelopKaleidoOverlay();     // the Effects handles come back if they are wanted
 }
@@ -20064,6 +20107,7 @@ void MW::cancelDevelopTransform()
         developProperties->setCurrentGeometry(developCropGeometryBackup);   // revert
     developCropEditing = false;
     developCropShowResult = false;
+    resetDevelopCropFold();
 
     /* Hide the panel (toggleDevelopTransform's hide branch, without exitDevelopCrop). */
     developTransformVisible = false;
@@ -20099,6 +20143,7 @@ void MW::rectifyDevelopCrop()
     g.cropW = suggested.width(); g.cropH = suggested.height();
     g.cropAspect = 0.0;                          // the inscribed rect has no chosen ratio
     developProperties->setCurrentGeometry(g);
+    resetDevelopCropFold();                      // a new canvas: fold in its suggested crop
 
     renderDevelopPreview(false);                 // warp kept, crop suppressed -> corrected canvas
     /* Restart the crop overlay (rectangle mode) on the corrected canvas at the suggested crop. */
@@ -20135,6 +20180,7 @@ void MW::applyDevelopLevel(double deltaDeg)
         g.cropAspect = 0.0;                      // the wedge-free rect, no chosen ratio
     }
     developProperties->setCurrentGeometry(g);
+    resetDevelopCropFold();                      // a new canvas: fold in its wedge-free crop
 
     renderDevelopPreview(false);                 // straighten kept, crop suppressed -> level canvas
     beginDevelopCropOverlay(QRectF(g.cropX, g.cropY, g.cropW, g.cropH));
@@ -20147,9 +20193,9 @@ void MW::syncDevelopKaleidoOverlay()
     Show the ACTIVE scope's kaleidoscope centre / angle handles exactly while Effects >
     Kaleidoscope is the effect on show (DevelopProperties::kaleidoToolWanted: Effects
     expanded, Kaleidoscope chosen, the eyes open) AND the loupe shows the folded result
-    -- in Develop, that kaleidoscope on, no Transform session (it owns the canvas and
-    shows the unfolded frame) and nothing that needs the unfolded frame (a mask tool /
-    tint, the spot brush). Called from every one of those edges; also re-syncs the
+    -- in Develop, that kaleidoscope on, no Transform session (it owns the canvas, and
+    its pattern is folded in the old crop's window, not where the handles say) and
+    nothing that needs the unfolded frame (a mask tool / tint, the spot brush). Called from every one of those edges; also re-syncs the
     handles to the stored values.
 */
     if (!imageView) return;
@@ -20232,6 +20278,7 @@ void MW::resetDevelopTransformPart(int part)
     }
     developProperties->setCurrentGeometry(g);
     developCropShowResult = false;
+    resetDevelopCropFold();
     transformPanel->setPreviewShown(false);
     renderDevelopPreview(false);
     beginDevelopCropOverlay(QRectF(g.cropX, g.cropY, g.cropW, g.cropH));

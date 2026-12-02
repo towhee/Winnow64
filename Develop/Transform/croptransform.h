@@ -46,7 +46,7 @@ QRect cropPixelRect(int W, int H, const Geometry &g);
 /*
     A kaleidoscope's settings, from one scope's EditParams (Effects > Kaleidoscope). The
     centre is normalized in the frame being folded -- the CROPPED frame, since the fold
-    runs after applyGeometry.
+    runs after applyGeometry (or in the fold window, when one is set).
 */
 struct Kaleido {
     int    type = 0;                // 0 Mirror, 1 Hyperbolic, 2 Polar, 3 Droste,
@@ -67,6 +67,16 @@ struct Kaleido {
     double source = 0.0;            // deg: turns only the sampled slice
     double zoom = 1.0;              // magnifies the slice about the centre (r / zoom)
     double opacity = 1.0;           // 0..1: the fold blended over the unfolded frame
+    /* THE FOLD WINDOW, normalized in the image folded (render-time only, never in
+       EditParams). The fold is defined on this sub-rectangle exactly as if it had been
+       cropped to it -- centre, sizes and the border reflection are the window's, and only
+       its pixels are sampled -- but it writes the WHOLE image, carrying the pattern on
+       past the window's edges. Inside the window the result equals folding the crop.
+       The crop tool uses it: the loupe shows the uncropped canvas, folded in the stored
+       crop's window, so the pattern stays put under the overlay (MW::developCropFold).
+       Pixels come from cropPixelRect, so the window lands where applyGeometry's crop does. */
+    double winX = 0.0, winY = 0.0, winW = 1.0, winH = 1.0, winAspect = 0.0;
+    bool windowed() const { return winX != 0.0 || winY != 0.0 || winW != 1.0 || winH != 1.0; }
     bool on() const { return segments >= 2; }
     bool hyperbolic() const { return type == 1; }
     /* Every type but Mirror is a mip fold (anti-aliased where the copies shrink). */
@@ -129,6 +139,9 @@ struct Kaleido {
 */
 QImage applyKaleidoscope(const QImage &src, const Kaleido &k);
 
+/* The fold window in whole pixels of a W x H image (the whole image when not windowed). */
+QRect kaleidoWindowRect(int W, int H, const Kaleido &k);
+
 /*
     The MASKED fold (a mask scope's kaleidoscope): only the masked pixels are folded --
     the unmasked part of the frame is treated as transparent -- and the result is laid
@@ -136,7 +149,9 @@ QImage applyKaleidoscope(const QImage &src, const Kaleido &k);
     (read as grey, 0..255), the same size as frame. Folding color and coverage with the
     one map and blending by the folded coverage is lerp(frame, fold(frame), fold(mask)),
     which equals fold(frame x mask) over the frame except within a bilinear tap of a hard
-    mask edge. The opacity scales the folded coverage. Returns frame unchanged when off or when the mask does not match.
+    mask edge. The opacity scales the folded coverage. With a fold window the coverage is
+    sampled inside the window, like the color. Returns frame unchanged when off or when
+    the mask does not match.
 */
 QImage applyKaleidoscopeMasked(const QImage &frame, const QImage &mask, const Kaleido &k);
 

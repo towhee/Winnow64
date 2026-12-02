@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Cropping after a pattern edit</h1>
+
+<h2>A pattern is made from the picture under it</h2>
+<p>Effects &gt; <b>Patterns</b> builds its pattern from the <i>cropped</i> picture.  The
+centre, the sizes (Disk, Tile, Width, Zoom) and the edges a mirror bounces off are all
+measured in the cropped frame, and every pixel in the pattern is taken from inside it.</p>
+
+<p>So the crop is part of the pattern's source.  Change the crop and the pattern is
+rebuilt from a different scene: the wedges sample other parts of the photo, the centre
+lands somewhere else in the picture, and the result can look quite different from the
+pattern you had.</p>
+
+<p>The same is true of anything else that changes the source scene before the pattern:
+straightening, a perspective warp, rotating the photo, or editing the picture itself.</p>
+
+<h2>What you see while cropping</h2>
+<p>When you press <b>R</b> on an image with a pattern, the pattern stays on screen.  Inside
+the old crop frame you see exactly the pattern you had, and it carries on beyond the
+frame so you can see what a larger crop would take in.</p>
+
+<p>That view is a guide, not the result.  When you close the Transform panel (or turn on
+its eye to preview the result) the pattern is rebuilt from the new crop, and that is
+when it may change.</p>
+
+<p>Holding <b>Cmd</b> (<b>Ctrl</b> on Windows and Linux) to draw a level line, or
+<b>Opt</b> (<b>Alt</b>) to warp, shows the plain photo, so you trace the real horizon or
+edges rather than the pattern.</p>
+
+<h2>Keeping a pattern exactly as it is</h2>
+<p>If you like the pattern and want to crop it without it changing, export the image
+first.  The exported file is an ordinary picture with the pattern baked into its pixels.</p>
+
+<p>Then open the exported file in Winnow and crop that.  Because it has no Patterns edit of
+its own, cropping it only trims what is there, exactly like cropping any photo.</p>
+
+<p>The original image keeps its recipe untouched, so you can still go back and change its
+pattern later.</p>
+
+<h2>Better: crop first</h2>
+<p>If you know the framing you want, crop before you add the pattern.  Then the pattern is
+built from the final crop and nothing changes afterwards.</p>
+
+</body>
+</html>

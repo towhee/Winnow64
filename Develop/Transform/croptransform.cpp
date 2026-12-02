@@ -110,18 +110,20 @@ struct KaleidoFold {
           wedge(float(6.283185307179586 / std::max(2, k.segments))),
           inv(float(1.0 / std::clamp(k.zoom, 0.25, 8.0))),
           n(std::max(2, k.segments)) {}
-    /* One strip's remap coordinates (rows y0 .. y0 + rows - 1 of a W x H frame), with
-       the border reflection folded in. */
-    void strip(int y0, int rows, int W, int H, cv::Mat &mapX, cv::Mat &mapY) const {
-        mapX.create(rows, W, CV_32F);
-        mapY.create(rows, W, CV_32F);
+    /* One strip's remap coordinates (rows y0 .. y0 + rows - 1 of an OW-wide output),
+       with the border reflection folded in. The fold's own frame (W x H, what it samples)
+       sits at (ox, oy) in the output: the whole output, or a fold window inside it. */
+    void strip(int y0, int rows, int OW, int ox, int oy, int W, int H,
+               cv::Mat &mapX, cv::Mat &mapY) const {
+        mapX.create(rows, OW, CV_32F);
+        mapY.create(rows, OW, CV_32F);
         for (int r = 0; r < rows; ++r) {
             float *mx = mapX.ptr<float>(r);
             float *my = mapY.ptr<float>(r);
-            const float y = float(y0 + r) + 0.5f;
-            for (int x = 0; x < W; ++x) {
+            const float y = float(y0 + r - oy) + 0.5f;
+            for (int x = 0; x < OW; ++x) {
                 float sx, sy;
-                map(float(x) + 0.5f, y, sx, sy);
+                map(float(x - ox) + 0.5f, y, sx, sy);
                 mx[x] = reflectCoord(sx - 0.5f, W);
                 my[x] = reflectCoord(sy - 0.5f, H);
             }
@@ -607,9 +609,19 @@ QImage applyMipFold(const QImage &frame, const QImage *mask, const CropTransform
     QImage out(W, H, deep ? QImage::Format_RGBA64 : QImage::Format_ARGB32);
     cv::Mat dst(H, W, deep ? CV_16UC4 : CV_8UC4, out.bits(), out.bytesPerLine());
 
-    const Fold fold(k, W, H);
-    const MipSampler color(in, fold.maxLevel);
-    const MipSampler cover(mask ? m : cv::Mat(1, 1, CV_8U, cv::Scalar(255)),
+    /* The fold's own frame: the window (sampled; the fold's coords are its own), the
+       whole image written. Without a window it is the image. */
+    const QRect win = CropTransform::kaleidoWindowRect(W, H, k);
+    const cv::Rect wr(win.x(), win.y(), win.width(), win.height());
+    const double ox = win.x(), oy = win.y();
+    const Fold fold(k, win.width(), win.height());
+    /* A windowed pyramid is built from a COPY of the window: pyrDown on a ROI may read
+       the pixels beyond it for its border, and nothing outside the window may leak in
+       (a straightened canvas has transparent wedges there). */
+    const bool windowed = win != QRect(0, 0, W, H);
+    const MipSampler color(windowed ? cv::Mat(in(wr).clone()) : in, fold.maxLevel);
+    const MipSampler cover(mask ? (windowed ? cv::Mat(m(wr).clone()) : m)
+                                : cv::Mat(1, 1, CV_8U, cv::Scalar(255)),
                            mask ? fold.maxLevel : 0);
     const float op = float(std::clamp(k.opacity, 0.0, 1.0));
     cv::parallel_for_(cv::Range(0, H), [&](const cv::Range &range) {
@@ -617,11 +629,11 @@ QImage applyMipFold(const QImage &frame, const QImage *mask, const CropTransform
         for (int y = range.start; y < range.end; ++y) {
             for (int x = 0; x < W; ++x) {
                 double px, py, foot;
-                fold.map(x + 0.5, y + 0.5, px, py, foot);
+                fold.map(x + 0.5 - ox, y + 0.5 - oy, px, py, foot);
                 color.sample(px, py, foot, c);
                 /* A fold may shade what it shows (fluted glass): color, not alpha. */
                 if constexpr (requires { fold.gain(0.0, 0.0); }) {
-                    const float gn = fold.gain(x + 0.5, y + 0.5);
+                    const float gn = fold.gain(x + 0.5 - ox, y + 0.5 - oy);
                     for (int ch = 0; ch < 3; ++ch) c[ch] *= gn;
                 }
                 float t = op;
@@ -815,6 +827,17 @@ QRect CropTransform::cropPixelRect(int W, int H, const Geometry &g)
     return QRect(x, y, w, h);
 }
 
+QRect CropTransform::kaleidoWindowRect(int W, int H, const Kaleido &k)
+{
+    const QRect whole(0, 0, W, H);
+    if (!k.windowed() || W < 2 || H < 2) return whole;
+    Geometry g;
+    g.cropX = k.winX; g.cropY = k.winY; g.cropW = k.winW; g.cropH = k.winH;
+    g.cropAspect = k.winAspect;
+    const QRect r = cropPixelRect(W, H, g).intersected(whole);
+    return (r.width() >= 2 && r.height() >= 2) ? r : whole;
+}
+
 QImage CropTransform::applyKaleidoscope(const QImage &src, const Kaleido &k)
 {
     if (src.isNull() || !k.on()) return src;
@@ -830,7 +853,10 @@ QImage CropTransform::applyKaleidoscope(const QImage &src, const Kaleido &k)
     /* Strips, each building its own small coordinate maps and remapping straight into
        its rows of dst: no full-frame map pair (2 x 4 bytes x pixels), and every strip
        runs on its own thread. */
-    const KaleidoFold fold(k, W, H);
+    /* The fold window (see Kaleido::winX): sampled, and the fold's own frame. */
+    const QRect win = kaleidoWindowRect(W, H, k);
+    const cv::Mat srcWin = in(cv::Rect(win.x(), win.y(), win.width(), win.height()));
+    const KaleidoFold fold(k, win.width(), win.height());
     const double op = std::clamp(k.opacity, 0.0, 1.0);
     const int kStrip = 32;
     const int nStrips = (H + kStrip - 1) / kStrip;
@@ -839,9 +865,10 @@ QImage CropTransform::applyKaleidoscope(const QImage &src, const Kaleido &k)
         for (int si = range.start; si < range.end; ++si) {
             const int y0 = si * kStrip;
             const int rows = std::min(kStrip, H - y0);
-            fold.strip(y0, rows, W, H, mapX, mapY);
+            fold.strip(y0, rows, W, win.x(), win.y(), win.width(), win.height(),
+                       mapX, mapY);
             cv::Mat roi = dst.rowRange(y0, y0 + rows);
-            cv::remap(in, roi, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+            cv::remap(srcWin, roi, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
             /* Below full opacity: lerp the strip back toward the unfolded frame. */
             if (op < 1.0)
                 cv::addWeighted(roi, op, in.rowRange(y0, y0 + rows), 1.0 - op, 0.0, roi);
@@ -867,7 +894,10 @@ QImage CropTransform::applyKaleidoscopeMasked(const QImage &frame, const QImage 
 
     /* Same strips as applyKaleidoscope; each folds its rows of color AND coverage with
        one map pair, then blends: out = frame + (fold(frame) - frame) * fold(mask). */
-    const KaleidoFold fold(k, W, H);
+    const QRect win = kaleidoWindowRect(W, H, k);     // see Kaleido::winX
+    const cv::Rect wr(win.x(), win.y(), win.width(), win.height());
+    const cv::Mat srcWin = in(wr), maskWin = m(wr);
+    const KaleidoFold fold(k, win.width(), win.height());
     /* The opacity scales the folded coverage: 0..255 as an integer weight. */
     const int op255 = int(std::clamp(k.opacity, 0.0, 1.0) * 255.0 + 0.5);
     const int kStrip = 32;
@@ -877,9 +907,10 @@ QImage CropTransform::applyKaleidoscopeMasked(const QImage &frame, const QImage 
         for (int si = range.start; si < range.end; ++si) {
             const int y0 = si * kStrip;
             const int rows = std::min(kStrip, H - y0);
-            fold.strip(y0, rows, W, H, mapX, mapY);
-            cv::remap(in, fc, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
-            cv::remap(m,  fm, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+            fold.strip(y0, rows, W, win.x(), win.y(), win.width(), win.height(),
+                       mapX, mapY);
+            cv::remap(srcWin,  fc, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+            cv::remap(maskWin, fm, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
             for (int r = 0; r < rows; ++r) {
                 const uchar *a = fm.ptr<uchar>(r);
                 if (deep) {

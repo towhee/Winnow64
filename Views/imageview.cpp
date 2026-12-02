@@ -2552,6 +2552,7 @@ void ImageView::beginCropEdit(double aspect, bool locked, bool flipped, QRectF i
     cropLevelMode = cropLevelDragging = false;
     cropDrag = -1;
     cropDrawStarted = false;
+    syncUnfoldedFrameNeed();          // a Rectify's quad is gone: the pattern comes back
     cropFlipPrevN = cropFlipResultN = QRectF();   // no flip stash into a new session
     cropPendingRefit = false;
     cropConfirmed = false;
@@ -2790,6 +2791,7 @@ void ImageView::endCropEdit(const Geometry *committed)
     cropLevelMode = cropLevelDragging = false;
     cropDrag = -1;
     cropDrawStarted = false;
+    syncUnfoldedFrameNeed();
     /* Restore the normal scrollable area and re-centre the (possibly panned) image. Zoom is left
        as the user set it. */
     setSceneRect(scene->itemsBoundingRect());
@@ -3154,6 +3156,7 @@ void ImageView::setCropAspect(double aspect, bool locked, bool flipped, bool ref
        it is still the crop the user composed under the ratio that has just been deleted. */
     if (refit) {
         cropWarp = false;             // choosing an aspect implies a rectangle: leave warp mode
+        syncUnfoldedFrameNeed();
         /* "As shot" means the frame as shot: grow back to the whole image (or the largest
            native-ratio rect, when flipped to portrait). A CHOSEN ratio instead reshapes the
            crop where it stands -- keeping its width -- so picking 16 x 9 for a tight crop
@@ -3172,6 +3175,7 @@ void ImageView::setCropAspectFlip(bool flipped)
     if (!cropEditMode || !pmItem) return;
     if (cropCanvasPending) { cropPendingRefit = true; return; }   // see setCropAspect
     cropWarp = false;
+    syncUnfoldedFrameNeed();
 
     const QRectF before = cropN;
     /* If the crop is unchanged since the last flip, this is a straight flip-back: restore
@@ -3293,6 +3297,7 @@ void ImageView::cropSetRect(QRectF n)
        lands -- the user cannot reshape it while it is hidden. */
     cropSeat(stored);
     cropWarp = false;                 // an untraced quad belonged to the image being left
+    syncUnfoldedFrameNeed();
     cropDrag = -1;
     cropDrawStarted = false;
     cropFlipPrevN = cropFlipResultN = QRectF();   // the flip stash was the other image's
@@ -3403,6 +3408,7 @@ void ImageView::cropSyncModifiers()
     if (!spacePanOverride && !isLeftMouseBtnPressed)
         cropUpdateHoverCursor(viewport()->mapFromGlobal(QCursor::pos()));
     viewport()->update();
+    syncUnfoldedFrameNeed();          // level / warp trace on the photo, not the pattern
 }
 
 qreal ImageView::cropRatio() const
@@ -7144,8 +7150,10 @@ void ImageView::mousePressEvent(QMouseEvent *event)
        NEW crop. Panning the image under the frame is Space (spacePanOverride skips all of
        this and runs the loupe pan below); the wheel zooms. Every press is consumed. */
     if (!spacePanOverride && cropActive() && event->button() == Qt::LeftButton
-        && (event->modifiers() & Qt::ControlModifier))
+        && (event->modifiers() & Qt::ControlModifier)) {
         cropLevelMode = true;       // one-shot: this drag draws a level line; cleared on release
+        syncUnfoldedFrameNeed();
+    }
     if (!spacePanOverride && cropActive() && cropLevelMode && event->button() == Qt::LeftButton) {
         cropLevelP1 = cropLevelP2 = event->pos();   // start the level line
         cropLevelDragging = true;
@@ -7159,6 +7167,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         if (!cropWarp && alt && h >= 0 && h <= 3) {
             cropEnterWarp();        // seed the quad, then drag this corner
         }
+        syncUnfoldedFrameNeed();
         isLeftMouseBtnPressed = true;
         const int maxHandle = (cropWarp || alt) ? 3 : 7;
         if (h >= 0 && h <= maxHandle) {
@@ -7595,6 +7604,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
             cropAltHeld = alt;
             cropCmdHeld = cmd;
             viewport()->update();
+            syncUnfoldedFrameNeed();
         }
         if (cropDrag == kCropDrawNew) {                // rubber-band a brand-new crop from the anchor
             if (!cropDrawStarted
@@ -7602,6 +7612,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
             if (!cropDrawStarted) {
                 cropDrawStarted = true;
                 cropWarp = false;     // a new rectangle replaces an untraced warp quad
+                syncUnfoldedFrameNeed();
             }
             cropDrawNewFrom(event->pos());
             viewport()->update();
@@ -7866,6 +7877,7 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
        angle (a delta added to the straighten). A too-short line is ignored. */
     if (!spacePanOverride && cropActive() && cropLevelMode) {
         cropLevelMode = false;
+        syncUnfoldedFrameNeed();
         isLeftMouseBtnPressed = false;
         const bool wasDragging = cropLevelDragging;
         cropLevelDragging = false;

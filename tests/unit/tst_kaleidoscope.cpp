@@ -138,6 +138,8 @@ private slots:
     void fluteFlatGlassIsIdentity();
     void fluteReedsRepeatAndBend();
     void fluteShadingAndParams();
+    void windowMatchesTheCrop();
+    void windowSamplesOnlyInside();
 };
 
 void TestKaleidoscope::offIsIdentity()
@@ -1011,6 +1013,86 @@ void TestKaleidoscope::fluteShadingAndParams()
     QCOMPARE(s.scopes[0].params.kaleidoFlute, 0.25f);
     QCOMPARE(s.scopes[0].params.kaleidoBend, -1.0f);
     QCOMPARE(s.scopes[0].params.kaleidoType, 5);
+}
+
+/* Every type, each in an off-centre window (the crop tool's fold window, MW::
+   developCropFold): inside the window the result is EXACTLY folding the crop, whole
+   frame and masked, at full and part opacity. */
+static QVector<Kaleido> everyType()
+{
+    QVector<Kaleido> ks;
+    Kaleido m = kaleido(6, 20.0, 10.0);
+    m.x = 0.4; m.y = 0.6;
+    ks << m << hyper(4, 5, 15.0) << polar(3) << droste(1);
+    Kaleido w = kaleido(2);
+    w.type = 4;
+    ks << w;
+    Kaleido f = kaleido(2);
+    f.type = 5;
+    f.flute = 0.1;
+    ks << f;
+    return ks;
+}
+
+static Kaleido windowed(Kaleido k, QRectF r)
+{
+    k.winX = r.x(); k.winY = r.y(); k.winW = r.width(); k.winH = r.height();
+    return k;
+}
+
+void TestKaleidoscope::windowMatchesTheCrop()
+{
+    const QImage canvas = pattern(160, 120);
+    const QRectF wn(0.2, 0.15, 0.55, 0.6);
+    const QImage mask = maskOf(160, 120, [](int x, int y){ return (x / 9 + y / 7) % 2; });
+    for (const Kaleido &k0 : everyType()) {
+        for (double op : {1.0, 0.6}) {
+            Kaleido k = k0;
+            k.opacity = op;
+            const Kaleido kw = windowed(k, wn);
+            const QRect r = CropTransform::kaleidoWindowRect(160, 120, kw);
+            QVERIFY(r != canvas.rect());
+            QCOMPARE(CropTransform::kaleidoWindowRect(160, 120, k), canvas.rect());
+
+            const QImage full = CropTransform::applyKaleidoscope(canvas, kw);
+            QCOMPARE(full.size(), canvas.size());
+            const QImage crop = CropTransform::applyKaleidoscope(canvas.copy(r), k);
+            const QImage fullM = CropTransform::applyKaleidoscopeMasked(canvas, mask, kw);
+            const QImage cropM =
+                CropTransform::applyKaleidoscopeMasked(canvas.copy(r), mask.copy(r), k);
+            for (int y = 0; y < r.height(); ++y)
+                for (int x = 0; x < r.width(); ++x) {
+                    if (full.pixel(r.x() + x, r.y() + y) != crop.pixel(x, y)
+                        || fullM.pixel(r.x() + x, r.y() + y) != cropM.pixel(x, y)) {
+                        qWarning() << "type" << k.type << "op" << op << "at" << x << y;
+                        QFAIL("windowed fold differs from folding the crop");
+                    }
+                }
+        }
+    }
+}
+
+void TestKaleidoscope::windowSamplesOnlyInside()
+{
+    /* Outside the window the canvas is TRANSPARENT (a straightened frame's wedges): a
+       full-opacity fold, which writes every pixel from a sample, must show none of it. */
+    QImage canvas = pattern(160, 120);
+    const QRectF wn(0.25, 0.2, 0.5, 0.55);
+    for (const Kaleido &k0 : everyType()) {
+        const Kaleido kw = windowed(k0, wn);
+        const QRect r = CropTransform::kaleidoWindowRect(160, 120, kw);
+        QImage c = canvas;
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 160; ++x)
+                if (!r.contains(x, y)) c.setPixel(x, y, qRgba(255, 0, 255, 0));
+        const QImage out = CropTransform::applyKaleidoscope(c, kw);
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 160; ++x)
+                if (qAlpha(out.pixel(x, y)) != 255) {
+                    qWarning() << "type" << k0.type << "at" << x << y;
+                    QFAIL("the fold sampled outside its window");
+                }
+    }
 }
 
 QTEST_GUILESS_MAIN(TestKaleidoscope)

@@ -1284,9 +1284,15 @@ private slots:
     /* The geometry a render started now would apply (stored, crop suppressed while the
        crop tool edits). Full-res completions compare against it. */
     Geometry developRenderGeometry() const;
-    /* True when a render must leave the recipe's kaleidoscope off: the crop overlay is
-       editing, or an input-space overlay (mask / tint / spot brush) is up. */
+    /* True when a render must leave the recipe's kaleidoscope off: an input-space overlay
+       (mask / tint / spot brush) is up, or the crop tool's level / warp modifier is held. */
     bool developKaleidoSuppressed() const;
+    /* While the crop tool shows the uncropped canvas: set g's fold window to the crop the
+       image had when the window was captured, so the pattern stays as it was under the
+       overlay (Geometry::foldX). Captured lazily per image; resetDevelopCropFold forces a
+       fresh capture (session start / end, level, rectify, reset). */
+    void developCropFold(Geometry &g) const;
+    void resetDevelopCropFold() { developCropFoldPath.clear(); }
     /* Global image the develop render pipeline should start from: the raw-DENOISED WorkingImage when
        the Global scope has "Denoise raw" (denoiseLuma/denoiseChroma) set and it is ready, else the
        clean cached WorkingImage. Pure lookup (no work); the async compute is ensureRawDenoise(). */
@@ -3355,6 +3361,9 @@ private:
        warp are written live during a session, so a cancel must revert them, not just skip
        the pending overlay crop. */
     Geometry developCropGeometryBackup;
+    /* developCropFold's capture: the image and the geometry its fold window came from. */
+    mutable QString developCropFoldPath;
+    mutable Geometry developCropFoldGeom;
     /* The QImage last pushed to the scopes (== what the loupe shows; implicitly shared, so
        holding it is free). Sampled per pixel for the cursor readout marker. */
     QImage developShownImage;

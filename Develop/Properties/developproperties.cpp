@@ -8151,9 +8151,29 @@ void DevelopProperties::addEffects()
             emit kaleidoToolChanged();       // the overlay draws the disk or not
         });
         kaleidoTypeCombo = combo;
+        /* "Crop warning": a pattern is built from the cropped picture, so a new crop
+           makes a new pattern. Red text, no frame, right-aligned with the value column;
+           opens the help page saying so (and that export-then-crop keeps a pattern).
+           min-width: 0 lifts the global QPushButton floor, so it is its text width. */
+        QPushButton *cropWarn = new QPushButton("Crop warning", rw);
+        cropWarn->setFlat(true);
+        cropWarn->setCursor(Qt::PointingHandCursor);
+        cropWarn->setFocusPolicy(Qt::NoFocus);
+        cropWarn->setStyleSheet(QString("QPushButton { color: %1; background: transparent;"
+                                        " border: none; padding: 0px; min-width: 0px;"
+                                        " font-size: %2pt; }"
+                                        "QPushButton:hover { text-decoration: underline; }")
+                                .arg(G::errorColor.name(), G::strFontSize));
+        cropWarn->setToolTip("Cropping changes a pattern, because the pattern is built "
+                             "from the cropped picture. Click to read how to crop and "
+                             "keep a pattern.");
+        connect(cropWarn, &QPushButton::clicked, this, &DevelopProperties::patternCropHelp);
         hb->addWidget(lbl);
         hb->addWidget(combo);
         hb->addStretch(1);
+        hb->addWidget(cropWarn);
+        /* The value column's controls (WB combo, Auto) end 10 px in from the right. */
+        hb->setContentsMargins(0, 0, 10, 0);
         setIndexWidget(typeIdx, rw);
         /* A gap under the picker, setting it apart from the sliders (as in Lens). */
         addDivider(G::groupSeparatorHeight, 0, Qt::transparent, parIdx, "EffectsHeader",
@@ -13254,6 +13274,15 @@ void DevelopProperties::transformHelp()
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Transform",
                    ":/Docs/developtransformhelp.html",
+                   QSize(700, 600), r, window());
+}
+
+void DevelopProperties::patternCropHelp()
+{
+    if (G::isLogger) G::log("DevelopProperties::patternCropHelp");
+    QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
+    new HtmlWindow("Winnow - Cropping after a pattern edit",
+                   ":/Docs/developpatterncrophelp.html",
                    QSize(700, 600), r, window());
 }
 

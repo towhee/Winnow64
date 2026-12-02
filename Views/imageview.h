@@ -539,9 +539,14 @@ public slots:
     bool   kaleidoActive() const { return kaleidoMode && pmItem && pmItem->isVisible(); }
     /* True while an overlay is drawn in the geometry stage's INPUT space (a mask tool, a
        committed mask's tint, the spot brush): the kaleidoscope's fold cannot be mapped
-       through, so MW renders without it until this goes false again. */
+       through, so MW renders without it until this goes false again. Also while the crop
+       tool's level (Cmd) or warp (Opt, or a traced quad awaiting Rectify) is in play: a
+       horizon or a building's edges are traced on the photo, not on the pattern. The
+       plain crop frame keeps the pattern (MW::developCropFold). */
     bool   needsUnfoldedFrame() const
-           { return maskEditMode || spotEditMode || (scopeHasMask && maskTintShown()); }
+           { return maskEditMode || spotEditMode || (scopeHasMask && maskTintShown())
+                    || (cropEditMode && (cropAltHeld || cropCmdHeld || cropWarp
+                                         || cropLevelMode)); }
 
 signals:
     void proofBadgeClicked();               // MW turns the soft proof off
