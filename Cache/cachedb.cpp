@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr int kSchemaVersion = 34;
+constexpr int kSchemaVersion = 35;
 
 /*
     One connection per thread, closed when the thread ends.
@@ -2053,6 +2053,30 @@ bool CacheDb::migrate(QSqlDatabase &db)
         Re-runnable.
     */
         if (!q.exec("DELETE FROM thumb WHERE path LIKE '%.tif' OR path LIKE '%.tiff'")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 35) {
+    /*
+        THE TURN A THUMBNAIL WAS MADE WITH (ThumbCache::iconTurn): 0, 90, 180 or 270, the
+        rotation Thumb::checkOrientation gave the icon before it was stored. A thumbnail's
+        freshness is keyed on the source file's size and mtime, and a rotation written to
+        the sidecar changes neither, so a thumbnail cached before Rotate Left/Right kept
+        being served on its side (20040801_0017.NEF, 2026-12-02). With the turn recorded,
+        a read for another turn rotates the stored icon instead.
+
+        -1 = NOT RECORDED, the default every existing row takes. It is trusted for a row
+        that wants no turn and is a miss for one that does, so rotated and portrait images
+        rebuild their thumbnails once, lazily, as they are next shown. ADDITIVE.
+        Re-runnable.
+    */
+        bool has = false;
+        if (q.exec("PRAGMA table_info(thumb)"))
+            while (q.next()) if (q.value(1).toString() == "turn") has = true;
+        if (!has && !q.exec("ALTER TABLE thumb ADD COLUMN turn INTEGER NOT NULL DEFAULT -1")) {
             gMigrateError = q.lastError().text();
             db.rollback();
             return false;

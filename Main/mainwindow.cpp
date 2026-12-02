@@ -8086,6 +8086,11 @@ void MW::prefetchIconsFromIndex(QString src)
         r.srcMtime = dm->index(dmRow, G::ModifiedColumn).data()
                          .toDateTime().toSecsSinceEpoch();
         r.hasDevelopRecipe = dm->index(dmRow, G::DevelopColumn).data().toBool();
+        // the turn the icon needs now (ThumbCache::iconTurn); see Reader::readIcon
+        r.turn = ThumbCache::iconTurn(
+            metadata->rotateFormats.contains(QFileInfo(fPath).suffix().toLower()),
+            dm->index(dmRow, G::OrientationColumn).data().toInt(),
+            dm->index(dmRow, G::RotationDegreesColumn).data().toInt());
         ShapeCheck sc;
         sc.check = !r.hasDevelopRecipe && StaleThumb::isChecked(QFileInfo(fPath).suffix());
         if (sc.check) {
@@ -8118,8 +8123,9 @@ void MW::prefetchIconsFromIndex(QString src)
             const int to = qMin(reqs.size(), from + kPage);
             const QVector<ThumbRequest> page = reqs.mid(from, to - from);
 
+            QHash<QString, int> turnBy;
             const QHash<QString, QByteArray> hits =
-                ThumbCache::instance().getBatch(page);
+                ThumbCache::instance().getBatch(page, &turnBy);
             if (hits.isEmpty()) continue;
 
             /*  Decoded on THIS thread, not the GUI's. A 256 px JPEG is ~260 us and there
@@ -8145,6 +8151,14 @@ void MW::prefetchIconsFromIndex(QString src)
                     im = im.scaled(G::maxIconSize, G::maxIconSize,
                                    Qt::KeepAspectRatio, Qt::FastTransformation);
                 im.convertTo(QImage::Format_RGB32);
+                /*  Cached before a rotation: turn it, and store it turned (replace --
+                    the stamps still match). See ThumbCache::iconTurn. */
+                if (const int by = turnBy.value(reqs.at(i).fPath, 0)) {
+                    im = im.transformed(QTransform().rotate(by));
+                    ThumbCache::instance().putImage(reqs.at(i).fPath, im,
+                                                    reqs.at(i).hasDevelopRecipe,
+                                                    /*replace*/true, reqs.at(i).turn);
+                }
                 ready.append({ dmRows.at(i), im });
             }
             if (ready.isEmpty()) continue;
@@ -11108,13 +11122,29 @@ void MW::rotateFiles(const QStringList &files, int degrees)
         QModelIndex dmIdx = dm->index(dmRow, G::PathColumn);
         QPixmap pm = qvariant_cast<QIcon>(dmIdx.data(Qt::DecorationRole))
                          .pixmap(G::maxIconSize, G::maxIconSize);
+        QString fPath = dmIdx.data(G::KeyRole).toString();
         if (!pm.isNull()) {
             pm = pm.transformed(QTransform().rotate(degrees));
             dm->setData(dmIdx, QVariant(QIcon(pm)), Qt::DecorationRole);
+            /*  AND THE CACHED THUMBNAIL. A sidecar rotation leaves the file's stamps
+                alone, so the stored one would otherwise be served unturned at the next
+                launch. A read would turn it anyway once its turn is recorded
+                (ThumbCache::iconTurn); this also covers a row cached before the turn was
+                recorded that is now turned back upright. The file's own row only -- a
+                version's icon is its developed preview, never the path-keyed cache --
+                and putImage keeps a developed icon out of it (wantsOriginalThumb). */
+            if (!VersionKey::isVersion(fPath)) {
+                const int newTurn = ThumbCache::iconTurn(
+                    metadata->rotateFormats.contains(QFileInfo(fPath).suffix().toLower()),
+                    newOrientation,
+                    dm->index(dmRow, G::RotationDegreesColumn).data().toInt());
+                ThumbCache::instance().putImage(
+                    fPath, pm.toImage(), dm->index(dmRow, G::DevelopColumn).data().toBool(),
+                    /*replace*/true, newTurn);
+            }
         }
 
         // rotate selected cached full size images
-        QString fPath = dmIdx.data(G::KeyRole).toString();
         /*  get(), not contains(): this used to test contains() and then rotate a freshly
             constructed -- NULL -- QImage and insert THAT, so every rotation replaced the
             cached full-size image with an empty one and the loupe could blank until the

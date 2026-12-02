@@ -53,6 +53,7 @@ private slots:
     void getImageUsesACallerSuppliedStat();
     void getBatchAnswersManyWithoutStattingAnything();
     void staleFilesAreRememberedUntilRepairedOrChanged();
+    void turnFollowsRotation();
 
 private:
     QTemporaryDir *tmp = nullptr;
@@ -599,6 +600,71 @@ void tst_thumbcache::staleFilesAreRememberedUntilRepairedOrChanged()
 
     t.onDeleted(kept);
     QCOMPARE(t.staleFiles(), QStringList{unplugged});
+}
+
+void tst_thumbcache::turnFollowsRotation()
+{
+/*
+    A ROTATION WRITTEN TO A SIDECAR CHANGES NOTHING THE STAMPS SEE, so the cache records
+    the turn each thumbnail was made with (ThumbCache::iconTurn, thumb.turn) and a read
+    for another turn gets the stored icon turned -- not the picture from before the
+    rotation (20040801_0017.NEF, 2026-12-02). An unrecorded turn (-1, every row older
+    than schema 35) is trusted only by a row that wants none.
+*/
+    ThumbCache &t = ThumbCache::instance();
+    G::cacheThumbnails = true;
+    const QString p = makeFile("turn_recorded.nef");
+    const QString legacy = makeFile("turn_legacy.nef");
+    const auto sp = stampOf(p);
+    const auto sl = stampOf(legacy);
+
+    QImage landscape(160, 120, QImage::Format_RGB32);
+    landscape.fill(Qt::darkCyan);
+    t.putImage(p, landscape, false, false, /*turn*/0);
+    t.putImage(legacy, landscape, false);                   // turn not recorded
+    t.flush();
+
+    // the turn it was made with: served as stored
+    QCOMPARE(t.getImage(p, false, -1, -1, 0).size(), QSize(160, 120));
+    // rotated since (sidecar Orientation 8): turned the rest of the way, and stored so
+    QCOMPARE(t.getImage(p, false, -1, -1, 270).size(), QSize(120, 160));
+    t.flush();
+    int turn = -2;
+    QVERIFY(!t.get(p, sp.first, sp.second, &turn).isEmpty());
+    QCOMPARE(turn, 270);
+    QCOMPARE(t.getImage(p, false, -1, -1, 270).size(), QSize(120, 160));
+    // a caller that does not ask takes what is stored
+    QCOMPARE(t.getImage(p, false).size(), QSize(120, 160));
+
+    // unrecorded: trusted when no turn is wanted, a MISS when one is
+    QVERIFY(!t.getImage(legacy, false, -1, -1, 0).isNull());
+    QVERIFY2(t.getImage(legacy, false, -1, -1, 90).isNull(),
+             "an unrecorded row that must turn is rebuilt, not served on its side");
+
+    // the batch read: a hit with the degrees to turn, or a miss
+    QHash<QString, int> turnBy;
+    QVector<ThumbRequest> reqs;
+    ThumbRequest rp{ p, sp.first, sp.second, false };
+    rp.turn = 90;                                           // stored at 270
+    ThumbRequest rl{ legacy, sl.first, sl.second, false };
+    rl.turn = 90;
+    reqs << rp << rl;
+    const QHash<QString, QByteArray> hits = t.getBatch(reqs, &turnBy);
+    QVERIFY(hits.contains(p));
+    QCOMPARE(turnBy.value(p), 180);
+    QVERIFY2(!hits.contains(legacy), "the batch misses an unrecorded row that must turn");
+    QVERIFY2(t.getBatch({ rp }).isEmpty(),
+             "a caller that cannot turn the icon is not handed one that needs it");
+
+    // the rebuilt icon replaces the row without replace: its turn differs
+    QImage portrait(120, 160, QImage::Format_RGB32);
+    portrait.fill(Qt::darkCyan);
+    t.putImage(legacy, portrait, false, false, /*turn*/90);
+    t.flush();
+    turn = -2;
+    QVERIFY(!t.get(legacy, sl.first, sl.second, &turn).isEmpty());
+    QCOMPARE(turn, 90);
+    QCOMPARE(t.getImage(legacy, false, -1, -1, 90).size(), QSize(120, 160));
 }
 
 QTEST_MAIN(tst_thumbcache)

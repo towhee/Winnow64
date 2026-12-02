@@ -13,6 +13,8 @@
 #include <QSqlError>
 #include "Cache/mountsnapshot.h"
 #include "Cache/pathkey.h"
+#include "Image/stalethumb.h"
+#include <QTransform>
 
 namespace {
 /*  Sweep page size. The sweep stats one file per row, so it works in pages and
@@ -36,6 +38,23 @@ ThumbCache &ThumbCache::instance()
     return c;
 }
 
+int ThumbCache::iconTurn(bool rotates, int orientation, int rotationDegrees)
+{
+    // the turn Thumb::checkOrientation gives, mirrored by StaleThumb exactly
+    return rotates ? StaleThumb::iconTurnDegrees(orientation, rotationDegrees) : 0;
+}
+
+namespace {
+/*  The degrees that take a row stored at `stored` to `want`, or -1 when the stored row
+    cannot serve: unrecorded (-1) and the row wants a turn. 0 = serve as stored. */
+int turnNeeded(int stored, int want)
+{
+    if (want < 0 || stored == want) return 0;
+    if (stored < 0) return want == 0 ? 0 : -1;
+    return ((want - stored) % 360 + 360) % 360;
+}
+}
+
 void ThumbCache::setMaxBytes(qint64 bytes)
 {
     QMutexLocker lk(&mMutex);
@@ -54,17 +73,17 @@ QSqlDatabase ThumbCache::dbLocked() const
 }
 
 void ThumbCache::put(const QString &fPath, const QByteArray &jpg, int w, int h,
-                     qint64 srcSize, qint64 srcMtime)
+                     qint64 srcSize, qint64 srcMtime, int turn)
 {
     QMutexLocker lk(&mMutex);
     QSqlDatabase db = dbLocked();
     if (!db.isOpen()) return;              // no index: degrade to "no cache"
-    putLocked(db, fPath, jpg, w, h, srcSize, srcMtime);
+    putLocked(db, fPath, jpg, w, h, srcSize, srcMtime, turn);
     evictLocked(db);
 }
 
 void ThumbCache::putLocked(QSqlDatabase &db, const QString &fPath, const QByteArray &jpg,
-                           int w, int h, qint64 srcSize, qint64 srcMtime)
+                           int w, int h, qint64 srcSize, qint64 srcMtime, int turn)
 {
     if (fPath.isEmpty() || jpg.isEmpty()) return;
     const QString key = cachePathKey(fPath);
@@ -76,13 +95,14 @@ void ThumbCache::putLocked(QSqlDatabase &db, const QString &fPath, const QByteAr
         reader is mid-SELECT would otherwise be briefly absent, and a scroll
         would show a gap where a thumbnail had always been. */
     q.prepare("INSERT INTO thumb (pathkey, path, folder, jpg, w, h, bytes, used,"
-              " live, vol, srcsize, srcmtime)"
-              " VALUES (?,?,?,?,?,?,?,?,1,?,?,?)"
+              " live, vol, srcsize, srcmtime, turn)"
+              " VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?)"
               " ON CONFLICT(pathkey) DO UPDATE SET"
               " path=excluded.path, folder=excluded.folder, jpg=excluded.jpg,"
               " w=excluded.w, h=excluded.h, bytes=excluded.bytes,"
               " used=excluded.used, live=1, vol=excluded.vol,"
-              " srcsize=excluded.srcsize, srcmtime=excluded.srcmtime");
+              " srcsize=excluded.srcsize, srcmtime=excluded.srcmtime,"
+              " turn=excluded.turn");
     q.addBindValue(key);
     q.addBindValue(fPath);
     q.addBindValue(fi.absolutePath());
@@ -94,6 +114,7 @@ void ThumbCache::putLocked(QSqlDatabase &db, const QString &fPath, const QByteAr
     q.addBindValue(MountSnapshot::take().rootOf(fPath));
     q.addBindValue(srcSize);
     q.addBindValue(srcMtime);
+    q.addBindValue(turn);
     /* HOT PATH: the failure branch alone costs anything (issueDedup, once per reason).
        A thumbnail not stored is decoded again on the next visit. */
     if (!q.exec())
@@ -120,10 +141,10 @@ constexpr int kStampBatch = 1024;
 constexpr int kStampDelayMs = 2000;
 }
 
-void ThumbWriter::take(const QString &fPath, const QImage &im, bool replace)
+void ThumbWriter::take(const QString &fPath, const QImage &im, bool replace, int turn)
 {
     /*  Worker thread. mPending exists only here, so there is nothing to lock. */
-    mPending.append({fPath, im});
+    mPending.append({fPath, im, turn});
     if (replace) mPendingReplace.insert(fPath);
     if (mPending.size() >= kBatch) { flushPending(); return; }
     if (!mScheduled) {
@@ -161,7 +182,7 @@ void ThumbWriter::flushPending()
     mScheduled = false;
     flushStamps();
     if (mPending.isEmpty()) return;
-    const QList<QPair<QString, QImage>> batch = mPending;
+    const QList<ThumbJob> batch = mPending;
     const QSet<QString> replace = mPendingReplace;
     mPending.clear();
     mPendingReplace.clear();
@@ -169,8 +190,7 @@ void ThumbWriter::flushPending()
     mOwner->mInFlight.fetchAndAddRelaxed(-batch.size());
 }
 
-void ThumbCache::writeBatch(const QList<QPair<QString, QImage>> &batch,
-                            const QSet<QString> &replace)
+void ThumbCache::writeBatch(const QList<ThumbJob> &batch, const QSet<QString> &replace)
 {
 /*
     ONE TRANSACTION FOR THE WHOLE BATCH. Committing per row is what made the
@@ -188,14 +208,15 @@ void ThumbCache::writeBatch(const QList<QPair<QString, QImage>> &batch,
     QElapsedTimer prepTimer;
     if (G::isPerfProbe) prepTimer.start();
 
-    struct Ready { QString path; QByteArray jpg; int w; int h; qint64 size; qint64 mtime; };
+    struct Ready { QString path; QByteArray jpg; int w; int h; qint64 size; qint64 mtime;
+                   int turn; };
     QList<Ready> ready;
     ready.reserve(batch.size());
     {
         QSqlDatabase db = dbLocked();
         if (!db.isOpen()) return;
-        for (const auto &job : batch) {
-            const QFileInfo fi(job.first);
+        for (const ThumbJob &job : batch) {
+            const QFileInfo fi(job.fPath);
             if (!fi.exists()) continue;
             const qint64 srcSize = fi.size();
             const qint64 srcMtime = fi.lastModified().toSecsSinceEpoch();
@@ -204,8 +225,10 @@ void ThumbCache::writeBatch(const QList<QPair<QString, QImage>> &batch,
                 the producer so a revisit costs the loader nothing at all. Without
                 it every revisit re-encodes and rewrites the whole folder, which is
                 the opposite of what the cache is for. */
-            if (!replace.contains(job.first)
-                && containsLocked(db, job.first, srcSize, srcMtime)) continue;
+            /*  A row with another turn is not "already there": it is the picture before
+                a rotation, and this one replaces it. */
+            if (!replace.contains(job.fPath)
+                && containsLocked(db, job.fPath, srcSize, srcMtime, job.turn)) continue;
 
             /*  Quality 85 at thumbnail size is visually indistinguishable from 100
                 and roughly half the bytes; the icon is a browsing aid, never a
@@ -213,12 +236,12 @@ void ThumbCache::writeBatch(const QList<QPair<QString, QImage>> &batch,
             QByteArray jpg;
             QBuffer buf(&jpg);
             if (!buf.open(QIODevice::WriteOnly)) continue;
-            if (!job.second.save(&buf, "JPG", 85)) continue;
+            if (!job.image.save(&buf, "JPG", 85)) continue;
             buf.close();
             if (jpg.isEmpty()) continue;
 
-            ready.append({job.first, jpg, job.second.width(), job.second.height(),
-                          srcSize, srcMtime});
+            ready.append({job.fPath, jpg, job.image.width(), job.image.height(),
+                          srcSize, srcMtime, job.turn});
         }
     }
     if (G::isPerfProbe)
@@ -234,7 +257,7 @@ void ThumbCache::writeBatch(const QList<QPair<QString, QImage>> &batch,
 
     const bool inTxn = db.transaction();
     for (const Ready &r : ready) {
-        putLocked(db, r.path, r.jpg, r.w, r.h, r.size, r.mtime);
+        putLocked(db, r.path, r.jpg, r.w, r.h, r.size, r.mtime, r.turn);
         mWritten.fetchAndAddRelaxed(1);
     }
     if (inTxn && !db.commit())
@@ -288,7 +311,7 @@ void ThumbCache::startWriterLocked()
 }
 
 void ThumbCache::putImage(const QString &fPath, const QImage &im, bool hasDevelopRecipe,
-                          bool replace)
+                          bool replace, int turn)
 {
     /*  wantsOriginalThumb: for an edited image in a developed-showing mode the
         picture in hand is the DEVELOPED thumbnail, and storing that would serve
@@ -303,7 +326,7 @@ void ThumbCache::putImage(const QString &fPath, const QImage &im, bool hasDevelo
     mInFlight.fetchAndAddRelaxed(1);
     QMetaObject::invokeMethod(w, "take", Qt::QueuedConnection,
                               Q_ARG(QString, fPath), Q_ARG(QImage, im),
-                              Q_ARG(bool, replace));
+                              Q_ARG(bool, replace), Q_ARG(int, turn));
 }
 
 void ThumbCache::flush()
@@ -328,8 +351,9 @@ ThumbCache::~ThumbCache()
     if (t) { t->quit(); t->wait(); delete t; }
 }
 
-QByteArray ThumbCache::get(const QString &fPath, qint64 srcSize, qint64 srcMtime)
+QByteArray ThumbCache::get(const QString &fPath, qint64 srcSize, qint64 srcMtime, int *turn)
 {
+    if (turn) *turn = -1;
     const QString key = cachePathKey(fPath);
     if (key.isEmpty()) return QByteArray();
 
@@ -357,7 +381,7 @@ QByteArray ThumbCache::get(const QString &fPath, qint64 srcSize, qint64 srcMtime
     if (!db.isOpen()) return QByteArray();
 
     QSqlQuery q(db);
-    q.prepare("SELECT jpg, srcsize, srcmtime, used FROM thumb WHERE pathkey = ?");
+    q.prepare("SELECT jpg, srcsize, srcmtime, used, turn FROM thumb WHERE pathkey = ?");
     q.addBindValue(key);
     const bool got = q.exec() && q.next();
     if (G::isPerfProbe) {
@@ -379,6 +403,7 @@ QByteArray ThumbCache::get(const QString &fPath, qint64 srcSize, qint64 srcMtime
 
     const QByteArray jpg = q.value(0).toByteArray();
     if (jpg.isEmpty()) return QByteArray();
+    if (turn) *turn = q.value(4).toInt();
 
     /*  THE LRU STAMP IS NOT REFRESHED ON EVERY READ, and that is the difference
         between a cache hit costing a SELECT and costing a COMMIT.
@@ -461,7 +486,8 @@ void ThumbCache::writeStampBatch(const QStringList &keys)
                                             std::memory_order_relaxed);
 }
 
-QHash<QString, QByteArray> ThumbCache::getBatch(const QVector<ThumbRequest> &reqs)
+QHash<QString, QByteArray> ThumbCache::getBatch(const QVector<ThumbRequest> &reqs,
+                                                QHash<QString, int> *rotate)
 {
     QHash<QString, QByteArray> hits;
     if (reqs.isEmpty()) return hits;
@@ -477,7 +503,7 @@ QHash<QString, QByteArray> ThumbCache::getBatch(const QVector<ThumbRequest> &req
         thousand rows: preparing per row is a parse and a plan per row, and it is what
         made the equivalent loop in Catalog::fetchFresh worth writing this way. */
     QSqlQuery q(db);
-    if (!q.prepare("SELECT jpg, srcsize, srcmtime, used FROM thumb WHERE pathkey = ?"))
+    if (!q.prepare("SELECT jpg, srcsize, srcmtime, used, turn FROM thumb WHERE pathkey = ?"))
         return hits;
 
     hits.reserve(reqs.size());
@@ -507,8 +533,15 @@ QHash<QString, QByteArray> ThumbCache::getBatch(const QVector<ThumbRequest> &req
 
         const QByteArray jpg = q.value(0).toByteArray();
         const qint64 rowUsed = q.value(3).toLongLong();
+        const int need = turnNeeded(q.value(4).toInt(), r.turn);
         q.finish();
         if (jpg.isEmpty()) continue;
+        // unrecorded and the row must turn: a miss, the Reader rebuilds it
+        if (need < 0) continue;
+        if (need > 0) {
+            if (!rotate) continue;          // the caller cannot turn it: a miss
+            rotate->insert(r.fPath, need);
+        }
 
         hits.insert(r.fPath, jpg);
         if (now - rowUsed >= kUsedStampMaxAgeSecs) stamps << key;
@@ -547,7 +580,7 @@ bool ThumbCache::wantsOriginalThumb(bool hasDevelopRecipe)
 }
 
 QImage ThumbCache::getImage(const QString &fPath, bool hasDevelopRecipe,
-                            qint64 srcSize, qint64 srcMtime)
+                            qint64 srcSize, qint64 srcMtime, int wantTurn)
 {
     if (!G::cacheThumbnails || !wantsOriginalThumb(hasDevelopRecipe)) return QImage();
     if (fPath.isEmpty()) return QImage();
@@ -579,8 +612,12 @@ QImage ThumbCache::getImage(const QString &fPath, bool hasDevelopRecipe,
         tcTimer.restart();
     }
 
-    const QByteArray jpg = get(fPath, srcSize, srcMtime);
+    int storedTurn = -1;
+    const QByteArray jpg = get(fPath, srcSize, srcMtime, &storedTurn);
     if (jpg.isEmpty()) return QImage();
+    // see iconTurn: an unrecorded row that must turn is rebuilt
+    const int need = turnNeeded(storedTurn, wantTurn);
+    if (need < 0) return QImage();
 
     if (G::isPerfProbe) tcTimer.restart();
     QImage im;
@@ -599,6 +636,12 @@ QImage ThumbCache::getImage(const QString &fPath, bool hasDevelopRecipe,
         im = im.scaled(G::maxIconSize, G::maxIconSize,
                        Qt::KeepAspectRatio, Qt::FastTransformation);
     im.convertTo(QImage::Format_RGB32);
+    /*  Stored before a rotation: turn it the rest of the way, and store it so turned --
+        replace, because the stamps still match. See iconTurn. */
+    if (need > 0) {
+        im = im.transformed(QTransform().rotate(need));
+        putImage(fPath, im, hasDevelopRecipe, /*replace*/true, wantTurn);
+    }
     if (G::isPerfProbe)
         G::probeThumbDecodeNs.fetch_add(tcTimer.nsecsElapsed(), std::memory_order_relaxed);
     return im;
@@ -613,18 +656,19 @@ bool ThumbCache::contains(const QString &fPath, qint64 srcSize, qint64 srcMtime)
 }
 
 bool ThumbCache::containsLocked(QSqlDatabase &db, const QString &fPath,
-                                qint64 srcSize, qint64 srcMtime) const
+                                qint64 srcSize, qint64 srcMtime, int turn) const
 {
     const QString key = cachePathKey(fPath);
     if (key.isEmpty()) return false;
     QSqlQuery q(db);
-    q.prepare("SELECT srcsize, srcmtime FROM thumb WHERE pathkey = ?");
+    q.prepare("SELECT srcsize, srcmtime, turn FROM thumb WHERE pathkey = ?");
     q.addBindValue(key);
     if (!q.exec() || !q.next()) return false;
     const qint64 rowSize = q.value(0).toLongLong();
     const qint64 rowMtime = q.value(1).toLongLong();
     if ((rowSize || rowMtime) && (rowSize != srcSize || rowMtime != srcMtime))
         return false;
+    if (turn >= 0 && q.value(2).toInt() != turn) return false;
     return true;
 }
 

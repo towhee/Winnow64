@@ -281,8 +281,11 @@ void tst_catalog::schemaIsCurrentAndBothTenantsCoexist()
         image_fingerprinted indexes (tst_duplicates::schema32IsRerunnable). Version 33
         adds image_version.number. Version 34 adds no table either: it drops every TIFF
         thumbnail, whose embedded sRGB thumbnail was converted from the main image's
-        profile (Thumb::embeddedThumbSrgb). */
-    QCOMPARE(CacheDb::schemaVersion(), 34);
+        profile (Thumb::embeddedThumbSrgb). Version 35 adds no table either: thumb.turn,
+        the rotation a cached thumbnail was made with (ThumbCache::iconTurn), so one
+        cached before a sidecar-only rotation is turned rather than served on its side
+        (tst_thumbcache::turnFollowsRotation). */
+    QCOMPARE(CacheDb::schemaVersion(), 35);
     QVERIFY(Catalog::instance().isAvailable());
 
     /* The catalog's tables were ADDED to the preview index's database, so both tenants

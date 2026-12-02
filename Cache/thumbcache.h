@@ -61,6 +61,13 @@
 */
 class ThumbCache;
 
+/*  One queued write: the icon, and the turn it was made with (ThumbCache::iconTurn). */
+struct ThumbJob {
+    QString fPath;
+    QImage  image;
+    int     turn = -1;
+};
+
 /*  ONE WRITER, and the handoff is Qt's event queue rather than a queue of
         our own. The first version was a QThread with a QList, a QMutex and two
         QWaitConditions; ThreadSanitizer complained about the shared list under
@@ -79,7 +86,7 @@ Q_OBJECT
 public:
 explicit ThumbWriter(ThumbCache *owner) : mOwner(owner) {}
 public slots:
-void take(const QString &fPath, const QImage &im, bool replace);
+void take(const QString &fPath, const QImage &im, bool replace, int turn);
     /*  THE LRU STAMP, OFF THE READ PATH. Refreshing `used` inline made a cache HIT
         take the write lock and, in WAL, commit -- 10.2 ms of lock wait per hit measured
         on an idle machine while the SELECT under that lock took 210 us. Day-granularity
@@ -95,7 +102,7 @@ private:
 ThumbCache *mOwner;
         /*  Worker thread only -- never touched from anywhere else, which is the
             whole point of accumulating here rather than in a shared queue. */
-QList<QPair<QString, QImage>> mPending;
+QList<ThumbJob> mPending;
 QSet<QString> mPendingReplace;     // paths in mPending that overwrite (putImage replace)
 QStringList mPendingStamps;
 bool mScheduled = false;
@@ -112,6 +119,9 @@ struct ThumbRequest {
     qint64  srcSize  = -1;
     qint64  srcMtime = -1;
     bool    hasDevelopRecipe = false;
+    /*  The turn the caller's row wants (ThumbCache::iconTurn), or -1 to take whatever
+        is stored. See "THE TURN" at ThumbCache::iconTurn. */
+    int     turn = -1;
 };
 
 class ThumbCache
@@ -119,6 +129,25 @@ class ThumbCache
     friend class ThumbWriter;
 public:
     static ThumbCache &instance();
+
+    /*  THE TURN: how many degrees Thumb::loadThumb's checkOrientation rotated an icon
+        before it was stored -- 0, 90, 180 or 270. rotates = the file's format is one
+        Metadata::rotateFormats lists (checkOrientation runs only for those).
+
+        WHY IT IS STORED. The cache keys a thumbnail's freshness on the SOURCE FILE's
+        size and mtime, and a rotation changes neither when it goes to the sidecar --
+        always for a raw, and for any file while G::modifySourceFiles is off. So a
+        thumbnail cached before Rotate Left/Right (or a sidecar edited by another app)
+        was served as it was, on its side: 20040801_0017.NEF, rotated 2026-11-29, showed
+        its pre-rotation thumbnail in every view after the next launch (2026-12-02).
+        Each row now records the turn it was made with (column thumb.turn, schema 35),
+        and a reader asking for a different turn gets the stored icon rotated by the
+        difference -- no re-decode -- which is also written back.
+
+        -1 IS "NOT RECORDED": every row made before schema 35. It is trusted only for a
+        row that wants no turn; a row that wants one is a miss, so a portrait or rotated
+        image's thumbnail is rebuilt once, as it is next shown. */
+    static int iconTurn(bool rotates, int orientation, int rotationDegrees);
 
     /*  Byte cap for the stored blobs. Default is deliberately generous: at
         ~20 KB a thumbnail, a quarter of a million images is about 5 GB, and the
@@ -130,7 +159,7 @@ public:
         file's identity at the time it was decoded -- see STALENESS. Replaces
         any existing row. A failed write is silently ignored: this is a cache. */
     void put(const QString &fPath, const QByteArray &jpg, int w, int h,
-             qint64 srcSize, qint64 srcMtime);
+             qint64 srcSize, qint64 srcMtime, int turn = -1);
 
     /*  Refresh the LRU `used` stamp for these keys in ONE transaction. Writer thread
         only -- see ThumbWriter::takeStamp for why a read must not do this itself. */
@@ -164,9 +193,12 @@ public:
         replace = OVERWRITE a row that is already there with the same stamps. The
         writer normally skips such a row (a revisit must cost nothing), so a stored
         thumb found to be WRONG -- a stale embedded JPEG thumb cached before
-        Image/stalethumb.h caught it -- could never be corrected without it. */
+        Image/stalethumb.h caught it -- could never be corrected without it.
+
+        turn = the turn im was made with (iconTurn); -1 = not known. A stored row
+        with a DIFFERENT turn is overwritten even without replace. */
     void putImage(const QString &fPath, const QImage &im, bool hasDevelopRecipe,
-                  bool replace = false);
+                  bool replace = false, int turn = -1);
 
     /*  Finish what is queued and stop the writer. Called at shutdown; also what
         a test calls to make an asynchronous write observable. */
@@ -174,7 +206,8 @@ public:
 
     /*  The cached JPEG for fPath, or an empty QByteArray on a miss or a source
         that has changed since. A hit is marked most-recently-used. */
-    QByteArray get(const QString &fPath, qint64 srcSize, qint64 srcMtime);
+    QByteArray get(const QString &fPath, qint64 srcSize, qint64 srcMtime,
+                   int *turn = nullptr);
 
     /*  The cached thumbnail as an image ready to hand to the model, or a null
         QImage on a miss. THE POINT OF THE WHOLE EXERCISE: this replaces opening
@@ -194,8 +227,11 @@ public:
         values are microseconds old; an icon-only read has no such stat and leaves them
         at -1, which is the freshness check for a file that changed after its row was
         loaded, so do not "default" them from anything remembered. */
+    /*  wantTurn: the turn this row needs (iconTurn), or -1 to take what is stored.
+        A row stored with another turn comes back rotated to wantTurn (and is written
+        back so); an unrecorded row (-1) that must turn is a miss. */
     QImage getImage(const QString &fPath, bool hasDevelopRecipe,
-                    qint64 srcSize = -1, qint64 srcMtime = -1);
+                    qint64 srcSize = -1, qint64 srcMtime = -1, int wantTurn = -1);
 
     /*  IS THE CAMERA'S OWN THUMBNAIL THE RIGHT PICTURE FOR THIS IMAGE RIGHT
         NOW? Both the read and the write are gated on this, and the write
@@ -247,7 +283,10 @@ public:
 
         Returns the HITS ONLY, keyed by the caller's spelling of the path so the result
         maps straight back to rows. Safe to call off the GUI thread; it decodes nothing. */
-    QHash<QString, QByteArray> getBatch(const QVector<ThumbRequest> &reqs);
+    /*  rotate (optional): for a hit stored with another turn than its request's,
+        the degrees the caller must rotate the decoded icon by. */
+    QHash<QString, QByteArray> getBatch(const QVector<ThumbRequest> &reqs,
+                                        QHash<QString, int> *rotate = nullptr);
 
     /*  STALE EMBEDDED THUMBNAILS, REMEMBERED (table stale_thumb, schema 25). A JPEG
         whose embedded thumb no longer matches its image (Image/stalethumb.h) is found
@@ -304,12 +343,12 @@ private:
     /*  The bodies of put() and contains() without the lock, so writeBatch can
         call them inside the one transaction it already holds the lock for. */
     void putLocked(QSqlDatabase &db, const QString &fPath, const QByteArray &jpg,
-                   int w, int h, qint64 srcSize, qint64 srcMtime);
+                   int w, int h, qint64 srcSize, qint64 srcMtime, int turn);
+    /*  turn >= 0 also requires the stored row to have that turn. */
     bool containsLocked(QSqlDatabase &db, const QString &fPath,
-                        qint64 srcSize, qint64 srcMtime) const;
+                        qint64 srcSize, qint64 srcMtime, int turn = -1) const;
     /*  Write one batch inside a single transaction. Writer thread only. */
-    void writeBatch(const QList<QPair<QString, QImage>> &batch,
-                    const QSet<QString> &replace);
+    void writeBatch(const QList<ThumbJob> &batch, const QSet<QString> &replace);
 
     QSqlDatabase dbLocked() const;
     /*  Drop rows until the total is within the cap: demoted first, then least

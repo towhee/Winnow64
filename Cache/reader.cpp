@@ -272,11 +272,20 @@ void Reader::readIcon()
     // the cached thumb was stale: the rebuilt one must overwrite it, not be skipped
     bool replaceCachedThumb = false;
 
+    /*  THE TURN this row's icon needs (ThumbCache::iconTurn): what Thumb::loadThumb's
+        checkOrientation gives it now. A cached thumbnail made before a rotation comes
+        back turned to it; one made with an unrecorded turn that must turn is a miss. */
+    const int wantTurn = m ? ThumbCache::iconTurn(
+                                 metadata->rotateFormats.contains(
+                                     QFileInfo(fPath).suffix().toLower()),
+                                 m->orientation, m->rotationDegrees)
+                           : -1;
+
     if (!abort && !isVersion) {
         QElapsedTimer tGet;
         if (G::isPerfProbe) tGet.start();
         image = ThumbCache::instance().getImage(fPath, m && m->developEdited,
-                                               srcSize, srcMtime);
+                                               srcSize, srcMtime, wantTurn);
         if (!image.isNull()) { loadedIcon = true; fromThumbCache = true; }
         /*  A CACHED STALE THUMB. Before Image/stalethumb.h, a JPEG whose embedded
             thumbnail was left behind by a rotation was cached on its side, and the
@@ -422,7 +431,7 @@ void Reader::readIcon()
             QElapsedTimer tCache;
             if (G::isPerfProbe) tCache.start();
             ThumbCache::instance().putImage(fPath, image, m && m->developEdited,
-                                            replaceCachedThumb);
+                                            replaceCachedThumb, wantTurn);
             if (G::isPerfProbe)
                 G::probeIconCacheNs.fetch_add(tCache.nsecsElapsed(),
                                               std::memory_order_relaxed);
