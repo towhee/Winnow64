@@ -11492,7 +11492,7 @@ void DevelopProperties::applyLastGlobal()
     const QString src = lastEditSource();
     if (src.isEmpty() || currentImagePath.isEmpty()) return;   // the action is greyed
     const EditStack s = stackCache.value(src);
-    const QString srcName = QFileInfo(src).fileName();
+    const QString srcName = VersionKey::displayName(src);   // "IMG_1.CR3 v2" for a version
 
     /* Every leaf, except the Auto commands (the values they solved to travel instead)
        and, from a non-raw source, the raw-only rows: a JPEG's "Winnow" renderer must not
@@ -11532,7 +11532,7 @@ void DevelopProperties::applyLastWhole()
     const QString src = lastEditSource();
     if (src.isEmpty() || currentImagePath.isEmpty()) return;   // the action is greyed
     const EditStack srcStack = stackCache.value(src);
-    const QString srcName = QFileInfo(src).fileName();
+    const QString srcName = VersionKey::displayName(src);   // "IMG_1.CR3 v2" for a version
 
     retireForStackReplace();
 

@@ -66,6 +66,20 @@ inline int idOf(const QString &key)
     return i < 0 ? 0 : key.mid(i + kSepLen).toInt();
 }
 
+/*
+    The name to show the user for a row key: the file name, plus " v<id>" for a
+    version ("IMG_1.CR3 v2"). QFileInfo(key).fileName() of a version is only "#v2".
+*/
+inline QString displayName(const QString &key)
+{
+    const QString src = sourceOf(key);
+    const int slash = qMax(src.lastIndexOf(u'/'), src.lastIndexOf(u'\\'));
+    QString name = src.mid(slash + 1);
+    const int id = idOf(key);
+    if (id > 0) name += QStringLiteral(" v") + QString::number(id);
+    return name;
+}
+
 inline QString make(const QString &sourcePath, int id)
 {
     if (id <= 0) return sourcePath;

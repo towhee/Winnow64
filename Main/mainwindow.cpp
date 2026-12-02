@@ -18927,7 +18927,7 @@ void MW::syncDevelopLastActions()
     /* Disabled with a reason rather than a popup after the click: the tooltip says
        where the settings would come from, or why there is nowhere to take them from.
        PanelButtonBar::MakeButton copies both onto the buttons on QAction::changed. */
-    const QString name = QFileInfo(src).fileName();
+    const QString name = VersionKey::displayName(src);    // "IMG_1.CR3 v2" for a version
     QString globalTip, wholeTip;
     if (!inDevelop) {
         globalTip = wholeTip = tr("Available in Develop mode");
