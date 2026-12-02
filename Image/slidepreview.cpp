@@ -6,6 +6,7 @@
 #include "Metadata/metadata.h"
 #include "Utilities/icc.h"
 #include "Utilities/versionkey.h"
+#include "Metadata/previewturn.h"
 #include "Main/global.h"
 #include <QFile>
 #include <QFileInfo>
@@ -38,6 +39,9 @@ Job gather(DataModel *dm, Metadata *metadata, const QString &rowKey)
     j.rotate = metadata->rotateFormats.contains(j.ext);
     j.orientation = col(G::OrientationColumn).toInt();
     j.rotationDegrees = col(G::RotationDegreesColumn).toInt();
+    /* the embedded preview may be turned already (Nikon Capture, previewturn.h) */
+    j.orientation = PreviewTurn::forPreview(j.orientation,
+                                            col(G::PreviewTurnColumn).toInt());
     j.colorManage = metadata->iccFormats.contains(j.ext);
     if (j.colorManage) j.iccBuf = col(G::ICCBufColumn).toByteArray();
     j.valid = true;

@@ -1,4 +1,5 @@
 #include "Main/keywordauditjob.h"
+#include "Metadata/previewturn.h"
 #include "Cache/cachedb.h"
 #include "Cache/catalog.h"
 #include "Cache/embeddingstore.h"
@@ -115,7 +116,8 @@ QImage KeywordAuditJob::loadPicture(const QString &path, qint64 srcSize, qint64 
     if (metadata->loadImageMetadata(fi, 0, G::dmInstance, true, false, false, false,
                                     "KeywordAuditJob::loadPicture")) {
         const ImageMetadata &m = metadata->m;
-        orientation = m.orientation;
+        // less the turn the embedded preview already has (Metadata/previewturn.h)
+        orientation = PreviewTurn::forPreview(m.orientation, m.previewTurn);
         if (m.lengthThumb > 0) { offset = m.offsetThumb; length = m.lengthThumb; }
         else if (m.lengthFull > 0) { offset = m.offsetFull; length = m.lengthFull; }
     }

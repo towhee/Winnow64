@@ -278,7 +278,8 @@ void Reader::readIcon()
     const int wantTurn = m ? ThumbCache::iconTurn(
                                  metadata->rotateFormats.contains(
                                      QFileInfo(fPath).suffix().toLower()),
-                                 m->orientation, m->rotationDegrees)
+                                 m->orientation, m->rotationDegrees,
+                                 m->previewTurn)
                            : -1;
 
     if (!abort && !isVersion) {
@@ -430,8 +431,21 @@ void Reader::readIcon()
         if (!image.isNull() && !fromThumbCache && !isVersion && !thumb->lastWasDevThumb) {
             QElapsedTimer tCache;
             if (G::isPerfProbe) tCache.start();
+            /*  LABELLED WITH THE TURN IT WAS BUILT WITH, which is not always wantTurn.
+                wantTurn came from the model before the lookup; the geometry read above
+                can replace m with the file's own metadata, and loadThumb turned the
+                icon by THAT. When the two disagreed (a catalog row not yet re-read after
+                schema 36: model previewTurn 0, file 270) an upright icon was stored as
+                turn 270, and the next read "corrected" it onto its side
+                (20040801_0017.NEF, 2026-12-02). */
+            const int builtTurn = m ? ThumbCache::iconTurn(
+                                          metadata->rotateFormats.contains(
+                                              QFileInfo(fPath).suffix().toLower()),
+                                          m->orientation, m->rotationDegrees,
+                                          m->previewTurn)
+                                    : wantTurn;
             ThumbCache::instance().putImage(fPath, image, m && m->developEdited,
-                                            replaceCachedThumb, wantTurn);
+                                            replaceCachedThumb, builtTurn);
             if (G::isPerfProbe)
                 G::probeIconCacheNs.fetch_add(tCache.nsecsElapsed(),
                                               std::memory_order_relaxed);
@@ -585,6 +599,7 @@ void Reader::read(int dmRow, QString filePath, int instance,
                 including a rotation made seconds ago. */
             m->orientation = dm->index(liveRow, G::OrientationColumn).data().toInt();
             m->rotationDegrees = dm->index(liveRow, G::RotationDegreesColumn).data().toInt();
+            m->previewTurn = dm->index(liveRow, G::PreviewTurnColumn).data().toInt();
             m->developEdited = dm->index(liveRow, G::DevelopColumn).data().toBool();
             m->width = dm->index(liveRow, G::WidthColumn).data().toInt();
             m->height = dm->index(liveRow, G::HeightColumn).data().toInt();

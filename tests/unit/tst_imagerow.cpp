@@ -87,7 +87,7 @@ void tst_imagerow::coversOnlyValueRoles()
         G::RotationColumn, G::EmailColumn, G::UrlColumn,
         G::MetadataReadingColumn, G::_RatingColumn, G::_UrlColumn,
         G::PermissionsColumn, G::ReadWriteColumn, G::SidecarColumn,
-        G::OrientationOffsetColumn, G::RotationDegreesColumn,
+        G::OrientationOffsetColumn, G::RotationDegreesColumn, G::PreviewTurnColumn,
         G::ShootingInfoColumn, G::ErrColumn, G::DevelopColumn,
         G::DevPreviewKeyColumn,
         // moved here from the scratch store: a persisted color space id

@@ -1,5 +1,6 @@
 #include "Image/pixmap.h"
 #include "Image/decodereason.h"
+#include "Metadata/previewturn.h"
 #include "Main/global.h"
 #include "Utilities/versionkey.h"
 
@@ -267,6 +268,10 @@ bool Pixmap::load(QString &fPath, QImage &image, QString src)
     if (metadata->rotateFormats.contains(ext)) {
         int orientation = dm->index(dmRow, G::OrientationColumn).data().toInt();
         int rotationDegrees = dm->index(dmRow, G::RotationDegreesColumn).data().toInt();
+        /* never a sensor decode here: a raw file's picture is its embedded preview,
+           which Nikon Capture may have turned already (Metadata/previewturn.h) */
+        orientation = PreviewTurn::forPreview(
+            orientation, dm->index(dmRow, G::PreviewTurnColumn).data().toInt());
         applyOrientation(image, orientation, rotationDegrees);
     }
 
@@ -482,7 +487,8 @@ bool Pixmap::loadIndependent(QString &fPath, QImage &image, int longSide, QStrin
         }
         // rotate if there is orientation metadata
         if (metadata->rotateFormats.contains(ext))
-            applyOrientation(image, m->orientation, m->rotationDegrees);
+            applyOrientation(image, PreviewTurn::forPreview(m->orientation, m->previewTurn),
+                             m->rotationDegrees);
 
         /* Optional color management (opt-in per call). An EMPTY iccBuf is sRGB and is
            converted too -- it used to be skipped, so an sRGB image shown this way (the

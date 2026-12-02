@@ -121,7 +121,7 @@ const char *kRowColumns =
     " i.orig_rating, i.orig_label, i.orig_creator, i.orig_title,"
     " i.orig_copyright, i.orig_email, i.orig_url, i.developed, i.devpreviewkey,"
     " i.keywordpaths, i.shootinginfo, i.keywords_literal, i.colorspace,"
-    " i.cropfx, i.cropfy";
+    " i.cropfx, i.cropfy, i.previewturn";
 
 /*
     One row of kRowColumns into a CatalogRow, keywords excluded -- they are a join and
@@ -186,6 +186,7 @@ qint64 readRow(const QSqlQuery &q, CatalogRow &r)
     r.colorSpace = q.value(43).toInt();             // schema 27
     r.cropFx = q.value(44).toFloat();               // schema 30
     r.cropFy = q.value(45).toFloat();
+    r.previewTurn = q.value(46).toInt();            // schema 36
     /*  A row stored before the guard in Metadata::readMetadata existed can carry a binary
         title (see Metadata/metatext.h); it would hang the Filters sort on every load. */
     MetaText::cleanFields(r);
@@ -603,7 +604,9 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
                 /* schema 27 */
                 " colorspace = ?,"
                 /* schema 30 */
-                " cropfx = ?, cropfy = ?"
+                " cropfx = ?, cropfy = ?,"
+                /* schema 36 */
+                " previewturn = ?"
                 " , unreadable = 0"
                 /*  schema 32: the duplicates fingerprint describes the file's CONTENT, so
                     it survives a sidecar-only rewrite and goes when the file changes. */
@@ -622,10 +625,10 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
                 " orig_rating, orig_label, orig_creator, orig_title,"
                 " orig_copyright, orig_email, orig_url, developed, devpreviewkey,"
                 " keywordpaths, shootinginfo, keywords_literal, change_seq, colorspace,"
-                " cropfx, cropfy)"
+                " cropfx, cropfy, previewturn)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1,"
                 " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
     /*  THE CHANGE SEQUENCE (schema 20): every row this transaction writes is stamped
         with the next value, and the counter advances only if something was written. */
@@ -729,6 +732,7 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
         w.addBindValue(r.colorSpace);               // schema 27
         w.addBindValue(real(r.cropFx, -1));                   // schema 30
         w.addBindValue(real(r.cropFy, -1));
+        w.addBindValue(r.previewTurn);              // schema 36
         if (id) {
             w.addBindValue(clearFingerprint);       // schema 32
             w.addBindValue(clearFingerprint);

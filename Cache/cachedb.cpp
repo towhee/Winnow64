@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr int kSchemaVersion = 35;
+constexpr int kSchemaVersion = 37;
 
 /*
     One connection per thread, closed when the thread ends.
@@ -2077,6 +2077,77 @@ bool CacheDb::migrate(QSqlDatabase &db)
         if (q.exec("PRAGMA table_info(thumb)"))
             while (q.next()) if (q.value(1).toString() == "turn") has = true;
         if (!has && !q.exec("ALTER TABLE thumb ADD COLUMN turn INTEGER NOT NULL DEFAULT -1")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 36) {
+    /*
+        NIKON CAPTURE'S ROTATION (Metadata/previewturn.h). Nikon Capture turns a NEF by
+        re-rendering its embedded previews and records the turn in MakerNote 0x0e01,
+        leaving EXIF Orientation at 1. Winnow now reads that turn into the orientation and
+        keeps it as image.previewturn, the turn the previews already have, so a preview is
+        not turned twice. 0 = none, the default every existing row takes. ADDITIVE.
+
+        A REPAIR, kept narrow: the NEFs that show it. Their cached thumbnail's shape
+        (portrait or landscape) disagrees with the sensor's shape turned by the stored
+        orientation -- 1,149 of 41,504 NEFs in a 2026-12-02 catalog, nearly all 2002-2006
+        Nikon Capture edits. Their thumb rows are dropped and their stamps cleared so the
+        next scan or visit re-reads them. A NEF with NO cached thumbnail cannot be judged
+        (4,746 in that catalog), so its stamp is cleared too: a row served from the index
+        would otherwise keep its old orientation until the file changed. Re-runnable.
+    */
+        bool has = false;
+        if (q.exec("PRAGMA table_info(image)"))
+            while (q.next()) if (q.value(1).toString() == "previewturn") has = true;
+        if (!has && !q.exec("ALTER TABLE image"
+                            " ADD COLUMN previewturn INTEGER NOT NULL DEFAULT 0")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+        const char *misshapen =
+            "SELECT i.pathkey FROM image i JOIN thumb t ON t.pathkey = i.pathkey"
+            " WHERE lower(i.ext) IN ('nef', 'nrw') AND t.w <> t.h AND i.width > 0"
+            "   AND i.height > 0 AND i.width <> i.height"
+            "   AND ((t.w < t.h) <> (CASE WHEN i.orientation IN (5, 6, 7, 8)"
+            "        THEN i.height < i.width ELSE i.width < i.height END))";
+        const char *unthumbed =
+            "SELECT i.pathkey FROM image i WHERE lower(i.ext) IN ('nef', 'nrw')"
+            " AND NOT EXISTS (SELECT 1 FROM thumb t WHERE t.pathkey = i.pathkey)";
+        if (!q.exec(QString("CREATE TEMP TABLE previewturn_repair AS %1 UNION %2")
+                        .arg(misshapen, unthumbed))
+            || !q.exec("UPDATE image SET srcsize = -1, srcmtime = -1, sidecarmtime = -1"
+                       " WHERE pathkey IN (SELECT pathkey FROM previewturn_repair)")
+            || !q.exec("DELETE FROM thumb"
+                       " WHERE pathkey IN (SELECT pathkey FROM previewturn_repair)")
+            || !q.exec("DROP TABLE previewturn_repair")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 37) {
+    /*
+        A CACHE REPAIR for schema 36's first run. Reader::readIcon stored a thumbnail
+        under the turn the MODEL asked for, not the turn the icon was built with. Right
+        after the 36 repair those differed: the model held the catalog's old previewturn
+        0 while the file read said 270. The upright icon was stored as turn 270, and the
+        next read turned it onto its side and stored it as 0 (20040801_0017.NEF,
+        2026-12-02). Fixed in readIcon. The damaged rows are again the NEFs whose
+        thumbnail's shape disagrees with the sensor turned by the stored orientation,
+        which by now is the re-read one; they are dropped and rebuild on the next view.
+        Re-runnable.
+    */
+        if (!q.exec("DELETE FROM thumb WHERE pathkey IN ("
+                    " SELECT i.pathkey FROM image i JOIN thumb t ON t.pathkey = i.pathkey"
+                    " WHERE lower(i.ext) IN ('nef', 'nrw') AND t.w <> t.h AND i.width > 0"
+                    "   AND i.height > 0 AND i.width <> i.height"
+                    "   AND ((t.w < t.h) <> (CASE WHEN i.orientation IN (5, 6, 7, 8)"
+                    "        THEN i.height < i.width ELSE i.width < i.height END)))")) {
             gMigrateError = q.lastError().text();
             db.rollback();
             return false;

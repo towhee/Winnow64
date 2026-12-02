@@ -268,6 +268,9 @@ winnow_add_unit_test(tst_beammask unit/tst_beammask.cpp)
 # tst_stalethumb tests Image/stalethumb.h (header-only): recognising an embedded JPEG
 # thumbnail left behind when the image's pixels were rotated, raw and cached.
 winnow_add_unit_test(tst_stalethumb unit/tst_stalethumb.cpp)
+# tst_previewturn tests Metadata/previewturn.h (header-only): Nikon Capture's Rotation
+# found in its MakerNote edit data, and the turn split between raw decode and preview.
+winnow_add_unit_test(tst_previewturn unit/tst_previewturn.cpp)
 # tst_brushstamp tests the brush Auto mask's per-dab field (Develop/brushstamp.h,
 # header-only): soft edges stop a dab, one textured surface fills without holes, the
 # feather band never crosses an edge the core did not see.

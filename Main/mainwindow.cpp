@@ -8090,7 +8090,8 @@ void MW::prefetchIconsFromIndex(QString src)
         r.turn = ThumbCache::iconTurn(
             metadata->rotateFormats.contains(QFileInfo(fPath).suffix().toLower()),
             dm->index(dmRow, G::OrientationColumn).data().toInt(),
-            dm->index(dmRow, G::RotationDegreesColumn).data().toInt());
+            dm->index(dmRow, G::RotationDegreesColumn).data().toInt(),
+            dm->index(dmRow, G::PreviewTurnColumn).data().toInt());
         ShapeCheck sc;
         sc.check = !r.hasDevelopRecipe && StaleThumb::isChecked(QFileInfo(fPath).suffix());
         if (sc.check) {
@@ -11137,7 +11138,8 @@ void MW::rotateFiles(const QStringList &files, int degrees)
                 const int newTurn = ThumbCache::iconTurn(
                     metadata->rotateFormats.contains(QFileInfo(fPath).suffix().toLower()),
                     newOrientation,
-                    dm->index(dmRow, G::RotationDegreesColumn).data().toInt());
+                    dm->index(dmRow, G::RotationDegreesColumn).data().toInt(),
+                    dm->index(dmRow, G::PreviewTurnColumn).data().toInt());
                 ThumbCache::instance().putImage(
                     fPath, pm.toImage(), dm->index(dmRow, G::DevelopColumn).data().toBool(),
                     /*replace*/true, newTurn);

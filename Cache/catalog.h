@@ -184,6 +184,10 @@ struct CatalogRow
         the file's size. */
     float cropFx = -1.0f;
     float cropFy = -1.0f;
+    /*  schema 36: ImageMetadata::previewTurn, the turn Nikon Capture already gave the
+        embedded previews (Metadata/previewturn.h). Without it a row served from the
+        index would turn its thumbnail a second time. 0 = none. */
+    int previewTurn = 0;
 
     QStringList keywords;
     /*  dc:subject AS THE FILE SPELLED IT -- not the flattened vocabulary

@@ -5,6 +5,7 @@
 #include "Cache/devpreviewcache.h"
 #include "Main/global.h"
 #include "Image/decodereason.h"
+#include "Metadata/previewturn.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Dng/dng.h"
 #include "Develop/develop.h"
@@ -1167,6 +1168,14 @@ void ImageDecoder::rotate()
     int rotationDegrees = isIndependent
         ? indMeta.rotationDegrees
         : dmVal(G::RotationDegreesColumn).toInt();
+    /*  A sensor decode turns by the whole orientation. Anything else here is an
+        embedded preview, which Nikon Capture may have turned already
+        (Metadata/previewturn.h): only the rest of the turn is applied. */
+    if (decoderToUse != Raw) {
+        const int previewTurn = isIndependent ? indMeta.previewTurn
+                                              : dmVal(G::PreviewTurnColumn).toInt();
+        orientation = PreviewTurn::forPreview(orientation, previewTurn);
+    }
     if (orientation > 0) {
         switch (orientation) {
         case 3:

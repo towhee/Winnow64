@@ -75,6 +75,7 @@ private slots:
     void schema28RereadsOnlyBlankAndUncalibrated();
     void schema29DropsWideGamutThumbs();
     void schema31RepairsBinaryTitles();
+    void schema36RereadsMisshapenNefs();
     void versionTwelveRepairsDriftedLinksAndLeavesTheVocabularyAlone();
     void linksFollowTheTextEvenWhenTheExpansionDisagrees();
     void existingKeywordLinksToItsOwnRow();
@@ -284,8 +285,13 @@ void tst_catalog::schemaIsCurrentAndBothTenantsCoexist()
         profile (Thumb::embeddedThumbSrgb). Version 35 adds no table either: thumb.turn,
         the rotation a cached thumbnail was made with (ThumbCache::iconTurn), so one
         cached before a sidecar-only rotation is turned rather than served on its side
-        (tst_thumbcache::turnFollowsRotation). */
-    QCOMPARE(CacheDb::schemaVersion(), 35);
+        (tst_thumbcache::turnFollowsRotation). Version 36 adds no table either:
+        image.previewturn, the turn Nikon Capture already gave a NEF's previews, with
+        the NEFs whose cached thumbnail is the wrong shape re-read
+        (schema36RereadsMisshapenNefs). Version 37 adds no table either: it drops
+        the misshapen NEF thumbnails again, after Reader::readIcon had stored some
+        under the wrong turn. */
+    QCOMPARE(CacheDb::schemaVersion(), 37);
     QVERIFY(Catalog::instance().isAvailable());
 
     /* The catalog's tables were ADDED to the preview index's database, so both tenants
@@ -1703,6 +1709,81 @@ void tst_catalog::schema31RepairsBinaryTitles()
         QCOMPARE(got.value(name).second, qint64(-1));
     }
     QCOMPARE(got.value("size.dng").second, qint64(-1));
+    q.finish();
+    CacheDb::instance().closeThisThread();
+    CacheDb::instance().setPath(QDir(cacheTmp.path()).absoluteFilePath("index.db"));
+}
+
+void tst_catalog::schema36RereadsMisshapenNefs()
+{
+/*
+    Schema 36: image.previewturn (Metadata/previewturn.h) is stored and read back, and
+    the NEFs whose cached thumbnail's shape disagrees with the sensor turned by the
+    stored orientation -- the Nikon Capture-rotated ones -- lose their thumbnail and
+    their stamp, and a NEF with no thumbnail to judge is re-read. A NEF whose
+    thumbnail agrees, and a JPEG that disagrees, are left.
+*/
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = QDir(dir.path()).absoluteFilePath("index.db");
+    CacheDb::instance().setPath(dbPath);
+    Catalog &cat = Catalog::instance();
+    QVERIFY(cat.isAvailable());
+
+    struct Case { const char *name; int orientation; int tw, th; bool repaired; };
+    const QList<Case> cases {
+        {"upright.nef",  1, 256, 171, false},
+        {"nc.nef",       1, 171, 256, true},    // previews turned, EXIF still 1
+        {"sidecar.nef",  8, 256, 171, true},    // ... and turned again by a sidecar 8
+        {"portrait.nef", 6, 171, 256, false},
+        {"shape.jpg",    1, 171, 256, false},   // not a NEF: StaleThumb's business
+        {"unthumbed.nef", 1,  0,   0, true},    // no thumbnail to judge: re-read
+    };
+    QVector<CatalogRow> rows;
+    for (const Case &c : cases) {
+        CatalogRow r = rowFor(c.name);
+        r.width = 3000;
+        r.height = 2000;
+        r.orientation = c.orientation;
+        r.previewTurn = QByteArray(c.name) == "nc.nef" ? 270 : 0;
+        rows << r;
+    }
+    QCOMPARE(cat.commit(rows), int(cases.size()));
+    {
+        QSqlDatabase db = CacheDb::instance().db();
+        QSqlQuery q(db);
+        QVERIFY(q.exec("SELECT previewturn FROM image WHERE filename = 'nc.nef'"));
+        QVERIFY(q.next());
+        QCOMPARE(q.value(0).toInt(), 270);
+        for (int i = 0; i < cases.size(); ++i) {
+            if (cases[i].tw == 0) continue;
+            q.prepare("INSERT INTO thumb (pathkey, path, folder, jpg, w, h)"
+                      " VALUES (?, ?, ?, ?, ?, ?)");
+            q.addBindValue(cachePathKey(rows[i].path));
+            q.addBindValue(rows[i].path);
+            q.addBindValue(rows[i].folder);
+            q.addBindValue(QByteArray("x"));
+            q.addBindValue(cases[i].tw);
+            q.addBindValue(cases[i].th);
+            QVERIFY(q.exec());
+        }
+        QVERIFY(q.exec("PRAGMA user_version = 35"));
+    }
+    CacheDb::instance().closeThisThread();
+    CacheDb::instance().setPath(QDir(dir.path()).absoluteFilePath("other.db"));
+    CacheDb::instance().setPath(dbPath);
+    QVERIFY2(cat.isAvailable(), "a version 35 file must migrate, not be moved aside");
+
+    QSqlDatabase db = CacheDb::instance().db();
+    QSqlQuery q(db);
+    for (const Case &c : cases) {
+        q.prepare("SELECT i.srcmtime, (SELECT count(*) FROM thumb t"
+                  " WHERE t.pathkey = i.pathkey) FROM image i WHERE i.filename = ?");
+        q.addBindValue(QString(c.name));
+        QVERIFY(q.exec() && q.next());
+        QCOMPARE(q.value(0).toLongLong() == -1, c.repaired);
+        QCOMPARE(q.value(1).toInt(), c.repaired || c.tw == 0 ? 0 : 1);
+    }
     q.finish();
     CacheDb::instance().closeThisThread();
     CacheDb::instance().setPath(QDir(cacheTmp.path()).absoluteFilePath("index.db"));

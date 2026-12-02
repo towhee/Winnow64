@@ -391,6 +391,7 @@ void DataModel::setModelProperties()
         { G::PlacesColumn,               "Places",                   true },
         { G::DuplicateColumn,            "Duplicate",                false },
         { G::DuplicateTwinsColumn,       "Duplicates Of",            true },
+        { G::PreviewTurnColumn,          "PreviewTurn",              true },
     };
     mHeaderName.assign(G::TotalColumns, QString());
     mHeaderGeek.assign(G::TotalColumns, false);
@@ -3807,6 +3808,7 @@ bool DataModel::catalogRowFor(int row, CatalogRow &r) const
 
     /*  schema 6/7: what the ROW displays, beyond what a search needs. */
     r.orientation = index(row, G::OrientationColumn).data().toInt();
+    r.previewTurn = index(row, G::PreviewTurnColumn).data().toInt();    // schema 36
     r.exposureComp = index(row, G::ExposureCompensationColumn).data().toString();
     r.focusX = index(row, G::FocusXColumn).data().toDouble();
     r.focusY = index(row, G::FocusYColumn).data().toDouble();
@@ -4017,6 +4019,7 @@ ImageMetadata DataModel::imMetadata(QString fPath, bool updateInMetadata)
     m.orientation = index(row, G::OrientationColumn).data().toInt();
     m.orientationOffset = index(row, G::OrientationOffsetColumn).data().toUInt();
     m.rotationDegrees = index(row, G::RotationColumn).data().toInt();
+    m.previewTurn = index(row, G::PreviewTurnColumn).data().toInt();
 
     m.make = index(row, G::CameraMakeColumn).data().toString();
     m.model = index(row, G::CameraModelColumn).data().toString();
@@ -4766,6 +4769,7 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
     setData(index(row, G::OrientationOffsetColumn), m.orientationOffset);
     setData(index(row, G::OrientationColumn), m.orientation);
     setData(index(row, G::RotationDegreesColumn), m.rotationDegrees);
+    setData(index(row, G::PreviewTurnColumn), m.previewTurn);
     // cancel as causing repeats for some videos
     // setData(index(row, G::MetadataReadingColumn), m.metadataReading);
     setData(index(row, G::MetadataStatusColumn), m.metaStatus);
@@ -8132,6 +8136,7 @@ void DataModel::getDiagnosticsForRow(int row, QTextStream& rpt)
     rpt << "\n  " << G::sj("orientationOffset", dots) << G::s(index(row, G::OrientationOffsetColumn).data());
     rpt << "\n  " << G::sj("orientation", dots) << G::s(index(row, G::OrientationColumn).data());
     rpt << "\n  " << G::sj("rotationDegrees", dots) << G::s(index(row, G::RotationDegreesColumn).data());
+    rpt << "\n  " << G::sj("previewTurn", dots) << G::s(index(row, G::PreviewTurnColumn).data());
     rpt << "\n  " << G::sj("shootingInfo", dots) << G::s(index(row, G::ShootingInfoColumn).data());
     rpt << "\n  " << G::sj("loadMsecPerMp", dots) << G::s(index(row, G::LoadMsecPerMpColumn).data());
 

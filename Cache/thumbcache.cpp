@@ -14,6 +14,7 @@
 #include "Cache/mountsnapshot.h"
 #include "Cache/pathkey.h"
 #include "Image/stalethumb.h"
+#include "Metadata/previewturn.h"
 #include <QTransform>
 
 namespace {
@@ -38,10 +39,14 @@ ThumbCache &ThumbCache::instance()
     return c;
 }
 
-int ThumbCache::iconTurn(bool rotates, int orientation, int rotationDegrees)
+int ThumbCache::iconTurn(bool rotates, int orientation, int rotationDegrees,
+                         int previewTurn)
 {
-    // the turn Thumb::checkOrientation gives, mirrored by StaleThumb exactly
-    return rotates ? StaleThumb::iconTurnDegrees(orientation, rotationDegrees) : 0;
+    /* the turn Thumb::checkOrientation gives, mirrored by StaleThumb exactly, less any
+       turn the embedded preview already has (Metadata/previewturn.h) */
+    if (!rotates) return 0;
+    return StaleThumb::iconTurnDegrees(PreviewTurn::forPreview(orientation, previewTurn),
+                                       rotationDegrees);
 }
 
 namespace {

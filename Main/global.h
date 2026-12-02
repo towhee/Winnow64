@@ -316,6 +316,10 @@ Q_NAMESPACE
            on. A session-only key set, like MapPinColumn (DataModel::setDuplicateTwinKeys).
            READ-ONLY. Appended for the same reason as DevelopColumn. */
         DuplicateTwinsColumn,
+        /* Degrees a NEF's embedded previews are ALREADY turned by Nikon Capture,
+           included in OrientationColumn (ImageMetadata::previewTurn,
+           Metadata/previewturn.h). Appended for the same reason as DevelopColumn. */
+        PreviewTurnColumn,
         TotalColumns    // insert additional columns before this
     };
 

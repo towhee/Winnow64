@@ -37,7 +37,7 @@ enum Field {
     F_RotationDegrees, F_ShootingInfo, F_Err, F_Develop, F_DevPreviewKey,
     F_Search, F_Ingested, F_Availability, F_FolderPath,
     F_CroppedDimensions, F_CroppedAspectRatio,
-    F_ColorSpace,
+    F_ColorSpace, F_PreviewTurn,
     /* column 0's custom roles -- not values */
     F_IconRect, F_DupHideRaw, F_DupIsJpg, F_DupRawType, F_DupOtherIdx,
     F_VersionCount, F_VersionName,
@@ -135,6 +135,7 @@ int fieldBit(int column, int role)
     case G::SidecarColumn:              return F_Sidecar;
     case G::OrientationOffsetColumn:    return F_OrientationOffset;
     case G::RotationDegreesColumn:      return F_RotationDegrees;
+    case G::PreviewTurnColumn:          return F_PreviewTurn;
     case G::ShootingInfoColumn:         return F_ShootingInfo;
     case G::ErrColumn:                  return F_Err;
     case G::DevelopColumn:              return F_Develop;
@@ -307,6 +308,7 @@ QVariant RowStore::valueLocked(const ImageRow &r, int column, int role) const
     case G::SidecarColumn:         return r.hasSidecar;
     case G::OrientationOffsetColumn: return r.orientationOffset;
     case G::RotationDegreesColumn: return r.rotationDegrees;
+    case G::PreviewTurnColumn:     return r.previewTurn;
     case G::ShootingInfoColumn:    return mStrings.value(r.shootingInfoId);
     case G::ErrColumn:             return r.err;
     case G::DevelopColumn:         return r.developEdited;
@@ -451,6 +453,7 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     case G::SidecarColumn:         r.hasSidecar = v.toBool(); break;
     case G::OrientationOffsetColumn: r.orientationOffset = v.toUInt(); break;
     case G::RotationDegreesColumn: r.rotationDegrees = v.toInt(); break;
+    case G::PreviewTurnColumn:     r.previewTurn = v.toInt(); break;
     case G::ShootingInfoColumn:    r.shootingInfoId = mStrings.id(v.toString()); break;
     case G::ErrColumn:             r.err = v.toStringList(); break;
     case G::DevelopColumn:         r.developEdited = v.toBool(); break;
@@ -509,6 +512,7 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     X(_ratingId) X(_labelId) X(_creatorId) X(_titleId) X(_copyrightId) X(_emailId) \
     X(_urlId) \
     X(permissions) X(orientationOffset) X(orientation) X(rotationDegrees) X(colorSpace) \
+    X(previewTurn) \
     X(focusX) X(focusY) X(iconAspectRatio) X(iconRect) \
     X(dupRawTypeId) X(dupOtherIdx) X(dupHideRaw) X(dupIsJpg) \
     X(versionCount) X(versionNameId) X(availability) \
@@ -518,13 +522,13 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
 
 namespace {
 constexpr quint32 kRowMagic = 0x57524f57;      // "WROW"
-constexpr quint32 kRowFormat = 2;      // 2: colorSpace (2026-10-26)
+constexpr quint32 kRowFormat = 3;      // 2: colorSpace (2026-10-26); 3: previewTurn
 }
 /*  macOS only, where Winnow is developed: the guard is for the developer adding a field,
     and another compiler's layout need not match this number. Every platform still
     refuses a snapshot whose recorded sizeof differs (RowStore::load). */
 #ifdef Q_OS_MAC
-static_assert(sizeof(ImageRow) == 496,
+static_assert(sizeof(ImageRow) == 504,
               "ImageRow changed: add the field to WINNOW_IMAGEROW_FIELDS, bump "
               "kRowFormat, then update this size");
 #endif

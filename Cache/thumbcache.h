@@ -147,7 +147,8 @@ public:
         -1 IS "NOT RECORDED": every row made before schema 35. It is trusted only for a
         row that wants no turn; a row that wants one is a miss, so a portrait or rotated
         image's thumbnail is rebuilt once, as it is next shown. */
-    static int iconTurn(bool rotates, int orientation, int rotationDegrees);
+    static int iconTurn(bool rotates, int orientation, int rotationDegrees,
+                        int previewTurn = 0);
 
     /*  Byte cap for the stored blobs. Default is deliberately generous: at
         ~20 KB a thumbnail, a quarter of a million images is about 5 GB, and the

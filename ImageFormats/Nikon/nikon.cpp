@@ -1,6 +1,7 @@
 #include "nikon.h"
 #include "Metadata/colorspaces.h"
 #include "Metadata/xmpapply.h"
+#include "Metadata/previewturn.h"
 #include "Main/global.h"
 #include "Metadata/iptc.h"      // req'd to report embedded jpeg
 #include "ImageFormats/Raw/tiffwalk.h"
@@ -1027,6 +1028,24 @@ bool Nikon::parse(MetadataParameters &p,
         /*
         or could go with nikonLensHash<QString, QString>
         and use lensInfo.toHex().toUpper() as the key  */
+
+        /* NIKON CAPTURE'S ROTATION (Metadata/previewturn.h): the previews were
+           re-rendered turned and EXIF Orientation left alone, so the turn becomes
+           part of the orientation and is remembered as previewTurn. */
+        m.previewTurn = 0;
+        if (ifd->ifdDataHash.contains(0x0e01)) {
+            const IFDData nc = ifd->ifdDataHash.value(0x0e01);
+            if (nc.tagCount > 22 && nc.tagCount < 1000000) {
+                const QByteArray ncData =
+                    u.getByteArray(p.file, nc.tagValue + makerOffsetBase, nc.tagCount);
+                const int turn = PreviewTurn::nikonCaptureRotation(ncData);
+                if (turn && PreviewTurn::degreesOf(m.orientation) >= 0) {
+                    m.previewTurn = turn;
+                    m.orientation = PreviewTurn::turned(m.orientation == 0 ? 1
+                                                        : m.orientation, turn);
+                }
+            }
+        }
 
         // Find the preview IFD offset
         if (ifd->ifdDataHash.contains(17)) {

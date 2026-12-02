@@ -94,6 +94,9 @@ public:
     int orientation = 0;
     quint32 orientationOffset = 0;
     int rotationDegrees = 0;                // additional rotation from edit
+    /* Degrees the embedded previews are ALREADY turned (Nikon Capture's Rotation),
+       included in orientation; see Metadata/previewturn.h */
+    int previewTurn = 0;
 
     int _orientation = 0;                   // original value
     int _rotationDegrees = 0;               // original value

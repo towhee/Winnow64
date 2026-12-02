@@ -1,6 +1,7 @@
 #include "Image/thumb.h"
 #include "Image/decodereason.h"
 #include "Image/stalethumb.h"
+#include "Metadata/previewturn.h"
 #include "Utilities/fileops.h"
 #include "Utilities/versionkey.h"
 #include "Metadata/versions.h"
@@ -927,7 +928,11 @@ bool Thumb::loadThumb(QString &fPath, int dmRow , QImage &image, int instance,
         if (!abort)
             if (metadata->rotateFormats.contains(ext)) {
                 ScopedIconNs _t(G::probeIconOrientNs, G::isPerfProbe);
-                checkOrientation(image, m.orientation, m.rotationDegrees);
+                /* less the turn the embedded preview already has (Nikon Capture,
+                   Metadata/previewturn.h) */
+                checkOrientation(image,
+                                 PreviewTurn::forPreview(m.orientation, m.previewTurn),
+                                 m.rotationDegrees);
             }
         if (G::isPerfProbe) G::probeIconCount.fetch_add(1, std::memory_order_relaxed);
     }

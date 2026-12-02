@@ -1,6 +1,7 @@
 #include "Develop/rawrender.h"
 #include "Metadata/metadata.h"
 #include "Utilities/geo.h"
+#include "Metadata/previewturn.h"
 #include <QDebug>
 #include <QCryptographicHash>
 #include <QStorageInfo>
@@ -411,6 +412,7 @@ void Metadata::reportMetadata()
     p.rpt << G::sj("orientation", n) << G::s(m.orientation) << "\n";
     p.rpt << G::sj("orientationOffset", n) << G::s(m.orientationOffset) << "\n";
     p.rpt << G::sj("rotationDegrees", n) << G::s(m.rotationDegrees) << "\n";
+    p.rpt << G::sj("previewTurn", n) << G::s(m.previewTurn) << "\n";
     p.rpt << G::sj("focusX", n) << G::s(m.focusX) << "\n";
     p.rpt << G::sj("focusY", n) << G::s(m.focusY) << "\n";
     p.rpt << "\n";
@@ -536,6 +538,25 @@ void Metadata::missingThumbnailWarning()
             "your images.<p>"
             "Press ESC to continue.";
     G::popup->showPopup(msg, 0, true, 0.75, Qt::AlignLeft);
+}
+
+static void applySidecarOrientation(ImageMetadata &m, int sidecarOrientation)
+{
+/*
+    A sidecar's tiff:Orientation replaces the file's. Except, for a NEF whose previews
+    Nikon Capture already turned (m.previewTurn, Metadata/previewturn.h), a sidecar that
+    only REPEATS the file's own EXIF value: Lightroom writes the EXIF value into every
+    sidecar it makes, so honoring that "1" would undo the Nikon Capture turn the user
+    chose to keep. A different value is a real rotation and wins as it always has.
+    (Rotating such an image back to the file's EXIF value in Winnow writes that same
+    value, so the Nikon Capture turn comes back on the next read.)
+*/
+    if (m.previewTurn
+        && (sidecarOrientation == 0 ? 1 : sidecarOrientation)
+               == PreviewTurn::fileOrientation(m.orientation, m.previewTurn))
+        return;
+    m.orientation = sidecarOrientation;
+    m._orientation = sidecarOrientation;
 }
 
 int Metadata::getNewOrientation(int orientation, int rotation)
@@ -1927,7 +1948,7 @@ bool Metadata::parseSidecar()
         still Winnow's to keep here: it is not embedded. */
     if (xmp.getItem("metadataembedded") == "True") {
         s = xmp.getItem("orientation");
-        if (!s.isEmpty()) {m.orientation = s.toInt(); m._orientation = s.toInt();}
+        if (!s.isEmpty()) applySidecarOrientation(m, s.toInt());
         sidecarFile.close();
         return true;
     }
@@ -1938,7 +1959,7 @@ bool Metadata::parseSidecar()
     s = xmp.getItem("rights"); if (!s.isEmpty()) {m.copyright = s; m._copyright = s;}
     s = xmp.getItem("email"); if (!s.isEmpty()) {m.email = s; m._email = s;}
     s = xmp.getItem("url"); if (!s.isEmpty()) {m.url = s; m._url = s;}
-    s = xmp.getItem("orientation"); if (!s.isEmpty()) {m.orientation = s.toInt(); m._orientation = s.toInt();}
+    s = xmp.getItem("orientation"); if (!s.isEmpty()) applySidecarOrientation(m, s.toInt());
 
     /* KEYWORDS. This is the only route by which keywords reach a raw file: Lightroom
        does not write into a NEF, CR2, ARW or RW2, it writes a .xmp beside it, so a
@@ -2004,6 +2025,7 @@ void Metadata::clearMetadata()
     m.height = 0;
     m.orientation = 1;
     m.rotationDegrees = 0;
+    m.previewTurn = 0;
     m.make = "";
     m.model = "";
     m.exposureTime = "";
