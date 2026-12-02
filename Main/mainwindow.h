@@ -1650,7 +1650,9 @@ private slots:
     void onMemoryOverrun(quint64 footprintMB, quint64 capMB);
     void updateChange(int sfRow, bool isCurrent = true, QString src = "");
 
-    void updateIconRange(QString src = "");
+    /*  loadMoved: when the chunk moves, restart the loader there. Pass false only when
+        the caller restarts it itself straight after (the *HasScrolled handlers). */
+    void updateIconRange(QString src = "", bool loadMoved = true);
     void reloadIconChunk();             // re-dispatch MetaRead after a JIT chunk resize
     /* An image's develop edits were flushed: refresh its grid thumbnail from the new
        cached preview, or forget it so the loader re-reads the camera thumb. */

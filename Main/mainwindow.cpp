@@ -607,7 +607,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
                     if (fsTree->select(lastDir)) {
                         folderSelectionChange(lastDir, G::FolderOp::Add);
                         // folderSelectionChange(lastDir, "Add");
-                        updateIconRange("MW::MW rememberLastDir");
+                        updateIconRange("MW::MW rememberLastDir", false);
                     }
                 }
             }
@@ -7795,7 +7795,7 @@ void MW::nullFiltration()
 }
 
 
-void MW::updateIconRange(QString src)
+void MW::updateIconRange(QString src, bool loadMoved)
 {
 /*
     Polls thumbView, gridView and tableView to determine the first and last thumbnail
@@ -7918,7 +7918,11 @@ void MW::updateIconRange(QString src)
         runs before the views are laid out (folder load, view switch), where firstVisible
         stays at rowCount and lastVisible at 0. */
     const bool haveVisibleRange = firstVisible <= lastVisible;
-    dm->setIconRange(haveVisibleRange ? midVisible : dm->currentSfRow);
+    const int centreRow = haveVisibleRange ? midVisible : dm->currentSfRow;
+    const int prevStart = dm->startIconRange;
+    const int prevEnd = dm->endIconRange;
+    dm->setIconRange(centreRow);
+    const bool rangeMoved = dm->startIconRange != prevStart || dm->endIconRange != prevEnd;
 
     /*  The visible window moved, so the rows in it may be worth verifying against their
         files. This only restarts a settle timer -- the pass itself runs when scrolling
@@ -7929,11 +7933,23 @@ void MW::updateIconRange(QString src)
         line a second). Placed after the two setIconRange calls it is reporting on. */
     if (G::isPerfProbe) dm->reportScrollProbe(src);
 
-    // update icons cached only when the icon or viewport size changes
-    if (chunkSizeChanged) {
-        bool fileSelectionChange = false;
-        // updateChange's setIconRange recounts the resized chunk (DataModel owns the flag)
-        updateChange(midVisible, fileSelectionChange, "MW::updateIconRange");
+    /*  A MOVED CHUNK MUST BE LOADED, NOT ONLY A RESIZED ONE.
+
+        This used to restart the loader only when the chunk SIZE changed, on the
+        assumption that every caller follows with updateChange. The *HasScrolled
+        handlers do; IconView::resizeEvent, rejustify and the dock-height fit call this
+        and nothing else, under a ScrollSignalGuard, so no scroll handler runs either.
+        Seen 2026-12-02: Library grid at row 6,899 of 114,978, E for loupe -- showing the
+        thumb dock resized the strip, the chunk followed it, and the loader was never
+        told: the filmstrip stayed empty until a one-notch scroll. The same gap left the
+        startup chunk's edge row blank when a settle shifted the range by one: MetaRead
+        ended that cycle as "RangeMoved" and nothing re-dispatched it.
+
+        updateChange re-centres on the same row (so the range is unchanged) and
+        dispatches only if the chunk is missing icons. */
+    if (chunkSizeChanged || (loadMoved && rangeMoved)) {
+        // updateChange's setIconRange recounts the chunk (DataModel owns the flag)
+        updateChange(centreRow, /*isFileSelectionChange*/false, "MW::updateIconRange");
     }
 
     /* debug
@@ -9480,7 +9496,7 @@ void MW::thumbHasScrolled()
             /* Only a visible thumbView may drive the shared scroll/sync; a hidden thumb strip
                reports a bogus midVisibleCell (see MW::tableHasScrolled). */
             if (thumbView->isVisible()) {
-                updateIconRange("MW::thumbHasScrolled");
+                updateIconRange("MW::thumbHasScrolled", false);
                 if (gridView->isVisible()) {
                     gridView->scrollToRow(thumbView->midVisibleCell, "MW::thumbHasScrolled");
                 }
@@ -9536,7 +9552,7 @@ void MW::gridHasScrolled()
             /* Only a visible grid may drive the shared scroll/sync; a hidden grid reports a
                bogus midVisibleCell that would yank the visible views (see MW::tableHasScrolled). */
             if (gridView->isVisible()) {
-                updateIconRange("MW::gridHasScrolled");
+                updateIconRange("MW::gridHasScrolled", false);
                 thumbView->scrollToRow(gridView->midVisibleCell, fun);
                 tableView->scrollToRow(gridView->midVisibleCell, fun);
                 updateChange(gridView->midVisibleCell, false, fun);
@@ -9581,7 +9597,7 @@ void MW::tableHasScrolled()
            scroll the visible thumbView back to row 0 (and load the wrong icon range).
            gridHasScrolled/thumbHasScrolled sync-scroll the hidden table, which re-enters here. */
         if (tableView->isVisible()) {
-            updateIconRange("MW::tableHasScrolled");
+            updateIconRange("MW::tableHasScrolled", false);
             dm->scrollToIcon = tableView->midVisibleRow;
             if (thumbView->isVisible()) {
                 thumbView->scrollToRow(tableView->midVisibleRow, "MW::tableHasScrolled");

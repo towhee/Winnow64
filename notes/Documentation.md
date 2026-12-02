@@ -2415,7 +2415,7 @@ void dm->setIcon();
 ```
 
 ```
-bool MW::updateIconRange(QString src);
+void MW::updateIconRange(QString src, bool loadMoved = true);
 void MW::reloadIconChunk();             // re-dispatch after a JIT chunk resize
 ```
 
@@ -2437,6 +2437,7 @@ The number of visible icons (visibleCellCount) changes whenever the size of the 
 
 - IconView::updateVisible is called. A number of IconView operations use the parameters it defines.
 - MW::updateIconRange updates the DataModel iconChunkSize based on which view has the most visible icons and the current iconChunkSize.
+- When the chunk moves or resizes, MW::updateIconRange restarts the loader itself (MW::updateChange at the centre row). Only the *HasScrolled handlers pass loadMoved = false, because they call updateChange straight after. The resize, rejustify and dock-height-fit paths in IconView run under a ScrollSignalGuard and call nothing else. Before 2026-12-02 they moved the chunk without loading it: entering Loupe from a scrolled Library grid left the filmstrip empty until the next scroll.
 
 The first, middle and last visible icons change on every scroll event, whether from the user scrolling or selecting another image (see also [6 Scrolling](#6-scrolling)):
 

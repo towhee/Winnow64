@@ -6,7 +6,6 @@ WHAT'S NEW
 - Clipping indicator.
 - Focus peaking indicator.
 - Soft proofing.
-- New inpainting model.
 - People parts masking.
 
 

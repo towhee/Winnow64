@@ -256,11 +256,7 @@ void MW::scheduleIconRangeSettle(const QString &src)
     QTimer::singleShot(0, this, [this, src]{
         iconRangeSettleQueued = false;
         if (G::isInitializing || G::stop || dm == nullptr) return;
-        const int before1 = dm->startIconRange;
-        const int before2 = dm->endIconRange;
-        updateIconRange(src + " settle");
-        if (dm->startIconRange != before1 || dm->endIconRange != before2)
-            reloadIconChunk();      // flushProxySnapshot + queued MetaRead::setStartRow
+        updateIconRange(src + " settle");   // restarts the loader if the chunk moved
     });
 }
 
@@ -301,7 +297,7 @@ void MW::resyncIconLoaderAfterReorder(const QString &src)
         if (dm->sf->rowCount() == 0) return;
         if (G::isLogger || G::isFlowLogger)
             G::log("MW::resyncIconLoaderAfterReorder", src);
-        updateIconRange(src + " reorder");
+        updateIconRange(src + " reorder", false);  // the reload below restarts it
         if (G::iconChunkLoaded) return;
         const bool hydrated = dm->scopeRequest().isHydrated();
         if (hydrated) prefetchIconsFromIndex(src + " reorder");
