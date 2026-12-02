@@ -11,7 +11,6 @@ WHAT'S NEW
 
 
 BUGS / TO DO
-- RoREM show progress immediately - I had to wait ~20 seconds before the popup appeared.
 - Rotate in browse, still not rotated in develop for
   /Users/roryhill/Photos/2000-2009/2004/200408/20040801_Pipers with the Bensons/NEF/Test/20040801_0017.NEF
 - Back <- under filters not working if pick a colection and then try to <-.
