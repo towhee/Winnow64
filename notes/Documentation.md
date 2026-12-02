@@ -4276,7 +4276,7 @@ The shape, for the fourth time: a per-item operation that quietly does whole-mod
 When the user scrolls a DataModel view (thumbView, gridView or tableView), the scrollbar's valueChanged reaches MW::thumbHasScrolled, gridHasScrolled or tableHasScrolled:
 
 1. MW::updateIconRange measures the first, middle and last visible items (IconView::updateVisible, TableView::updateVisible) and adjusts the icon chunk around the middle visible row (see [5.6 Icon Loading Rules](#56-icon-loading-rules)).
-2. The other views are scrolled to sync with the source view's middle visible row, through dm->scrollToIcon. Only a VISIBLE view may write it.
+2. The other views are scrolled to sync with the source view's middle visible row, through dm->scrollToIcon. Only a VISIBLE view may write it. It is a proxy row, so a sort must carry it to the same image: IconView::sortThumbs holds it in a QPersistentModelIndex across dm->sf->sort. Without that, the Library launch (the image is selected in load order, then applyRestoredLibrarySort moves it) left the anchor on the old row, and E scrolled the filmstrip thousands of rows outside the icon chunk, so every cell was blank (2026-12-02).
 3. MW::updateChange re-dispatches MetaRead for any missing icons in the chunk; orphaned icons outside it are evicted.
 
 Syncing the views would generate more scrollbar signals and loop. G::ScrollSignalGuard (RAII) suppresses the handlers while code scrolls the views itself, in the sync and in fileSelectionChange, where the visible views are scrolled to centre on the current selection. Never set G::ignoreScrollSignal by hand (see [4.7.4 The Visible Range Is Measured After Every Selection](#474-the-visible-range-is-measured-after-every-selection)).
