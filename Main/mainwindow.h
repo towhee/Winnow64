@@ -2872,6 +2872,7 @@ private:
     std::shared_ptr<std::atomic<bool>> autoDevPreviewCancel;
     QString autoDevPreviewCancelWhy;            // perf reason, or empty for input
     QHash<QString, int> autoDevPreviewPerfMisses;   // per path, this session
+    QSet<QString> devPreviewNoSensor;   // unedited raws whose sensor decode failed, this session
     int autoDevPreviewBackoffMs = 0;            // grows after a performance cancel
     bool devPreviewBuildQuiet = false;          // an auto-only run: no progress row
     bool devPreviewCacheAdvised = false;        // the nearly-full dialog, once a session

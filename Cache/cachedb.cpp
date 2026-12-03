@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr int kSchemaVersion = 37;
+constexpr int kSchemaVersion = 38;
 
 /*
     One connection per thread, closed when the thread ends.
@@ -2148,6 +2148,26 @@ bool CacheDb::migrate(QSqlDatabase &db)
                     "   AND i.height > 0 AND i.width <> i.height"
                     "   AND ((t.w < t.h) <> (CASE WHEN i.orientation IN (5, 6, 7, 8)"
                     "        THEN i.height < i.width ELSE i.width < i.height END)))")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 38) {
+    /*
+        CAMERA TEXT TRIMMED. Cameras pad make, model and lens: a NIKON D100 writes
+        "NIKON D100 ", Olympus bodies "E-M1           ", Sony's make "SONY          ".
+        The Filters panel counts the trimmed value but matched the stored one, so
+        checking "NIKON D100" (Avail 2518) showed no images. DataModel and
+        Catalog::commit trim from now on; this trims the rows already stored. No column
+        added, no row dropped, and nothing is re-read. image_fts has no triggers on
+        image and tokenizes, so it needs no update. Re-runnable.
+    */
+        if (!q.exec("UPDATE image SET make = trim(make), model = trim(model),"
+                    " lens = trim(lens)"
+                    " WHERE make <> trim(make) OR model <> trim(model)"
+                    "    OR lens <> trim(lens)")) {
             gMigrateError = q.lastError().text();
             db.rollback();
             return false;

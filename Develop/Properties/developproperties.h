@@ -501,6 +501,14 @@ public:
        Intersect, neither = Add. The ONE place that mapping exists -- the button label,
        the veil preview and the commit all read it, so they cannot disagree. */
     static int maskOpFromModifiers();
+    /* The modifiers SET a Refine Brush's mode, pending or landed: Opt = Remove, Shift+Opt
+       = Fix Edge, written into the submask while held so the Mode row, the row button,
+       the cursor and the render all say it. Released with no stroke painted -> back to
+       the mode before the press; a stroke started while held keeps it (latchMaskOp).
+       Called by MW on every Opt/Shift press and release. True when the open submask is a
+       Refine Brush (MW then skips the combine-op preview, syncPendingMaskOp).
+       strokeInFlight: a change mid-stroke is ignored -- the stroke has its mode. */
+    bool syncRefineModifier(bool strokeInFlight);
     /* SHARPENING MASK PREVIEW (Detail panel), as Lightroom's Alt-drag does it. Sharpening's
        Masking slider gates the effect by local edge strength, and which pixels survive
        that gate is invisible in the result until you are at 1:1 on the right part of the
@@ -935,6 +943,10 @@ signals:
        (selected) edit target; End when none is selected. ImageView draws the overlay + handles and
        sends geometry back via setActiveMaskParams. */
     void maskEditBegin(int tool, int op, bool inverted, const QString &paramsJson, double feather);
+    /* Sent with every maskEditBegin/End: the open submask's Refine mode (0 Add, 1 Remove,
+       2 Fix Edge), or -1 when it is not a Refine Brush. ImageView paints a Refine Brush as
+       the Brush, so this is how its cursor knows to show +, - or no glyph. */
+    void refineBrushModeChanged(int mode);
     void maskEditEnd();
     /* The Segmenter's Detail row changed (0 Objects, 1 Parts, 2 Details): which level of
        the object hierarchy the canvas offers. A preference -- nothing re-renders. */
@@ -1863,6 +1875,11 @@ private:
        overrides it while shaping, and releasing the modifier comes back here rather than
        to Add, because the button is where the op was decided. */
     int  chosenMaskOp = 0;
+    /* syncRefineModifier's hold: the submask and its mode before the modifier went down
+       (-1 = no hold), and whether a stroke began during it (the mode then stays). */
+    int  refineHoldIndex = -1;
+    int  refineHoldBefore = -1;
+    bool refineHoldLatched = false;
     bool maskPanelOpen = false;
     /* Keep the combined-mask (red) overlay showing after a tool is committed/finished
        (the panel closes but the result stays visible + 'O'-toggleable). Cleared on scope/
@@ -1887,7 +1904,18 @@ private:
     void onMaskToolChosen(int tool, int op = int(MaskOp::Add));  // -> beginMaskTool
     /* The mask tools menu at the cursor, grouped by separators; the MaskTool picked, or
        -1. firstMask greys the Refine Brush (it needs a mask above it). */
-    int chooseMaskTool(bool firstMask);
+    /* newMask: raised by New mask (N / the Masks row [+]), which makes an EMPTY mask --
+       the Refine Brush's greyed reason then points at M / the Mask row's [+] instead. */
+    int chooseMaskTool(bool firstMask, bool newMask = false);
+    /* A Refine Brush's mode: 0 Add, 1 Remove (Subtract or Intersect), 2 Fix Edge ("mode":
+       "edge" overrides the op); -1 for any other tool. `op` is the op in force (a pending
+       submask's is pendingOp). Mirrors MW's refineModeOf. */
+    static int refineModeIndex(const MaskComponent &m, int op);
+    /* Set submask `index`'s Refine mode (the panel's Mode row, its list row button or
+       menu): Fix Edge is the "mode" key, Add / Remove are the op (setSubmaskOp). quiet =
+       a held modifier's change (syncRefineModifier): no History entry of its own -- the
+       stroke painted with it records the state, and a release with no stroke reverts. */
+    void setRefineMode(int index, int mode, bool quiet = false);
     /* The matte URN picked when chooseMaskTool returns MaskTool::Embedded; beginMaskTool
        writes it into the new submask's params. */
     QString chosenEmbeddedMatte;

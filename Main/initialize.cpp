@@ -2924,6 +2924,8 @@ void MW::createDevelopDock()
     /* Mask editing handshake: the dock activates a spatial mask tool and ImageView draws/edits its
        overlay, sending dragged geometry back to be persisted into the MaskComponent. */
     connect(developProperties, &DevelopProperties::maskEditBegin, imageView, &ImageView::beginMaskEdit);
+    connect(developProperties, &DevelopProperties::refineBrushModeChanged,
+            imageView, &ImageView::setRefineBrushMode);
     connect(developProperties, &DevelopProperties::maskEditBegin, this, &MW::onAiMaskEditBegin);
     connect(developProperties, &DevelopProperties::maskEditEnd,   imageView, &ImageView::endMaskEdit);
     /* Segmenter: the Detail level both ways -- the panel row and [ ] on the canvas -- and
@@ -3467,6 +3469,16 @@ void MW::createDevelopDock()
     maskPanel->setVisible(false);
     developScopeHeader->setRowDetail(maskPanel, ScopeHeader::MaskDetail);
     developProperties->bindMaskPanel(maskPanel);
+    /* Object submask: the perimeter strokes wait in ImageView until Build Mask; Cancel
+       drops the waiting strokes, or with none closes the submask as Esc does. */
+    connect(imageView, &ImageView::objectPendingChanged,
+            maskPanel, &MaskPanel::setObjectPending);
+    connect(maskPanel, &MaskPanel::buildObjectRequested,
+            imageView, &ImageView::buildObjectMask);
+    connect(maskPanel, &MaskPanel::cancelObjectRequested, this, [this]() {
+        if (imageView->objectBuildPending()) imageView->cancelObjectStrokes();
+        else if (developProperties)          developProperties->escapeMaskTool();
+    });
 
     developProperties->setFitToContentHeight(true);
     developScopeHeader->setRowDetail(developProperties, ScopeHeader::EditsDetail);

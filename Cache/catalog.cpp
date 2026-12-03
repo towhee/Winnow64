@@ -697,9 +697,11 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
         w.addBindValue(text(r.title));
         w.addBindValue(text(r.creator));
         w.addBindValue(text(r.copyright));
-        w.addBindValue(text(r.make));
-        w.addBindValue(text(r.model));
-        w.addBindValue(text(r.lens));
+        /* Trimmed: cameras pad these ("NIKON D100 "), and the Filters panel counts and
+           matches the trimmed value (DataModel::addMetadataForItem, schema 38). */
+        w.addBindValue(text(r.make.trimmed()));
+        w.addBindValue(text(r.model.trimmed()));
+        w.addBindValue(text(r.lens.trimmed()));
         w.addBindValue(r.iso);
         w.addBindValue(real(r.aperture, 0));
         w.addBindValue(real(r.shutter, 0));

@@ -4637,10 +4637,18 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
         Height were settled; the A/B fingerprint is unchanged by the removal,
         which is the proof it was dead. */
     setData(index(row, G::RotationColumn), QString::number(m.rotationDegrees));
-    setData(index(row, G::CameraMakeColumn), m.make);
-    search += m.make;
-    setData(index(row, G::CameraModelColumn), m.model);
-    search += m.model;
+    /*  TRIMMED: the value stored is the value the Filters panel shows and matches.
+        Cameras pad these EXIF strings -- a NIKON D100 writes "NIKON D100 ", Olympus
+        "E-M1           ", Sony make "SONY          " -- and BuildFilters counts every
+        value trimmed while FilterPredicate compares the cell as stored, so checking
+        "NIKON D100" (Avail 2518) showed no images. Lens too, for the same reason. The
+        catalog trims on commit (Catalog::commit) and schema 38 trimmed its old rows. */
+    const QString make = m.make.trimmed();
+    const QString model = m.model.trimmed();
+    setData(index(row, G::CameraMakeColumn), make);
+    search += make;
+    setData(index(row, G::CameraModelColumn), model);
+    search += model;
     /* A raw from a body Adobe's baseline table does not list: remembered, and its
        baseline learned in the background (Develop/bodybaseline.h). A hash lookup for
        every other row. */
@@ -4655,8 +4663,8 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
     setData(index(row, G::ISOColumn), m.ISONum);
     setData(index(row, G::ExposureCompensationColumn), m.exposureCompensation);
 //    setData(index(row, G::ExposureCompensationColumn), m.exposureCompensationNum);
-    setData(index(row, G::LensColumn), m.lens);
-    search += m.lens;
+    setData(index(row, G::LensColumn), m.lens.trimmed());
+    search += m.lens.trimmed();
     setData(index(row, G::FocalLengthColumn), m.focalLengthNum);
     setData(index(row, G::FocusXColumn), m.focusX);
     setData(index(row, G::FocusYColumn), m.focusY);

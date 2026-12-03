@@ -154,7 +154,7 @@ namespace DevPreviewPolicy
         Stable for equal distances on the same side. */
     inline QList<int> nearestFirst(QList<int> rows, int currentRow)
     {
-        rows.removeAll(currentRow);
+        // the current row (distance 0) sorts first: it is the picture being looked at
         std::stable_sort(rows.begin(), rows.end(), [currentRow](int a, int b) {
             const int da = std::abs(a - currentRow), db = std::abs(b - currentRow);
             if (da != db) return da < db;

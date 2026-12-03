@@ -210,10 +210,10 @@ void TstDevPreviewPolicy::suggestCapFitsTheDisk()
 
 void TstDevPreviewPolicy::nearestFirstTiesGoForward()
 {
-    /*  Current row 10: 10 itself is left out (its picture is on screen), then 11 before
-        9 (ahead first at equal distance), then 12, 8, ... */
+    /*  Current row 10: 10 itself first (its picture is the one being looked at), then
+        11 before 9 (ahead first at equal distance), then 12, 8, ... */
     const QList<int> rows {5, 6, 7, 8, 9, 10, 11, 12, 13};
-    const QList<int> expect {11, 9, 12, 8, 13, 7, 6, 5};
+    const QList<int> expect {10, 11, 9, 12, 8, 13, 7, 6, 5};
     QCOMPARE(DevPreviewPolicy::nearestFirst(rows, 10), expect);
     // a current row off screen leaves every row in, nearest first
     QCOMPARE(DevPreviewPolicy::nearestFirst({1, 2, 3}, 0), QList<int>({1, 2, 3}));

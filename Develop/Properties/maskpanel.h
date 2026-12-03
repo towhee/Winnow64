@@ -11,6 +11,7 @@
 
 class QHBoxLayout;
 class QLabel;
+class QPushButton;
 class BarBtn;
 class MaskEditor;
 
@@ -89,6 +90,11 @@ public:
        progress while it finds the objects, then how to use them, or why it cannot run.
        Empty text hides the row. */
     void setToolNote(const QString &text);
+    /* Object submask: the [Build Mask (Return)] [Cancel (Esc)] row at the bottom of the
+       settings, as the Replace panel's Fill / Inpaint has. The perimeter strokes wait in
+       ImageView until Build Mask; the row's note says what the trace needs next. */
+    void setObjectTool(bool on);
+    void setObjectPending(bool pending, bool canBuild, bool hasStrokes);
     /* The embedded tree that renders the submask's settings (Size/Feather/etc.) --
        populated and wired by DevelopProperties so it edits the mask model. */
     MaskEditor *editor() const { return maskEditor; }
@@ -132,6 +138,10 @@ signals:
        it as "the mask has the user's attention" and brings the coverage veil up (see
        DevelopProperties::maskVeilEngaged). */
     void hoverChanged(bool hovered);
+    /* Object submask buttons: build the traced outline / cancel the strokes since the
+       last build (or, with none, close the submask as Esc does). */
+    void buildObjectRequested();
+    void cancelObjectRequested();
 
 protected:
     void paintEvent(QPaintEvent *) override;      // gradient behind the "Mask" band
@@ -174,6 +184,11 @@ private:
     QLabel      *scopeLabel  = nullptr;    // "changes apply to ..." above the settings
     QLabel      *toolNote    = nullptr;    // the tool's state (Segmenter progress / help)
     MaskEditor  *maskEditor  = nullptr;    // tree-rendered settings of the selected one
+    QWidget     *objBtns     = nullptr;    // Object: [Build Mask] [Cancel] + its note
+    QPushButton *buildBtn    = nullptr;
+    QPushButton *objCancelBtn = nullptr;
+    QLabel      *objNote     = nullptr;    // what the trace needs next
+    bool         objPending  = false;
     QWidget     *attrWrap    = nullptr;    // the maskEditor's wrapper (hidden when none)
     int          pendingOp  = 0;           // MaskOp the veil is currently previewing
     bool         firstMask  = true;        // only Add is possible on an empty mask

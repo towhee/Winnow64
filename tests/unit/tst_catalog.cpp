@@ -99,6 +99,7 @@ private slots:
     void changeTrackingRecordsOnlyRealWrites();
     void changeSequenceStampsWrittenRows();
     void categoryItemsMatchWhatTheDatamodelWrites();
+    void cameraTextIsStoredTrimmed();
     void categoryItemsAreEmptyForColumnsTheIndexCannotAnswer();
     void genericIncludeAndExcludeNarrowTheSearch();
     void blankCategoryItemAccountsForEveryImage();
@@ -293,8 +294,10 @@ void tst_catalog::schemaIsCurrentAndBothTenantsCoexist()
         the NEFs whose cached thumbnail is the wrong shape re-read
         (schema36RereadsMisshapenNefs). Version 37 adds no table either: it drops
         the misshapen NEF thumbnails again, after Reader::readIcon had stored some
-        under the wrong turn. */
-    QCOMPARE(CacheDb::schemaVersion(), 37);
+        under the wrong turn. Version 38 adds no table either: it trims image.make,
+        model and lens, which cameras pad ("NIKON D100 ") and the Filters panel matches
+        trimmed (cameraTextIsStoredTrimmed). */
+    QCOMPARE(CacheDb::schemaVersion(), 38);
     QVERIFY(Catalog::instance().isAvailable());
 
     /* The catalog's tables were ADDED to the preview index's database, so both tenants
@@ -2431,6 +2434,36 @@ void tst_catalog::migrationCollapsesDoubledPathSeparators()
 
     QVERIFY(v.exec("SELECT path FROM devpreview WHERE id = 901") && v.next());
     QCOMPARE(v.value(0).toString(), QString("/lib/solo.jpg"));
+}
+
+void tst_catalog::cameraTextIsStoredTrimmed()
+{
+/*
+    Cameras pad make, model and lens ("NIKON D100 "), and the Filters panel counts and
+    matches the TRIMMED value, so the index must hold it trimmed: otherwise the item
+    reads "NIKON D100" with a count while checking it matches no row, and the Olympus
+    bodies' "E-M1" splits by how many spaces each firmware wrote.
+*/
+    Catalog &cat = Catalog::instance();
+    CatalogRow a = rowFor("pad1.nef");
+    a.make = "NIKON CORPORATION  ";
+    a.model = "NIKON D100 ";
+    a.lens = " 24-85mm ";
+    CatalogRow b = rowFor("pad2.orf");
+    b.model = "E-M1           ";
+    CatalogRow c = rowFor("pad3.orf");
+    c.model = "E-M1            ";
+    QCOMPARE(cat.commit({a, b, c}), 3);
+
+    const CatalogRow r = cat.fetchFresh({a}).value(a.path);
+    QCOMPARE(r.make, QString("NIKON CORPORATION"));
+    QCOMPARE(r.model, QString("NIKON D100"));
+    QCOMPARE(r.lens, QString("24-85mm"));
+
+    const QMap<QString, int> models = cat.categoryItems(G::CameraModelColumn);
+    QCOMPARE(models.value("NIKON D100"), 1);
+    QCOMPARE(models.value("E-M1"), 2);
+    QVERIFY(!models.contains("NIKON D100 "));
 }
 
 void tst_catalog::categoryItemsMatchWhatTheDatamodelWrites()

@@ -24,6 +24,10 @@ struct SubmaskRowInfo
     bool    enabled  = true;          // MaskComponent::enabled (show/hide)
     bool    inverted = false;         // MaskComponent::inverted (row tooltip only)
     bool    pending  = false;         // still being built (not yet committed)
+    /* A Refine Brush shows its MODE, not the op: 0 Add (+), 1 Remove (-), 2 Fix Edge (no
+       glyph). -1 = not a Refine Brush. Its op is only how Add / Remove are stored
+       (Intersect also removes), and Fix Edge overrides the op altogether. */
+    int     refineMode = -1;
 };
 
 /*
@@ -76,6 +80,10 @@ public:
     static QString opName(int op);
     /* The one character a row's op chip shows (+ / - / n). */
     static QString opGlyph(int op);
+    static QString refineModeName(int mode);      // "Add" / "Remove" / "Fix Edge"
+    /* The op button's icon: +, -, the intersect arch, or blank (kBlankIcon, a Refine
+       Brush on Fix Edge -- it neither adds nor removes area). */
+    static constexpr int kBlankIcon = -1;
     /* The row's op button icon: +, - or an arch for Intersect, drawn like new.png. The
        Mask band's [+] [-] [n] wear it too, so the op a submask was added with is the
        glyph its row shows afterwards. */
@@ -95,6 +103,7 @@ signals:
     void submaskSelected(int index);              // row click: re-open it for editing
     void enabledToggled(int index, bool on);      // row eye (or setAllEnabled, per row)
     void opChanged(int index, int op);            // op button / menu
+    void refineModeRequested(int index, int mode);  // Refine Brush row: 0 Add 1 Remove 2 Edge
     void invertRequested(int index);
     void deleteRequested(int index);
     void moveRequested(int from, int to);

@@ -2170,6 +2170,17 @@ bool MW::developShortcutIntercept(QEvent *event)
         return true;
     }
 
+    /* Object submask strokes waiting for Build Mask own Return/Enter (build) and Esc
+       (cancel the strokes) wherever the focus is, as the Replace tool's Fill paint does
+       above -- ahead of the mask Esc below and of the submask Return in eventFilter,
+       which would close the submask and drop the strokes. Nothing waiting -> both fall
+       through to their usual mask meaning (ImageView::objectToolWants). */
+    if (imageView && !isTextEntryWidget(fw) && imageView->objectToolWants(e)) {
+        event->accept();
+        if (!isOverride) imageView->objectToolKey(e);
+        return true;
+    }
+
     /* Shift+[ / Shift+] feather the open gradient or brush (Lightroom's keys), wherever
        the focus is -- the mask tools are opened from the dock, so it usually holds the
        focus, as for the Replace tool above. Auto-repeat is claimed: a held key keeps
@@ -15533,6 +15544,16 @@ void MW::syncPendingMaskOp()
     from this stroke" -- the one rule that keeps the two meanings apart: Opt takes away
     from the STROKE while painting, from the MASK otherwise.
 */
+    /* A Refine Brush: the modifiers set its MODE (Opt = Remove, Shift+Opt = Fix Edge),
+       pending or landed, instead of previewing a combine op. */
+    /* With the erase stroke enabled (G::useBrushEraseStroke) Opt belongs to erasing
+       once there is a stroke to erase, so it is inert for the mode then too. */
+    const bool optErases = imageView && imageView->maskOptWouldErase()
+        && QGuiApplication::queryKeyboardModifiers().testFlag(Qt::AltModifier);
+    if (developProperties
+        && developProperties->syncRefineModifier(
+               (imageView && imageView->maskStrokeInFlight()) || optErases))
+        return;
     if (!developProperties || !developProperties->isMaskPanelOpen()) return;
     /* An ERASE stroke owns Opt, so the previewed op drops back to Add for its duration
        (the button and chip say "Update", not "Subtract", while erasing). A plain paint

@@ -16,10 +16,12 @@
     autoDevPreviews: devPreviews for the thumbnails ON SCREEN, built while the user
     pauses.
 
-    WHAT IT BUILDS. The thumbnails the user can see (MW::visibleThumbnailKeys), nearest
-    the current image first (DevPreviewPolicy::nearestFirst), minus the current image
-    itself, whose picture is on screen and must not change under the user. Of those,
-    only what DevPreviewPolicy says is worth it:
+    WHAT IT BUILDS. The thumbnails the user can see (MW::visibleThumbnailKeys), the
+    current image first, then nearest it (DevPreviewPolicy::nearestFirst). The current
+    image goes FIRST because it is the one being looked at: a small-preview raw shows
+    soft and upscaled in the loupe until its devPreview exists, and when it lands the
+    loupe swaps to it (MW::devPreviewStore). Of those, only what DevPreviewPolicy says
+    is worth it:
 
       edited             always -- without a devPreview Browse shows the image unedited
       small-preview raw  the camera's embedded JPEG is too small for the loupe (a Sony
@@ -207,6 +209,8 @@ bool MW::devPreviewWanted(const QString &fPath) const
     if (dm->index(row, G::DevelopColumn).data().toBool()) return true;
     const QString ext = QFileInfo(VersionKey::sourceOf(fPath)).suffix().toLower();
     if (!RawFormat::HasSensorDecoder(ext)) return false;
+    // its sensor decode failed this session: a render would only repeat the camera JPEG
+    if (devPreviewNoSensor.contains(fPath)) return false;
     return DevPreviewPolicy::smallPreviewRaw(
         dm->index(row, G::WidthOrigPreviewColumn).data().toInt(),
         dm->index(row, G::HeightOrigPreviewColumn).data().toInt(),
@@ -273,7 +277,7 @@ void MW::autoDevPreviewTick()
     QStringList paths;
     for (int r : ordered) {
         const QString fPath = keyAt.value(r);
-        if (fPath.isEmpty() || fPath == dm->currentKey) continue;
+        if (fPath.isEmpty()) continue;
         if (autoDevPreviewPerfMisses.value(fPath) >= DevPreviewPolicy::kAutoPerfMissLimit)
             continue;
         const QString folder = QFileInfo(VersionKey::sourceOf(fPath)).absoluteDir().path();

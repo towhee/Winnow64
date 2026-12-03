@@ -100,14 +100,63 @@ void MaskPanel::buildUi()
                                + G::subHeaderIndent / 2);
     bl->addWidget(maskEditor);
 
-    /* No button row under the settings. A submask used to need one to fold it into the
-       mask, but nothing was ever buffered for it to flush -- every edit is written into
-       the component and rendered as it is made -- so the submask now lands by itself a
-       couple of seconds after the last edit (DevelopProperties::armMaskAutoCommit).
-       Return finishes it early, Esc discards one that has not landed yet, and a landed
-       submask is removed from its row's [:] menu.
+    /* No button row under the settings for most tools. A submask used to need one to
+       fold it into the mask, but nothing was ever buffered for it to flush -- every edit
+       is written into the component and rendered as it is made -- so the submask now
+       lands by itself a couple of seconds after the last edit
+       (DevelopProperties::armMaskAutoCommit). Return finishes it early, Esc discards one
+       that has not landed yet, and a landed submask is removed from its row's [:] menu.
 
-       The overlay's APPEARANCE (color + grayscale background) is not edited here
+       The exception is the Object submask, whose perimeter strokes ARE buffered: they
+       wait in ImageView until Build Mask hands them to SAM (each build is a ~1 s model
+       run, so it does not fire on every stroke). Its row mirrors the Replace panel's
+       Fill / Inpaint: [Build Mask (Return)] as the default, [Cancel (Esc)] beside it.
+       Return/Esc reach it wherever the focus is (MW::developShortcutIntercept ->
+       ImageView::objectToolKey). */
+    objBtns = new QWidget(attrWrap);
+    objBtns->setAttribute(Qt::WA_TranslucentBackground);
+    QVBoxLayout *ov = new QVBoxLayout(objBtns);
+    const int objInset = G::headerLeftInset + 2 * G::subHeaderIndent
+                         + G::subHeaderIndent / 2;
+    ov->setContentsMargins(objInset, 4, 0, 0);
+    ov->setSpacing(4);
+    objNote = new QLabel(objBtns);
+    objNote->setWordWrap(true);
+    objNote->setStyleSheet(G::labelCss(G::disabledColor,
+                                       qMax(7, G::strFontSize.toInt() - 1)));
+    ov->addWidget(objNote);
+    QWidget *objRow = new QWidget(objBtns);
+    objRow->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *orow = new QHBoxLayout(objRow);
+    orow->setContentsMargins(0, 0, 0, 0);
+    orow->setSpacing(8);
+    /* As the Replace panel's buttons: transparent on the lifted background, and
+       min-width: 0 so the global 100 px button minimum does not floor the dock. */
+    const QString btnCss =
+        "QPushButton { background: transparent; min-width: 0; padding: 2px 12px; }"
+        "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }";
+#ifdef Q_OS_MAC
+    const QString enterKey = tr("Return");
+#else
+    const QString enterKey = tr("Enter");
+#endif
+    buildBtn = new QPushButton(tr("Build Mask (%1)").arg(enterKey), objRow);
+    buildBtn->setStyleSheet(btnCss
+        + "QPushButton:focus { border: 1px solid " + G::appleBlue.name() + "; }");
+    buildBtn->setAutoDefault(true);     // Return on the focused button clicks it
+    connect(buildBtn, &QPushButton::clicked, this, &MaskPanel::buildObjectRequested);
+    objCancelBtn = new QPushButton(tr("Cancel (Esc)"), objRow);
+    objCancelBtn->setStyleSheet(btnCss);
+    connect(objCancelBtn, &QPushButton::clicked, this, &MaskPanel::cancelObjectRequested);
+    orow->addWidget(buildBtn);
+    orow->addWidget(objCancelBtn);
+    orow->addStretch(1);
+    ov->addWidget(objRow);
+    bl->addWidget(objBtns);
+    objBtns->setVisible(false);
+    setObjectPending(false, false, false);
+
+    /* The overlay's APPEARANCE (color + grayscale background) is not edited here
        either: it belongs to the veil, not to a submask, and lives on the Develop action
        row's tint button (left-click toggles the veil, right-click picks the color /
        flips grayscale). The palette itself still lives with this class --
@@ -506,6 +555,52 @@ void MaskPanel::setToolNote(const QString &text)
     if (toolNote->text() == text) return;       // the Segmenter's progress ticks it
     toolNote->setText(text);
     toolNote->setVisible(!text.isEmpty());
+}
+
+void MaskPanel::setObjectTool(bool on)
+{
+    if (!objBtns || objBtns->isVisibleTo(attrWrap) == on) return;
+    objBtns->setVisible(on);
+}
+
+void MaskPanel::setObjectPending(bool pending, bool canBuild, bool hasStrokes)
+{
+    if (!buildBtn) return;
+    const bool wasEnabled = buildBtn->isEnabled();
+    objPending = pending;
+    buildBtn->setEnabled(canBuild);
+    /* Greyed with the reason in its place (the note), never a popup after the fact. */
+#ifdef Q_OS_MAC
+    const QString eraseKey = tr("Opt");
+#else
+    const QString eraseKey = tr("Alt");
+#endif
+    QString note;
+    if (pending && canBuild && !hasStrokes)
+        note = tr("Every stroke is erased: Build Mask empties the submask.");
+    else if (pending && canBuild)
+        note = tr("The outline is closed (green). Build Mask finds the object's edge "
+                  "inside it.");
+    else if (pending)
+        note = tr("The outline is still open (amber): paint until it closes around "
+                  "the object, then Build Mask.");
+    else if (hasStrokes)
+        note = tr("Built. Paint more strokes (%1 erases) to change the outline, then "
+                  "Build Mask again.").arg(eraseKey);
+    else
+        note = tr("Paint around the object's edge in as many strokes as you need "
+                  "(%1 erases), then Build Mask.").arg(eraseKey);
+    objNote->setText(note);
+    buildBtn->setToolTip(canBuild
+        ? tr("Build the mask from the traced outline  (Return or Enter)")
+        : pending ? tr("Close the outline around the object first")
+                  : tr("Paint around the object first"));
+    objCancelBtn->setToolTip(pending
+        ? tr("Remove the strokes painted since the last Build Mask  (Esc)")
+        : tr("Close the Object submask, discarding it if it was never built  (Esc)"));
+    /* Build becomes the default action the moment it can run, as Replace does. */
+    if (canBuild && !wasEnabled && objBtns->isVisibleTo(this) && isVisible())
+        buildBtn->setFocus(Qt::OtherFocusReason);
 }
 
 void MaskPanel::beginPending(bool first)

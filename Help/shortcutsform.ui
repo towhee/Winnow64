@@ -1400,6 +1400,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Refine Brush: Remove / Fix Edge</string>
+        </property>
+        <property name="text">
+         <string>Opt/Alt  /  Shift + Opt/Alt (held)</string>
+        </property>
+        <property name="text">
+         <string>Sets the Refine Brush mode while held; a stroke painted while held keeps it</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Show Sharpening Mask</string>
         </property>
         <property name="text">
@@ -1462,6 +1473,28 @@
         </property>
         <property name="text">
          <string>Removes the last painted stroke</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Build Object Mask</string>
+        </property>
+        <property name="text">
+         <string>Return / Enter</string>
+        </property>
+        <property name="text">
+         <string>Builds the mask from the traced outline once it closes (Mask panel Build Mask)</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Cancel Object Strokes</string>
+        </property>
+        <property name="text">
+         <string>Esc</string>
+        </property>
+        <property name="text">
+         <string>Removes the Object strokes painted since the last Build Mask</string>
         </property>
        </item>
        <item>

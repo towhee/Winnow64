@@ -80,6 +80,11 @@ QString SubmaskList::opName(int op)
     return op == 1 ? tr("Subtract") : op == 2 ? tr("Intersect") : tr("Add");
 }
 
+QString SubmaskList::refineModeName(int mode)
+{
+    return mode == 1 ? tr("Remove") : mode == 2 ? tr("Fix Edge") : tr("Add");
+}
+
 QIcon SubmaskList::opIcon(int op)
 {
     /* Painted rather than shipped, drawn to match images/icon16/new.png (the [+] on the
@@ -95,7 +100,9 @@ QIcon SubmaskList::opIcon(int op)
     QPen pen(G::glyphColor, 2.0, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
     p.setPen(pen);
     p.setBrush(Qt::NoBrush);
-    if (op == 1) {                              // Subtract: -
+    if (op == kBlankIcon) {                     // Refine Fix Edge: no glyph
+    }
+    else if (op == 1) {                         // Subtract: -
         p.drawLine(QPointF(3, 8), QPointF(13, 8));
     }
     else if (op == 2) {                         // Intersect: an arch (n)
@@ -263,7 +270,22 @@ QWidget *SubmaskList::makeRow(int index, const SubmaskRowInfo &r, bool selected)
        (2026-10-14; it used to be a "(-)" text chip beside the name, and before that led
        the row). NOT shown on the FIRST submask: it has nothing to combine with, so its
        op is meaningless -- the first submask always adds. */
-    if (index > 0) {
+    if (index > 0 && r.refineMode >= 0) {
+        /* A Refine Brush's button shows and cycles its MODE (Add + / Remove - / Fix
+           Edge, blank): its op only stores Add vs Remove, and an Intersect glyph would
+           say something the brush never does. */
+        const int next = (r.refineMode + 1) % 3;
+        BarBtn *opBtn = new BarBtn();
+        opBtn->setIcon(opIcon(r.refineMode == 2 ? kBlankIcon : r.refineMode));
+        opBtn->setIconSize(QSize(16, 16));
+        opBtn->setToolTip(tr("Refine: %1 -- click to change to %2")
+                              .arg(refineModeName(r.refineMode), refineModeName(next)));
+        connect(opBtn, &BarBtn::clicked, this, [this, index, next]{
+            emitDeferred([this, index, next]{ emit refineModeRequested(index, next); });
+        });
+        hb->addWidget(opBtn);
+    }
+    else if (index > 0) {
         const int next = (r.op + 1) % 3;
         BarBtn *opBtn = new BarBtn();
         opBtn->setIcon(opIcon(r.op));
@@ -354,7 +376,8 @@ void SubmaskList::showRowMenu(int index)
 
     /* Read the choice as an int code while the menu is alive, then fire on the next tick:
        every action rebuilds these rows, deleting the button whose click we are inside. */
-    enum { Edit = 1, OpAdd, OpSubtract, OpIntersect, Invert, Up, Down, Dup, Del };
+    enum { Edit = 1, OpAdd, OpSubtract, OpIntersect, Invert, Up, Down, Dup, Del,
+           RefineAdd, RefineRemove, RefineEdge };
     QMenu menu(this);
     /* Selecting the submask that is ALREADY open closes it (DevelopProperties::
        reopenSubmask), so this item has to say so -- it emits the same signal the row
@@ -369,7 +392,17 @@ void SubmaskList::showRowMenu(int index)
     menu.addSeparator();
     /* Op is meaningless on the first submask -- there is nothing under it to combine
        with -- so offer it only from the second one down. */
-    if (index > 0) {
+    if (index > 0 && r.refineMode >= 0) {         // a Refine Brush: its modes, not ops
+        const int codes[3] = {RefineAdd, RefineRemove, RefineEdge};
+        for (int mode = 0; mode < 3; ++mode) {
+            QAction *a = menu.addAction(refineModeName(mode));
+            a->setData(codes[mode]);
+            a->setCheckable(true);
+            a->setChecked(r.refineMode == mode);
+        }
+        menu.addSeparator();
+    }
+    else if (index > 0) {
         const int codes[3] = {OpAdd, OpSubtract, OpIntersect};
         for (int op = 0; op < 3; ++op) {
             QAction *a = menu.addAction(opName(op));
@@ -400,6 +433,9 @@ void SubmaskList::showRowMenu(int index)
             case OpAdd:       emit opChanged(index, 0);           break;
             case OpSubtract:  emit opChanged(index, 1);           break;
             case OpIntersect: emit opChanged(index, 2);           break;
+            case RefineAdd:    emit refineModeRequested(index, 0); break;
+            case RefineRemove: emit refineModeRequested(index, 1); break;
+            case RefineEdge:   emit refineModeRequested(index, 2); break;
             case Invert:      emit invertRequested(index);        break;
             case Up:   if (index > 0)    emit moveRequested(index, index - 1);  break;
             case Down: if (index < last) emit moveRequested(index, index + 1);  break;

@@ -1004,6 +1004,7 @@ bool ImageView::applyDevelopCapturedView()
 void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &paramsJson, double feather)
 {
     if (G::isLogger) G::log("ImageView::beginMaskEdit");
+    const bool wasObjectEdit = maskEditMode && maskIsObject();
     maskTool = tool;
     maskOp = op;
     maskInverted = inverted;
@@ -1031,8 +1032,21 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
         maskObjDrawing = false;
         maskBrushErase = false;
         const QJsonObject o = QJsonDocument::fromJson(paramsJson.toUtf8()).object();
-        maskBrushStrokesJson = o.value("strokes").toArray();
-        maskBrushSize = o.value("size").toDouble(8);
+        const QJsonArray built = o.value("strokes").toArray();
+        /* Every panel rebuild ends in a beginMaskEdit with the submask's params, which
+           hold only the BUILT strokes. Strokes painted since and still waiting for
+           Build Mask are kept when it is the same submask on the same image (the built
+           list unchanged); anything else -- another submask, image, a History step --
+           starts from what the submask holds. */
+        const bool keepPending = wasObjectEdit && maskObjBuiltPath == currentImagePath
+                                 && built == maskObjBuilt
+                                 && maskBrushStrokesJson != maskObjBuilt;
+        maskObjBuilt = built;
+        maskObjBuiltPath = currentImagePath;
+        if (!keepPending) {
+            maskBrushStrokesJson = built;
+            maskBrushSize = o.value("size").toDouble(8);
+        }
         maskBrushW = maskBrushH = 0;                     // force a rebuild for this image
         objEnsureBuffers();                              // re-raster + recompute closure
     }
@@ -1055,6 +1069,10 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
         segMessage.clear();
     }
     maskEditMode = true;
+    /* After maskEditMode: objectBuildPending / the stroke count read it, so sent from
+       the Object block above, a freshly opened built submask reported "no strokes" and
+       the panel asked for an outline that was already there. */
+    objNotifyPending();
     syncUnfoldedFrameNeed();
     emit maskTintAvailabilityChanged(true);
     maskHover = underMouse();        // show at once if the cursor is already over view
@@ -1063,6 +1081,13 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
     if (maskTool == 3) setCursor(dropperCursor);   // the pipette is "in the user's hand"
     maskDrag = -1;
     viewport()->update();
+}
+
+void ImageView::setRefineBrushMode(int mode)
+{
+    if (refineBrushMode == mode) return;
+    refineBrushMode = mode;
+    if (maskEditMode && maskBrushCursorOn) viewport()->update();   // the cursor glyph
 }
 
 void ImageView::endMaskEdit()
@@ -1087,6 +1112,12 @@ void ImageView::endMaskEdit()
     maskBrushVeilStale = false;
     maskObjClosed = false;
     maskObjPerim.clear(); maskObjFill.clear();
+    /* Strokes still waiting for Build Mask are discarded with the session, as the
+       Replace tool's unreplaced paint is (endSpotEdit). */
+    maskObjBuilt = QJsonArray();
+    maskObjBuiltPath.clear();
+    maskBrushStrokesJson = QJsonArray();
+    objNotifyPending();
     maskBrushCursorOn = false;
     maskBrushPreview = QImage();
     maskBrushMain.clear(); maskBrushStroke.clear(); maskBrushW = maskBrushH = 0;
@@ -2330,9 +2361,13 @@ void ImageView::drawMaskLegend(QPainter *painter)
 */
     if (maskLegendOp < 0 || maskLegendSubmask.isEmpty()) return;
 
-    const QString opName = maskLegendOp == 1 ? "Subtract"
-                         : maskLegendOp == 2 ? "Intersect"
-                                             : "Add";
+    /* A Refine Brush is named by its mode: Subtract and Intersect both mean Remove to
+       it, and Fix Edge neither adds nor removes. */
+    const QString opName = refineBrushMode == 2 ? "Fix Edge"
+                         : refineBrushMode >= 0 ? (maskLegendOp > 0 ? "Remove" : "Add")
+                         : maskLegendOp == 1    ? "Subtract"
+                         : maskLegendOp == 2    ? "Intersect"
+                                                : "Add";
     const QString line = opName + ": " + maskLegendSubmask;
     const QString hint = maskLegendHint
                        ? "Opt subtract " + QString(QChar(0x00B7)) + " Shift+Opt intersect"
@@ -4095,7 +4130,10 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     const bool content = maskIsContent();
     /* The Segmenter's selection is shown whether or not the pointer is over the view
        (it is the submask's contents, like a content tint); only its hover needs it. */
-    const bool show = (content || maskIsSegmenter())
+    /* Object strokes waiting for Build Mask show off the image too: the user is on the
+       panel's Build Mask button, deciding on exactly this trace. */
+    const bool objPending = objectBuildPending();
+    const bool show = (content || maskIsSegmenter() || objPending)
                       ? (maskEditMode && pmItem && pmItem->isVisible())
                       : maskHandlesEditable();
     if (!show) return;
@@ -4105,7 +4143,7 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     if      (maskTool == 1) drawRadialMask(painter, br, tint);
     else if (maskIsBeam())  drawBeamMask(painter, br, tint);
     else if (maskTool == 2) drawBrushMask(painter, br, tint);
-    else if (maskIsObject()) drawObjectMask(painter, br, tint);
+    else if (maskIsObject()) drawObjectMask(painter, br, tint || (objPending && showTint));
     else if (maskIsSegmenter()) { drawSegmenter(painter, tint); drawSegmenterChip(painter); }
     else if (content)       drawRangeMask(painter, br, tint);
     else                    drawLinearMask(painter, br, tint);
@@ -5292,15 +5330,90 @@ bool ImageView::undoMaskStroke()
 
 void ImageView::objUndoStroke()
 {
+    /* Local, like a new stroke: the change waits for Build Mask. Undoing back to the
+       built list leaves nothing pending. */
     if (maskBrushStrokesJson.isEmpty()) return;
     maskBrushStrokesJson.removeLast();
     maskBrushW = maskBrushH = 0;                     // force re-raster of the rest
     objEnsureBuffers();
+    objNotifyPending();
     viewport()->update();
+}
+
+QString ImageView::objParamsJson() const
+{
     QJsonObject o;
     o["size"] = maskBrushSize;
     o["strokes"] = maskBrushStrokesJson;
-    emit maskGeometryChanged(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+bool ImageView::objectBuildPending() const
+{
+    return maskEditMode && maskIsObject() && maskBrushStrokesJson != maskObjBuilt;
+}
+
+bool ImageView::objectCanBuild() const
+{
+    /* An open trace encloses nothing, so there is nothing for SAM to refine. Erasing
+       every stroke is buildable: it empties the submask. */
+    return objectBuildPending() && !maskObjDrawing
+           && (maskObjClosed || maskBrushStrokesJson.isEmpty());
+}
+
+void ImageView::objNotifyPending()
+{
+    const bool pending = objectBuildPending();
+    const bool can = objectCanBuild();
+    const bool any = maskEditMode && maskIsObject() && !maskBrushStrokesJson.isEmpty();
+    if (pending == maskObjNotified && can == maskObjNotifiedCan && any == maskObjNotifiedAny)
+        return;
+    maskObjNotified = pending;
+    maskObjNotifiedCan = can;
+    maskObjNotifiedAny = any;
+    emit objectPendingChanged(pending, can, any);
+}
+
+void ImageView::buildObjectMask()
+{
+    /* Hand the strokes to the submask: DevelopProperties::setActiveMaskParams stores them
+       (one History step per build) and MW::ensureObjectMask fills the closed trace and
+       SAM-refines it, behind its own popup. */
+    if (!objectCanBuild()) return;
+    if (G::isLogger) G::log("ImageView::buildObjectMask");
+    maskObjBuilt = maskBrushStrokesJson;
+    maskObjBuiltPath = currentImagePath;
+    objNotifyPending();
+    emit maskGeometryChanged(objParamsJson());
+    viewport()->update();
+}
+
+void ImageView::cancelObjectStrokes()
+{
+    if (!objectBuildPending()) return;
+    if (G::isLogger) G::log("ImageView::cancelObjectStrokes");
+    maskObjDrawing = false;
+    maskBrushStrokesJson = maskObjBuilt;
+    maskBrushW = maskBrushH = 0;                     // re-raster the built strokes
+    objEnsureBuffers();
+    objNotifyPending();
+    viewport()->update();
+}
+
+bool ImageView::objectToolWants(const QKeyEvent *event) const
+{
+    /* Only while strokes wait: otherwise Return finishes the submask and Esc closes it,
+       as for every mask tool. Enter on an open trace is still claimed, or it would
+       finish the submask and drop the strokes the user is in the middle of. */
+    if (!objectBuildPending() || G::bareModifiers(event) != Qt::NoModifier) return false;
+    return event->key() == Qt::Key_Escape || G::isEnterKey(event);
+}
+
+void ImageView::objectToolKey(const QKeyEvent *event)
+{
+    if (!objectToolWants(event) || event->isAutoRepeat()) return;
+    if (event->key() == Qt::Key_Escape) cancelObjectStrokes();
+    else                                buildObjectMask();     // no-op on an open trace
 }
 
 void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint)
@@ -5340,8 +5453,20 @@ void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint
            ORed in so a LATCHED subtract keeps the minus after the key is released. */
         const Qt::KeyboardModifiers mods = QGuiApplication::queryKeyboardModifiers();
         const bool altNow = (mods & Qt::AltModifier) && !eraseNow;
-        const bool intersectNow = (altNow && (mods & Qt::ShiftModifier)) || maskLegendOp == 2;
-        const bool subtractNow = !intersectNow && (eraseNow || altNow || maskLegendOp == 1);
+        /* A Refine Brush (painted as the Brush) names its MODE instead: Add +, Remove -
+           (Subtract and Intersect both remove for it, so never the cross), Fix Edge no
+           glyph. On Add, Opt still previews Remove -- the Opt-at-stroke latch sets it.
+           Read from refineBrushMode, not maskLegendOp: the legend is only pushed while
+           the submask is pending, so a landed Remove showed a plus. */
+        const bool refine = refineBrushMode >= 0;
+        const bool intersectNow = !refine
+            && ((altNow && (mods & Qt::ShiftModifier)) || maskLegendOp == 2);
+        /* The modifiers SET a Refine Brush's mode (DevelopProperties::
+           syncRefineModifier), so its glyph reads the mode alone. */
+        const bool subtractNow = refine
+            ? (refineBrushMode == 1)
+            : (!intersectNow && (eraseNow || altNow || maskLegendOp == 1));
+        const bool noGlyph = refine && refineBrushMode == 2;
         const QColor cur = eraseNow           ? QColor(255, 170, 170, 235)   // erase
                          : maskBrushAutoMask  ? QColor(150, 255, 150, 235)   // auto-mask
                                               : QColor(255, 255, 255, 235);
@@ -5371,7 +5496,7 @@ void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint
            color) when adding, a red minus when subtracting/erasing, a red cross when
            intersecting. Same dark-halo idiom as the rings. Skipped for a tiny brush,
            where the glyph would swamp the circle. */
-        if (rVp >= 7.0) {
+        if (rVp >= 7.0 && !noGlyph) {
             const double arm = qBound(3.0, rVp * 0.25, 7.0);
             const QColor gc = (subtractNow || intersectNow) ? QColor(255, 80, 80, 245) : cur;
             const double d = arm * 0.72;        // cross arm (same visual size)
@@ -7938,7 +8063,6 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
        fill to the object edge; an open perimeter yields no coverage yet. */
     if (!spacePanOverride && maskEditMode && maskIsObject() && maskObjDrawing) {
         maskObjDrawing = false;
-        maskBrushVeilStale = true;      // keep the local preview up until MW's veil catches up
         emit maskStrokeStateChanged(false);      // Opt goes back to meaning subtract
         isLeftMouseBtnPressed = false;
         BrushStamp::composite(maskBrushMain.data(), maskBrushStroke.data(),
@@ -7952,14 +8076,10 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
             stroke["size"]  = maskBrushSize;
             stroke["erase"] = maskBrushErase;
             maskBrushStrokesJson.append(stroke);
-            QJsonObject o;
-            o["size"]    = maskBrushSize;
-            o["strokes"] = maskBrushStrokesJson;
-            emit maskGeometryChanged(
-                QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
         }
         objRecomputeFill();             // re-evaluate closure on the committed wall
         objRebuildPreview();
+        objNotifyPending();             // Build Mask waits; nothing is emitted until then
         viewport()->update();
         return;
     }

@@ -225,6 +225,10 @@ public slots:
        the ramp softness from the Feather slider. Geometry is normalized image coords (0..1). */
     void beginMaskEdit(int tool, int op, bool inverted, const QString &paramsJson, double feather);
     void endMaskEdit();
+    /* The open submask is a Refine Brush in this mode (0 Add, 1 Remove, 2 Fix Edge), or
+       -1 for anything else. It is painted as the Brush, so the cursor's centre glyph
+       reads this to say +, - or nothing (DevelopProperties::refineBrushModeChanged). */
+    void setRefineBrushMode(int mode);
     /* Regenerative spot fill: arm/disarm the spot-removal brush. Stroke capture + pins
        land in the next increment; a finished stroke emits spotStrokeCommitted
        (FillSpotGeom paramsJson: size/feather/pts). */
@@ -239,6 +243,18 @@ public slots:
        the Develop key arbiter so they work wherever the focus is. */
     bool maskFeatherKeyWants(const QKeyEvent *event) const;
     void maskFeatherKey(const QKeyEvent *event);
+    /* Object Mask: the perimeter strokes accumulate here until Build Mask, as the
+       Replace tool's Fill paint waits for Replace. Return/Enter builds (once the trace
+       closes) and Esc cancels the strokes since the last build; with nothing waiting
+       both fall through to their usual mask meaning. Called by the Develop key arbiter,
+       since focus is usually in the dock. The Mask panel's Build Mask / Cancel buttons
+       run buildObjectMask / cancelObjectStrokes. */
+    bool objectToolWants(const QKeyEvent *event) const;
+    void objectToolKey(const QKeyEvent *event);
+    bool objectBuildPending() const;     // strokes painted since the last build
+    bool objectCanBuild() const;         // ... and the trace closes (or is empty)
+    void buildObjectMask();
+    void cancelObjectStrokes();
     /* H in Develop (Lightroom's hide pins): hide the on-image pins and handles -- the
        Linear / Radial / Beam handles and the Replace tool's spot and source pins. While
        hidden they are not grabbable either (a press there pans or paints instead), so
@@ -648,6 +664,10 @@ signals:
     /* Fill / Object: a painted area now waits for Replace (true), or no longer does
        (committed, cleared, mode switch, tool off). */
     void spotPendingChanged(bool hasPending);
+    /* Object Mask: strokes wait for Build Mask (pending), whether they enclose
+       something to build from (canBuild), and whether any stroke is down at all
+       (hasStrokes). Sent when any of the three changes, and on begin/end. */
+    void objectPendingChanged(bool pending, bool canBuild, bool hasStrokes);
     void spotBrushSizeChanged(double size);     // wheel, [ ], or setSpotBrushSize
     /* A Heal / Clone source pin was dragged: the new source offset from the spot's
        centroid, normalized (dx of the width, dy of the height). */
@@ -959,10 +979,22 @@ private:
        stroke, maskBrushSize the diameter, maskBrushStrokesJson the committed list.
        maskObjPerim = wall + live stroke; ObjectMask::fillEnclosed fills the enclosed
        region into maskObjFill and sets maskObjClosed (amber open, green + fill closed).
-       Each stroke release emits {"size","strokes"}; MW fills + SAM-refines it closed. */
+       The strokes stay HERE until Build Mask (buildObjectMask) emits {"size","strokes"};
+       MW then fills + SAM-refines the closed trace. maskObjBuilt is the stroke list as
+       last built (what the submask holds), so pending = strokes != built, and Cancel
+       goes back to it. maskObjBuiltPath ties it to the image: a panel rebuild re-runs
+       beginMaskEdit with the built params and must not drop the waiting strokes. */
     std::vector<float> maskObjPerim, maskObjFill;   // wall + filled silhouette
     bool               maskObjClosed  = false;      // an enclosed region was found
     bool               maskObjDrawing = false;
+    int                refineBrushMode = -1;        // setRefineBrushMode
+    QJsonArray         maskObjBuilt;                // strokes as last built
+    QString            maskObjBuiltPath;            // the image they belong to
+    bool               maskObjNotified = false;     // last objectPendingChanged sent
+    bool               maskObjNotifiedCan = false;
+    bool               maskObjNotifiedAny = false;
+    void    objNotifyPending();     // emit objectPendingChanged when it changed
+    QString objParamsJson() const;  // {"size","strokes"} of the current strokes
     /* Segmenter. segData is the image's segmentation (MW's, shared); segSel* the
        submask's selected outlines -- the JSON it persists and the same as paths, in
        mask-normalized coords. The pointer is over at most one of two things: a SELECTED

@@ -1188,6 +1188,8 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
         connect(sl, &SubmaskList::submaskSelected,   this, &DevelopProperties::reopenSubmask);
         connect(sl, &SubmaskList::enabledToggled,    this, &DevelopProperties::setSubmaskEnabled);
         connect(sl, &SubmaskList::opChanged,         this, &DevelopProperties::setSubmaskOp);
+        connect(sl, &SubmaskList::refineModeRequested, this,
+                [this](int index, int mode) { setRefineMode(index, mode); });
         connect(sl, &SubmaskList::invertRequested,   this, &DevelopProperties::toggleSubmaskInverted);
         connect(sl, &SubmaskList::moveRequested,     this, &DevelopProperties::moveSubmask);
         connect(sl, &SubmaskList::duplicateRequested, this, &DevelopProperties::duplicateSubmask);
@@ -1259,6 +1261,7 @@ void DevelopProperties::syncMaskPanel()
            the (not yet written) one on the component -- the row and the button must not
            disagree about what is about to happen. */
         r.op       = (i == pendingIdx) ? pendingOp : m.op;
+        r.refineMode = refineModeIndex(m, r.op);
         r.enabled  = m.enabled;
         r.inverted = m.inverted;
         r.pending  = (i == pendingIdx);
@@ -1282,6 +1285,9 @@ void DevelopProperties::syncMaskPanel()
     maskPanel->showAttributes(open);
     syncAttributeScopeLabel();      // names what the settings below will affect
     syncSegmenterNote();
+    /* Object: the Build Mask / Cancel row (its pending state comes from ImageView). */
+    maskPanel->setObjectTool(open && scope->components.at(selectedMaskIndex).tool
+                                         == int(MaskTool::Object));
     maskPanel->setVisible(true);
 }
 
@@ -1407,6 +1413,63 @@ void DevelopProperties::setSubmaskOp(int index, int op)
     noteMaskInteraction();
 }
 
+int DevelopProperties::refineModeIndex(const MaskComponent &m, int op)
+{
+    if (m.tool != int(MaskTool::RefineBrush)) return -1;
+    const QJsonObject o = QJsonDocument::fromJson(m.paramsJson.toUtf8()).object();
+    if (o.value("mode").toString() == "edge") return 2;
+    return op == int(MaskOp::Add) ? 0 : 1;
+}
+
+void DevelopProperties::setRefineMode(int index, int mode, bool quiet)
+{
+/*
+    Fix Edge is the "mode" key, which overrides the op in the fold (MW's refineModeOf);
+    Add / Remove ARE the op (the same one the Opt-at-stroke latch sets), so they go
+    through setSubmaskOp, which also moves a pending submask's previewed op and writes
+    its own history entry. One route for the panel's Mode row and the submask row's
+    button and menu, so the three cannot disagree; the Mode row re-reads the mode when
+    buildTree rebuilds the editor.
+*/
+    EditScope *scope = activeScope();
+    if (!scope || index < 0 || index >= scope->components.size()) return;
+    MaskComponent &m = scope->components[index];
+    if (m.tool != int(MaskTool::RefineBrush) || mode < 0 || mode > 2) return;
+    /* The first submask has nothing above it to remove from. */
+    if (index == 0 && mode == 1) return;
+    const bool edge = (mode == 2);
+    if (quiet) {
+        /* A held modifier: write the mode with no History entry, then one rebuild + one
+           render, as setSubmaskOp would do. */
+        m.paramsJson = brushWith(m.paramsJson, "mode", edge ? "edge" : "");
+        if (!edge && index > 0) {
+            const int op = (mode == 1) ? int(MaskOp::Subtract) : int(MaskOp::Add);
+            m.op = op;
+            if (index == pendingIdx) { pendingOp = op; latchedMaskOp = op; }
+        }
+        buildTree();
+        emit paramsChanged();
+        if (index == pendingIdx) armMaskAutoCommit();
+        noteMaskInteraction();
+        return;
+    }
+    const QString was = QJsonDocument::fromJson(m.paramsJson.toUtf8())
+                            .object().value("mode").toString();
+    if ((was == "edge") != edge) {
+        m.paramsJson = brushWith(m.paramsJson, "mode", edge ? "edge" : "");
+        noteEdit("Refine " + SubmaskList::refineModeName(mode), QString(),
+                 "mask/maskRefineMode");
+        emit paramsChanged();
+        buildTree();
+    }
+    if (!edge) {
+        const int op = (mode == 1) ? int(MaskOp::Subtract) : int(MaskOp::Add);
+        setSubmaskOp(index, op);
+    }
+    if (index == pendingIdx) armMaskAutoCommit();
+    noteMaskInteraction();
+}
+
 void DevelopProperties::toggleSubmaskInverted(int index)
 {
     EditScope *scope = activeScope();
@@ -1514,6 +1577,9 @@ QString DevelopProperties::maskAttributeScopeText()
                    .arg(maskToolName(*mm));
 
     const int n = brushStrokeCount(mm->paramsJson);
+    /* Object: Size always arms the next stroke (see onMaskEditorSetting). */
+    if (mm->tool == int(MaskTool::Object))
+        return tr("Attribute adjustment applies to next stroke");
     /* ADDING. With nothing painted yet there is no last stroke to name, so Shift or not
        the only thing an adjustment can reach is the next one. */
     if (pendingIdx >= 0 || n == 0) {
@@ -1581,9 +1647,16 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
                Nothing is being painted, so there is no next stroke to arm and no "last"
                one to single out; a slider that only armed would move and change nothing
                at all. */
-        const bool adding = (pendingIdx >= 0);
+        /* Object is always ADDING: its perimeter strokes are only a trace until Build
+           Mask, and the ones waiting for it are not in paramsJson at all (they are
+           ImageView's), so neither "every stroke" nor "the last stroke" can be reached
+           from here -- and resizing built strokes would reopen or close the trace
+           behind the user's back. Size arms the next stroke. */
+        const bool objectTrace = mm->tool == int(MaskTool::Object);
+        const bool adding = (pendingIdx >= 0) || objectTrace;
         const bool shift = QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier;
-        const bool lastOnly = adding && shift && brushStrokeCount(mm->paramsJson) > 0;
+        const bool lastOnly = adding && shift && !objectTrace
+                              && brushStrokeCount(mm->paramsJson) > 0;
         const bool retro = !adding;
         auto put = [&](const QString &k, const QJsonValue &val) {
             mm->paramsJson = lastOnly ? brushLastStrokeWith(mm->paramsJson, k, val)
@@ -1629,20 +1702,7 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
        (refineModeOf). setSubmaskOp writes its own history entry and rebuilds. */
     else if (key == "maskRefineMode") {
         const QString mode = v.toString();
-        const bool edge = (mode == "Fix Edge");
-        const QString was = QJsonDocument::fromJson(mm->paramsJson.toUtf8())
-                                .object().value("mode").toString();
-        if ((was == "edge") != edge) {
-            mm->paramsJson = brushWith(mm->paramsJson, "mode", edge ? "edge" : "");
-            noteEdit("Refine " + mode, QString(), "mask/" + key);
-            emit paramsChanged();
-            buildTree();
-        }
-        if (!edge)
-            setSubmaskOp(selectedMaskIndex, mode == "Remove" ? int(MaskOp::Subtract)
-                                                             : int(MaskOp::Add));
-        armMaskAutoCommit();
-        noteMaskInteraction();
+        setRefineMode(selectedMaskIndex, mode == "Fix Edge" ? 2 : mode == "Remove" ? 1 : 0);
         return;
     }
     /* Beam Width / Taper: shape the panel can set without the frame's aspect (width is
@@ -1842,7 +1902,7 @@ void DevelopProperties::beginMaskTool(int tool, int op)
     if (tool == int(MaskTool::Object) || tool == int(MaskTool::Segmenter)) {
         const bool seg = (tool == int(MaskTool::Segmenter));
         const QString hint = seg ? "Click the objects you want in the mask"
-                                 : "Use the brush to outline the object(s)";
+                                 : "Outline the object(s) with the brush, then Build Mask";
         const QString countKey = seg ? "Develop/segmenterHintCount"
                                      : "Develop/objectMaskHintCount";
         const int n = setting->value(countKey, 0).toInt();
@@ -1931,6 +1991,50 @@ void DevelopProperties::setPendingMaskOp(int op)
     noteMaskInteraction();
 }
 
+bool DevelopProperties::syncRefineModifier(bool strokeInFlight)
+{
+    MaskComponent *mm = editingMaskComp();
+    const bool refine = mm && mm->tool == int(MaskTool::RefineBrush);
+    /* Another submask opened (or none): any hold belonged to the old one. */
+    if (!refine || refineHoldIndex != selectedMaskIndex) {
+        refineHoldIndex = -1;
+        refineHoldBefore = -1;
+        refineHoldLatched = false;
+    }
+    if (!refine) return false;
+    if (strokeInFlight) return true;            // the stroke already has its mode
+
+    const int current = refineModeIndex(*mm, selectedMaskIndex == pendingIdx ? pendingOp
+                                                                            : mm->op);
+    const Qt::KeyboardModifiers k = QGuiApplication::queryKeyboardModifiers();
+    const bool alt = k & Qt::AltModifier, shift = k & Qt::ShiftModifier;
+    /* Opt = Remove, Shift+Opt = Fix Edge (the Refine Brush's own third mode, in the slot
+       Intersect has for every other submask). Remove needs a mask above it to take from,
+       so on the first submask Opt alone means nothing. */
+    int held = -1;
+    if (alt && shift)                   held = 2;
+    else if (alt && selectedMaskIndex > 0) held = 1;
+
+    if (held >= 0) {
+        if (refineHoldBefore < 0) {             // the hold starts
+            refineHoldIndex = selectedMaskIndex;
+            refineHoldBefore = current;
+            refineHoldLatched = false;
+        }
+        /* Latched by a stroke: the mode is decided until every key is up. */
+        if (!refineHoldLatched && current != held)
+            setRefineMode(selectedMaskIndex, held, /*quiet=*/true);
+    }
+    else if (refineHoldBefore >= 0) {           // all released
+        if (!refineHoldLatched && current != refineHoldBefore)
+            setRefineMode(selectedMaskIndex, refineHoldBefore, /*quiet=*/true);
+        refineHoldIndex = -1;
+        refineHoldBefore = -1;
+        refineHoldLatched = false;
+    }
+    return true;
+}
+
 void DevelopProperties::latchMaskOp()
 {
 /*
@@ -1951,6 +2055,15 @@ void DevelopProperties::latchMaskOp()
     overwrite it. A modifier PRESS alone still previews momentarily, so peeking at the
     outcome without committing to it works as before.
 */
+    /* A Refine Brush's mode is set by its Mode row, row button and the held modifier
+       (syncRefineModifier), never by this op latch -- which would put a submask set to
+       Remove back to its chosen Add on a plain stroke. A stroke begun during a modifier
+       hold keeps the held mode. */
+    if (const MaskComponent *mm = editingMaskComp();
+        mm && mm->tool == int(MaskTool::RefineBrush)) {
+        if (refineHoldBefore >= 0) refineHoldLatched = true;
+        return;
+    }
     if (!maskPanelOpen) return;
     const int held = maskOpFromModifiers();
     latchedMaskOp = (pendingIdx <= 0) ? int(MaskOp::Add)    // first submask: nothing to
@@ -2850,7 +2963,7 @@ void DevelopProperties::newScope()
        a numeric suffix when an unrenamed mask already has it ("Radial Gradient 2"), and is
        renamed in place by typing over it in the Edits bar combo. Taken now, while
        chosenEmbeddedMatte still holds the menu's pick. */
-    const int tool = chooseMaskTool(true);
+    const int tool = chooseMaskTool(true, /*newMask=*/true);
     if (tool < 0) return;
     QString autoName = maskToolName(tool);
     if (tool == int(MaskTool::Embedded) && !chosenEmbeddedMatte.isEmpty())
@@ -3831,7 +3944,7 @@ void DevelopProperties::onSectionExpanded(const QModelIndex &idx)
     soloCollapseOthers(SoloOwner::Section, name);
 }
 
-int DevelopProperties::chooseMaskTool(bool firstMask)
+int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 {
 /*
     The mask tools menu, popped at the cursor: what KIND of submask to add. The op is not
@@ -3912,7 +4025,17 @@ int DevelopProperties::chooseMaskTool(bool firstMask)
                has nothing to work on. Greyed with the reason, not hidden: the user
                should learn the tool exists and what it needs. */
             if (t == int(MaskTool::RefineBrush)) {
-                a->setToolTip(firstMask
+                /* New mask (N) always starts empty, even with a mask on screen that
+                   needs refining -- the usual reason to reach for this tool. Say where
+                   it IS available rather than "add another submask first". */
+                const EditScope *cur = activeScope();
+                const bool maskOnScreen = newMask && activeScopeIndex > 0 && cur
+                                          && !cur->components.isEmpty();
+                a->setToolTip(maskOnScreen
+                    ? "New mask (N) starts an empty mask, so there is nothing to refine. "
+                      "To refine the current mask, add the Refine Brush to it: press M, "
+                      "or the + on its Mask row."
+                    : firstMask
                     ? "Refines the mask above it -- add another submask first, then "
                       "refine it."
                     : "Paint a region to re-fit the mask above it to the picture: add "
@@ -4369,7 +4492,16 @@ void DevelopProperties::updateMaskEdit()
     EditScope *scope = activeScope();
     /* The scope menu's "Show mask overlay" row only applies while a tool is expanded. */
     if (scopeHeader) scopeHeader->setMaskOverlayAvailable(maskOverlayActive());
-    if (scope && selectedMaskIndex >= 0 && selectedMaskIndex < scope->components.size()) {
+    /* First, so the cursor's glyph is right on the begin that follows. */
+    const bool haveSel = scope && selectedMaskIndex >= 0
+                         && selectedMaskIndex < scope->components.size();
+    if (haveSel) {
+        const MaskComponent &m = scope->components[selectedMaskIndex];
+        emit refineBrushModeChanged(
+            refineModeIndex(m, selectedMaskIndex == pendingIdx ? pendingOp : m.op));
+    }
+    else emit refineBrushModeChanged(-1);
+    if (haveSel) {
         const MaskComponent &m = scope->components[selectedMaskIndex];
         if (m.tool == int(MaskTool::LinearGradient) || m.tool == int(MaskTool::RadialGradient) ||
             m.tool == int(MaskTool::Beam) || m.tool == int(MaskTool::Brush) ||

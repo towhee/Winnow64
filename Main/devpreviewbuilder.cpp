@@ -417,8 +417,24 @@ void MW::devPreviewBuildNext()
     const int cap = G::devPreviewMaxEdge;
     const bool reduced = fPath == presetAutoThumbPath &&
                          (cap == G::kDevPreviewSizeFull || cap > kAutoBatchPreviewEdge);
+    /* AN UNEDITED RAW NEEDS THE SENSOR. Its devPreview is the default render, and the
+       only reason to build one is that it is better than the camera's embedded JPEG.
+       When the sensor decode fails, decodeIndependent falls back to that same JPEG, and
+       a default render of it was stored as a "full" devPreview at the embedded size: a
+       NIKON D100 NEF (which Winnow cannot sensor-decode) got a 375x570 devPreview, a
+       green badge, and a loupe swap to the very picture it already showed. requireSensor
+       turns that into a failure instead; devPreviewNoSensor then keeps the speculative
+       builds from retrying it on every pause (devPreviewWanted). An EDITED raw keeps the
+       fallback: Develop edits it on the same preview, so that is the picture it has. */
+    bool needSensor = false;
+    if (dm) {
+        const int row = dm->rowFromKey(fPath);
+        const QString ext = QFileInfo(VersionKey::sourceOf(fPath)).suffix().toLower();
+        needSensor = row >= 0 && !dm->index(row, G::DevelopColumn).data().toBool()
+                     && RawFormat::HasSensorDecoder(ext);
+    }
     developPixelSource(fPath, /*want16Bit*/false, OutputTransform::Space::sRGB,
-        [this, fPath, expectKey, reduced, cancel](bool ok, const QImage &out) {
+        [this, fPath, expectKey, reduced, cancel, needSensor](bool ok, const QImage &out) {
             /* A cancelled auto step: nothing to store and nothing to warn about. */
             if (cancel && cancel->load()) {
                 autoDevPreviewStepEnded(fPath, /*cancelled*/true);
@@ -432,11 +448,15 @@ void MW::devPreviewBuildNext()
             if (ok && !out.isNull()) devPreviewStore(fPath, out, expectKey, reduced);
             else {
                 // the render's own failure is logged where it happened
-                G::issueDedup("Warning", "Develop preview not built: the render failed",
+                if (needSensor) devPreviewNoSensor.insert(fPath);
+                G::issueDedup("Warning", needSensor
+                                  ? "Develop preview not built: the raw sensor decode "
+                                    "failed, so it would only repeat the embedded preview"
+                                  : "Develop preview not built: the render failed",
                               "MW::devPreviewBuildNext", -1, fPath);
                 devPreviewBuildStepDone();
             }
-        }, nullptr, -1, /*requireSensor*/false, reduced ? kAutoBatchPreviewEdge : 0,
+        }, nullptr, -1, /*requireSensor*/needSensor, reduced ? kAutoBatchPreviewEdge : 0,
         /*reportTime*/false, cancel);
 }
 
@@ -633,10 +653,25 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
 
            The one thing worth doing is dropping the full-size image cached for this path: it was
            decoded from the camera JPEG, and the next visit should serve the devPreview just
-           written instead. Skipped for the image ON SCREEN, whose loupe pixmap is that cached
-           decode -- it picks the preview up on the next visit rather than blinking now. */
-        if (imageCache && dm && fPath != dm->currentKey)
+           written instead.
+
+           THE IMAGE ON SCREEN swaps now, but only when its embedded preview is too small for
+           the loupe (devPreviewWanted: a D100 NEF carries 570 px, a Sony ARW 1616 px). Going
+           from a soft upscale to full resolution is the upgrade the user is waiting for, so
+           it is worth the change of look. A raw whose camera JPEG is already big enough (a
+           menu build renders those too) keeps its loupe picture and picks the preview up on
+           the next visit, rather than changing look under the user. Not in Develop, and not
+           with Show Edits off (Original), where the loupe would not serve it anyway. */
+        if (imageCache && dm && fPath != dm->currentKey) {
             imageCache->invalidate({fPath}, "MW::devPreviewStore default render");
+        }
+        else if (!r.previewJpg.isEmpty() && imageCache && dm
+                 && G::operationMode != G::OperationMode::Develop
+                 && G::previewSource == G::PreviewSource::Developed
+                 && devPreviewWanted(fPath)) {
+            imageCache->invalidate({fPath}, "MW::devPreviewStore default render, on screen");
+            emit setImageCachePosition(fPath, "MW::devPreviewStore");
+        }
         devPreviewBuildStepDone();
     });
 
