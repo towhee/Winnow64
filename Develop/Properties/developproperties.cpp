@@ -3968,13 +3968,18 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     chosenModelParams.clear();
     const QStringList mattes = currentImagePath.isEmpty()
         ? QStringList() : EmbeddedMask::list(currentImagePath);
+    /* The Refine Brush re-mattes the mask ABOVE it. New mask (N) always starts empty, so
+       there it could only ever be greyed: leave it out of that menu. It stays in the
+       submask menu (M, a Mask row's [+]), greyed with its reason on an empty mask. */
+    QVector<int> refineGroup;
+    if (!newMask) refineGroup << int(MaskTool::RefineBrush);
     const QVector<QVector<int>> groups = {
         {int(MaskTool::LinearGradient), int(MaskTool::RadialGradient),
          int(MaskTool::Beam), int(MaskTool::Brush)},
         {int(MaskTool::ColorRange), int(MaskTool::LuminanceRange)},
         {int(MaskTool::Subject), int(MaskTool::Sky), int(MaskTool::Background),
          int(MaskTool::Depth), int(MaskTool::Object), int(MaskTool::Segmenter)},
-        {int(MaskTool::RefineBrush)}};
+        refineGroup};
     for (int g = 0; g < groups.size(); ++g) {
         if (g) menu.addSeparator();
         /* More models, after the Automatic group (Develop/modelmask.h): Object on SAM
@@ -3997,7 +4002,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                     if (*e.tip) a->setToolTip(e.tip);
                 }
             }
-            menu.addSeparator();
+            if (!groups.at(g).isEmpty() || !mattes.isEmpty()) menu.addSeparator();
         }
         /* The camera's own mattes, just above the Refine Brush (the last group). */
         if (g == groups.size() - 1 && !mattes.isEmpty()) {
@@ -4008,7 +4013,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                 a->setToolTip("A mask the camera stored in this file -- no model needed.\n"
                               + urn);
             }
-            menu.addSeparator();
+            if (!groups.at(g).isEmpty()) menu.addSeparator();
         }
         for (int t : groups.at(g)) {
             // "Linear Gradient Mask" -> "Linear Gradient": every entry here is a mask
@@ -4025,17 +4030,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                has nothing to work on. Greyed with the reason, not hidden: the user
                should learn the tool exists and what it needs. */
             if (t == int(MaskTool::RefineBrush)) {
-                /* New mask (N) always starts empty, even with a mask on screen that
-                   needs refining -- the usual reason to reach for this tool. Say where
-                   it IS available rather than "add another submask first". */
-                const EditScope *cur = activeScope();
-                const bool maskOnScreen = newMask && activeScopeIndex > 0 && cur
-                                          && !cur->components.isEmpty();
-                a->setToolTip(maskOnScreen
-                    ? "New mask (N) starts an empty mask, so there is nothing to refine. "
-                      "To refine the current mask, add the Refine Brush to it: press M, "
-                      "or the + on its Mask row."
-                    : firstMask
+                a->setToolTip(firstMask
                     ? "Refines the mask above it -- add another submask first, then "
                       "refine it."
                     : "Paint a region to re-fit the mask above it to the picture: add "

@@ -1905,7 +1905,7 @@ private:
     /* The mask tools menu at the cursor, grouped by separators; the MaskTool picked, or
        -1. firstMask greys the Refine Brush (it needs a mask above it). */
     /* newMask: raised by New mask (N / the Masks row [+]), which makes an EMPTY mask --
-       the Refine Brush's greyed reason then points at M / the Mask row's [+] instead. */
+       the Refine Brush is left out of that menu (it could only ever be greyed there). */
     int chooseMaskTool(bool firstMask, bool newMask = false);
     /* A Refine Brush's mode: 0 Add, 1 Remove (Subtract or Intersect), 2 Fix Edge ("mode":
        "edge" overrides the op); -1 for any other tool. `op` is the op in force (a pending
