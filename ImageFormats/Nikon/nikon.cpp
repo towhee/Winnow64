@@ -1229,6 +1229,62 @@ bool unpackUncompressed(QFile &file, TiffWalk::Reader &r, const TiffWalk::Ifd &i
     return true;
 }
 
+/*
+    THE D100'S MISLABELLED UNCOMPRESSED NEF. Compression says 34713 (Nikon compressed),
+    but the strip is packed 12-bit with ONE PAD BYTE after every 15 bytes (every 10
+    photosites), over a raw row 6 photosites wider than the IFD's ImageWidth (3034 ->
+    3040). libraw tells it apart by size alone -- (W + 9) / 10 * 16 * H == the strip's
+    bytes -- and reads it with packed_load_raw, load_flags 1 (dcraw: raw_width =
+    (width += 3) + 3). The Huffman decoder read it as noise and failed, so every such
+    D100 frame fell back to its 570x375 embedded preview: in Develop, and in the
+    devPreview the builder stored (DSC_0671.NEF, 2026-12-03).
+
+    Output is the IFD's own ImageWidth (3034) from column 0, all rows. libraw shows 3
+    more (3037), but the D100's other two layouts (Huffman 34713 and Compression 1)
+    decode at 3034, as the metadata says: one body, one frame size, whichever way the
+    file was saved. Validated byte-identical to libraw's raw_image (rawpy) over the full
+    3040 x 2024 frame of six D100 NEFs; every pad byte is 0.
+*/
+bool isPaddedPacked12(const QVector<quint32> &cnts, int W, int H)
+{
+    return cnts.size() == 1 && qint64(cnts[0]) == qint64((W + 9) / 10) * 16 * H;
+}
+
+bool unpackPaddedPacked12(QFile &file, quint32 dataOff, int W, int H, RawImage &raw,
+                          uint16_t &lo, QString &err)
+{
+    const int rawW = W + 6;                       // whole 10-photosite groups: 3040
+    const int groups = rawW / 10;
+    const qint64 rowBytes = qint64(groups) * 16;
+    if (rawW % 10 != 0) { err = "NEF: padded 12-bit row is not whole groups."; return false; }
+    if (!file.seek(dataOff)) { err = "NEF: seek to raw data failed."; return false; }
+    const QByteArray data = file.read(rowBytes * H);
+    if (data.size() < rowBytes * H) { err = "NEF: padded 12-bit raw data short."; return false; }
+
+    const int outW = W;                           // the IFD's width: 3034
+    raw.width = outW;
+    raw.height = H;
+    raw.cfa.assign(size_t(outW) * size_t(H), 0);
+    std::vector<uint16_t> line(static_cast<size_t>(rawW));
+    const uchar *d = reinterpret_cast<const uchar *>(data.constData());
+    for (int row = 0; row < H; ++row) {
+        const uchar *s = d + qint64(row) * rowBytes;
+        uint16_t *o = line.data();
+        for (int g = 0; g < groups; ++g, s += 16) {   // 15 data bytes + 1 pad
+            for (int k = 0; k < 15; k += 3) {
+                *o++ = uint16_t((s[k] << 4) | (s[k + 1] >> 4));
+                *o++ = uint16_t(((s[k + 1] & 0x0F) << 8) | s[k + 2]);
+            }
+        }
+        uint16_t *out = &raw.cfa[size_t(row) * outW];
+        for (int col = 0; col < outW; ++col) {
+            out[col] = line[size_t(col)];
+            if (out[col] < lo) lo = out[col];
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool NikonRaw::UnpackCfa(QFile &file, const ImageMetadata &m, RawImage &raw)
@@ -1294,7 +1350,11 @@ bool NikonRaw::UnpackCfa(QFile &file, const ImageMetadata &m, RawImage &raw)
     }
 
     uint16_t lo = 0xFFFF;                     // running min for the black estimate
-    if (compressed) {
+    if (compressed && bps == 12 && rawIfd.contains(279)
+        && isPaddedPacked12(r.u32s(rawIfd[279]), W, H)) {
+        if (!unpackPaddedPacked12(file, dataOff, W, H, raw, lo, errMsg)) return false;
+    }
+    else if (compressed) {
         if (!mn.contains(0x96)) {
             errMsg = "NEF: no linearization table (0x96)."; return false;
         }

@@ -41,12 +41,16 @@ namespace RawDecoder {
                                 JPEG, and that small fallback picture was cached under
                                 the default-render key); D2X cropped to 4312 columns
                                 (8 non-image columns on the right). See nikon.cpp.
+      nef 2         2026-12-03  D100 NEFs labelled compressed but packed 12-bit with a
+                                pad byte every 15 bytes decoded (they fell back to the
+                                570 px embedded preview, cached as their devPreview).
+                                See nikon.cpp unpackPaddedPacked12.
 */
 inline int revision(const QString &ext)
 {
     const QString e = ext.toLower();
     if (e == "cr2" || e == "cr3") return 1;
-    if (e == "nef") return 1;
+    if (e == "nef") return 2;
     if (e == "dng") return 5;
     if (e == "raf") return 1;
     return 0;
