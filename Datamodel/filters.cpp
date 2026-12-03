@@ -702,9 +702,21 @@ void Filters::notifyFilteringState()
     bool any = false;
     for (QTreeWidgetItem *cat : categoryHeaders())
         if (!cat->isHidden() && isCatFiltering(cat)) { any = true; break; }
-    if (int(any) == lastFilteringState) return;
-    lastFilteringState = int(any);
-    emit filteringChanged(any);
+    if (int(any) != lastFilteringState) {
+        lastFilteringState = int(any);
+        emit filteringChanged(any);
+    }
+    /*  CLEAR FILTERS FOLLOWS THE PANEL, not the status bar. It was set only in
+        MW::updateStatusBar, and a restore or clearAll at startup (Library state, folder
+        change) could land after the last status update: Winnow opened filtered with
+        Clear filters disabled, or unfiltered with it enabled. Every path that changes
+        the checks ends here. isAnyFilter, not the lit headers above: a check in a
+        hidden or single-item category is still something to clear. */
+    const bool anyCheck = anyFilterUnlocked(nullptr);
+    if (int(anyCheck) != lastAnyFilterState) {
+        lastAnyFilterState = int(anyCheck);
+        emit anyFilterChanged(anyCheck);
+    }
 }
 
 void Filters::collapseCategories()
@@ -1062,7 +1074,11 @@ bool Filters::isAnyFilterBut(const QTreeWidgetItem *category)
         qDebug() << "Filters::isAnyFilter"
             ;
     QMutexLocker locker(&mutex);
+    return anyFilterUnlocked(category);
+}
 
+bool Filters::anyFilterUnlocked(const QTreeWidgetItem *category)
+{
     QTreeWidgetItemIterator it(this);
     if (searchTrue->checkState(0) == Qt::Checked && searchTrue->text(0) != enterSearchString)
         return true;

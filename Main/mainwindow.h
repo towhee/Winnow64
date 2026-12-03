@@ -2213,7 +2213,7 @@ private:
     QAction *filterSoloAction;
     QAction *filterGroupsAction = nullptr;
     QAction *filterUpdateAction;
-    QAction *clearAllFiltersAction;
+    QAction *clearAllFiltersAction = nullptr;   // made in createActions, after the docks
     QAction *expandAllFiltersAction;
     QAction *collapseAllFiltersAction;
     QAction *expandCheckedFiltersAction;

@@ -2099,6 +2099,13 @@ void MW::createFilterDock()
     connect(filters, &Filters::filteringChanged, this, [this](bool on){
         filterTitleBar->setTitleColor(on ? G::attentionColor : QColor());
     });
+    /*  Clear filters (action, menu item, panel button) is enabled exactly while the
+        panel holds a check -- see Filters::notifyFilteringState. updateStatusBar sets it
+        too, but alone it missed checks restored or cleared after its last run. */
+    connect(filters, &Filters::anyFilterChanged, this, [this](bool any){
+        G::isFilter = any;
+        if (clearAllFiltersAction) clearAllFiltersAction->setEnabled(any);
+    });
 
     // preferences button
     BarBtn *filterGearBtn = new BarBtn();

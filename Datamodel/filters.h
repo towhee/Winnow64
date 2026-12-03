@@ -441,6 +441,10 @@ signals:
     /*  Whether any category header is lit in the filtering color -- emitted only when
         that changes. MW colors the Filters title bar with it. */
     void filteringChanged(bool isFiltering);
+    /*  Whether isAnyFilter -- anything at all for Clear filters to clear -- emitted only
+        when that changes, from the same places as filteringChanged. MW enables
+        clearAllFiltersAction with it. */
+    void anyFilterChanged(bool any);
     /*  Thumbnails were dropped on a Folders row in Library scope: move these images
         (companions already filtered out) into that real folder, or copy them when the
         drop was an Opt/Alt copy (DragIntent::isMove false). rowKeys are the dragged
@@ -729,9 +733,13 @@ private:
     /*  The closed/open arrow on every group and category header, from its expansion.
         Set after anything that expands or collapses more than the row clicked. */
     void syncHeaderIcons();
-    /*  Emit filteringChanged if the answer moved. Cheap: header rows only. */
+    /*  Emit filteringChanged and anyFilterChanged if either answer moved. */
     void notifyFilteringState();
     int lastFilteringState = -1;        // -1 = never emitted
+    int lastAnyFilterState = -1;        // -1 = never emitted
+    /*  isAnyFilterBut without taking the mutex (notifyFilteringState runs inside callers
+        that may hold it). */
+    bool anyFilterUnlocked(const QTreeWidgetItem *category);
     QMutex mutex;
     void resizeColumns();
     /* Horizontal scroll: column 0 widens to its widest shown row (see resizeColumns). */

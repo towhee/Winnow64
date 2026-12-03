@@ -989,6 +989,7 @@ void MW::createFilterActions()
     // Filters
 
     clearAllFiltersAction = new QAction(tr("Clear all filters"), this);
+    clearAllFiltersAction->setEnabled(filters && filters->isAnyFilter());
     clearAllFiltersAction->setObjectName("uncheckAllFilters");
     clearAllFiltersAction->setShortcutVisibleInContextMenu(true);
     addAction(clearAllFiltersAction);
