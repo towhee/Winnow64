@@ -397,8 +397,6 @@ set(WINNOW_SOURCES
     Views/keywordtree.h
     Views/keywordtags.cpp
     Views/keywordtags.h
-    Dialogs/keywordretagdlg.cpp
-    Dialogs/keywordretagdlg.h
     Utilities/modelstore.cpp
     Utilities/modelstore.h
     Dialogs/modeldownloaddlg.cpp

@@ -5,7 +5,6 @@
 #include "Utilities/fileops.h"
 #include "Dialogs/keyworddropdlg.h"
 #include "Dialogs/keywordmergedlg.h"
-#include "Dialogs/keywordretagdlg.h"
 #include "Dialogs/keywordtidydlg.h"
 #include "Datamodel/keywordauditstore.h"
 #include "Utilities/inference/imageembedder.h"
@@ -653,41 +652,20 @@ void MW::rebuildKeywordFilters(const QString &src)
 void MW::keywordPathChanged(const QString &oldPath, const QString &newPath)
 {
 /*
-    A vocabulary node was renamed or re-parented. The NAME has already changed; this is
-    only about the photographs that carry the old path.
+    A vocabulary node was renamed, re-parented or merged. The NAME has already changed;
+    this brings every catalogued image that carries the old path, or anything beneath
+    it, into line.
 
-    ASKED, NOT ASSUMED, and the counts are gathered BEFORE anything is written so the
-    number on the button is the number the operation will touch. Lightroom retags
-    silently, which turns one keystroke into thousands of file writes; never retagging
-    would leave the vocabulary and the library permanently disagreeing. So the user is
-    told what each choice costs.
-
-    DECLINING IS A REAL ANSWER, not a deferral to be remembered somewhere. Those images
-    keep the old path, which now matches no vocabulary node, and the dock shows them as
-    unfiled -- visible in the panel the user is already looking at rather than recorded in
-    a table they cannot see.
+    ALWAYS, AND EVERYWHERE, WITHOUT ASKING. The keyword list and the images must not
+    disagree: a rename that left the files alone turned the current image's tag unfiled
+    under the user's eyes, which reads as the rename having failed. The rewrite is one
+    Edit > Undo step together with the rename (KeywordTree opens the UndoMacro), so a
+    mistaken rename is undone, files and all, with one keystroke. retagKeywordPath shows
+    the progress and the count, and refreshes the dock.
 */
     if (G::isLogger) G::log("MW::keywordPathChanged");
     if (oldPath.isEmpty() || newPath.isEmpty() || oldPath == newPath) return;
-
-    Catalog &cat = Catalog::instance();
-    if (!cat.isAvailable()) return;
-
-    /*  The current folder, for the narrower scope. Empty when nothing is loaded, in which
-        case only the catalog-wide choice can do anything. */
-    const QString folder = dm && dm->rowCount() > 0
-        ? dm->index(0, G::FolderNameColumn).data().toString() : QString();
-
-    const int catalogCount = cat.imagesUnderKeyword(oldPath);
-    const int folderCount = folder.isEmpty() ? 0 : cat.imagesUnderKeyword(oldPath, folder);
-    if (catalogCount == 0) return;      // nothing carries it; nothing to ask
-
-    KeywordRetagDlg dlg(oldPath, newPath, folderCount, catalogCount, this);
-    dlg.exec();
-    if (dlg.choice() == KeywordRetagDlg::NotNow) return;
-
-    retagKeywordPath(oldPath, newPath,
-                     dlg.choice() == KeywordRetagDlg::ThisFolder ? folder : QString());
+    retagKeywordPath(oldPath, newPath);
 }
 
 int MW::retagKeywordPath(const QString &oldPath, const QString &newPath,
@@ -720,19 +698,37 @@ int MW::retagKeywordPath(const QString &oldPath, const QString &newPath,
     if (G::isLogger) G::log("MW::retagKeywordPath");
     if (!metadata || oldPath.isEmpty()) return 0;
 
-    /*  THE REMOVALS ARE THE SAME PASS as a rename -- "Remove everywhere" in the
-        keyword list's Delete dialog -- with the same catalog query, subtree test, write
+    /*  THE REMOVAL IS THE SAME PASS as a rename -- Remove in the keyword list's Delete
+        dialog -- with the same catalog query, subtree test, write
         and publish; only what an affected path becomes differs. See RetagMode. */
-    const bool removing = mode != RetagMode::Rename;
+    const bool removing = mode == RetagMode::Remove;
 
     Catalog &cat = Catalog::instance();
-    if (!cat.isAvailable()) return 0;
+    if (!cat.isAvailable()) {
+        /*  The list has changed but no file can be found to follow it: say so, rather
+            than leave the images silently carrying the old path. */
+        G::popup->showPopup("The catalog is not available, so images tagged \"" + oldPath
+                            + "\" were not updated.", 4000);
+        refreshKeywordsDock();
+        return 0;
+    }
 
     CatalogQuery q;
     q.keywords = {oldPath};
     q.folder = folder;
     const QVector<CatalogRow> rows = cat.searchRows(q, 0);
-    if (rows.isEmpty()) return 0;
+    if (rows.isEmpty()) {
+        refreshKeywordsDock();          // the vocabulary still changed; see below
+        return 0;
+    }
+
+    /*  ANNOUNCED BEFORE THE FIRST WRITE: a rename near the root of the list reaches
+        thousands of sidecars, and nothing else on screen says that is happening. */
+    G::popup->showPopupNow(QString("%1 keyword \"%2\" on %3 image%4")
+                               .arg(removing ? "Removing" : "Updating", oldPath,
+                                    QLocale().toString(rows.size()),
+                                    rows.size() == 1 ? "" : "s"),
+                           0, true, 0.75);
 
     const QString oldFold = keywordFold(oldPath);
     int written = 0;
@@ -761,13 +757,8 @@ int MW::retagKeywordPath(const QString &oldPath, const QString &newPath,
                     because a path can legitimately contain the old text further along
                     ("Fauna|Bird|Bird of prey") and only the prefix is being renamed. */
                 const QString tail = p.mid(oldPath.size());     // "" or "|Harry..."
-                /*  RemoveOwn keeps what is beneath: only the image's own oldPath goes. */
-                if (mode == RetagMode::RemoveOwn && !tail.isEmpty()) {
-                    next << p;
-                    continue;
-                }
                 changed = true;
-                if (mode == RetagMode::Rename) next << newPath + tail;
+                if (!removing) next << newPath + tail;
             }
             else {
                 next << p;
@@ -821,30 +812,27 @@ int MW::retagKeywordPath(const QString &oldPath, const QString &newPath,
         run. One caller, one definition. */
     rebuildKeywordFilters("MW::retagKeywordPath");
 
+    /*  THE DOCK'S TAGS TOO, or the current image keeps showing the old path until the
+        selection changes: publishKeywordWrite updated the model rows, but the tag zone
+        and the applied (yellow) marks are only redrawn on request. */
+    refreshKeywordsDock();
+
     QString done = QString("Updated %1 image%2.").arg(written).arg(written == 1 ? "" : "s");
-    if (removing && written > 0)
+    if (removing)
         done = QString("Removed \"%1\" from %2 image%3.")
                    .arg(oldPath).arg(written).arg(written == 1 ? "" : "s");
-    /*  RemoveOwn over a branch commonly changes nothing: every image found carries a path
-        BENEATH the keyword, which it keeps. Say so rather than "removed from 0". */
-    else if (mode == RetagMode::RemoveOwn)
-        done = QString("No images were tagged with just \"%1\".").arg(oldPath);
     G::popup->showPopup(done, 3000);
     return written;
 }
 
-void MW::removeKeywordEverywhere(const QString &path, bool withChildren)
+void MW::removeKeywordEverywhere(const QString &path)
 {
 /*
-    The images half of KeywordTree::deleteSelected. With the children: the path and
-    everything beneath it come off. Without: only images tagged with the path ITSELF lose
-    it -- "People|Harry" stays, and with it the "People" its prefix expansion implies,
-    which is why a redundant "People" beside it is not a case here at all (the read path
-    already prunes it; see keywordPruneAncestors).
+    The images half of KeywordTree::deleteSelected: the path and everything beneath it
+    come off every catalogued image. The node and its subtree have already left the list.
 */
     if (G::isLogger) G::log("MW::removeKeywordEverywhere", path);
-    retagKeywordPath(path, QString(), QString(),
-                     withChildren ? RetagMode::Remove : RetagMode::RemoveOwn);
+    retagKeywordPath(path, QString(), QString(), RetagMode::Remove);
 }
 
 void MW::publishKeywordWrite(const CatalogRow &r, const QStringList &subject,
@@ -1437,6 +1425,7 @@ void MW::refreshKeywordsDock()
 
     keywordTags->setSelection(keywordsInSelection(),
                                RowSelection::Count(dm->selectionModel));
+    updateKeywordListButtons();
 
     const int dmRow = dm->currentSfRow >= 0
         ? dm->modelRowFromProxyRow(dm->currentSfRow) : -1;
@@ -1446,6 +1435,42 @@ void MW::refreshKeywordsDock()
             dm->index(dmRow, G::KeywordPathsColumn).data().toStringList()));
     }
     requestKeywordSuggestions();
+}
+
+void MW::updateKeywordListButtons()
+{
+/*
+    Tag needs keywords selected in the list AND images to put them on; Filter needs
+    only the keywords. A greyed button says why in its tooltip, so the state can be read
+    from the panel rather than learned from a click that does nothing.
+*/
+    if (!keywordTree || !keywordTagBtn || !keywordFilterBtn) return;
+    const int nKeys = keywordTree->isEnabled() ? keywordTree->selectedPaths().size() : 0;
+    const int nImages = (dm && dm->selectionModel)
+        ? RowSelection::Count(dm->selectionModel) : 0;
+    const QString kw = nKeys == 1 ? "keyword" : "keywords";
+
+    if (!keywordTree->isEnabled()) {
+        const QString why = "The keyword list is unavailable (see the reason above it).";
+        keywordTagBtn->setEnabled(false);
+        keywordTagBtn->setToolTip(why);
+        keywordFilterBtn->setEnabled(false);
+        keywordFilterBtn->setToolTip(why);
+        return;
+    }
+
+    keywordTagBtn->setEnabled(nKeys > 0 && nImages > 0);
+    keywordTagBtn->setToolTip(
+        nKeys == 0 ? "Select a keyword in the list to tag the selected images with it."
+        : nImages == 0 ? "Select the images to tag first."
+        : QString("Add the selected %1 to the %2 selected image%3.")
+              .arg(kw).arg(nImages).arg(nImages == 1 ? "" : "s"));
+
+    keywordFilterBtn->setEnabled(nKeys > 0);
+    keywordFilterBtn->setToolTip(
+        nKeys == 0 ? "Select a keyword in the list to filter on it."
+        : QString("Clear every filter and show only the images carrying the "
+                  "selected %1.").arg(kw));
 }
 
 void MW::refreshFilterVocabMarking()
@@ -1845,13 +1870,13 @@ int MW::applyKeywordMoves(const QString &targetNodePath, const QStringList &imag
 
     Catalog &cat = Catalog::instance();
 
-    /*  THE QUEUE IS DRAINED UNDER ITS OWN NAME, and that is the only reason this line
-        exists. MW::updateCatalogForRow posts ONE pooled commit per written image, and
-        every catalog call below has to take the same mutex -- so without this the whole
-        wait for those commits would be charged to whichever query happened to be first
-        and would read as "pruneUnusedKeywords took four minutes". count() is one indexed
-        query; what it measures is the queue in front of it. */
-    if (cat.isAvailable()) cat.count();
+    /*  THE QUEUE IS DRAINED UNDER ITS OWN NAME. MW::updateCatalogForRow posts ONE
+        pooled commit per written image, and pruneUnusedKeywords below must see them all.
+        Without this the wait would be charged to whichever query happened to be first,
+        and would read as "pruneUnusedKeywords took four minutes". waitQueuedCommits, not
+        a cheap query under the catalog mutex: a commit the pool has not started yet is
+        not waiting on that mutex, so the query could run ahead of it. */
+    if (cat.isAvailable()) cat.waitQueuedCommits();
     movePhases.mark("catalog queue drain");
 
     if (cat.isAvailable()) cat.pruneUnusedKeywords();

@@ -10,12 +10,9 @@ WHAT'S NEW
 
 
 BUGS / TO DO
-- Rotate in browse, still not rotated in develop for
-  /Users/roryhill/Photos/2000-2009/2004/200408/20040801_Pipers with the Bensons/NEF/Test/20040801_0017.NEF
-- Back <- under filters not working if pick a colection and then try to <-.
-- Renaming a keyword in the keyword list does not update the current image in the image tags.
-- Tweak main menu (Library, Develop...) Slideshow
+- Clicking on the keyword list changes the filters.
 - <- -> also remember last folders in Folders mode
+- Tweak main menu (Library, Develop...) Slideshow
 - Winnow help link to videos.
 - Winnow focus stack help (technical detail) and why no controls.
 - SAM 3 opportunities (prompt?)

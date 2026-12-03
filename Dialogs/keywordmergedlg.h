@@ -55,10 +55,9 @@ struct KeywordMergeTarget
     The nodes named under "This will add" are computed, not inserted; cancelling leaves
     the keyword list exactly as it was, not merely the photographs.
 
-    THE SCOPE IS A BUTTON, NOT A CHECKBOX, and the counts are on the buttons, because that
-    is the shape KeywordRetagDlg already established for exactly this question and the two
-    are answering it about the same files. "Not now" is the default: Return must not
-    rewrite sidecars.
+    THE SCOPE IS A BUTTON, NOT A CHECKBOX, and the counts are on the buttons, so the
+    cost of each choice is read before it is made. "Not now" is the default: Return must
+    not rewrite sidecars.
 */
 class KeywordMergeDlg : public QDialog
 {

@@ -4286,6 +4286,7 @@ void MW::folderSelectionChange(QString folderPath, G::FolderOp op, bool resetDat
 
     /*  THE ROOTS, as the user chose them -- what "Reopen as it was left" saves. After the
         refusal above, so a declined change is not recorded. */
+    const QVector<FolderRoot> prevRoots = folderRoots;
     {
         auto at = [this](const QString &p){
             for (int i = 0; i < folderRoots.size(); ++i)
@@ -4306,6 +4307,9 @@ void MW::folderSelectionChange(QString folderPath, G::FolderOp op, bool resetDat
             else folderRoots.append({folderPath, recurse});
         }
     }
+    /*  In Folders the Back/Forward history is folders, filters and selection: this
+        change is a step (before stop(), while the selection being left is showing). */
+    recordFolderHistory(prevRoots, resetDataModel);
 
     QString fun = "MW::folderSelectionChange";
     if (G::isLogger || G::isFlowLogger)
@@ -7514,7 +7518,10 @@ bool MW::reset(QString src)
     // filters
     if (dm->sf) dm->sf->holdPredicate(false, "MW::reset");   // a new set: no restore to wait for
     buildFilters->reset();
-    clearFilterHistory();       // another set's checks mostly name values not in this one
+    /*  Another set's checks mostly name values not in this one -- except in Folders,
+        where each entry carries its folders and a folder change is itself a history
+        step (recordFolderHistory). Kept there through an Esc too: a step reloads. */
+    if (G::scope != G::Scope::Folders) clearFilterHistory();
     /*  A whole new set: checks saved by an earlier folder add/remove belong to the set
         being thrown away -- EXCEPT the Library's own restore (restoreLibraryState),
         which queueLibraryStateRestore queued FOR the load this reset begins. Clearing it
@@ -8928,6 +8935,9 @@ void MW::restampCatalogAfterOwnWrite(const QString &fPath)
     }
     ownSidecarWriteMs.insert(master, QDateTime::currentMSecsSinceEpoch());
 
+    /*  REGISTERED BEFORE IT IS QUEUED, so a read straight after this call -- the keyword
+        counts after a rename, Catalog::waitQueuedCommits -- waits for it. */
+    Catalog::instance().beginQueuedCommit();
     QThreadPool::globalInstance()->start([r]() mutable {
         /*  THE LAST COMMIT MUST CARRY THE LAST STAT. Two restamps of one image are often
             in flight together (a rotation's Develop invalidation, then its orientation
@@ -8946,6 +8956,7 @@ void MW::restampCatalogAfterOwnWrite(const QString &fPath)
             r.srcMtime = file.lastModified().toSecsSinceEpoch();
         }
         Catalog::instance().commit({r});
+        Catalog::instance().endQueuedCommit();
     });
 }
 

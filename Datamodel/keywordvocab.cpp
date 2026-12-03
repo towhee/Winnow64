@@ -423,6 +423,12 @@ void KeywordVocab::refreshCounts()
     /*  ONE QUERY for the whole vocabulary, not one per node. Catalog::keywords() already
         returns every indexed path with its count, and a vocabulary node's count is that
         row's count -- no summing, because every image is linked to every ancestor. */
+    /*  AFTER WINNOW'S OWN QUEUED COMMITS. A keyword edit to a loaded image commits its
+        catalog row on a pool thread; counting before that lands showed a just-renamed
+        keyword with no images, and the Delete dialog then said nothing carried it. */
+    if (!Catalog::instance().waitQueuedCommits())
+        G::issue("Warning", "Catalog commits still queued after 10 s; keyword counts "
+                 "may be stale", "KeywordVocab::refreshCounts");
     QHash<QString, int> counts;
     for (const CatalogKeyword &k : Catalog::instance().keywords())
         counts.insert(keywordFold(k.path), k.count);

@@ -27,7 +27,8 @@ namespace VisualAudit { struct Suggestion; }
               lie the moment more than one image is selected, which is most of the time.
               CLICKING any white (filed) tag shows it in the Keyword list.
       red     on the image but NOT in the vocabulary -- a keyword some other application
-              wrote, or one whose vocabulary node was renamed and the files declined.
+              wrote, or one on an image the catalog did not hold when its node was
+              renamed.
               Drawn in G::unfiledKeywordColor, the red Filters uses for the same
               keywords. It is never filed into the list from here -- keywords are
               created in the Keyword list only. CLICKING it offers similar list keywords

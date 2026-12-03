@@ -725,8 +725,8 @@ winnow_add_unit_test(tst_querybuilder unit/tst_querybuilder.cpp
 # beside "Location|Canada|BC|..."), and folding one into the other is the only way out
 # that keeps the tails. The cases pin that the tails survive at every depth, that a
 # colliding child merges rather than duplicating, and that exactly ONE pathChanged comes
-# out -- that signal raises a dialog which rewrites files, and one per node moved would
-# raise it once per keyword in the branch.
+# out -- that signal retags every image carrying the path, and one per node moved would
+# rewrite the same files once per keyword in the branch.
 winnow_add_unit_test(tst_keywordvocab unit/tst_keywordvocab.cpp
     ${CMAKE_SOURCE_DIR}/Datamodel/keywordvocab.cpp)
 

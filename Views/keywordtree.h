@@ -24,11 +24,10 @@ class QStyledItemDelegate;
     what is selected, and it is a hint rather than a control: the tags above are what the
     user acts on.
 
-    RENAME AND RE-PARENT ASK BEFORE TOUCHING FILES. The model changes the vocabulary
-    immediately and emits pathChanged; the dock turns that into a confirmation naming how
-    many images would be rewritten, in this folder and everywhere. Declining leaves the
-    vocabulary renamed and the files alone, which is visible rather than hidden: those
-    images' keywords no longer match a node, so they show as unfiled.
+    RENAME AND RE-PARENT RETAG THE IMAGES TOO. The model changes the vocabulary
+    immediately and emits pathChanged; the dock rewrites the old path on every catalogued
+    image that carries it (MW::keywordPathChanged), without asking, so the list and the
+    images never disagree. The rename and the rewrite are one Edit > Undo step.
 */
 class KeywordTree : public QTreeView
 {
@@ -46,6 +45,10 @@ public:
         or the Find filter hides it -- the caller clears the filter and tries again. */
     bool revealPath(const QString &path);
 
+    /*  The paths of the selected keywords, in selection order. The dock's Tag and
+        Filter buttons act on these. */
+    QStringList selectedPaths() const;
+
     /*  The list-wide commands, public because Tools > Keywords offers them as well as the
         context menu. dlgParent is the window their file dialogs and messages sit on: the
         main window when called from the menu bar, since this tree may be in a hidden
@@ -58,13 +61,12 @@ signals:
     /*  Images were dropped on a keyword node: tag them with its path. The view does not
         touch a file -- the dock routes this to MW::applyKeywordsToSelection. */
     void assignToPaths(const QString &keywordPath, const QStringList &imagePaths);
-    /*  A node was renamed or re-parented and its path changed. The dock decides what, if
-        anything, to do about the images that carry the old path. */
+    /*  A node was renamed or re-parented and its path changed. The dock retags the
+        images that carry the old path. */
     void pathChanged(const QString &oldPath, const QString &newPath);
-    /*  "Delete keyword" > "Remove everywhere": the dock takes the path off every image
-        that carries it -- with the paths beneath it (withChildren; the node has already
-        left the list), or only the images' own tag (the node stays, as their parent). */
-    void removeEverywhereRequested(const QString &path, bool withChildren);
+    /*  "Delete keyword" > Remove: the node and its subtree have already left the list;
+        the dock takes the path and everything beneath it off every image. */
+    void removeEverywhereRequested(const QString &path);
     /*  The user asked to put this path on the selection (Enter, or double-click). */
     void assignRequested(const QString &path);
     /*  "Tidy keywords...": file the legacy flat vocabulary, and unfiled branches, into
@@ -77,9 +79,9 @@ signals:
     void auditRequested();
     /*  "Keyword list help...": MW::helpKeywordList (also Tools > Keywords). */
     void helpRequested();
-    /*  A plain single click on a keyword: filter the images on it. Delayed by the
-        double-click interval and cancelled by a double-click -- see the constructor. */
-    void filterRequested(const QString &path);
+    /*  The selected keywords changed (or the model reset). The dock's Tag and Filter
+        buttons follow it. */
+    void keywordSelectionChanged();
     /*  A red tag from the tag zone was dropped on the list and filed as newPath (created
         under the drop target if it was not there). The dock swaps tagPath for newPath on
         the selected images that carry it -- otherwise a filed red keyword stays red. */
@@ -133,8 +135,6 @@ private:
         delegate class is private to keywordtree.cpp. */
     QStyledItemDelegate *appliedDelegate = nullptr;
     QString filterText;
-    QTimer *clickTimer = nullptr;
-    QString clickedPath;
 };
 
 #endif // KEYWORDTREE_H

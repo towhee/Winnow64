@@ -162,9 +162,8 @@ KeywordMergeDlg::KeywordMergeDlg(const QString &unfiledPath, int observedCount,
 
     QPushButton *notNowBtn = buttons->addButton("Not now", QDialogButtonBox::RejectRole);
 
-    /*  Not now is the default, deliberately -- the same rule KeywordRetagDlg states.
-        Return should not rewrite files, and the safe choice is the one a user who has
-        stopped reading will take. */
+    /*  Not now is the default, deliberately. Return should not rewrite files, and the
+        safe choice is the one a user who has stopped reading will take. */
     notNowBtn->setDefault(true);
     notNowBtn->setAutoDefault(true);
 

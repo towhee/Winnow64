@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QSemaphore>
+#include <QThreadPool>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -39,6 +41,7 @@ private slots:
 
     void schemaIsCurrentAndBothTenantsCoexist();
     void commitThenSearchByKeyword();
+    void waitQueuedCommitsSeesPooledCommit();
     void hierarchyReachesAncestors();
     void freeTextFindsTitleAndGear();
     void unchangedRowsAreSkipped();
@@ -1452,6 +1455,37 @@ void tst_catalog::subtreeCountRespectsTheSeparator()
         gives the same answer and one that holds none gives zero. */
     QCOMPARE(cat.imagesUnderKeyword("Fauna", QDir(tmp.path()).path()), 4);
     QCOMPARE(cat.imagesUnderKeyword("Fauna", "/nowhere"), 0);
+}
+
+void tst_catalog::waitQueuedCommitsSeesPooledCommit()
+{
+/*
+    READ-YOUR-WRITES ACROSS THE POOL. MW::restampCatalogAfterOwnWrite commits an edited
+    row on a pool thread, and the keyword counts read straight after a rename raced it:
+    a renamed keyword showed no images. The task is registered BEFORE it is queued, so a
+    waiter that runs before the pool has even started it still waits. The task here is
+    held at a gate until the waiter is blocked, which is exactly the case a cheap query
+    under the catalog mutex does not cover.
+*/
+    Catalog &cat = Catalog::instance();
+    QVERIFY(cat.waitQueuedCommits(0));                  // nothing queued: no wait
+
+    QSemaphore gate;
+    cat.beginQueuedCommit();
+    QThreadPool::globalInstance()->start([&cat, &gate, this] {
+        gate.acquire();                                 // not started until released
+        cat.commit({rowFor("q1.nef", {}, {"Queued|Late"})});
+        cat.endQueuedCommit();
+    });
+
+    QVERIFY(!cat.waitQueuedCommits(50));                // still outstanding: times out
+    gate.release();
+    QVERIFY(cat.waitQueuedCommits(5000));
+
+    bool found = false;
+    for (const CatalogKeyword &k : cat.keywords())
+        if (k.path == "Queued|Late" && k.count == 1) found = true;
+    QVERIFY(found);
 }
 
 void tst_catalog::versionNineFileRebuildsPathKeyedKeywords()

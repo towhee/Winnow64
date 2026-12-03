@@ -1535,8 +1535,11 @@ private slots:
     void uncheckAllFilters();
     void clearAllFilters();
     /*  Clear every filter, then filter on this one keyword path. A Keywords dock tag
-        or keyword-list click. */
+        click. */
     void filterOnKeyword(const QString &path);
+    /*  Clear every filter, then filter on any of these keyword paths. The keyword
+        list's Filter button. */
+    void filterOnKeywords(const QStringList &paths);
     /*  Clear every filter, then include this one Filters item. Cmd/Ctrl+Opt/Alt+click
         in the Filters panel; with Shift on a Folders row, thisFolderOnly also excludes
         the folders inside it. */
@@ -2897,10 +2900,33 @@ private:
         entry through the same Filters::restore path a folder change uses. Cleared by
         MW::reset, because the checks of another set mostly name values not in this one.
         See "Filter History" in notes/Documentation.txt. */
-    QList<QVariantMap> filterHistory;
+    /*  Each entry also carries the SELECTION that was showing under it, as image keys
+        (G::KeyRole) with the current image first, written when the entry is LEFT
+        (captureFilterHistorySelection) and re-applied by a Back/Forward onto it. */
+    /*  IN FOLDERS THE HISTORY ALSO SPANS FOLDER CHANGES: each entry carries the folder
+        roots it was made under, a folder selection change records an entry, and a
+        Back/Forward onto other roots reloads them with that entry's filters and
+        selection (stepFilterHistoryFolders). MW::reset keeps the history in Folders.
+        Each scope keeps its own history: setScope swaps it with otherScopeHistory. See "Filter History" in notes/Documentation.md. */
+    struct FilterHistoryEntry {
+        QVariantMap state;          // Filters::persistableState
+        QStringList selKeys;        // selected images, current first; empty = none saved
+        QVector<FolderRoot> roots;  // Folders scope: the roots loaded; empty in Library
+    };
+    QList<FilterHistoryEntry> filterHistory;
     int filterHistoryPos = -1;
     bool filterHistoryStepping = false;     // a Back/Forward is applying: do not record
+    bool filterHistoryFolderStep = false;   // a Back/Forward is selecting folders
+    bool filterHistoryFolderBurst = false;  // folder changes this turn: one entry
+    bool filterHistoryInPlace = false;      // a set's filters landing: update, not append
+    QList<FilterHistoryEntry> otherScopeHistory;    // the scope not showing (setScope)
+    int otherScopeHistoryPos = -1;
     void recordFilterHistory();
+    void recordFolderHistory(const QVector<FolderRoot> &prevRoots, bool resetDataModel);
+    bool stepFilterHistoryFolders(int to);
+    static bool sameFolderRoots(const QVector<FolderRoot> &a, const QVector<FolderRoot> &b);
+    void captureFilterHistorySelection();
+    QList<int> filterHistorySelectionRows();
     void clearFilterHistory();
     void stepFilterHistory(int delta);
     void syncFilterHistoryButtons();
@@ -2941,6 +2967,8 @@ private:
     KeywordVocab *keywordVocab = nullptr;
     KeywordTree *keywordTree = nullptr;
     KeywordTags *keywordTags = nullptr;
+    QPushButton *keywordTagBtn = nullptr;       // keyword list: tag the selection
+    QPushButton *keywordFilterBtn = nullptr;    // keyword list: filter on the keyword
     /* Walks the designated roots on its own low-priority thread. */
     CatalogScanner *catalogScanner = nullptr;
     /* Audit Keywords: the job (own thread, created on first use) and its review. */
@@ -3961,13 +3989,16 @@ private:
         the default text color. fontPt <= 0 leaves the font size alone; vPad is the
         buttons' top and bottom padding in px. */
     QString segmentedOptionCss(int fontPt, bool boldSelected = true, int vPad = 1) const;
-    /*  A vocabulary node was renamed or re-parented: offer to bring the images that
-        carry the old path into line. The model has already changed the NAME; this is
-        only about the files. */
+    /*  A vocabulary node was renamed or re-parented: retag every catalogued image
+        that carries the old path, without asking. The model has already changed the
+        NAME; this is only about the files. */
     void keywordPathChanged(const QString &oldPath, const QString &newPath);
     /*  Repaint the dock from the current selection -- the tags and the tree's dots.
         Cheap and guarded on the dock being visible; it ships off. */
     void refreshKeywordsDock();
+    /*  Enable the keyword list's Tag and Filter buttons for the selected keywords and
+        images, with the reason in the tooltip when one is greyed. */
+    void updateKeywordListButtons();
     /*  Coalesced refresh for selectionChanged, which a rubber band emits per row. */
     void scheduleKeywordsDockRefresh();
     /*  Ask KeywordSuggester for the current image's suggestions -- only when the current
@@ -4003,19 +4034,17 @@ private:
         could do -- see the definition. */
     void mergeUnfiledKeyword(const QString &unfiledPath);
     /*  What retagKeywordPath does to oldPath and the paths beneath it. Rename: both are
-        re-prefixed to newPath. Remove: both are dropped. RemoveOwn: only oldPath itself
-        is dropped and the paths beneath it are kept -- the Delete dialog with "Remove
-        all children" off. newPath is ignored by both removals. */
-    enum class RetagMode { Rename, Remove, RemoveOwn };
+        re-prefixed to newPath. Remove: both are dropped, and newPath is ignored. */
+    enum class RetagMode { Rename, Remove };
     /*  Rewrite oldPath to newPath on every image carrying it or anything beneath it,
         optionally restricted to one folder. Driven from the CATALOG, so it reaches
         images the datamodel has never loaded. Returns how many files were written. */
     int retagKeywordPath(const QString &oldPath, const QString &newPath,
                          const QString &folder = QString(),
                          RetagMode mode = RetagMode::Rename);
-    /*  "Delete keyword" > "Remove everywhere": take path off every catalogued image,
-        with everything beneath it (Remove) or only the path itself (RemoveOwn). */
-    void removeKeywordEverywhere(const QString &path, bool withChildren);
+    /*  "Delete keyword" > Remove: take path and everything beneath it off every
+        catalogued image. */
+    void removeKeywordEverywhere(const QString &path);
     /*  TIDY FLAT KEYWORDS: open the review list of every depth-1 keyword the catalog
         holds, then carry out what the user approved. See Dialogs/keywordtidydlg.h for
         what a flat keyword and an unfiled branch are, and why the list is reviewed

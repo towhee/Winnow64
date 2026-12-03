@@ -649,7 +649,16 @@ void MW::setScope(G::Scope s, QString src)
     /*  Nor a Folders selection restore. */
     if (changed && s == G::Scope::Catalog && pendingSelectionScope == G::Scope::Folders)
         cancelSelectionRestore();
+    /*  EACH SCOPE KEEPS ITS OWN BACK/FORWARD HISTORY: the Library's entries are filter
+        states of the Library, the Folders' entries folders as well. The scope being left
+        keeps its selection in the entry showing. */
+    if (changed) {
+        captureFilterHistorySelection();
+        std::swap(filterHistory, otherScopeHistory);
+        std::swap(filterHistoryPos, otherScopeHistoryPos);
+    }
     G::scope = s;
+    if (changed) syncFilterHistoryButtons();
     updateCollectionsAvailability();
     updateLibraryOnlyActions();
 
@@ -1388,8 +1397,12 @@ void MW::restoreFiltersAfterFolderChange()
     foldersFilterRestorePending = false;
     const bool hadChecks = filters->hasSavedStates();
     filters->restore(keepMissing);
+    /*  The checks landing belong to the history entry the folder change recorded
+        (MW::recordFolderHistory): correct it, do not append another. */
+    filterHistoryInPlace = true;
     if (hadChecks || filters->isAnyFilter())
         filterChange("MW::restoreFiltersAfterFolderChange");
+    filterHistoryInPlace = false;
     // the rebuilt tree, checked and expanded, in one paint (held by applyModelChange)
     filters->holdPaint(false, "MW::restoreFiltersAfterFolderChange");
     // the filtered set is what is loaded now: show it

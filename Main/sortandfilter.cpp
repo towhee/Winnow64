@@ -451,6 +451,11 @@ void MW::filterChange(QString source)
         dm->currentSfRow is the maintained plain int and is tried first; row 0 is the last
         resort. A filtration with no rows at all has already returned via nullFiltration. */
     QModelIndex newSfIdx = dm->sf->mapFromSource(dm->currentDmIdx);
+    /*  A Back/Forward step brings back the selection saved with the entry it lands on
+        (MW::captureFilterHistorySelection), current image first. */
+    const QList<int> historySfRows = filterHistoryStepping ? filterHistorySelectionRows()
+                                                           : QList<int>();
+    if (!historySfRows.isEmpty()) newSfIdx = dm->sf->index(historySfRows.first(), 0);
     const int sfRows = dm->sf->rowCount();
     if (!newSfIdx.isValid() && sfRows > 0) {
         int row = dm->currentSfRow;
@@ -478,7 +483,11 @@ void MW::filterChange(QString source)
         keyword dropped would have gone onto ONE image. Now the selected rows the filter still shows are
         re-selected; only when the current image itself was filtered out does this fall
         back to selecting a single new current, as before. */
-    if (!sel->recoverVisible("MW::filterChange")) {
+    if (!historySfRows.isEmpty()) {
+        // first row becomes current (loads it, clears the old selection), rest added
+        sel->selectRows(historySfRows, false);
+    }
+    else if (!sel->recoverVisible("MW::filterChange")) {
         sel->select(newSfIdx, Qt::NoModifier, "MW::filterChange");
     }
     phase("select");
@@ -561,21 +570,38 @@ void MW::recordFilterHistory()
 */
     if (!filters || filterHistoryStepping) return;
     const QVariantMap state = filters->persistableState();
+    const bool isFolders = G::scope == G::Scope::Folders;
+    const QVector<FolderRoot> roots = isFolders ? folderRoots : QVector<FolderRoot>();
+    /*  IN PLACE: the filters a folder change carried over (or a Back/Forward queued)
+        landing after the rebuild. They belong to the entry the folder change recorded --
+        a check whose value the new set lacks has simply gone -- so that entry is
+        corrected rather than followed by a second one. */
+    if (filterHistoryInPlace && isFolders && filterHistoryPos >= 0
+        && filterHistoryPos < filterHistory.size()) {
+        filterHistory[filterHistoryPos].state = state;
+        filterHistory[filterHistoryPos].roots = roots;
+        syncFilterHistoryButtons();
+        return;
+    }
     if (filterHistory.isEmpty()) {
         QVariantMap none;
         none["items"] = QStringList();
         none["searchText"] = QString();
         none["searchChecked"] = true;       // the row's default; see persistableState
         none["keywordsMatchAll"] = state.value("keywordsMatchAll");
-        filterHistory << none;
+        filterHistory << FilterHistoryEntry{none, {}, roots};
         filterHistoryPos = 0;
     }
-    if (filterHistory.at(filterHistoryPos) == state) {
+    /*  The proxy has not been refiltered yet, so the selection model still shows the
+        selection made under the entry being left: that entry keeps it. */
+    captureFilterHistorySelection();
+    if (filterHistory.at(filterHistoryPos).state == state
+        && sameFolderRoots(filterHistory.at(filterHistoryPos).roots, roots)) {
         syncFilterHistoryButtons();
         return;
     }
     while (filterHistory.size() > filterHistoryPos + 1) filterHistory.removeLast();
-    filterHistory << state;
+    filterHistory << FilterHistoryEntry{state, {}, roots};
     // bounded: a long session of clicks should not grow without limit
     const int maxEntries = 100;
     while (filterHistory.size() > maxEntries) filterHistory.removeFirst();
@@ -587,6 +613,85 @@ void MW::clearFilterHistory()
 {
     filterHistory.clear();
     filterHistoryPos = -1;
+    syncFilterHistoryButtons();
+}
+
+bool MW::sameFolderRoots(const QVector<FolderRoot> &a, const QVector<FolderRoot> &b)
+{
+    // the same roots, in any order: a Shift-range and a reopen add them differently
+    if (a.size() != b.size()) return false;
+    for (const FolderRoot &r : a) {
+        bool found = false;
+        for (const FolderRoot &o : b)
+            if (o.path == r.path && o.recurse == r.recurse) { found = true; break; }
+        if (!found) return false;
+    }
+    return true;
+}
+
+void MW::recordFolderHistory(const QVector<FolderRoot> &prevRoots, bool resetDataModel)
+{
+/*
+    Called by MW::folderSelectionChange once folderRoots holds the new selection, before
+    the load starts: in Folders the history is folders, filters and selection, so a
+    folder change is a step Back can return from.
+
+    THE ENTRY BEING LEFT keeps its selection -- the selection model still shows it. A
+    history that is empty but had folders loaded (the first change after entering
+    Folders) first records what was showing, so Back returns to it.
+
+    THE NEW ENTRY'S FILTERS: none after a replacing change (MW::reset clears them); the
+    current checks after an add or remove, which carries them over. Either way the
+    rebuild's restoreFiltersAfterFolderChange corrects the entry in place.
+
+    A BURST -- a Shift-range, or the adds of a reopen -- arrives as one call per folder
+    in the same event-loop turn. It is ONE step, so the calls after the first update the
+    entry the first made.
+
+    A Back/Forward selecting folders (filterHistoryFolderStep) records nothing: its
+    entry already exists.
+*/
+    if (G::isLogger) G::log("MW::recordFolderHistory");
+    if (filterHistoryFolderStep) return;
+
+    if (filterHistoryFolderBurst && filterHistoryPos >= 0
+        && filterHistoryPos < filterHistory.size()) {
+        filterHistory[filterHistoryPos].roots = folderRoots;
+        syncFilterHistoryButtons();
+        return;
+    }
+    filterHistoryFolderBurst = true;
+    QTimer::singleShot(0, this, [this]{ filterHistoryFolderBurst = false; });
+
+    QVariantMap none;
+    none["items"] = QStringList();
+    none["searchText"] = QString();
+    none["searchChecked"] = true;           // the row's default; see persistableState
+    none["keywordsMatchAll"] = filters
+        ? filters->persistableState().value("keywordsMatchAll") : QVariant(false);
+
+    const bool loaded = dm && dm->rowCount() > 0;
+    if (filterHistory.isEmpty() && !prevRoots.isEmpty() && loaded) {
+        filterHistory << FilterHistoryEntry{filters ? filters->persistableState() : none,
+                                            {}, prevRoots};
+        filterHistoryPos = 0;
+    }
+    if (loaded) captureFilterHistorySelection();
+
+    QVariantMap state = none;
+    if (!resetDataModel && filters && loaded) state = filters->persistableState();
+    // a change to what is already showing (a re-click) is not a step
+    if (filterHistoryPos >= 0 && filterHistoryPos < filterHistory.size()
+        && sameFolderRoots(filterHistory.at(filterHistoryPos).roots, folderRoots)
+        && filterHistory.at(filterHistoryPos).state == state) {
+        syncFilterHistoryButtons();
+        return;
+    }
+    while (filterHistory.size() > filterHistoryPos + 1) filterHistory.removeLast();
+    filterHistory << FilterHistoryEntry{state, {}, folderRoots};
+    const int maxEntries = 100;
+    while (filterHistory.size() > maxEntries) filterHistory.removeFirst();
+    filterHistoryPos = filterHistory.size() - 1;
     syncFilterHistoryButtons();
 }
 
@@ -621,13 +726,136 @@ void MW::stepFilterHistory(int delta)
             G::popup->showPopup(tr("Filter history is unavailable while images load."));
         return;
     }
+    // the entry being left keeps the selection made under it
+    captureFilterHistorySelection();
+    /*  In Folders an entry on other roots is a folder load, not a refilter. */
+    if (G::scope == G::Scope::Folders
+        && (!sameFolderRoots(filterHistory.at(to).roots, folderRoots)
+            || dm->rowCount() == 0)) {          // or nothing loaded (an Esc)
+        stepFilterHistoryFolders(to);
+        return;
+    }
     filterHistoryPos = to;
     filterHistoryStepping = true;
-    filters->setStateToRestore(filterHistory.at(to));
+    filters->setStateToRestore(filterHistory.at(to).state);
     filters->restore(false /*keepMissing*/);
     filterChange("MW::stepFilterHistory");
     filterHistoryStepping = false;
     syncFilterHistoryButtons();
+}
+
+bool MW::stepFilterHistoryFolders(int to)
+{
+/*
+    Back/Forward onto an entry made under other folders: select its roots, with its
+    filters and selection queued for the load, through the path "Reopen as it was left"
+    takes at start-up (MW::restoreFoldersState) -- the first root replaces, the rest add,
+    the filters ride restoreFiltersAfterFolderChange and the selection
+    queueSelectionRestore.
+
+    filterHistoryFolderStep keeps folderSelectionChange from recording the change: the
+    entry exists. The filters landing then correct it in place (filterHistoryInPlace).
+
+    A ROOT THAT IS GONE (a folder deleted or a drive unplugged) is skipped; if none is
+    left the step is refused and said so, and the history stays where it was.
+*/
+    if (G::isLogger) G::log("MW::stepFilterHistoryFolders", QString::number(to));
+    const FilterHistoryEntry entry = filterHistory.at(to);
+    QVector<FolderRoot> roots;
+    for (const FolderRoot &r : entry.roots)
+        if (QDir(r.path).exists()) roots.append(r);
+    if (roots.isEmpty()) {
+        if (G::popup) {
+            const QString path = entry.roots.isEmpty() ? QString()
+                : QDir::toNativeSeparators(entry.roots.first().path);
+            G::popup->showPopup(tr("The folder of that history step is no longer "
+                                   "available.<p>%1").arg(path), 3000);
+        }
+        return false;
+    }
+
+    const int from = filterHistoryPos;
+    filterHistoryPos = to;
+    const bool haveFilters = filters
+        && (!entry.state.value("items").toStringList().isEmpty()
+            || !entry.state.value("searchText").toString().isEmpty());
+    if (haveFilters) {
+        filters->setStateToRestore(entry.state);
+        restoreFiltersPending = true;
+        foldersFilterRestorePending = true;     // exempt from the load's MW::reset
+    }
+    const QString src = "MW::stepFilterHistoryFolders";
+    queueSelectionRestore(entry.selKeys, G::Scope::Folders, roots.size());
+
+    filterHistoryFolderStep = true;
+    const FolderRoot &first = roots.first();
+    const bool ok = fsTree->select(first.path, first.recurse ? "Recurse" : "None", src);
+    if (ok)
+        for (int i = 1; i < roots.size(); ++i)
+            fsTree->addFolderToSelection(roots.at(i).path, roots.at(i).recurse);
+    filterHistoryFolderStep = false;
+
+    if (!ok) {
+        filterHistoryPos = from;
+        foldersFilterRestorePending = false;
+        restoreFiltersPending = false;
+        cancelSelectionRestore();
+        syncFilterHistoryButtons();
+        return false;
+    }
+    fsTree->scrollToCurrentWhenLoaded(first.path);
+    syncFilterHistoryButtons();
+    return true;
+}
+
+void MW::captureFilterHistorySelection()
+{
+/*
+    Store the current selection in the history entry showing, as image keys with the
+    current image first. Keys, not rows: the entry is re-applied after other filters
+    have renumbered the proxy, and rows may have been inserted or removed meanwhile.
+*/
+    if (filterHistoryPos < 0 || filterHistoryPos >= filterHistory.size()) return;
+    if (!dm || !dm->sf || !dm->selectionModel) return;
+    QStringList keys;
+    const QModelIndex cur = dm->selectionModel->currentIndex();
+    const QString curKey = cur.isValid()
+        ? dm->sf->index(cur.row(), 0).data(G::KeyRole).toString() : QString();
+    if (!curKey.isEmpty()) keys << curKey;
+    for (const QModelIndex &sfIdx : RowSelection::Rows(dm->selectionModel)) {
+        const QString key = dm->sf->index(sfIdx.row(), 0).data(G::KeyRole).toString();
+        if (!key.isEmpty() && key != curKey) keys << key;
+    }
+    filterHistory[filterHistoryPos].selKeys = keys;
+}
+
+QList<int> MW::filterHistorySelectionRows()
+{
+/*
+    The proxy rows of the selection saved with the history entry showing, current first,
+    for MW::filterChange to re-apply after a Back/Forward. Empty -- and filterChange then
+    keeps its usual recovery -- when nothing was saved, when the Compare view has frozen
+    the selection, or when the saved current image is not in the filtered set: the rest
+    of the selection is then relative to a current that cannot be shown.
+*/
+    if (filterHistoryPos < 0 || filterHistoryPos >= filterHistory.size()) return {};
+    if (sel->isFrozen()) return {};
+    const QStringList &keys = filterHistory.at(filterHistoryPos).selKeys;
+    QList<int> rows;
+    for (const QString &key : keys) {
+        const int dmRow = dm->fPathRowValue(key);
+        if (dmRow < 0 || dmRow >= dm->rowCount()) {
+            if (rows.isEmpty()) return {};      // the current image is gone
+            continue;
+        }
+        const int sfRow = dm->sf->mapFromSource(dm->index(dmRow, 0)).row();
+        if (sfRow < 0) {
+            if (rows.isEmpty()) return {};      // the current image is filtered out
+            continue;
+        }
+        rows << sfRow;
+    }
+    return rows;
 }
 
 void MW::syncFilterHistoryButtons()
@@ -635,13 +863,18 @@ void MW::syncFilterHistoryButtons()
     const bool back = filterHistoryPos > 0;
     const bool forward = filterHistoryPos >= 0
                          && filterHistoryPos < filterHistory.size() - 1;
+    // in Folders a step can change the folders too (recordFolderHistory)
+    const bool isFolders = G::scope == G::Scope::Folders;
+    const QString what = isFolders ? tr("folders, filters and selection")
+                                   : tr("filter state");
     const QString backTip = back
-        ? tr("Previous filter state (%1 earlier)").arg(filterHistoryPos)
-        : tr("Previous filter state: none earlier since this set loaded");
+        ? tr("Previous %1 (%2 earlier)").arg(what).arg(filterHistoryPos)
+        : (isFolders ? tr("Previous %1: none earlier").arg(what)
+                     : tr("Previous %1: none earlier since this set loaded").arg(what));
     const QString forwardTip = forward
-        ? tr("Next filter state (%1 later)")
+        ? tr("Next %1 (%2 later)").arg(what)
               .arg(filterHistory.size() - 1 - filterHistoryPos)
-        : tr("Next filter state: none later");
+        : tr("Next %1: none later").arg(what);
     // one Previous / Next pair per copy of the row (addFilterNavBar)
     for (QPushButton *b : std::as_const(filterNavBackBtns)) {
         b->setEnabled(back);
@@ -959,28 +1192,41 @@ void MW::clearAllFilters()
 
 void MW::filterOnKeyword(const QString &path)
 {
+    if (G::isLogger) G::log("MW::filterOnKeyword", path);
+    filterOnKeywords({path});
+}
+
+void MW::filterOnKeywords(const QStringList &paths)
+{
 /*
-    Show only the images carrying this keyword: every other filter -- categories, the
-    search text, the pick/rating/color actions -- is cleared, then the keyword is
-    included, then ONE filterChange runs.
+    Show only the images carrying any of these keywords: every other filter --
+    categories, the search text, the pick/rating/color actions -- is cleared, then the
+    keywords are included (an OR, as checking several Keywords items in Filters is),
+    then ONE filterChange runs.
 
     NO ITEM, NO CHANGE. A keyword in the list that nothing loaded carries has no Filters
-    item; clearing the user's filters and then failing to set the new one would lose
-    their state for nothing, so this says so and leaves everything as it was.
+    item. Such keywords are skipped; when NONE of them has an item, clearing the user's
+    filters and then failing to set a new one would lose their state for nothing, so
+    this says so and leaves everything as it was.
 */
-    if (G::isLogger) G::log("MW::filterOnKeyword", path);
-    if (!filters || !dm || path.isEmpty()) return;
-    if (filters->keywordItemCount(path) < 0) {
-        G::popup->showPopup(QString("No images here carry \"%1\".")
-                                .arg(keywordLeafOf(path)), 2000);
+    if (G::isLogger) G::log("MW::filterOnKeywords", paths.join(", "));
+    if (!filters || !dm || paths.isEmpty()) return;
+    QStringList carried;
+    for (const QString &p : paths)
+        if (!p.isEmpty() && filters->keywordItemCount(p) >= 0) carried << p;
+    if (carried.isEmpty()) {
+        const QString what = paths.size() == 1
+            ? QString("\"%1\"").arg(keywordLeafOf(paths.first()))
+            : QString("any of the %1 selected keywords").arg(paths.size());
+        G::popup->showPopup(QString("No images here carry %1.").arg(what), 2000);
         return;
     }
     if (!G::allMetadataAttempted) loadEntireMetadataCache("FilterChange");
     uncheckAllFilters();
     filters->searchString = "";
     dm->searchStringChange("");
-    filters->checkKeywordItem(path);
-    filterChange("MW::filterOnKeyword");
+    for (const QString &p : carried) filters->checkKeywordItem(p);
+    filterChange("MW::filterOnKeywords");
 }
 
 void MW::filterOnlyItem(QTreeWidgetItem *item, bool thisFolderOnly)

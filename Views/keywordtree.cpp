@@ -21,7 +21,6 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QFileDialog>
-#include <QCheckBox>
 #include <QMessageBox>
 #include <QPushButton>
 
@@ -123,29 +122,17 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
     setDragDropMode(QAbstractItemView::DragDrop);
 
     connect(this, &QTreeView::doubleClicked, this, [this](const QModelIndex &idx) {
-        clickTimer->stop();
         const QString path = idx.data(KeywordVocab::PathRole).toString();
         if (!path.isEmpty()) emit assignRequested(path);
     });
 
-    /*  A SINGLE CLICK FILTERS ON THE KEYWORD -- but not straight away. A double-click
-        ASSIGNS the keyword to the selected images, and its first click arrives as a
-        click: filtering then would hide the very images about to be tagged (they usually
-        do not carry it yet) and change the selection under the double-click. So the
-        filter waits out the double-click interval and a double-click cancels it.
-        Modifier clicks are selection gestures (multi-select to drag) and never filter. */
-    clickTimer = new QTimer(this);
-    clickTimer->setSingleShot(true);
-    connect(clickTimer, &QTimer::timeout, this, [this] {
-        if (!clickedPath.isEmpty()) emit filterRequested(clickedPath);
-    });
-    connect(this, &QTreeView::clicked, this, [this](const QModelIndex &idx) {
-        if (QApplication::keyboardModifiers() != Qt::NoModifier) return;
-        clickedPath = idx.sibling(idx.row(), KeywordVocab::NameColumn)
-                          .data(KeywordVocab::PathRole).toString();
-        if (clickedPath.isEmpty()) return;
-        clickTimer->start(QApplication::doubleClickInterval());
-    });
+    /*  A SINGLE CLICK ONLY SELECTS. It used to filter on the keyword, which hid the
+        images about to be tagged and changed the selection under a double-click; the
+        Tag and Filter buttons below the list now do those jobs on the selected
+        keywords, so a click is free to be what it is everywhere else. The buttons
+        follow the selection through keywordSelectionChanged. */
+    connect(selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, &KeywordTree::keywordSelectionChanged);
 
     connect(vocab, &KeywordVocab::pathChanged, this, &KeywordTree::pathChanged);
 
@@ -158,6 +145,21 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
             this, &KeywordTree::rememberOpenBranches);
     connect(vocab, &QAbstractItemModel::modelReset,
             this, &KeywordTree::restoreOpenBranches);
+    /*  A reset clears the selection without a selectionChanged. Connected AFTER
+        restoreOpenBranches, so the buttons see the restored current node. */
+    connect(vocab, &QAbstractItemModel::modelReset,
+            this, &KeywordTree::keywordSelectionChanged);
+}
+
+QStringList KeywordTree::selectedPaths() const
+{
+    QStringList paths;
+    for (const QModelIndex &idx : selectionModel()->selectedRows(
+             KeywordVocab::NameColumn)) {
+        const QString p = idx.data(KeywordVocab::PathRole).toString();
+        if (!p.isEmpty()) paths << p;
+    }
+    return paths;
 }
 
 void KeywordTree::rememberOpenBranches()
@@ -506,7 +508,7 @@ void KeywordTree::renameSelected()
     name = name.trimmed();
     if (name.isEmpty() || name == was) return;
 
-    // the list and, if the retag is accepted, the files: one Edit > Undo step
+    // the list and the retagged files: one Edit > Undo step
     UndoMacro undoStep(UndoManager::app(), tr("Rename Keyword"));
     if (!vocab->rename(idx, name)) {
         QMessageBox::warning(this, "Rename keyword",
@@ -585,74 +587,49 @@ void KeywordTree::deleteSelected()
     const int count = idx.data(KeywordVocab::CountRole).toInt();
     const QString path = idx.data(KeywordVocab::PathRole).toString();
 
-    const QString images = QString("%1 image%2").arg(count).arg(count == 1 ? "" : "s");
-
+    /*  ONE QUESTION, TWO BUTTONS. Deleting a keyword removes it from the list AND from
+        every catalogued image that carries it, as a rename retags them all: the list and
+        the images never disagree. The count is the node's own, which already includes
+        everything filed beneath it, so it is exactly what the removal will touch. */
     QString msg = "Delete the keyword \"" + name + "\"?";
-    /*  NAMING WHAT EACH CHOICE TOUCHES, because the files are the thing a user would
-        reasonably fear for. Removing a vocabulary node removes a NAME; only "Remove
-        everywhere" goes on to rewrite the images that carry it. */
-    if (count > 0) {
-        msg += "\n\nRemove from list: changes your keyword list only. The " + images
-               + " tagged with it keep the keyword in their own files; it will show as "
-               "unfiled.";
-        msg += "\n\nRemove everywhere: also takes it off those " + images
-               + ", rewriting their files.";
-    }
-    else {
-        msg += "\n\nNo catalogued images are tagged with it, so there is nothing to "
-               "remove beyond your keyword list.";
-    }
-    /*  THE CHILDREN, and why "Remove from list" greys out without them: a branch cannot
-        leave the tree while its children stay in it, so with the box off the list does
-        not change and only the images' own tag can go. A real child is the example,
-        because "the paths beneath it" is abstract and "People > Harry" is not. */
+    if (count > 0)
+        msg += QString("\n\n%1 image%2 will lose the tag.")
+                   .arg(QLocale().toString(count), count == 1 ? "" : "s");
+    else
+        msg += "\n\nNo catalogued images are tagged with it.";
+    /*  The children go too -- a branch cannot leave the tree while its children stay --
+        and a real child is named, because "the keywords inside it" is abstract and
+        "People > Harry" is not. */
     if (children > 0) {
         const QString child = model()->index(0, 0, idx).data().toString();
-        msg += QString("\n\nIt has %1 keyword%2 inside it. Without \"Remove all "
-                       "children\" it stays in your list as their parent, and Remove "
-                       "everywhere only takes \"%3\" off images tagged with just that; "
-                       "images tagged \"%3 > %4\" keep it.")
-                   .arg(children).arg(children == 1 ? "" : "s").arg(name, child);
+        msg += QString("\n\nThe %1 keyword%2 inside it (\"%3 > %4\"%5) will be "
+                       "deleted too.")
+                   .arg(children).arg(children == 1 ? "" : "s").arg(name, child)
+                   .arg(children > 1 ? ", ..." : "");
     }
+    msg += "\n\nEdit > Undo brings it back.";
 
     QMessageBox box(QMessageBox::Question, "Delete keyword", msg, QMessageBox::NoButton,
                     this);
     QPushButton *cancel = box.addButton(QMessageBox::Cancel);
-    QPushButton *fromList = box.addButton("Remove from list", QMessageBox::AcceptRole);
-    QPushButton *everywhere = box.addButton("Remove everywhere",
-                                            QMessageBox::DestructiveRole);
-    everywhere->setEnabled(count > 0);
-    /*  Only when there are children to decide about; unchecked by default, so the
-        lighter outcome is the one a user gets without reading. */
-    QCheckBox *withChildren = nullptr;
-    if (children > 0) {
-        withChildren = new QCheckBox("Remove all children");
-        box.setCheckBox(withChildren);      // the box owns it
-        fromList->setEnabled(false);
-        connect(withChildren, &QCheckBox::toggled, fromList, &QPushButton::setEnabled);
-    }
-    box.setDefaultButton(cancel);
+    QPushButton *remove = box.addButton("Remove", QMessageBox::DestructiveRole);
+    /*  Remove is the default (the user asked to delete; Undo is the net), Escape and
+        Cancel still back out. */
+    box.setDefaultButton(remove);
     box.setEscapeButton(cancel);
     box.exec();
-
-    QAbstractButton *clicked = box.clickedButton();
-    if (clicked != fromList && clicked != everywhere) return;
-    const bool wholeBranch = children == 0 || (withChildren && withChildren->isChecked());
+    if (box.clickedButton() != remove) return;
 
     /*  The list first, then the files: the retag ends by refreshing the vocabulary's
-        counts and the filters' unfiled marking, which should see the node gone. Without
-        the children the node stays -- it is their parent. */
-    // the list and, for Remove everywhere, the files: one Edit > Undo step
-    UndoMacro undoStep(UndoManager::app(), clicked == everywhere
-                                               ? tr("Remove Keyword Everywhere")
-                                               : tr("Delete Keyword"));
-    if (wholeBranch && !vocab->remove(idx)) {
+        counts and the filters' unfiled marking, which should see the node gone. The
+        list and the files are one Edit > Undo step. */
+    UndoMacro undoStep(UndoManager::app(), tr("Delete Keyword"));
+    if (!vocab->remove(idx)) {
         QMessageBox::warning(this, "Delete keyword",
             "Could not delete \"" + name + "\" from your keyword list.");
         return;
     }
-    if (clicked == everywhere && !path.isEmpty())
-        emit removeEverywhereRequested(path, wholeBranch);
+    if (!path.isEmpty()) emit removeEverywhereRequested(path);
 }
 
 void KeywordTree::buildFromCatalog(QWidget *)

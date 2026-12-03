@@ -4136,7 +4136,6 @@ void MW::createKeywordsDock()
             selection, which rebuilds the tag zone and deletes that Tag. */
         QTimer::singleShot(0, this, [this, p] { filterOnKeyword(p); });
     });
-    connect(keywordTree, &KeywordTree::filterRequested, this, &MW::filterOnKeyword);
     connect(keywordTags, &KeywordTags::redTagClicked, this, [this](const QString &p) {
         /*  Deferred for the same reason as a white tag. Filter FIRST, then open the
             replace list, so the filter's selection change lands before the replace
@@ -4149,6 +4148,36 @@ void MW::createKeywordsDock()
     treeLayout->addWidget(filterEdit);
     keywordTree->setParent(treePane);
     treeLayout->addWidget(keywordTree, 1);
+
+    /*  THE LIST'S TWO ACTIONS ON IMAGES, as buttons rather than click gestures. A click
+        in the list only selects; Tag puts the selected keywords on the selected images
+        (as a double-click or Enter does) and Filter clears every filter and shows the
+        images carrying them. Each greys with its reason in the tooltip
+        (updateKeywordListButtons). min-width 0: the global QPushButton floor would
+        otherwise widen the whole dock. */
+    QHBoxLayout *btnRow = new QHBoxLayout;
+    btnRow->setContentsMargins(0, 0, 0, 0);
+    btnRow->setSpacing(4);
+    keywordTagBtn = new QPushButton(tr("Tag"), treePane);
+    keywordFilterBtn = new QPushButton(tr("Filter"), treePane);
+    for (QPushButton *b : {keywordTagBtn, keywordFilterBtn}) {
+        b->setStyleSheet("QPushButton { min-width: 0; }");
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        b->setFocusPolicy(Qt::NoFocus);
+        btnRow->addWidget(b, 1);
+    }
+    treeLayout->addLayout(btnRow);
+    connect(keywordTagBtn, &QPushButton::clicked, this, [this] {
+        const QStringList paths = keywordTree->selectedPaths();
+        if (paths.isEmpty()) return;
+        applyKeywordsToSelection(paths, {});
+        refreshKeywordsDock();
+    });
+    connect(keywordFilterBtn, &QPushButton::clicked, this, [this] {
+        filterOnKeywords(keywordTree->selectedPaths());
+    });
+    connect(keywordTree, &KeywordTree::keywordSelectionChanged,
+            this, &MW::updateKeywordListButtons);
     splitter->addWidget(treePane);
 
     /*  THE LIST IS THE USER'S OWN WORK, kept in userdata.db (Datamodel/userdb.h) with the
@@ -4163,6 +4192,7 @@ void MW::createKeywordsDock()
         filterEdit->setEnabled(false);
         keywordTree->setEnabled(false);
     }
+    updateKeywordListButtons();
 
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);

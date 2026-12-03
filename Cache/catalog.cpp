@@ -10,6 +10,7 @@
 #include "Utilities/searchterms.h"
 
 #include <QDebug>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <algorithm>
 #include <cmath>
@@ -1991,6 +1992,27 @@ int Catalog::pruneUnusedKeywords()
     return gone;
 }
 
+
+void Catalog::beginQueuedCommit()
+{
+    QMutexLocker lk(&queuedMutex);
+    ++queuedCommits;
+}
+
+void Catalog::endQueuedCommit()
+{
+    QMutexLocker lk(&queuedMutex);
+    if (queuedCommits > 0 && --queuedCommits == 0) queuedDone.wakeAll();
+}
+
+bool Catalog::waitQueuedCommits(int timeoutMs)
+{
+    QDeadlineTimer deadline(timeoutMs);
+    QMutexLocker lk(&queuedMutex);
+    while (queuedCommits > 0)
+        if (!queuedDone.wait(&queuedMutex, deadline)) return false;
+    return true;
+}
 
 int Catalog::count()
 {

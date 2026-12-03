@@ -109,9 +109,8 @@ KeywordDropDlg::KeywordDropDlg(const QString &targetPath, const QList<KeywordMov
     QPushButton *cancelBtn = buttons->addButton(QDialogButtonBox::Cancel);
 
     goBtn->setEnabled(total > 0);
-    /*  Cancel is the default, for the reason KeywordRetagDlg gives: Return must not
-        rewrite files, and the safe choice is the one a user who has stopped reading
-        takes. */
+    /*  Cancel is the default: Return must not rewrite files, and the safe choice is
+        the one a user who has stopped reading takes. */
     cancelBtn->setDefault(true);
     cancelBtn->setAutoDefault(true);
 

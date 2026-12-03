@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QWaitCondition>
 #include <QVector>
 #include <functional>
 #include "Metadata/versions.h"      // VersionSummary (QtCore only)
@@ -596,6 +597,18 @@ public:
        none. */
     QDate mostRecentCaptureDate();
 
+    /*  QUEUED COMMITS, so a read can see Winnow's own writes. An edit commits its row
+        on a pool thread (MW::restampCatalogAfterOwnWrite), and a caller that then asks
+        the catalog a question -- the keyword counts after a rename -- would otherwise
+        race that commit and read the old value. The poster calls beginQueuedCommit
+        BEFORE it queues the task, the task calls endQueuedCommit after commit(), and
+        waitQueuedCommits blocks until none are outstanding. Taking the catalog mutex is
+        NOT a drain: a task the pool has not started yet is not waiting on it.
+        waitQueuedCommits gives up after timeoutMs and returns false. */
+    void beginQueuedCommit();
+    void endQueuedCommit();
+    bool waitQueuedCommits(int timeoutMs = 10000);
+
     /* How many images the catalog holds, and how many folders they came from. */
     int count();
     int folderCount();
@@ -776,6 +789,10 @@ private:
                                                             const QList<qint64> &ids);
 
     mutable QMutex mutex;
+    /* See beginQueuedCommit. Its own lock, never held with mutex. */
+    QMutex queuedMutex;
+    QWaitCondition queuedDone;
+    int queuedCommits = 0;
     /* pathfold -> keyword.id, keyed on what the unique index is keyed on so the memo and
        the table cannot disagree about what identifies a keyword. Cleared by clear();
        otherwise it only grows, and a keyword id is stable for the life of the db. */

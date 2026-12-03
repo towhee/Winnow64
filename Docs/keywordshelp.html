@@ -46,8 +46,9 @@ keywords sharing a name are two distinct choices. Pressing
 <span class="highlight">Return</span> adds the keyword whose name or synonym you typed, if
 exactly one keyword in your list has it. The box only adds keywords that are already in
 your list &mdash; new keywords are created in the Keyword list.</li>
-<li><span class="highlight">Double-click</span> a keyword in the list, or select it and
-press <span class="highlight">Return</span>.</li>
+<li>Select a keyword in the list and press the <span class="highlight">Tag</span> button
+below it, or <span class="highlight">double-click</span> the keyword, or select it and press
+<span class="highlight">Return</span>.</li>
 <li><span class="highlight">Drag</span> a keyword from the list up onto the tags.</li>
 <li><span class="highlight">Drag images</span> from the thumbnails onto a keyword in the
 list.</li>
@@ -110,9 +111,11 @@ that have it.</li>
 
 <h1>Filtering on a keyword</h1>
 
-<p>Click a keyword in the list, or a tag, to show only the images that carry it.
-Any other filters are cleared first. (A double-click in the list still adds the keyword to
-the selected images instead.)</p>
+<p>Select a keyword in the list and press the <span class="highlight">Filter</span> button
+below it, or click a tag, to show only the images that carry it. Any other filters are
+cleared first.</p>
+
+<p>Clicking a keyword in the list only selects it.</p>
 
 <h1>Organising your list</h1>
 
@@ -134,16 +137,11 @@ that have never been indexed shows no number. The
 <span class="highlight">Manage Catalog</span> dialog (File &gt; Manage Catalog...) is
 where you say which folders those are.</p>
 
-<p>Deleting a keyword offers two choices. <span class="highlight">Remove from list</span>
-removes it from your list only: images already tagged with it keep it in their own files,
-where it shows as a <span style="color:#9a5a5a">red</span> tag.</p>
-
-<p><span class="highlight">Remove everywhere</span> also takes it off every catalogued
+<p>Deleting a keyword tells you how many images will lose the tag.
+<span class="highlight">Remove</span> takes it out of your list and off every catalogued
 image that carries it.</p>
 
-<p>If the keyword has others inside it, tick <span class="highlight">Remove all
-children</span> to remove them too. Without it, the keyword stays as their parent and only
-images tagged with just that keyword lose it.</p>
+<p>Any keywords inside it go too. Edit &gt; Undo brings it all back.</p>
 
 <p>An image tagged both <span class="highlight">People</span> and
 <span class="highlight">People &gt; Harry</span> has one keyword, not two:
@@ -152,19 +150,12 @@ the extra People from the file the next time it writes that image's keywords.</p
 
 <h1>When images need updating</h1>
 
-<p>Renaming or moving a keyword changes your list at once. Photographs already tagged with
-it still carry the old keyword in their own files, so Winnow asks what to do and tells you
-how many images each choice would rewrite:</p>
+<p>Renaming or moving a keyword changes your list at once, and Winnow updates every
+catalogued image tagged with it to match, including images in folders that are not
+open.</p>
 
-<ul>
-<li><span class="highlight">This folder</span> &mdash; only the images in the folder you
-are looking at.</li>
-<li><span class="highlight">Everywhere</span> &mdash; every catalogued image carrying it,
-including folders that are not open.</li>
-<li><span class="highlight">Not now</span> &mdash; leave the files alone. Those images show
-the old keyword as a <span style="color:#9a5a5a">red</span> tag until you deal with it, so
-nothing is lost track of.</li>
-</ul>
+<p>A popup shows the progress and how many images were updated. To take the change back,
+files and all, use Edit &gt; Undo.</p>
 
 <h1>Starting from what you already have</h1>
 

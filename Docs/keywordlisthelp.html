@@ -81,12 +81,15 @@ that keyword centred, so you can see it among its neighbours.</li>
 
 <ul>
 <li><span class="highlight">To tag photographs:</span> select them in the thumbnails, then
-<span class="highlight">double-click</span> a keyword in the list (or select it and press
-<span class="highlight">Return</span>). You can also drag the photographs onto the
-keyword.</li>
-<li><span class="highlight">To see every photograph with a keyword:</span> click it once.
-Winnow shows only the photographs that carry it. (This clears any other filter
-first.)</li>
+select a keyword in the list and press the <span class="highlight">Tag</span> button
+below it. A double-click on the keyword, or <span class="highlight">Return</span>, does the
+same. You can also drag the photographs onto the keyword.</li>
+<li><span class="highlight">To see every photograph with a keyword:</span> select it and
+press the <span class="highlight">Filter</span> button. Winnow shows only the photographs
+that carry it. (This clears any other filter first.)</li>
+<li>Clicking a keyword only selects it. Select several (Cmd-click or Shift-click) and Tag
+adds them all, and Filter shows photographs carrying any of them. A greyed button tells you
+why when you hover over it.</li>
 <li><span class="highlight">To move a keyword into a different branch:</span> drag it onto
 the branch. A keyword cannot be dropped inside itself; the cursor tells you before you let
 go.</li>
@@ -115,19 +118,15 @@ change <span class="highlight">Birds</span> to <span class="highlight">Bird</spa
 <p><b>How:</b> right-click the keyword, choose Rename..., type the new name. (F2 does the
 same.)</p>
 
-<p><b>What happens to your photographs:</b> the list changes straight away. Photographs
-already tagged with the old name still have it in their files, so Winnow asks what to do,
-and tells you how many photographs each choice would change:</p>
-<ul>
-<li><span class="highlight">This folder</span> &mdash; update only the photographs in the
-folder you are looking at.</li>
-<li><span class="highlight">Everywhere</span> &mdash; update every catalogued photograph
-that has it, even in folders that are not open.</li>
-<li><span class="highlight">Not now</span> &mdash; leave the files alone. Those photographs
-show the old keyword as a <span style="color:#9a5a5a">red</span> tag, so you can deal with
-them later.</li>
-</ul>
-<p>Moving a keyword by dragging it asks the same question, for the same reason.</p>
+<p><b>What happens to your photographs:</b> the list changes straight away, and Winnow
+updates every catalogued photograph tagged with the old name to match, including ones in
+folders that are not open.</p>
+
+<p>A popup shows the progress and how many photographs were updated.</p>
+
+<p>Edit &gt; Undo takes back the rename and the photographs together.</p>
+
+<p>Moving a keyword by dragging it updates the photographs the same way.</p>
 
 <h2>New keyword inside... / New keyword...</h2>
 
@@ -152,30 +151,22 @@ yet. If <span class="highlight">Canada</span> sits on its own at the top level, 
 parent called <span class="highlight">Location</span> above it, and Canada &mdash; with
 everything inside it &mdash; moves into Location.</p>
 
-<p><b>Note:</b> this changes the keyword's path, so like Rename it asks whether to update
-your photographs.</p>
+<p><b>Note:</b> this changes the keyword's path, so like Rename it updates your
+photographs to match.</p>
 
 <h2>Delete keyword</h2>
 
-<p><b>What it does:</b> asks how far to remove the keyword. Winnow tells you how many
-photographs carry it before you choose.</p>
+<p><b>What it does:</b> removes the keyword from your list and from every catalogued
+photograph that carries it. Winnow first tells you how many photographs will lose the
+tag.</p>
 
-<p><span class="highlight">Remove from list</span> takes it out of your
-<span class="highlight">list</span> only. Photographs that already have it keep it in their
-own files, where it shows as a <span style="color:#9a5a5a">red</span> tag (a keyword that
-is not in your list).</p>
+<p><span class="highlight">Remove</span> (the default, so Return does it) goes ahead;
+<span class="highlight">Cancel</span> or Escape leaves everything as it was.</p>
 
-<p><span class="highlight">Remove everywhere</span> also takes it off every catalogued
-photograph that carries it, rewriting their files. It is greyed out when no catalogued
-photograph has the keyword.</p>
+<p>If the keyword has others inside it, they are deleted too, and the count already
+includes the photographs tagged with them.</p>
 
-<p>If the keyword has others inside it, a <span class="highlight">Remove all
-children</span> checkbox appears. Ticked, everything inside goes too. Left off (the
-default), the keyword stays in your list, because it is still the parent of the ones
-inside it, so <span class="highlight">Remove from list</span> is greyed out.
-<span class="highlight">Remove everywhere</span> then takes
-<span class="highlight">People</span> off photographs tagged with just People, and
-photographs tagged <span class="highlight">People &gt; Harry</span> keep it.</p>
+<p>Edit &gt; Undo brings the keyword back, in your list and in the photographs.</p>
 
 <p><b>Why:</b> to clear out a keyword you have stopped using, or one created by
 mistake.</p>
@@ -318,7 +309,7 @@ are also in the main menu, under <span class="highlight">Tools &gt; Keywords</sp
 branches you care about &mdash; perhaps <span class="highlight">People</span>,
 <span class="highlight">Places</span> and <span class="highlight">Subjects</span> &mdash;
 with New keyword..., add keywords inside them as you need them, and tag a few photographs
-by double-clicking. Click a keyword to see it working.</li>
+with the Tag button. Select a keyword and press Filter to see it working.</li>
 <li><span class="highlight">Photographs already keyworded elsewhere?</span> Run Build
 vocabulary from catalog (or Import Lightroom keywords... if you have an export), then Tidy
 keywords... to file the loose ones into branches.</li>
