@@ -10,14 +10,11 @@ WHAT'S NEW
 
 
 BUGS / TO DO
-- /Users/roryhill/Photos/2000-2009/2002/200207_[0000]/20020725_Flame flower/DSC_0671.NEF
-  develop not showing image at full dimensions (328x500 vs 3034x2024).
 - Check out camera looks. Profile vs tone mapping.
 - SAM 3 opportunities (prompt?)
 - Refine edges review (check if greycard algorithm better)
 - Tweak main menu (Library, Develop...) Slideshow
 - Winnow help link to videos.
-- Winnow focus stack help (technical detail) and why no controls.
 - Check denoise (Faster vs Better) for Fuji files
 - Redo Develop help
 - Add Actions (record, list, replay a series of steps)
