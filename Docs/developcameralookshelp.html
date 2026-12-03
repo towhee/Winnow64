@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Camera Looks</h1>
+
+<h2>What a camera look is</h2>
+<p>When your camera saves a JPEG it does more than convert the sensor&rsquo;s colors: it
+applies the maker&rsquo;s <b>picture style</b> &mdash; Standard, Vivid, Portrait,
+Landscape, Neutral and so on.  That style is the <i>look</i>: a color grade, a contrast
+curve, and the exposure the two assume.  A raw file records none of it.  The style is a
+note in the file, and the only place it has been applied is the JPEG the camera embedded
+for its own preview.</p>
+
+<p>Winnow&rsquo;s default rendering, <b>Winnow Standard</b> with <b>Standard
+roll-off</b>, is a neutral starting point and close to what Lightroom shows.  If you would
+rather start from what your camera showed you on its screen, give the raw a camera look.
+There are three ways to do it, all in the <b>Profile</b> and <b>Tone mapping</b> rows of
+the <a href="#developbasichelp">Basic</a> panel.</p>
+
+<h2>Three ways to a camera look</h2>
+<ul>
+<li><b>Camera&nbsp;&hellip; profiles from Adobe.</b>  If Adobe&rsquo;s camera profiles are
+installed on this computer (they come with Lightroom, Camera Raw and the free DNG
+Converter), the Profile row lists Camera Vivid, Camera Neutral and the rest for your
+camera.  These are Adobe&rsquo;s imitations of the maker&rsquo;s styles.</li>
+<li><b>Camera Base with Camera contrast.</b>  Camera Base is the maker&rsquo;s color
+science with no style on top.  Pair it with the <b>Camera contrast</b> tone mapping, the
+average contrast of that maker&rsquo;s own JPEGs, for a generic camera-like rendering that
+needs nothing fitted.</li>
+<li><b>Fit camera look&hellip;</b>  Winnow measures <i>your</i> camera&rsquo;s style from
+<i>your</i> pictures and saves it as a profile named <b>Camera Match:</b> and the style
+&mdash; <i>Camera Match: Standard</i>, for example.  This is the closest match of the
+three, because it is fitted to the JPEGs your camera actually made.</li>
+</ul>
+
+<h2>Fitting your camera&rsquo;s look</h2>
+<p>Every raw file carries the JPEG the camera made of it.  Fitting compares the two:
+Winnow develops each raw, lines it up with its JPEG, and solves for the profile that turns
+one into the other.  The more pictures it sees, and the more varied they are, the better
+the fit.</p>
+
+<p><b>To fit a look:</b></p>
+<ol>
+<li>Show the raws you want to learn from in the thumbnails &mdash; a folder, several
+folders, or a catalog query.  The fit uses the raws <i>in view</i>, after filters, so
+filter down to one camera if you like.</li>
+<li>In <b>Develop</b>, open the <b>Profile</b> dropdown in Basic and choose <b>Fit camera
+look&hellip;</b> at the foot of the list.  Choosing it does not change the profile of the
+current image.</li>
+<li>The <b>Fit Camera Look</b> window reads the camera and picture style of every raw and
+lists one row per camera body and style.</li>
+<li>Check the <b>Action</b> on each row, then press <b>Fit</b>.</li>
+</ol>
+
+<p>The window has five columns:</p>
+<ul>
+<li><b>Body</b> &mdash; the camera model.</li>
+<li><b>Style</b> &mdash; the picture style read from the files, or <i>(not read)</i>.</li>
+<li><b>Frames</b> &mdash; how many pictures can be used, and how many were left out
+because an adaptive tone setting was on (see below).</li>
+<li><b>Action</b> &mdash; <b>Fit</b>, <b>Borrow from</b> another body, or <b>Skip</b>.</li>
+<li><b>Result</b> &mdash; what is already fitted, then the outcome of this run.  Hover it
+for the detail: the frames that could not be used and why, and where the profile was
+saved.</li>
+</ul>
+
+<p>Winnow chooses a sensible action for each row: <b>Fit</b> when there are enough frames
+and nothing is fitted yet (or the fit is out of date), <b>Borrow</b> when there are too few
+frames but another body has a fit of the same style, and <b>Skip</b> otherwise.  Change any
+of them before you press Fit.</p>
+
+<h2>How many pictures</h2>
+<p>A fit needs at least <b>8</b> usable pictures of one body and style.  <b>20 or
+more</b>, taken on different days in different light, fit noticeably better.  Winnow uses
+up to <b>40</b>, chosen evenly across the folders in view, so a varied set beats a long
+run from one afternoon.</p>
+
+<p>Good subjects have plenty of plain, untextured areas in a range of colors and
+brightnesses: skies, walls, skin, foliage.  A picture is set aside when its JPEG is too
+small, when it cannot be lined up with the raw, or when it has too little usable area;
+hover the Result to see which ones and why.</p>
+
+<p>Each frame is developed from the raw, a few seconds apiece, so a group of 40 takes a
+few minutes.  Progress shows at the foot of the window.  <b>Stop</b> ends the run after
+the current step.  You can close the window while it works: the fit carries on and the
+window comes back when it is done.</p>
+
+<h2>Adaptive tone settings</h2>
+<p>Some cameras can adjust each picture to the scene &mdash; Sony&rsquo;s <b>DRO</b>
+(Dynamic Range Optimizer) is one.  That is the camera reacting to the light, not its
+style, and it would teach the fit the wrong thing, so frames taken with it on are left out
+and counted separately in the Frames column.  If most of your pictures were taken with it
+on, there may be too few left to fit.</p>
+
+<h2>Picture styles Winnow can read</h2>
+<p>Today Winnow reads the picture style from <b>Sony</b> raw files.  For other makers the
+Style column reads <i>(not read)</i>, and fitting would treat pictures of every style as
+one look.  That still works well if you always shoot in one style; if you switch styles,
+filter the view to one style&rsquo;s pictures first (by date, for example) or the look
+will be an average of them.</p>
+
+<h2>Borrowing a look</h2>
+<p>If a body has too few pictures of a style, <b>Borrow from</b> takes another
+body&rsquo;s fit of the same style and puts it on this body&rsquo;s own color science.
+Bodies from one maker share a style closely, so a borrowed look is usually a good
+start.  It is checked on this body&rsquo;s pictures, and the Result says it was borrowed.
+Only a fitted look can be borrowed &mdash; never one that was itself borrowed.</p>
+
+<h2>Using a fitted look</h2>
+<p>When the run finishes, each new profile is in the <b>Profile</b> row for its camera,
+listed as <b>Camera Match:</b> and the style, beside your other profiles.  Open the list
+and move over it to compare it with Winnow Standard or Adobe&rsquo;s profiles on the image
+before you choose.</p>
+
+<p>A Camera Match profile carries the camera&rsquo;s color <i>and</i> its contrast curve,
+fitted together, so an image you have not set a tone mapping for renders with its own
+<b>Profile curve</b>, and the Tone mapping row shows that.  You can still choose another tone mapping &mdash; Standard roll-off or Soft roll-off, say &mdash;
+and keep the camera&rsquo;s color.  Exposure 0 lands where the camera&rsquo;s JPEG did.</p>
+
+<p>Because it is an ordinary profile, everything that works with profiles works with it:
+presets, Copy and Paste of develop settings, editing many images at once, and the hover
+preview.  It is a standard DNG camera profile (<tt>.dcp</tt>), saved in the <b>Winnow
+Camera Match</b> folder inside Winnow&rsquo;s <tt>CameraProfiles</tt> folder, so Lightroom,
+Camera Raw and RawTherapee can use it too.</p>
+
+<h2>When a fit is out of date</h2>
+<p>A fit is made against Winnow&rsquo;s own development.  If a later version of Winnow
+changes that development, older fits no longer match it exactly, and the Profile row and
+the Fit Camera Look window mark them <i>(fitted under an older develop: refit)</i>.  The
+profile keeps working; to bring it up to date, show the same pictures and run Fit camera
+look&hellip; again &mdash; those rows are already set to Fit.</p>
+
+<h2>Limits</h2>
+<p>The fit learns what the camera does the same way every time: its colors and its
+contrast.  It cannot learn what the camera does differently in each scene, such as local
+tone adjustments, so a fitted look gets close to the camera&rsquo;s JPEG but not
+identical.  Vignetting is not part of the look; use Lens corrections for that.</p>
+
+<p>A fit only applies to raw files, and only when <b>Demosaic</b> is set to Winnow.</p>
+
+</body>
+</html>
