@@ -58,9 +58,25 @@ void MaskPanel::buildUi()
        (G::panelContentBg, painted in paintEvent) with a dark slab. */
     attrWrap->setAttribute(Qt::WA_TranslucentBackground);
     QVBoxLayout *bl = new QVBoxLayout(attrWrap);
-    bl->setContentsMargins(0, 2, 10, 6);
+    bl->setContentsMargins(0, 2, 0, 6);
     bl->setSpacing(4);
     outer->addWidget(attrWrap);
+
+    /* The block's first row: the scope line, and the selected tool's [?] at the right.
+       A panel's [?] sits directly UNDER the rightmost button of its header -- here the
+       submask row's [:] -- so this row runs to G::headerBtnRightInset like that row,
+       while everything below it keeps the 10 px inset the settings have always had. */
+    scopeRow = new QWidget(attrWrap);
+    scopeRow->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *sr = new QHBoxLayout(scopeRow);
+    sr->setContentsMargins(0, 0, G::headerBtnRightInset, 0);
+    sr->setSpacing(G::headerBtnGap);
+    bl->addWidget(scopeRow);
+
+    QVBoxLayout *body = new QVBoxLayout;
+    body->setContentsMargins(0, 0, 10, 0);
+    body->setSpacing(4);
+    bl->addLayout(body);
 
     /* Header row: what a change to the settings below will AFFECT. A brush's attributes
        are baked per stroke, so the same slider reaches the submask's strokes when it is
@@ -74,8 +90,15 @@ void MaskPanel::buildUi()
                                        + G::subHeaderIndent / 2, 2, 0, 2);
     scopeLabel->setStyleSheet(G::labelCss(G::disabledColor,
                                           qMax(7, G::strFontSize.toInt() - 1)));
-    scopeLabel->setVisible(false);
-    bl->addWidget(scopeLabel);
+    sr->addWidget(scopeLabel, 1);       // shown or hidden with its row (syncScopeRow)
+
+    toolHelpBtn = new BarBtn();
+    toolHelpBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
+    toolHelpBtn->setIconSize(QSize(16, 16));
+    toolHelpBtn->setVisible(false);
+    connect(toolHelpBtn, &BarBtn::clicked, this, &MaskPanel::toolHelpRequested);
+    sr->addWidget(toolHelpBtn, 0, Qt::AlignTop);
+    scopeRow->setVisible(false);
 
     /* A tool's own state, in words, where its settings are: the Segmenter's "Finding
        objects... 45%", how to use it once the objects are found, or why it cannot run
@@ -87,7 +110,7 @@ void MaskPanel::buildUi()
     toolNote->setStyleSheet(G::labelCss(G::disabledColor,
                                         qMax(7, G::strFontSize.toInt() - 1)));
     toolNote->setVisible(false);
-    bl->addWidget(toolNote);
+    body->addWidget(toolNote);
 
     /* The tool's settings render here (Size/Feather/etc.), identical to the main tree.
        DevelopProperties populates + wires it. Full left margin (0) so its own caption
@@ -99,7 +122,7 @@ void MaskPanel::buildUi()
        Indentation moves the caption column only -- the sliders stay put. */
     maskEditor->setIndentation(G::headerLeftInset + 2 * G::subHeaderIndent
                                + G::subHeaderIndent / 2);
-    bl->addWidget(maskEditor);
+    body->addWidget(maskEditor);
 
     /* No button row under the settings for most tools. A submask used to need one to
        fold it into the mask, but nothing was ever buffered for it to flush -- every edit
@@ -153,7 +176,7 @@ void MaskPanel::buildUi()
     orow->addWidget(objCancelBtn);
     orow->addStretch(1);
     ov->addWidget(objRow);
-    bl->addWidget(objBtns);
+    body->addWidget(objBtns);
     objBtns->setVisible(false);
     setObjectPending(false, false, false);
 
@@ -549,7 +572,23 @@ void MaskPanel::setAttributeScope(const QString &text)
     if (!scopeLabel) return;
     if (scopeLabel->text() == text) return;      // called on every Shift press/release
     scopeLabel->setText(text);
-    scopeLabel->setVisible(!text.isEmpty());
+    syncScopeRow();
+}
+
+void MaskPanel::setToolHelp(const QString &tip)
+{
+    if (!toolHelpBtn) return;
+    toolHelpBtn->setToolTip(tip);
+    toolHelpBtn->setVisible(!tip.isEmpty());
+    syncScopeRow();
+}
+
+void MaskPanel::syncScopeRow()
+{
+    /* Up when either half has something to show; with only the [?] the label still
+       takes the row's width, so the button stays at the right edge. */
+    if (!scopeRow) return;
+    scopeRow->setVisible(!scopeLabel->text().isEmpty() || !toolHelpBtn->toolTip().isEmpty());
 }
 
 void MaskPanel::setToolNote(const QString &text)

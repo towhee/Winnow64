@@ -711,6 +711,7 @@ public slots:
     void sectionHelp(int group);                  // Basic / Curves / ... section help
     void editsHelp();                             // Edits (scope list) band help
     void submasksHelp();                          // Mask band help (the submasks page)
+    void maskToolHelp();                          // selected submask's [?] (Refine Brush)
     void rawHelp();                               // Raw panel help ([?] and its context menu)
     void transformHelp();                         // Transform panel help ([?] and its context menu)
     void spotHelp();                              // Replace tools help (menu + panel [?])

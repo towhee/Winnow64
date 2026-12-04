@@ -86,6 +86,11 @@ public:
        things depending on whether a stroke is being added and whether Shift is held, and
        nothing on screen used to say which. Empty text hides the row. */
     void setAttributeScope(const QString &text);
+    /* The selected tool's [?], at the right of that header row, under the submask row's
+       [:] (a panel's [?] always sits under its header's rightmost button). tip is the
+       button's tooltip, e.g. "Refine Brush help"; empty hides it -- tools without a page
+       of their own have none. Clicking it emits toolHelpRequested. */
+    void setToolHelp(const QString &tip);
     /* A line under that header in the selected tool's own words: the Segmenter's
        progress while it finds the objects, then how to use them, or why it cannot run.
        Empty text hides the row. */
@@ -127,6 +132,8 @@ signals:
     /* Mask band [:] last item, as on every band in the dock: the submasks help page
        (Edge and Halo are documented there). */
     void helpRequested();
+    /* The selected tool's [?] (setToolHelp): DevelopProperties opens that tool's page. */
+    void toolHelpRequested();
     /* Mask band [+] [-] [n] (and its [:] "Add submask"): append a submask that combines
        with the mask by op (MaskOp: Add / Subtract / Intersect). DevelopProperties pops
        the mask tools menu for it. */
@@ -161,6 +168,7 @@ private:
     void buildUi();
     void buildMaskLevel(QVBoxLayout *outer);   // the "Mask" band + its Edge/Halo rows
     void syncAttrVisible();                // attrShown, mask not folded
+    void syncScopeRow();                   // scope line or [?] -> row shown
     void syncLevelVisible();               // levelShown, and the band's own collapse
     void syncOpButtons();                  // [-] [n] enabled + tooltip <- levelShown
     bool maskFolded() const;               // the "Mask" band's arrow is closed
@@ -181,7 +189,9 @@ private:
     int          levelTintSlot   = -1;        // where the tint swatch goes
     QWidget     *levelBody   = nullptr;    // maskLevelEditor's wrapper (collapses)
     SubmaskList *submaskList = nullptr;    // the mask's contents, above the settings
+    QWidget     *scopeRow    = nullptr;    // scopeLabel + toolHelpBtn
     QLabel      *scopeLabel  = nullptr;    // "changes apply to ..." above the settings
+    BarBtn      *toolHelpBtn = nullptr;    // the selected tool's [?] (setToolHelp)
     QLabel      *toolNote    = nullptr;    // the tool's state (Segmenter progress / help)
     MaskEditor  *maskEditor  = nullptr;    // tree-rendered settings of the selected one
     QWidget     *objBtns     = nullptr;    // Object: [Build Mask] [Cancel] + its note

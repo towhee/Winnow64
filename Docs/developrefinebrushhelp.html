@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Refine Brush</h1>
+
+<h2>What it is for</h2>
+<p>The automatic masks (Subject, Sky, Background, Object and the other AI selections) are
+quick, but they are rarely perfect.  They miss a wing tip.  They count a glacier, the moon
+or a patch of snow as sky.  They leave the sky showing through a treeline unselected.  Or
+the edge lands a pixel or two off and leaves a thin halo around the subject.</p>
+
+<p>A plain <b>Brush</b> can fix what is covered, but not where the edge falls.  Painting a
+skyline or the outline of hair by hand is slow, and a hand-painted edge never lands
+exactly on the boundary in the photo.</p>
+
+<p>The <b>Refine Brush</b> works differently.  You paint roughly over the problem area, and
+Winnow re-draws the mask inside your stroke using the colors of the photo itself.  The
+brush tells Winnow <i>where</i> to look; the picture decides <i>exactly which pixels</i>
+change.</p>
+
+<h2>Adding one</h2>
+<p>The Refine Brush fixes a mask you already have, so it is added <b>to</b> that mask: press
+<b>Opt/Alt + M</b>, or use the <b>+</b> on the Mask band, and choose <b>Refine Brush</b>.
+It is greyed in that menu while the mask is still empty, because there is nothing yet
+to refine.  <b>New mask</b> (<b>M</b>) always starts an empty mask, so the Refine Brush is
+not offered there.</p>
+
+<p>Then paint over the area that needs fixing.  You do not need to be careful at the
+edge; that is the brush's job.  Make as many strokes as you like.</p>
+
+<h2>The three modes</h2>
+<p>The <b>Mode</b> row chooses what the strokes do.  The mode belongs to the whole
+submask, so all of its strokes use it.  To add in one place and remove in another, use
+two Refine Brush submasks.</p>
+
+<p><b>Add</b> &mdash; paint over what the mask missed.  Inside the stroke, Winnow adds the
+pixels that <i>look like the mask</i> and leaves the rest alone.  Painting across a
+treeline under a sky mask adds the sky between the branches but not the branches.</p>
+
+<p><b>Remove</b> &mdash; paint over what the mask wrongly took.  Inside the stroke, Winnow
+removes the masked pixels that <i>do not look like the rest of the mask</i>.  Painting over
+a glacier inside a sky mask removes the glacier; any real sky under the same stroke stays.
+Remove is not offered on the first submask, because there is no mask above it to remove
+from.</p>
+
+<p><b>Fix Edge</b> &mdash; paint along an edge that is in the wrong place or has a halo.
+Winnow moves the edge onto the boundary in the photo and cleans up the fringe of
+color along it.  Paint so the stroke covers both sides of the edge.</p>
+
+<p>The modifier keys set the mode too: hold <b>Opt/Alt</b> for Remove, or
+<b>Shift + Opt/Alt</b> for Fix Edge.  The Mode row, the submask's row and the brush
+cursor change while the key is down.  If you paint a stroke while holding the key, the
+submask keeps that mode; if you let go without painting, it goes back.</p>
+
+<h2>How it decides</h2>
+<p>For each stroke, Winnow looks at the photo in and around the stroke (a margin of about a
+thirtieth of the photo's long side).  Colors are compared only in that neighbourhood.  The
+sky near the horizon is paler than the sky overhead, and snow in shade is bluer than snow
+in sun; one rule for the whole photo would get both wrong.</p>
+
+<p><b>Add</b> takes the mask's color from the masked pixels near the stroke.  If none are
+near, it uses the closest masked pixels anywhere in the photo.  It sorts the unmasked
+pixels under the stroke into a few groups of similar color, and the groups nearest the
+mask's color count as part of the mask.  These are then blended in smoothly at their
+edges, as a real edge would be.  If nothing under the stroke looks like the mask, Add
+changes nothing.</p>
+
+<p><b>Remove</b> takes the mask's true color from masked pixels <i>outside</i> the stroke.
+Masked pixels under the stroke that are clearly a different color are the intruders,
+and they are removed.  What "clearly different" means is worked out for each stroke from
+the pixels under it, so paler sky near a horizon is not mistaken for an intruder.  If
+there is no masked area outside the stroke to compare with, Remove works like an eraser
+and removes everything you paint.</p>
+
+<p><b>Fix Edge</b> learns the colors on each side of the existing edge, re-draws the edge
+between them, and pushes it out just past the soft transition in the photo so no halo
+is left.  It works only where your stroke crosses an edge of the mask; with only masked
+(or only unmasked) pixels under it there is no edge to fix, and nothing changes.</p>
+
+<p>Winnow judges colors on the photo <i>before</i> your adjustments, so moving Exposure or
+Color sliders does not move the mask that limits them.</p>
+
+<h2>Things to know</h2>
+<p><b>It refines the submasks above it, not below.</b>  Submasks are combined from the top
+of the list down, and the Refine Brush works on the mask as it stands at that point.  A
+submask added below it is not refined.  To include it, move the Refine Brush down the list
+with its <b>[&#8942;]</b> menu.</p>
+
+<p><b>Add only adds what looks like the mask.</b>  This is what keeps it from filling in
+the branches, but it also means a part of your subject that is a very different color
+from the rest is left out.  The chrome mirror on a white car is a good example: its
+bright highlight and its dark underside don't look like the paint, so they stay out of
+the mask.  To include everything you paint, use a plain <b>Brush</b> submask instead.</p>
+
+<p><b>Remove only removes what looks different.</b>  Painting over an area that matches
+the mask's color leaves it in.  To take out everything you paint, use a <b>Brush</b>
+submask with <b>[-] Subtract</b>.</p>
+
+<p><b>Soft edges fade it.</b>  The refinement is blended in by the brush's own coverage, so
+the brush <b>Feather</b> fades it out gently at the edges of the stroke, and a lower
+<b>Flow</b> applies only part of it.</p>
+
+<p><b>Seeing what it did.</b>  Rest the pointer on the Refine Brush's row in the submask
+list to see where you painted, shown strongly over a faint copy of the whole mask.  Move
+the pointer away to see the finished mask.  The eye on the row turns the Refine Brush off
+and on, so you can compare the mask with and without it.</p>
+
+<p>For a moment after a photo opens, before its preview is ready, the overlay shows Add and
+Remove strokes as a plain brush would and ignores Fix Edge.  It updates to the refined
+result as soon as the preview is ready.</p>
+
+<h2>The settings</h2>
+<ul>
+<li><b>Mode</b> &mdash; Add, Remove or Fix Edge, as above.</li>
+<li><b>Size</b> &mdash; the brush diameter, as a percentage of the photo's long side.
+<b>[</b> and <b>]</b> change it while you paint.</li>
+<li><b>Feather</b> &mdash; a soft edge around the brush that fades the refinement in.</li>
+<li><b>Flow</b> &mdash; how strongly each stroke applies the refinement.</li>
+<li><b>Auto mask</b> &mdash; keeps the brush stroke inside the edges under the cursor, as
+on the plain Brush.  Toggle it with <b>A</b>.</li>
+</ul>
+
+<p>The line above the settings says what a change will affect.  When you change a setting on
+a Refine Brush you are not painting with, it applies to all of its strokes.  While you
+are painting, it applies to the next stroke, or to the last stroke if you hold
+<b>Shift</b>.</p>
+
+</body>
+</html>

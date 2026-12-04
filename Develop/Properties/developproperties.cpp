@@ -1205,6 +1205,7 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
     connect(maskPanel, &MaskPanel::resetMaskLevelRequested,
             this, &DevelopProperties::resetMaskLevel);
     connect(maskPanel, &MaskPanel::helpRequested, this, &DevelopProperties::submasksHelp);
+    connect(maskPanel, &MaskPanel::toolHelpRequested, this, &DevelopProperties::maskToolHelp);
 }
 
 /*
@@ -1594,7 +1595,12 @@ QString DevelopProperties::maskAttributeScopeText()
 
 void DevelopProperties::syncAttributeScopeLabel()
 {
-    if (maskPanel) maskPanel->setAttributeScope(maskAttributeScopeText());
+    if (!maskPanel) return;
+    maskPanel->setAttributeScope(maskAttributeScopeText());
+    /* The [?] beside it: only tools with a help page of their own (maskToolHelp). */
+    const MaskComponent *mm = editingMaskComp();
+    maskPanel->setToolHelp(mm && mm->tool == int(MaskTool::RefineBrush)
+                               ? tr("Refine Brush help") : QString());
 }
 
 void DevelopProperties::syncSegmenterNote()
@@ -13403,6 +13409,19 @@ void DevelopProperties::submasksHelp()
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Submasks",
                    ":/Docs/developsubmaskshelp.html",
+                   QSize(700, 600), r, window());
+}
+
+/* The selected submask's own page, from the [?] at the top right of its settings
+   (MaskPanel::setToolHelp decides which tools show one). */
+void DevelopProperties::maskToolHelp()
+{
+    if (G::isLogger) G::log("DevelopProperties::maskToolHelp");
+    const MaskComponent *mm = editingMaskComp();
+    if (!mm || mm->tool != int(MaskTool::RefineBrush)) return;
+    QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
+    new HtmlWindow("Winnow - Refine Brush",
+                   ":/Docs/developrefinebrushhelp.html",
                    QSize(700, 600), r, window());
 }
 
