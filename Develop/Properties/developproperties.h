@@ -688,8 +688,8 @@ public slots:
     void duplicateActiveScope();                  // menu: copy the mask, "<name> duplicate"
     void resetActiveScope();                      // header reset: scope back to defaults
     /* Menu "Reset all edits": wipe the WHOLE recipe -- every scope and mask, the
-       crop/warp geometry and the spot heals -- then clear the history and the sidecar
-       record, for EVERY selected image. Destructive and confirmed. */
+       crop/warp geometry and the spot heals -- and clear the sidecar record, for EVERY
+       selected image. Confirmed, and undoable: one linked History step per image. */
     void resetAllEdits();
     void newScope();                              // [+] tools menu, then a scope named for the tool
     void deleteScope();                           // [-] remove the selected scope (not Global)
@@ -1738,9 +1738,7 @@ private:
     } autoMemo;
     QStringList otherSelectedPaths() const;    // selected images minus the current one
     QString lastEditedPath, priorEditedPath;   // see lastEditSource()
-    /* One image's share of resetAllEdits: identity stack + history dropped + sidecar
-       cleared. No dock work, so it serves the current image and the others alike. */
-    void resetImageEdits(const QString &fPath);
+    static EditStack identityStack();      // one Global scope: an undeveloped recipe
     /* The names of the EditParams fields that differ, and the copy of those fields --
        one field table drives both (see kFloatFields / kIntFields in the .cpp). */
     static QSet<QString> diffParamFields(const EditParams &a, const EditParams &b);

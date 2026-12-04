@@ -2654,15 +2654,19 @@ void DevelopProperties::resetAllEdits()
 /*
     Menu "Reset all edits": return the image to its undeveloped state. Everything the
     EditStack holds goes -- every scope and its masks, the crop/straighten/warp geometry,
-    the spot heals -- along with the image's session history and the winnow:Develop
-    record in its sidecar.
+    the spot heals -- and the winnow:Develop record in its sidecar is cleared.
 
     Like a preset apply or a settings paste, it lands on the WHOLE selection: the current
-    image here, every other selected image in resetImageEdits (videos are skipped -- they
-    have no develop recipe).
+    image here, every other selected image after it (videos are skipped -- they have no
+    develop recipe).
 
-    Destructive and NOT undoable (the history it would be undone from is wiped too), so
-    it is confirmed first, with the image count spelled out.
+    UNDOABLE: it is a History step ("Reset all edits"), not a wipe of the history. The
+    current image's step goes through noteScopeEdit; every other image that had edits
+    gets its own step, seeded with its state before the reset, and all of them share one
+    syncId (as pasteSpots and propagatePreset do). So Cmd+Z, Edit > Undo or a click on
+    an earlier History step brings the edits back on the whole selection
+    (revertSelectionToMatch). Still confirmed first, with the image count spelled out:
+    one click can reach many images.
 */
     if (G::isLogger) G::log("DevelopProperties::resetAllEdits");
     if (currentImagePath.isEmpty()) return;
@@ -2675,21 +2679,22 @@ void DevelopProperties::resetAllEdits()
     box.setWindowTitle(tr("Reset all edits"));
     box.setIcon(QMessageBox::Warning);
     box.setText(nImages > 1
-                ? tr("Delete every develop edit on the %1 selected images?").arg(nImages)
-                : tr("Delete every develop edit on \"%1\"?").arg(file));
-    box.setInformativeText(tr("All masks, adjustments, crop and spot repairs are removed, "
-                              "the edit history is cleared and the saved settings are "
-                              "deleted from the sidecar.\nThis cannot be undone."));
+                ? tr("Remove every develop edit on the %1 selected images?").arg(nImages)
+                : tr("Remove every develop edit on \"%1\"?").arg(file));
+    const QString undoKey = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText);
+    box.setInformativeText(tr("All masks, adjustments, crop and spot repairs are removed "
+                              "and the saved settings are cleared from the sidecar.\n"
+                              "Undo (%1) or an earlier step in History brings them "
+                              "back.").arg(undoKey));
     QPushButton *resetBtn = box.addButton(tr("Reset"), QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);
     box.setDefaultButton(QMessageBox::Cancel);
     box.exec();
     if (box.clickedButton() != resetBtn) return;
 
-    /* Land any queued multi-image batch first. Its targets were captured when the batch
-       opened and need not be the current selection, so it cannot simply be dropped --
-       the images it is owed keep their edits, and those inside this selection have them
-       wiped again a moment later. */
+    /* Land any queued multi-image batch first, so its steps come before this one on
+       every image. Its targets were captured when the batch opened and need not be the
+       current selection, so it cannot simply be dropped. */
     flushPropagation();
 
     /* A half-built mask tool indexes into the scopes about to be replaced, so retire it
@@ -2714,10 +2719,46 @@ void DevelopProperties::resetAllEdits()
     comboHoverActive = false;
     if (comboHoverTimer) comboHoverTimer->stop();
 
-    isRestoringHistory = true;          // suppress recording while the panel repopulates
-    resetImageEdits(currentImagePath);
-    activeScopeIndex = 0;
+    const QString label = "Reset all edits";
 
+    /* The current image: its step records the identity stack, the state before being
+       the step already on top of its history. An image with nothing to reset records
+       nothing, so a second Reset does not stack empty steps. */
+    const bool currentChanged = !stackCache.value(currentImagePath).isIdentity();
+    stackCache[currentImagePath] = identityStack();
+    if (currentChanged) {
+        propagateSuspended = true;            // the others get their own steps below
+        noteScopeEdit(QString(), label);      // whole-image, belongs to no scope
+        propagateSuspended = false;
+    }
+    flushImage(currentImagePath);             // sidecar cleared NOW (see below)
+
+    /* The rest of the selection: no panel work -- they are not on screen. */
+    quint64 syncId = 0;
+    for (const QString &p : others) {
+        EditStack &t = stackFor(p);
+        if (t.isIdentity()) continue;
+        if (!syncId) {
+            syncId = ++nextSyncId;
+            if (currentChanged && history) history->stampTop(currentImagePath, syncId);
+        }
+        if (history) history->seed(p, t);     // the state before, to revert to
+        t = identityStack();
+        if (history) history->record(p, QString(), label, QString(), QString(), t, syncId);
+        /* Written NOW rather than left to the debounce: an identity stack makes
+           flushImage write an empty blob, which clears winnow:Develop (see
+           Metadata::writeDevelopSidecar), so the settings are gone even if the app
+           never gets a clean shutdown. Undo re-dirties the image and writes them back. */
+        dirty.insert(p);
+        flushImage(p);
+    }
+    /* Seeding and recording touched every target; touch the image on screen last so a
+       large selection can never evict ITS history. */
+    if (syncId && history) history->seed(currentImagePath, stackCache.value(currentImagePath));
+
+    /* Repopulate the panel for the identity stack without recording anything more. */
+    isRestoringHistory = true;
+    activeScopeIndex = 0;
     refreshScopeList();
     buildTree();                        // sliders back to their defaults
     if (spotMode) emitSpotPins();       // the pins went with the spots
@@ -2725,51 +2766,21 @@ void DevelopProperties::resetAllEdits()
     syncPropagateBase();                // identity is the new diff baseline
     if (historyView) historyView->setImage(currentImagePath);
 
-    /* The rest of the selection. No panel work for these -- they are not on screen --
-       so the stack, history and sidecar are all resetImageEdits does. */
-    for (const QString &p : others) resetImageEdits(p);
-
     emit paramsChanged();               // full render of the untouched image
 
     if (nImages > 1 && G::popup)
         G::popup->showPopup("Reset all edits on " + QString::number(nImages) + " images.");
 }
 
-void DevelopProperties::resetImageEdits(const QString &fPath)
+EditStack DevelopProperties::identityStack()
 {
-/*
-    One image's share of "Reset all edits" (see resetAllEdits): replace its stack with a
-    fresh identity stack, drop its history and clear its sidecar. Nothing here touches
-    the dock, so it serves the current image and the rest of the selection alike.
-
-    The stack is REPLACED rather than reset field by field: that is what takes the
-    geometry and the spot heals with it, not just the scopes.
-*/
-    if (fPath.isEmpty()) return;
-
-    EditStack s;                        // identity: one Global scope, nothing else
+    /* An undeveloped image's recipe: one Global scope, nothing else. REPLACING a stack
+       with it (rather than resetting fields) is what takes the geometry and the spot
+       heals with the scopes. */
+    EditStack s;
     s.scopes.append(EditScope());
     s.scopes[0].name = "Global";
-    stackCache[fPath] = s;
-
-    /* History: drop the whole timeline, then lay a fresh "Original" baseline for the
-       state the image is now in -- but only for an image that HAS one (was visited this
-       session). Seeding an unvisited image would fill the LRU with images the user never
-       opened, evicting timelines they can still use. */
-    if (history && history->count(fPath) > 0) {
-        history->forget(fPath);
-        history->seed(fPath, s);
-    }
-    else {
-        HistoryStore::remove(fPath);     // a saved timeline from an earlier session too
-    }
-
-    /* Sidecar: written NOW rather than left to the debounce. An identity stack makes
-       flushImage write an empty blob, which clears winnow:Develop (see
-       Metadata::writeDevelopSidecar); the user asked for the settings to be gone, so
-       they should be gone even if the app never gets a clean shutdown. */
-    dirty.insert(fPath);
-    flushImage(fPath);
+    return s;
 }
 
 void DevelopProperties::onScopePreviewToggled(bool shown)
