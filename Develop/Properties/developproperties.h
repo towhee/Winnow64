@@ -1896,6 +1896,8 @@ private:
     /* newMask: raised by New mask (N / the Masks row [+]), which makes an EMPTY mask --
        the Refine Brush is left out of that menu (it could only ever be greyed there). */
     int chooseMaskTool(bool firstMask, bool newMask = false);
+    /* Custom (SAM 3): ask what to find, seeded with `current`; empty when cancelled. */
+    QString askCustomPhrase(const QString &current);
     /* A Refine Brush's mode: 0 Add, 1 Remove (Subtract or Intersect), 2 Fix Edge ("mode":
        "edge" overrides the op); -1 for any other tool. `op` is the op in force (a pending
        submask's is pendingOp). Mirrors MW's refineModeOf. */

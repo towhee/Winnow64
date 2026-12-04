@@ -14611,6 +14611,10 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     QString model, part;
     ModelMask::parse(paramsJson, model, part);
     if (fPath.isEmpty() || model.isEmpty()) return;
+    /* A Custom (SAM 3) submask with no phrase yet has nothing to find: its panel's Find
+       row asks for one. */
+    const bool custom = model == QLatin1String(ModelMask::kSam3Text);
+    if (custom && part.trimmed().isEmpty()) return;
     noteLensGeometry(fPath, work, base);
     const QString refKey = modelRefKey(fPath, paramsJson);
     if (ObjectMask::getRef(refKey) && modelMaskDegrees.value(refKey, -1) == degrees) return;
@@ -14700,14 +14704,20 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
                        .arg(gate.mean, 0, 'f', 3).arg(gate.core * 100.0, 0, 'f', 2);
         }
     }
-    else if (model == QLatin1String("sam3")) {                        // M4
+    else if (model == QLatin1String("sam3") || custom) {              // M4, Custom
         using M = ModelStore::Model;
         if (!c.sam3) c.sam3 = std::make_unique<Sam3People>(
                          ModelStore::path(M::Sam3Encoder), ModelStore::path(M::Sam3Decoder),
                          ModelStore::path(M::Sam3Presets));
         if (!c.sam3->isLoaded()) { fail("SAM 3 did not load"); return; }
-        const Sam3People::Route route =
-            part == QLatin1String("iris of the eye") ? Sam3People::Route::Eye
+        /* Custom: any phrase, through the language encoder (loaded on its first phrase,
+           ~1 s, under the popup above), and always the whole picture -- the cascades
+           are the People parts' own. The image's encoding is shared with them. */
+        if (custom)
+            c.sam3->setLanguage(ModelStore::path(M::Sam3Language),
+                                ModelStore::path(M::ClipMerges));
+        const Sam3People::Route route = custom ? Sam3People::Route::Whole
+            : part == QLatin1String("iris of the eye") ? Sam3People::Route::Eye
             : (part == QLatin1String("lips") || part == QLatin1String("teeth"))
                 ? Sam3People::Route::Mouth : Sam3People::Route::Whole;
         if (c.preview2048.isNull())

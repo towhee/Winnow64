@@ -2,6 +2,7 @@
 #define SAM3PEOPLE_H
 
 #include <deque>
+#include <map>
 #include <memory>
 #include <vector>
 #include <QImage>
@@ -10,6 +11,7 @@
 #include "Utilities/inference/inferencebackend.h"
 
 class InferenceSession;
+class ClipTokenizer;
 
 /*
     PEOPLE (SAM 3), a model mask: People parts from SAM 3 (Meta, the SAM License),
@@ -47,6 +49,12 @@ class InferenceSession;
     person's edge, the unsure-gap fill). Here every part is everyone's: all the faces,
     all the hair.
 
+    CUSTOM (SAM 3), a phrase the user types: with setLanguage() a phrase the table lacks
+    is asked of SAM 3's language encoder (tokens [1,32] int64 from ClipTokenizer; out
+    text_attention_mask [1,32] bool, 1 = padding, and text_memory [32,1,256] -- the
+    table's own mask and features, which it reproduces) and kept for the session. The
+    encoder is loaded on the first such phrase, so the People parts never pay for it.
+
     CPU (InferenceDevice::CPU), as greycard runs SAM 3. About 117 MB per kept encoding.
     An encoding takes 7.3 s on Quark (8.0 s under Homebrew's ORT); greycard's fp16 file
     took 10.5 s, 32 s under ORT 1.29 and would not load under Homebrew's. A decode 0.75 s.
@@ -80,6 +88,10 @@ public:
                const QString &presetsPath);
     ~Sam3People();
     bool isLoaded() const;
+
+    /* Custom phrases: the language encoder and CLIP's merge list. Loaded when a phrase
+       the table lacks is first asked. */
+    void setLanguage(const QString &encoderPath, const QString &mergesPath);
 
     /* The phrase table as read (parsePresets), empty when it did not read. */
     const std::vector<Phrase> &phrases() const { return table; }
@@ -118,7 +130,10 @@ private:
     bool encode(const QImage &image, Encoding &out);
     bool decode(const Encoding &enc, const Phrase &phrase, std::vector<Instance> &out,
                 float &presence);
-    const Phrase *phrase(const QString &text) const;
+    /* The table's phrase, else a custom one encoded (and kept) when setLanguage gave
+       the language encoder; null when neither, with *why set. */
+    const Phrase *phrase(const QString &text, QString *why = nullptr);
+    bool encodePhrase(const QString &text, Phrase &out, QString *why);
     const Encoding *previewEncoding(const QImage &preview, const QString &key);
     const Encoding *cropEncoding(const QImage &hiRes, const QRect &rect, const QString &key);
     bool cropPiece(const QImage &hiRes, const QRect &rect, const Phrase &p,
@@ -127,6 +142,13 @@ private:
     std::unique_ptr<InferenceSession> encoder;
     std::unique_ptr<InferenceSession> decoder;
     std::vector<Phrase> table;
+
+    /* Custom phrases (setLanguage). */
+    QString languagePath, mergesPath;
+    bool languageTried = false;
+    std::unique_ptr<InferenceSession> language;
+    std::unique_ptr<ClipTokenizer> tokenizer;
+    std::map<QString, Phrase> custom;           // by ClipTokenizer::clean(text)
 
     /* The kept encodings, all of one picture (key): the preview's and up to four
        crops', most recent last. */

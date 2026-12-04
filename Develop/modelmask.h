@@ -23,10 +23,16 @@
                                                           with "model":"sam2.1s", drawn
                                                           and edited as Object is
       M4  SAM 3 + phrase table (sam3people.h)             the People parts
+          SAM 3 + language encoder (sam3people.h)         Custom: a typed phrase
 
     M1, M2 and M4 are MaskTool::Model, paramsJson {"model": id, "part": id}. The ids are
     stored in sidecars and presets: append, never rename (CLAUDE.md, the published
     format). For SAM 3 the part IS the phrase the model is asked.
+
+    CUSTOM (SAM 3) is model "sam3text", its part the phrase the user typed, as typed. It
+    is not in sections(): the menu offers it as one item (chooseMaskTool asks for the
+    phrase), and the panel's Find row changes it. A separate model id so only a Custom
+    submask needs the language encoder's download.
 */
 namespace ModelMask {
 
@@ -38,6 +44,8 @@ struct Entry {
 };
 
 inline const char *kSam21 = "sam2.1s";      // Object (SAM 2.1)'s "model" value
+inline const char *kSam3Text = "sam3text";  // Custom (SAM 3)'s "model" value
+inline const char *kCustomLabel = "Custom (SAM 3)";
 
 /* The menu's sections, in order, each a heading and its entries. An alternative
    section is not a submenu: its entries are other models for tools Winnow already has,
@@ -108,11 +116,23 @@ inline const Entry *find(const QString &model, const QString &part)
     return nullptr;
 }
 
-/* The submask's name: the menu's label, or the stored ids for one this build lacks. */
+/* Is it a Custom (SAM 3) submask? */
+inline bool isCustom(const QString &json)
+{
+    QString model, part;
+    parse(json, model, part);
+    return model == QLatin1String(kSam3Text);
+}
+
+/* The submask's name: the menu's label, the phrase in quotes for a Custom one, or the
+   stored ids for one this build lacks. */
 inline QString label(const QString &json)
 {
     QString model, part;
     parse(json, model, part);
+    if (model == QLatin1String(kSam3Text))
+        return part.trimmed().isEmpty() ? QString::fromUtf8(kCustomLabel)
+                                        : QStringLiteral("\u201C%1\u201D").arg(part.trimmed());
     if (const Entry *e = find(model, part)) return QString::fromUtf8(e->label);
     return QString("%1 %2").arg(model, part).trimmed();
 }
@@ -132,6 +152,9 @@ inline QVector<ModelStore::Model> files(const QString &model)
     if (model == QLatin1String("eomt"))     return {M::EomtCoco};
     if (model == QLatin1String("sam3"))     return {M::Sam3Encoder, M::Sam3Decoder,
                                                     M::Sam3Presets};
+    if (model == QLatin1String(kSam3Text))  return {M::Sam3Encoder, M::Sam3Decoder,
+                                                    M::Sam3Presets, M::Sam3Language,
+                                                    M::ClipMerges};
     if (model == QLatin1String(kSam21))     return {M::Sam21Encoder, M::Sam21EncoderData,
                                                     M::Sam21Decoder, M::Sam21DecoderData};
     return {};

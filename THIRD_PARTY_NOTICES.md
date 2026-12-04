@@ -249,6 +249,14 @@ from winnow.ca (except SAM 3's image encoder, below):
   mask). [facebookresearch/sam3](https://github.com/facebookresearch/sam3), greycard's
   fp16 export; Winnow converts the image encoder to fp32 (`tools/export_sam3_fp32.py`)
   and hosts that file on winnow.ca. The SAM License (Meta): [SAM License](licenses/sam.txt).
+- **SAM 3 language encoder** (Custom (SAM 3) mask).
+  [facebookresearch/sam3](https://github.com/facebookresearch/sam3), the fp16 export by
+  [wkentaro/sam3-onnx](https://github.com/wkentaro/sam3-onnx) (export code MIT), from
+  its pinned Hugging Face commit. The SAM License (Meta): [SAM License](licenses/sam.txt).
+- **CLIP's tokenizer**: its merge list, from the pinned openai/clip-vit-base-patch32
+  commit, and `Utilities/inference/cliptokenizer.cpp`, a port of
+  [openai/CLIP](https://github.com/openai/CLIP)'s `simple_tokenizer.py`. MIT:
+  [clip](licenses/clip.txt).
 
 The SegFormer weights may be used **for non-commercial research or evaluation purposes
 only**, under the NVIDIA Source Code License for SegFormer. That restriction applies to

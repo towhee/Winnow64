@@ -46,6 +46,7 @@
 #include <QFileInfo>
 #include <QPainterPath>
 #include <QStandardItemModel>
+#include <QInputDialog>
 #include <QRegularExpression>
 #include <QVariantAnimation>
 #include <algorithm>
@@ -1729,6 +1730,33 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
        which records the history entry, re-composites and arms the settle. */
     else if (key == "maskAngle") {
         emit maskLinearAngleChanged(v.toDouble());
+        return;
+    }
+    /* Custom (SAM 3)'s phrase, committed by Return or leaving the field. A new phrase
+       is a new mask: the rebuild ends in maskEditBegin, the gesture that finds it (and
+       says so in a popup). Left blank, the old phrase is put back -- a Custom submask
+       always says what it finds. */
+    else if (key == "maskPhrase") {
+        QString model, old;
+        ModelMask::parse(mm->paramsJson, model, old);
+        if (model != QLatin1String(ModelMask::kSam3Text)) return;
+        const QString phrase = v.toString().simplified();
+        if (phrase.isEmpty()) {
+            if (maskPanel && maskPanel->editor())
+                maskPanel->editor()->setLineEditValue("maskPhrase", old);
+            return;
+        }
+        if (phrase == old) return;
+        mm->paramsJson = ModelMask::paramsJson(ModelMask::kSam3Text, phrase);
+        noteEdit("Custom mask", phrase, "mask/maskPhrase");
+        /* Queued: this arrives inside the Find field's own commit, and the rebuild
+           replaces the panel's rows -- the field with them. */
+        QTimer::singleShot(0, this, [this] {
+            buildTree();
+            emit paramsChanged();
+        });
+        armMaskAutoCommit();
+        noteMaskInteraction();
         return;
     }
     /* Segmenter Detail: a TOOL preference (which level of the object hierarchy the
@@ -4007,6 +4035,14 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                         sub->addAction("Sky")->setData(int(MaskTool::Sky));
                 }
             }
+            /* Custom (SAM 3): find whatever the user describes. One item, not a
+               submenu -- the phrase is asked once it is chosen. */
+            QAction *custom = menu.addAction(shown(ModelMask::kCustomLabel) + "...");
+            custom->setData(int(MaskTool::Model));
+            custom->setProperty("modelParams",
+                                ModelMask::paramsJson(ModelMask::kSam3Text, QString()));
+            custom->setToolTip("Type what to select -- \"red car\", \"clouds\", \"the "
+                               "dog\" -- and SAM 3 finds every one in the photo.");
             if (!groups.at(g).isEmpty() || !mattes.isEmpty()) menu.addSeparator();
         }
         /* The camera's own mattes, just above the Refine Brush (the last group). */
@@ -4070,7 +4106,30 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     if (!chosen) return -1;
     chosenEmbeddedMatte = chosen->property("matte").toString();
     chosenModelParams = chosen->property("modelParams").toString();
+    /* Custom (SAM 3) needs its phrase before there is a submask to hold it. Cancel, or
+       nothing typed, makes no submask. */
+    if (ModelMask::isCustom(chosenModelParams)) {
+        const QString phrase = askCustomPhrase(QString());
+        if (phrase.isEmpty()) return -1;
+        chosenModelParams = ModelMask::paramsJson(ModelMask::kSam3Text, phrase);
+    }
     return chosen->data().toInt();
+}
+
+QString DevelopProperties::askCustomPhrase(const QString &current)
+{
+/*
+    The phrase a Custom (SAM 3) submask finds: a few plain words naming what to select.
+    Empty when cancelled or left blank.
+*/
+    QInputDialog dlg(this);
+    dlg.setWindowTitle("Custom Mask");
+    dlg.setLabelText("Describe what to select, in a few words:\n"
+                     "for example \"red car\", \"clouds\" or \"the dog\".");
+    dlg.setTextValue(current);
+    dlg.setOkButtonText("Find");
+    if (dlg.exec() != QDialog::Accepted) return QString();
+    return dlg.textValue().simplified();
 }
 
 void DevelopProperties::showMaskMenu(int op)

@@ -1,6 +1,7 @@
 #include "Develop/Properties/maskeditor.h"
 #include "Develop/Properties/colorrangewheel.h"
 #include "Develop/beammask.h"
+#include "Develop/modelmask.h"
 #include "Main/global.h"
 #include "Utilities/segmenter.h"
 
@@ -205,6 +206,20 @@ void MaskEditor::showTool(const MaskComponent &m, bool firstSubmask, int effecti
         setCheckboxValue("maskInvert", m.inverted);
         break;
     }
+
+    case int(MaskTool::Model):
+        /* Custom (SAM 3): the phrase it finds, changed in place. */
+        if (o.value("model").toString() == QLatin1String(ModelMask::kSam3Text))
+            addLineEdit("maskPhrase", "Find",
+                        "What to select, in a few words: \"red car\", \"clouds\", \"the "
+                        "dog\". Press Return to find it.", o.value("part").toString());
+        addSlider("maskFeather", "Feather", "Soften the mask edge.", 0, 100);
+        addSlider("maskEdge", "Edge", kEdgeTip, -100, 100);
+        addCheckbox("maskInvert", "Invert", "Invert this tool's contribution.");
+        setSliderReal("maskFeather", feather);
+        setSliderReal("maskEdge", edge);
+        setCheckboxValue("maskInvert", m.inverted);
+        break;
 
     default:    // Radial Gradient, Subject, Sky, Background: Feather + Invert
         addSlider("maskFeather", "Feather", "Soften the mask edge.", 0, 100);

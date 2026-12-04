@@ -386,11 +386,13 @@ if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
 endif()
 # tst_modelmasks pins the models ported from greycard, without their weights: EoMT's
 # labeling and gates on synthetic logits (eomtscene.cpp); SAM 3's phrase table, crop
-# square and components (sam3people.cpp); the Model mask table (Develop/modelmask.h);
+# square and components (sam3people.cpp); CLIP's tokenizer (cliptokenizer.cpp, against
+# fixtures/clip/merges.txt); the Model mask table (Develop/modelmask.h);
 # and Inpaint areas saved by the retired Fast/Best engines or the trial "remove" kind.
 winnow_add_unit_test(tst_modelmasks unit/tst_modelmasks.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/eomtscene.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/sam3people.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/cliptokenizer.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/modelstore.cpp
     ${CMAKE_SOURCE_DIR}/Dialogs/modeldownloaddlg.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp

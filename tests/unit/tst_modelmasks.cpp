@@ -4,13 +4,15 @@
 #include <numeric>
 #include "Utilities/inference/eomtscene.h"
 #include "Utilities/inference/sam3people.h"
+#include "Utilities/inference/cliptokenizer.h"
 #include "Develop/modelmask.h"
 #include "Develop/fillspot.h"
 
 /*
     The models ported from greycard, without their weights: the parts that are
     arithmetic. EoMT's labeling and gates on synthetic logits; SAM 3's phrase table, crop
-    square and components; the Model mask table; and an Inpaint area saved by the
+    square and components; CLIP's tokenizer for Custom (SAM 3); the Model mask table; and
+    an Inpaint area saved by the
     retired Fast/Best engines (or the trial's "remove" kind) still reads as Inpaint.
 */
 class TestModelMasks : public QObject
@@ -22,7 +24,9 @@ private slots:
     void sam3PhraseTableReads();
     void sam3SquareIsGreycards();
     void sam3ComponentsSplitTwoEyes();
+    void clipTokenizerMatchesHuggingFace();
     void modelMaskTable();
+    void customMaskLabelAndFiles();
     void retiredInpaintEnginesReadAsInpaint();
 };
 
@@ -116,6 +120,59 @@ void TestModelMasks::sam3ComponentsSplitTwoEyes()
     QCOMPARE(int(cs.size()), 2);
     QCOMPARE(cs[0], QRect(4, 10, 6, 4));
     QCOMPARE(cs[1], QRect(20, 10, 8, 4));
+}
+
+void TestModelMasks::clipTokenizerMatchesHuggingFace()
+{
+    const QString merges = QFINDTESTDATA("../fixtures/clip/merges.txt");
+    QVERIFY2(!merges.isEmpty(), "tests/fixtures/clip/merges.txt not found");
+    ClipTokenizer t;
+    QString why;
+    QVERIFY2(t.load(merges, &why), qPrintable(why));
+    /* Hugging Face's CLIP tokenizer (tokenizers 0.22, SAM 3's tokenizer.json), with the
+       start and end tokens. "face" is greycard's table's first phrase. */
+    const QVector<QPair<QString, std::vector<int64_t>>> want = {
+        {"face", {49406, 1710, 49407}},
+        {"red umbrella", {49406, 736, 17143, 49407}},
+        {"Golden Retriever's  ears", {49406, 3878, 28394, 568, 9861, 49407}},
+        {QString::fromUtf8("caf\xc3\xa9 sign"), {49406, 15304, 2292, 49407}},
+        {"2 dogs", {49406, 273, 3255, 49407}},
+        {"the sky!!", {49406, 518, 2390, 748, 49407}},
+        {"yellow-tailed cockatoo", {49406, 4481, 268, 20626, 622, 916, 527, 2822, 49407}},
+        {QString::fromUtf8("na\xc3\xafve \xc3\x86ON"), {49406, 1097, 35689, 563, 42495, 525, 49407}},
+        {QString::fromUtf8("\xe6\x97\xa5\xe6\x9c\xac\xe3\x81\xae\xe5\xaf\xba"),
+         {49406, 39121, 44353, 21575, 161, 107, 374, 49407}},
+        {"person on the left", {49406, 2533, 525, 518, 1823, 49407}},
+    };
+    for (const auto &[text, ids] : want) {
+        std::vector<int64_t> got = t.encode(text, 32);
+        QCOMPARE(int(got.size()), 32);
+        QVERIFY(std::all_of(got.begin() + ids.size(), got.end(), [](int64_t v) { return v == 0; }));
+        got.resize(ids.size());
+        QVERIFY2(got == ids, qPrintable(text));
+    }
+    /* Too long: cut to 30 tokens, the end token last. */
+    bool truncated = false;
+    const std::vector<int64_t> l = t.encode(QString("word ").repeated(40), 32, &truncated);
+    QVERIFY(truncated);
+    QCOMPARE(l.front(), ClipTokenizer::kStart);
+    QCOMPARE(l.back(), ClipTokenizer::kEnd);
+}
+
+void TestModelMasks::customMaskLabelAndFiles()
+{
+    const QString j = ModelMask::paramsJson(ModelMask::kSam3Text, "red car");
+    QVERIFY(ModelMask::isCustom(j));
+    QVERIFY(!ModelMask::isCustom(ModelMask::paramsJson("sam3", "hair")));
+    QCOMPARE(ModelMask::label(j), QString::fromUtf8("\xe2\x80\x9cred car\xe2\x80\x9d"));
+    QCOMPARE(ModelMask::label(ModelMask::paramsJson(ModelMask::kSam3Text, "")),
+             QString(ModelMask::kCustomLabel));
+    /* The People parts' files, and the language encoder with its merge list. */
+    const auto f = ModelMask::files(ModelMask::kSam3Text);
+    for (const auto m : ModelMask::files("sam3")) QVERIFY(f.contains(m));
+    QVERIFY(f.contains(ModelStore::Model::Sam3Language));
+    QVERIFY(f.contains(ModelStore::Model::ClipMerges));
+    QVERIFY(!ModelMask::files("sam3").contains(ModelStore::Model::Sam3Language));
 }
 
 void TestModelMasks::modelMaskTable()

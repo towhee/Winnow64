@@ -476,6 +476,7 @@ set(WINNOW_SOURCES
     Utilities/inference/eomtscene.cpp
     Utilities/inference/sam21predictor.cpp
     Utilities/inference/sam3people.cpp
+    Utilities/inference/cliptokenizer.cpp
     Utilities/inference/imageembedder.cpp
     Utilities/subjectpredictor.cpp
     Utilities/objectmaskpredictor.cpp

@@ -77,7 +77,12 @@ enum class Model {
     Sam3Encoder,                // M4 sam3_image_encoder_fp32.onnx (winnow.ca, converted)
     Sam3Decoder,                //    sam3-fp16-top16-1/sam3_decoder.onnx
     Sam3Presets,                //    sam3-fp16-top16-1/sam3_presets.bin (phrase table)
-    LearnedDenoiseXTrans        // learned_denoise_xtrans.onnx (Better's, Fujifilm X-Trans)
+    LearnedDenoiseXTrans,       // learned_denoise_xtrans.onnx (Better's, Fujifilm X-Trans)
+    /* Custom (SAM 3): the language encoder that turns a typed phrase into what the SAM 3
+       decoder asks with, and CLIP's merge list for its tokenizer. Downloaded only for a
+       Custom submask; the People parts use the phrase table. */
+    Sam3Language,               //    sam3-language-fp16/sam3_language_encoder_fp16.onnx
+    ClipMerges                  //    clip-bpe/merges.txt
 };
 
 struct ModelInfo {

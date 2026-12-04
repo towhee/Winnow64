@@ -112,6 +112,21 @@ const QVector<ModelInfo> &table()
         { Model::LearnedDenoiseXTrans, "learned_denoise_xtrans.onnx", "Better noise removal", 1,
           9071315LL,   "4e171a34abda0cfd2db683138e8b459b9ce3227b2ab494a361a4cf10cb271ed5", false,
           GC_DENOISE("xtrans-balanced.onnx") },
+        /* Custom (SAM 3), a typed phrase (Develop/modelmask.h "sam3text"). The language
+           encoder is wkentaro's fp16 export (sam3-onnx v0.7.0, the SAM License): its
+           arithmetic is fp16 but its inputs and outputs are fp32 (Casts at the graph's
+           edges), so the fp32 file in the same repo, sam3_language_encoder.onnx (1.6 GB),
+           is a drop-in: change this row's file name, size and hash, nothing else. On the
+           CPU under ORT 1.23.2 it loads in 1.1 s and encodes a phrase in ~50 ms; for
+           greycard's sixteen phrases it reproduces sam3_presets.bin to cosine 1.000000
+           (largest difference 0.006). The merge list is CLIP's (MIT), unchanged since
+           OpenAI's bpe_simple_vocab_16e6. */
+        { Model::Sam3Language, "sam3-language-fp16/sam3_language_encoder_fp16.onnx", "Custom (SAM 3)", 1,
+          808772401LL, "7cec8f527d75461e3f0c2e97134d38d9f57194929b8f5a3e81f03555aaab1588", false,
+          GC_HF("wkentaro/sam3-onnx-models-v0.7.0", "4a4f8eebd08633b2921458695d6122502d274420", "sam3_language_encoder_fp16.onnx") },
+        { Model::ClipMerges, "clip-bpe/merges.txt", "Custom (SAM 3)", 1,
+          524657LL,    "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85", false,
+          GC_HF("openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268", "merges.txt") },
 #undef GC_DENOISE
 #undef GC_SAM3
 #undef GC_SAM21

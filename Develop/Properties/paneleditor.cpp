@@ -124,6 +124,27 @@ void PanelEditor::addCombo(const QString &key, const QString &caption, const QSt
     addItem(i);
 }
 
+void PanelEditor::addLineEdit(const QString &key, const QString &caption,
+                              const QString &tooltip, const QString &value)
+{
+    clearItemInfo(i);
+    i.name = key;
+    i.parIdx = QModelIndex();
+    i.parentName = "";
+    i.captionText = caption;
+    i.tooltip = tooltip;
+    i.isIndent = true;
+    i.hasValue = true;
+    i.captionIsEditable = false;
+    i.key = key;
+    i.defaultValue = QString();
+    i.path = "";
+    i.value = value;
+    i.delegateType = DT_LineEdit;
+    i.type = "string";
+    addItem(i);
+}
+
 void PanelEditor::setSliderReal(const QString &key, double real)
 {
     const QModelIndex vIdx = sourceIdx.value(key);
@@ -146,6 +167,17 @@ void PanelEditor::setCheckboxValue(const QString &key, bool on)
     const bool wasPop = isPopulating;
     isPopulating = true;
     setItemValue(vIdx, on);
+    isPopulating = wasPop;
+}
+
+void PanelEditor::setLineEditValue(const QString &key, const QString &text)
+{
+    const QModelIndex vIdx = sourceIdx.value(key);
+    if (!vIdx.isValid()) return;
+    if (vIdx.data(UR_Editor).value<void*>() == nullptr) return;
+    const bool wasPop = isPopulating;
+    isPopulating = true;
+    setItemValue(vIdx, text);
     isPopulating = wasPop;
 }
 

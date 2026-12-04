@@ -35,9 +35,14 @@ public:
     /* A drop-down of `items`; settingChanged reports the chosen item's TEXT. */
     void addCombo(const QString &key, const QString &caption, const QString &tooltip,
                   const QStringList &items);
+    /* A line of text, seeded with `value`; settingChanged reports the text when it is
+       committed (Return, or the field losing focus). */
+    void addLineEdit(const QString &key, const QString &caption, const QString &tooltip,
+                     const QString &value);
     void setSliderReal(const QString &key, double real);
     void setCheckboxValue(const QString &key, bool on);
     void setComboValue(const QString &key, const QString &item);
+    void setLineEditValue(const QString &key, const QString &text);
     void setRowEnabled(const QString &key, bool on);   // grey / enable a row
     int  sliderInt(const QString &key) const;          // current int value of a row
     void setCaptionWidth(int w);   // align the value column to the main tree

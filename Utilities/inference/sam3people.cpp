@@ -1,4 +1,5 @@
 #include "Utilities/inference/sam3people.h"
+#include "Utilities/inference/cliptokenizer.h"
 #include "Utilities/inference/inferencesession.h"
 #include "Utilities/inference/maskmodelutil.h"
 #include "Main/global.h"
@@ -320,10 +321,79 @@ bool Sam3People::isLoaded() const
     return !table.empty() && encoder && encoder->IsLoaded() && decoder && decoder->IsLoaded();
 }
 
-const Sam3People::Phrase *Sam3People::phrase(const QString &text) const
+void Sam3People::setLanguage(const QString &encoderPath, const QString &mergesPath)
+{
+    if (encoderPath == languagePath && mergesPath == this->mergesPath) return;
+    languagePath = encoderPath;
+    this->mergesPath = mergesPath;
+    languageTried = false;
+    language.reset();
+    tokenizer.reset();
+    custom.clear();
+}
+
+const Sam3People::Phrase *Sam3People::phrase(const QString &text, QString *why)
 {
     for (const Phrase &p : table) if (p.text == text) return &p;
-    return nullptr;
+    const QString key = ClipTokenizer::clean(text);
+    if (key.isEmpty()) {
+        if (why) *why = "no phrase to find";
+        return nullptr;
+    }
+    for (const Phrase &p : table) if (p.text == key) return &p;
+    if (const auto it = custom.find(key); it != custom.end()) return &it->second;
+    if (languagePath.isEmpty()) {
+        if (why) *why = QString("\"%1\" is not in the phrase table").arg(text);
+        return nullptr;
+    }
+    Phrase p;
+    if (!encodePhrase(key, p, why)) return nullptr;
+    return &custom.emplace(key, std::move(p)).first->second;
+}
+
+bool Sam3People::encodePhrase(const QString &text, Phrase &out, QString *why)
+{
+    if (G::isLogger) G::log("Sam3People::encodePhrase", text);
+    if (!languageTried) {           // once: a file that does not load stays not loaded
+        languageTried = true;
+        auto tok = std::make_unique<ClipTokenizer>();
+        QString err;
+        if (!tok->load(mergesPath, &err)) {
+            G::issueDedup("Error", "CLIP merge list did not read: " + err, "Sam3People",
+                          -1, mergesPath);
+        }
+        else tokenizer = std::move(tok);
+        language = std::make_unique<InferenceSession>(languagePath, InferenceDevice::CPU);
+    }
+    if (!tokenizer || !language || !language->IsLoaded()) {
+        if (why) *why = "the SAM 3 language encoder did not load";
+        return false;
+    }
+    bool truncated = false;
+    const std::vector<int64_t> ids = tokenizer->encode(text, kContext, &truncated);
+    if (truncated)
+        G::issueDedup("Warning", QString("SAM 3 phrase cut to %1 tokens: %2")
+                      .arg(kContext - 2).arg(text), "Sam3People::encodePhrase");
+    Tensor in;
+    in.type = ElemType::I64;
+    in.shape = {1, kContext};
+    in.data.assign(ids.begin(), ids.end());     // ids < 2^24, exact as float
+    std::vector<Tensor> o;
+    if (!language->Run({"tokens"}, {in}, {"text_attention_mask", "text_memory"}, o)
+        || o.size() != 2 || o[0].data.size() != size_t(kContext)
+        || o[1].data.size() != size_t(kContext) * kWidth) {
+        if (why) *why = "the SAM 3 language encoder failed";
+        return false;
+    }
+    for (float v : o[1].data)
+        if (!std::isfinite(v)) {
+            if (why) *why = "the SAM 3 language encoder answered values that are not finite";
+            return false;
+        }
+    out.text = text;
+    out.mask = std::move(o[0].data);            // 1 = padding, as the table's
+    out.features = std::move(o[1].data);
+    return true;
 }
 
 bool Sam3People::encode(const QImage &image, Encoding &out)
@@ -466,9 +536,10 @@ bool Sam3People::find(const QImage &preview, const QImage &hiRes, const QString 
 {
     if (G::isLogger) G::log("Sam3People::find", text);
     if (!isLoaded() || preview.isNull()) return false;
-    const Phrase *p = phrase(text);
+    QString why;
+    const Phrase *p = phrase(text, &why);
     if (!p) {
-        if (note) *note = QString("\"%1\" is not in the phrase table").arg(text);
+        if (note) *note = why;
         return false;
     }
 
