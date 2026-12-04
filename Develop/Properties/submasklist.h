@@ -34,7 +34,7 @@ struct SubmaskRowInfo
     SubmaskList -- the submask rows inside the MaskPanel. It lists the active mask's
     submasks IN FOLD ORDER and is the one place a committed submask can be reached again:
 
-        | v Mask                     [+] [■] [:] |   <- MaskPanel's band: [+] appends (M)
+        | v Mask                     [+] [■] [:] |   <- MaskPanel's band: [+] appends (Opt+M)
         |     Edge / Halo                         |
         |   > Linear Gradient Submask      [eye][:] |   <- first: no op button
         |   > Brush Submask             [-][eye][:] |

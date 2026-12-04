@@ -6,7 +6,7 @@ WHAT'S NEW
 - Clipping indicator.
 - Focus peaking indicator.
 - Soft proofing.
-- People parts masking.
+- Scene and people parts masks.
 
 
 BUGS / TO DO

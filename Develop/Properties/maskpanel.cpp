@@ -8,6 +8,7 @@
 #include <QCursor>
 #include <QLabel>
 #include <QLinearGradient>
+#include <QKeySequence>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -283,7 +284,8 @@ void MaskPanel::buildMaskLevel(QVBoxLayout *outer)
         return b;
     };
     levelAddBtn       = opBtn(int(MaskOp::Add));
-    levelAddBtn->setToolTip("New submask: add to this mask, pick a mask tool  (M)");
+    levelAddBtn->setToolTip("New submask: add to this mask, pick a mask tool  ("
+                           + QKeySequence("Alt+M").toString(QKeySequence::NativeText) + ")");
     levelSubtractBtn  = opBtn(int(MaskOp::Subtract));
     levelIntersectBtn = opBtn(int(MaskOp::Intersect));
     syncOpButtons();
@@ -397,7 +399,8 @@ void MaskPanel::showLevelMenu()
 {
     if (G::isLogger) G::log("MaskPanel::showLevelMenu");
     QMenu menu(this);
-    QAction *aAdd = menu.addAction(tr("Add submask\tM"));
+    QAction *aAdd = menu.addAction(tr("Add submask") + "\t"
+                                   + QKeySequence("Alt+M").toString(QKeySequence::NativeText));
     menu.addSeparator();
     /* The old Submasks band's eye, as menu items: show or hide every submask's
        contribution at once -- an A/B of the whole mask. */

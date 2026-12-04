@@ -155,7 +155,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     });
 
     barAddBtn = new BarBtn();
-    barAddBtn->setToolTip("New mask  (N)");
+    barAddBtn->setToolTip("New mask  (M)");
     /* new.png: the same [+] glyph SubmaskList's band uses for "add a submask", so the
        two "add" affordances in the Develop dock read alike. */
     barAddBtn->setIcon(":/images/icon16/new.png", G::iconOpacity);
@@ -490,12 +490,13 @@ void ScopeHeader::showScopeMenu()
     if (isGlobal) {
         /* Global applies to the whole image: it has no mask, cannot be renamed and cannot
            be deleted, so its menu carries only what it can actually do. */
-        menu.addAction(tr("New mask\tN"))->setData(NewScope);
+        menu.addAction(tr("New mask\tM"))->setData(NewScope);
         menu.addSeparator();
         menu.addAction(tr("Reset %1").arg(name))->setData(Reset);
     }
     else {
-        QAction *aMask   = menu.addAction(tr("Modify %1 mask\tM").arg(name));
+        QAction *aMask   = menu.addAction(tr("Modify %1 mask").arg(name) + "\t"
+                         + QKeySequence("Alt+M").toString(QKeySequence::NativeText));
         aMask->setData(AddMask);
         menu.addSeparator();
         menu.addAction(tr("Reset %1").arg(name))->setData(Reset);

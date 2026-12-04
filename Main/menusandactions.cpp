@@ -1365,13 +1365,13 @@ void MW::createUtilActions()
        each text renders the key hint the missing sequence would otherwise supply -- the
        same idiom pickAction and jumpAction use for their multi-key hints. */
 
-    developNewScopeAction = new QAction(tr("New Mask\tN"), this);
+    developNewScopeAction = new QAction(tr("New Mask") + developKeyHint("M"), this);
     developNewScopeAction->setObjectName("developNewScope");
     developNewScopeAction->setShortcutVisibleInContextMenu(true);
     addAction(developNewScopeAction);
     connect(developNewScopeAction, &QAction::triggered, this, &MW::developNewScope);
 
-    developAddToMaskAction = new QAction(tr("New Submask\tM"), this);
+    developAddToMaskAction = new QAction(tr("New Submask") + developKeyHint("Alt+M"), this);
     developAddToMaskAction->setObjectName("developAddToMask");
     developAddToMaskAction->setShortcutVisibleInContextMenu(true);
     addAction(developAddToMaskAction);
@@ -4623,8 +4623,8 @@ void MW::loadDevelopShortcuts()
     const Qt::KeyboardModifiers cmd = Qt::ControlModifier;   // Cmd on macOS
 
     bind(developTransformAction,   Qt::Key_R);          // global: unbound
-    bind(developNewScopeAction,    Qt::Key_N);          // global: unbound
-    bind(developAddToMaskAction,   Qt::Key_M);          // global: unbound
+    bind(developNewScopeAction,    Qt::Key_M);          // global: unbound
+    bind(developAddToMaskAction,   Qt::Key_M, Qt::AltModifier);   // global: unbound
     bind(toggleMaskOverlayAction,  Qt::Key_O);          // global: Open folder
     bind(developSpotAction,        Qt::Key_Q);          // global: Ingest
     bind(developSoftProofAction,   Qt::Key_S);          // global: Slideshow

@@ -2270,8 +2270,8 @@ private:
        QKeySequence -- their keys live in developShortcuts and are dispatched by
        developShortcutIntercept, so S/Q can also stay bound to Slideshow/Ingest
        globally. */
-    QAction *developNewScopeAction;     // N
-    QAction *developAddToMaskAction;      // M
+    QAction *developNewScopeAction;     // M
+    QAction *developAddToMaskAction;      // Opt+M
     QAction *developSpotAction;         // Q (Replace tool)
     QAction *developSoftProofAction = nullptr;    // S (global: Slideshow)
     QAction *developAutoToneAction = nullptr;     // Cmd+U

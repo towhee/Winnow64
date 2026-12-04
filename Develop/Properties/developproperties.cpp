@@ -3968,7 +3968,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     chosenModelParams.clear();
     const QStringList mattes = currentImagePath.isEmpty()
         ? QStringList() : EmbeddedMask::list(currentImagePath);
-    /* The Refine Brush re-mattes the mask ABOVE it. New mask (N) always starts empty, so
+    /* The Refine Brush re-mattes the mask ABOVE it. New mask (M) always starts empty, so
        there it could only ever be greyed: leave it out of that menu. It stays in the
        submask menu (M, a Mask row's [+]), greyed with its reason on an empty mask. */
     QVector<int> refineGroup;

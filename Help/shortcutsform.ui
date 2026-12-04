@@ -1348,7 +1348,7 @@
          <string>New Mask</string>
         </property>
         <property name="text">
-         <string>N</string>
+         <string>M</string>
         </property>
         <property name="text">
          <string>Adds a mask to this image </string>
@@ -1359,7 +1359,7 @@
          <string>New Submask</string>
         </property>
         <property name="text">
-         <string>M</string>
+         <string>Opt/Alt + M</string>
         </property>
         <property name="text">
          <string>Pops the add / subtract mask-tool menu for the current mask</string>
