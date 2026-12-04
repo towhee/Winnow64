@@ -37,9 +37,9 @@ class InferenceSession;
          sky      = sum(sure sky q: p_sky * m) / sum(all q: p_any * m)
          skyKept  = the same over the KEPT queries' denominator
          group g  = sum(kept q in g: p_g * m) / sum(kept q: p_any * m)
-    5. Gates. Sky: a sure sky query; a core (labeled sky where skyKept > 0.8, eroded by
-       1% of the long side) of 0.25% of the frame; 0.5% of the frame labeled sky; that
-       sky within the erosion's reach of the top or a side. A group: something labeled
+    5. Gates. (The sky gate, outline and "Sky (skyseg + EoMT)" were removed with the
+       two Sky submasks, 2026-12-04, for poor quality; sky is still labeled, so a group
+       never claims it.) A group: something labeled
        it; the mean of the winning query's best over its pixels at or above its bar
        (Water 0.85, Foliage 0.93, Mountain 0.93, Building 0.90); and the same 0.25% core
        of its soft map over 0.8. Fail any and there is no mask -- "a mask on a frame with
@@ -47,8 +47,8 @@ class InferenceSession;
 
     NOT PORTED (said in Documentation.md): greycard's SAM-seeded sky outline and its
     color-line matte (matte.rs), and Foliage cut by the found sky. Here every shape is
-    its labels feathered at the Subject rule (greycard's own fallback, sky::feathered)
-    and "Sky (skyseg + EoMT)" uses Winnow's sky matte instead. PEOPLE is Winnow's
+    its labels feathered at the Subject rule (greycard's own fallback, sky::feathered).
+    PEOPLE is Winnow's
     addition (class 0, "person"), with Building's bar of 0.90, untuned; greycard reads
     people from SAM 3 instead (trial M4). The letterbox resize is OpenCV's area filter,
     not greycard's antialiased triangle.
@@ -92,11 +92,8 @@ public:
                       const std::vector<float> &maskLogits,
                       int contentW, int contentH, int w, int h, Labels &out);
 
-    static Gate skyGate(const Labels &l);
     static Gate groupGate(const Labels &l, Group g);
 
-    /* The labeled pixels of the sky (one or nothing), w x h. */
-    static std::vector<float> skyOutline(const Labels &l);
     /* The labeled pixels of a group, w x h. */
     static std::vector<float> groupOutline(const Labels &l, Group g);
 
@@ -108,7 +105,7 @@ public:
     static constexpr int kWork = 1024;
     static constexpr uint8_t kSkyClass = 119, kUnlabeled = 255, kDoubt = 254;
     static constexpr float kKeep = 0.5f, kSure = 0.98f, kConfident = 0.8f;
-    static constexpr float kMinCore = 0.0025f, kMinArea = 0.005f, kCoreErosion = 0.01f;
+    static constexpr float kMinCore = 0.0025f, kCoreErosion = 0.01f;
 
 private:
     std::unique_ptr<InferenceSession> session;

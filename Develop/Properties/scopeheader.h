@@ -17,9 +17,9 @@ class BarBtn;
     ScopeHeader -- the Develop dock's scope control: ONE gradient-headed line naming the
     scope everything below it edits.
 
-        | v Scope  [Global v]  [+] [eye] [:] |   <- the whole scope control
-        |   MaskPanel                     |   <- detail, slot MaskDetail
-        |   Basic / Color / ...           |   <- detail, slot EditsDetail (the tree)
+        | v Masks [Global v] [+] [-] [eye] [:] |   <- the whole scope control
+        |   MaskPanel                          |   <- detail, slot MaskDetail
+        |   Basic / Color / ...                |   <- detail, slot EditsDetail (the tree)
 
     The leading arrow hides/shows everything below the bar -- the MaskPanel and the
     adjustment tree, so the sub-headers it folds away (Mask, Submasks, Basic, Color, ...)
@@ -96,7 +96,7 @@ public:
     QString currentScopeName() const;
 
     /* The narrowest the BAR can be drawn whole -- arrow, "Masks", the combo at
-       its own minimum, the gaps, and [+] [eye] [:]. The dock hands this to
+       its own minimum, the gaps, and [+] [-] [eye] [:]. The dock hands this to
        setMinimumWidth so the splitter cannot squeeze the trailing buttons out of sight:
        the scope block scrolls VERTICALLY inside a QScrollArea, which happily clips
        horizontally instead of refusing to shrink, so the floor has to be set on the dock
@@ -110,7 +110,7 @@ signals:
     void renameToRequested(const QString &name); // combo text edit: rename the active scope
     void duplicateRequested();                   // menu: copy of the scope
     void resetScopeRequested();                  // menu: reset the scope to identity
-    void removeScopeRequested();                 // menu: remove the selected scope
+    void removeScopeRequested();                 // [-] / menu: remove the selected scope
     void addScopeRequested();                    // [+] / menu: add a new scope
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
@@ -144,13 +144,13 @@ private:
     void hookScopeEdit();                     // wire the editable combo's line edit
     void commitScopeEdit();                   // Enter / focus-out: emit renameToRequested
 
-    /* The whole scope control on one line -- "Scope [Global v] [+] [eye] [:]". It stands
+    /* The whole scope control on one line -- "Scope [Global v] [+] [-] [eye] [:]". It stands
        in for a panel header band, so paintEvent draws the property-header gradient
        behind it. */
     QWidget     *scopeBar        = nullptr;
     BarBtn      *barCollapseBtn  = nullptr;   // leading arrow: fold the details away
     QLabel      *barLabel        = nullptr;   // "Masks" -- a click toggles the arrow
-    QLabel      *barCountLabel   = nullptr;   // ": n" scope count, Global included
+    QLabel      *barCountLabel   = nullptr;   // ": n" mask count, Global excluded
     QComboBox   *scopeCombo      = nullptr;
     /* The combo's line edit while a MASK scope is active (QComboBox owns it and deletes it
        when setEditable(false) runs for Global), and whether the user has typed into it
@@ -159,6 +159,7 @@ private:
     QLineEdit   *hookedEdit      = nullptr;
     bool         scopeEditPending = false;
     BarBtn      *barAddBtn       = nullptr;   // [+] new mask
+    BarBtn      *barRemoveBtn    = nullptr;   // [-] delete the active mask (masks only)
     BarBtn      *barEyeBtn       = nullptr;
     BarBtn      *barMenuBtn      = nullptr;
 

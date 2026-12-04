@@ -22,7 +22,7 @@ BUGS / TO DO
 - Focus stack performance
 - Search for images with an Effect.
 - Figure out mask refine
-- Redo help preformance tips
+- Redo help performance tips
 - Review develop presets
 - Revisit the color sampler
 - Auto keyword generator (k shortcut?)

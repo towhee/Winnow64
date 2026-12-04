@@ -73,7 +73,7 @@ void RawPanel::buildUi()
     outer->setContentsMargins(0, 0, 0, G::panelBorderHeight);
     outer->setSpacing(0);
 
-    /* Header band (collapse arrow + "Raw" + [?]); transparent so paintEvent draws the
+    /* Header band (collapse arrow + "Raw"); transparent so paintEvent draws the
        gradient behind. The arrow sits in the tree's gutter and the caption follows
        G::decorationTitleGap clear of it, matching the tree's section headers (same idiom
        as the old ScopeHeader). */
@@ -98,15 +98,10 @@ void RawPanel::buildUi()
     connect(collapseBtn, &BarBtn::clicked, this, [this]{ toggleCollapsed(); });
     titleLabel = new QLabel(tr("Raw"), headerBand);
     titleLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
-    tipBtn = new BarBtn();
-    tipBtn->setToolTip(tr("About the Raw panel."));
-    tipBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
-    connect(tipBtn, &BarBtn::clicked, this, [this]{ emit tipsRequested(); });
     hb->addWidget(collapseBtn);
     hb->addSpacing(G::decorationTitleGap);
     hb->addWidget(titleLabel);
     hb->addStretch(1);
-    hb->addWidget(tipBtn);
     outer->addWidget(headerBand);
 
     /* Body container (normal background); hidden when collapsed. Zero horizontal margins
@@ -156,6 +151,13 @@ void RawPanel::buildUi()
     el->addWidget(rawRadio);
     el->addWidget(prevRadio);
     el->addStretch(1);
+    /* [?] sits at the right end of the Edit row, inside the panel, rather than in the
+       header band: it hides with the body when the panel is collapsed. */
+    tipBtn = new BarBtn();
+    tipBtn->setToolTip(tr("About the Raw panel."));
+    tipBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
+    connect(tipBtn, &BarBtn::clicked, this, [this]{ emit tipsRequested(); });
+    el->addWidget(tipBtn);
     bl->addWidget(editRow);
 
     /* Demosaic + Denoise block (hidden when editing the Embedded Preview). */

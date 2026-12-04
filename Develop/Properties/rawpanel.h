@@ -17,8 +17,8 @@ class PanelEditor;
     Global "Core" rows into a self-contained panel that sits ABOVE the scope bar. Shown
     only for raw files (DevelopProperties toggles its visibility via currentIsRaw()).
 
-        | Raw                               [?] |
-        | Edit: (o) Raw  ( ) Embedded Preview   |
+        | Raw                                   |
+        | Edit: (o) Raw  ( ) Embedded Preview [?]|
         | Render using [ Winnow          v ]    |   <- everything below hidden unless Raw
         | Apply:       [ No preset       v ]    |   <- preset merged into untouched raws
         | Noise Reduction:                      |   <- Denoise block hidden on Apple

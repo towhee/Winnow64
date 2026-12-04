@@ -19,7 +19,7 @@ class MaskEditor;
     MaskPanel -- the active mask's editor, directly below the Edits scope bar. It is up
     whenever a mask is the active scope, not only while a submask is being built:
 
-        | Edits  [Mask 2 v] [+] [eye] [:]         |   <- the scope bar (ScopeHeader)
+        | Edits  [Mask 2 v] [+] [-] [eye] [:]     |   <- the scope bar (ScopeHeader)
         | |  v Mask                  [+] [■] [:]  |   <- MASK level: [+] adds a submask
         | |    Feather   -----o-----              |
         | |    Edge      -----o-----              |

@@ -39,13 +39,6 @@ public:
        loaded or inference failed. */
     bool predict(const QImage &image, std::vector<uint8_t> &alpha, int &w, int &h);
 
-    /* "Sky (skyseg + EoMT)" (Develop/modelmask.h): the same matte with the semantic sky
-       given (pSemantic, CV_32F 0..1 at any size -- EoMT's soft sky map) in place of
-       SegFormer's. Needs skyseg only: construct with an empty segformerPath. */
-    bool hasSkySeg() const { return !skyNet.empty(); }
-    bool predictWithPrior(const QImage &image, const cv::Mat &pSemantic,
-                          std::vector<uint8_t> &alpha, int &w, int &h);
-
 private:
     bool rgbOf(const QImage &image, cv::Mat &rgb, int &w, int &h) const;
     bool skyProb(const cv::Mat &rgb, cv::Mat &pSky);

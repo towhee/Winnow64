@@ -39,10 +39,13 @@ struct Entry {
 
 inline const char *kSam21 = "sam2.1s";      // Object (SAM 2.1)'s "model" value
 
-/* The menu's sections, in order, each a heading and its entries. */
+/* The menu's sections, in order, each a heading and its entries. An alternative
+   section is not a submenu: its entries sit flat in the menu's Alternatives group,
+   beside Object (SAM 2.1), as other models for tools Winnow already has. */
 struct Section {
     const char *heading;
     QVector<Entry> entries;
+    bool alternative = false;
 };
 
 inline const QVector<Section> &sections()
@@ -52,13 +55,10 @@ inline const QVector<Section> &sections()
             {"birefnet", "subject", "Subject (BiRefNet)",
              "BiRefNet lite finds the subject: a newer model than Subject's U^2-Net."},
             {"birefnet", "background", "Background (BiRefNet)",
-             "Everything but BiRefNet lite's subject."}}},
+             "Everything but BiRefNet lite's subject."}}, true},
         {"Scene (EoMT)", {
-            {"eomt", "skyfused", "Sky (skyseg + EoMT)",
-             "Winnow's sky matte with EoMT's sky in place of SegFormer's (whose "
-             "license is non-commercial)."},
-            {"eomt", "sky", "Sky (EoMT)",
-             "EoMT's own sky, gated: none when it is not sure."},
+            /* No sky: "Sky (skyseg + EoMT)" and "Sky (EoMT)" were removed for poor
+               quality (2026-12-04); Winnow's Sky is the sky mask. */
             {"eomt", "water", "Water (EoMT)", "River, sea and water."},
             {"eomt", "foliage", "Foliage (EoMT)", "Trees and bushes."},
             {"eomt", "mountain", "Mountain (EoMT)", "Hills and mountains."},

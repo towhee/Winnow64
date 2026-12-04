@@ -159,6 +159,7 @@ QColor selectedOptionColor;
 QColor attentionColor;
 QColor accentTealColor;
 QColor glyphColor;
+QColor resetGlyphColor;
 QColor popupKeyColor;
 QColor secondaryTextColor;
 QColor errorColor;

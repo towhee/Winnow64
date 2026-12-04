@@ -3973,6 +3973,13 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
        submask menu (M, a Mask row's [+]), greyed with its reason on an empty mask. */
     QVector<int> refineGroup;
     if (!newMask) refineGroup << int(MaskTool::RefineBrush);
+    /* The model a menu name is built on, "(SAM 2.1)", is shown only to Rory: everyone
+       else sees "Object". */
+    auto shown = [](const QString &name) {
+        if (G::isRory) return name;
+        static const QRegularExpression source("\\s*\\([^)]*\\)\\s*$");
+        return QString(name).remove(source);
+    };
     const QVector<QVector<int>> groups = {
         {int(MaskTool::LinearGradient), int(MaskTool::RadialGradient),
          int(MaskTool::Beam), int(MaskTool::Brush)},
@@ -3982,21 +3989,18 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         refineGroup};
     for (int g = 0; g < groups.size(); ++g) {
         if (g) menu.addSeparator();
-        /* More models, after the Automatic group (Develop/modelmask.h): Object on SAM
-           2.1, and a submenu per model named for it -- Subject (BiRefNet), Scene
-           (EoMT), People (SAM 3) -- beside Winnow's own Subject, Sky and Object rather
-           than in place of them. Submenus keep the 24 parts from crowding the list. */
+        /* More models, after the Automatic group (Develop/modelmask.h): a submenu per
+           model named for it -- Scene (EoMT), People (SAM 3) -- beside Winnow's own
+           Subject, Sky and Object rather than in place of them. Submenus keep the parts
+           from crowding the list. The alternative models for tools Winnow already has
+           go in the Alternatives group at the bottom. */
         if (g == groups.size() - 1) {
-            QAction *sam21 = menu.addAction("Object (SAM 2.1)");
-            sam21->setData(int(MaskTool::Object));
-            sam21->setProperty("modelParams", QString(ModelMask::kSam21));
-            sam21->setToolTip("The Object mask on SAM 2.1 small, the newer model: drawn "
-                              "and edited as Object is.");
             for (const ModelMask::Section &sec : ModelMask::sections()) {
-                QMenu *sub = menu.addMenu(sec.heading);
+                if (sec.alternative) continue;
+                QMenu *sub = menu.addMenu(shown(sec.heading));
                 sub->setToolTipsVisible(true);
                 for (const ModelMask::Entry &e : sec.entries) {
-                    QAction *a = sub->addAction(e.label);
+                    QAction *a = sub->addAction(shown(e.label));
                     a->setData(int(MaskTool::Model));
                     a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
                     if (*e.tip) a->setToolTip(e.tip);
@@ -4039,6 +4043,27 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
             }
         }
     }
+
+    /* Alternatives: other models for tools Winnow already has -- Object on SAM 2.1,
+       Subject and Background on BiRefNet -- in a submenu of their own. */
+    menu.addSeparator();
+    QMenu *alt = menu.addMenu("Alternatives");
+    alt->setToolTipsVisible(true);
+    QAction *sam21 = alt->addAction(shown("Object (SAM 2.1)"));
+    sam21->setData(int(MaskTool::Object));
+    sam21->setProperty("modelParams", QString(ModelMask::kSam21));
+    sam21->setToolTip("The Object mask on SAM 2.1 small, the newer model: drawn "
+                      "and edited as Object is.");
+    for (const ModelMask::Section &sec : ModelMask::sections()) {
+        if (!sec.alternative) continue;
+        for (const ModelMask::Entry &e : sec.entries) {
+            QAction *a = alt->addAction(shown(e.label));
+            a->setData(int(MaskTool::Model));
+            a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
+            if (*e.tip) a->setToolTip(e.tip);
+        }
+    }
+
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return -1;
     chosenEmbeddedMatte = chosen->property("matte").toString();
@@ -8281,7 +8306,9 @@ void DevelopProperties::addEffects()
         /* "Crop warning": a pattern is built from the cropped picture, so a new crop
            makes a new pattern. Red text, no frame, right-aligned with the value column;
            opens the help page saying so (and that export-then-crop keeps a pattern).
-           min-width: 0 lifts the global QPushButton floor, so it is its text width. */
+           The red is reset.png's at G::iconOpacity, so it matches the dull red of the
+           [reset] button above. min-width: 0 lifts the global QPushButton floor, so it
+           is its text width. */
         QPushButton *cropWarn = new QPushButton("Crop warning", rw);
         cropWarn->setFlat(true);
         cropWarn->setCursor(Qt::PointingHandCursor);
@@ -8290,7 +8317,9 @@ void DevelopProperties::addEffects()
                                         " border: none; padding: 0px; min-width: 0px;"
                                         " font-size: %2pt; }"
                                         "QPushButton:hover { text-decoration: underline; }")
-                                .arg(G::errorColor.name(), G::strFontSize));
+                                .arg(G::cssRgba(G::withAlpha(G::resetGlyphColor,
+                                                     qRound(G::iconOpacity * 255))),
+                                     G::strFontSize));
         cropWarn->setToolTip("Cropping changes a pattern, because the pattern is built "
                              "from the cropped picture. Click to read how to crop and "
                              "keep a pattern.");

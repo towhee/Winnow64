@@ -292,49 +292,6 @@ void EomtScene::label(const std::vector<float> &cls, const std::vector<float> &m
     for (std::thread &t : pool) t.join();
 }
 
-EomtScene::Gate EomtScene::skyGate(const Labels &l)
-{
-    Gate g;
-    if (!l.valid()) { g.why = "no labels"; return g; }
-    const int w = l.w, h = l.h;
-    const int r = std::max(1, int(std::lround(kCoreErosion * std::max(w, h))));
-    size_t area = 0;
-    std::vector<uint8_t> confident(l.labels.size());
-    for (size_t i = 0; i < l.labels.size(); ++i) {
-        const bool sky = l.labels[i] == kSkyClass;
-        area += sky;
-        confident[i] = (sky && l.skyKept[i] > kConfident) ? 1 : 0;
-    }
-    g.area = float(area) / float(l.labels.size());
-    g.mean = l.sure;
-    g.core = coreShare(confident, w, h);
-    if (l.sure < kSure) {
-        g.why = l.sure <= 0.0f ? QString("the model calls nothing sky")
-                               : QString("the model is only %1% sure of its sky")
-                                     .arg(double(l.sure) * 100.0, 0, 'f', 1);
-        return g;
-    }
-    if (g.core < kMinCore) {
-        g.why = QString("too little the model is sure is sky (%1% of the frame)")
-                    .arg(double(g.core) * 100.0, 0, 'f', 2);
-        return g;
-    }
-    if (g.area < kMinArea) {
-        g.why = QString("only %1% labeled sky").arg(double(g.area) * 100.0, 0, 'f', 2);
-        return g;
-    }
-    bool touches = false;
-    for (int y = 0; y < h && !touches; ++y)
-        for (int x = 0; x < w; ++x)
-            if (l.labels[size_t(y) * w + x] == kSkyClass && (y < r || x < r || x + r >= w)) {
-                touches = true;
-                break;
-            }
-    if (!touches) { g.why = "the sky touches no edge of the frame"; return g; }
-    g.ok = true;
-    return g;
-}
-
 EomtScene::Gate EomtScene::groupGate(const Labels &l, Group grp)
 {
     Gate g;
@@ -365,13 +322,6 @@ EomtScene::Gate EomtScene::groupGate(const Labels &l, Group grp)
     }
     g.ok = true;
     return g;
-}
-
-std::vector<float> EomtScene::skyOutline(const Labels &l)
-{
-    std::vector<float> m(l.labels.size());
-    for (size_t i = 0; i < m.size(); ++i) m[i] = l.labels[i] == kSkyClass ? 1.0f : 0.0f;
-    return m;
 }
 
 std::vector<float> EomtScene::groupOutline(const Labels &l, Group g)

@@ -58,7 +58,7 @@ ScopeHeader::ScopeHeader(QWidget *parent) : QWidget(parent)
 
 void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
 {
-    /* "v Edits [Global v] [+] [eye] [:]" -- the whole scope control on one line. It stands
+    /* "v Edits [Global v] [+] [-] [eye] [:]" -- the whole scope control on one line. It stands
        in for a panel header band, so it carries the band's gradient (painted in
        paintEvent) and the trailing [eye] [:] pair, plus a [+] that promotes New mask out
        of the menu it would otherwise be buried in. The combo lists every scope; the pair
@@ -102,8 +102,8 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     barLabel->setCursor(Qt::PointingHandCursor);
     barLabel->installEventFilter(this);
 
-    /* ": n" -- how many scopes this image has, Global included. Painted in the [+]
-       glyph's own grey (G::glyphColor, #b8b8b8 in new.png) at the same G::iconOpacity BarBtn::setIcon
+    /* ": n" -- how many masks this image has, Global excluded (2026-12-03). Painted in
+       the [+] glyph's own grey (G::glyphColor, #b8b8b8 in new.png) at the same G::iconOpacity BarBtn::setIcon
        draws it with, so the count reads as part of the bar's "add" affordance rather than
        as more caption. Refilled by updateScopeBar. A click folds, like the caption. */
     barCountLabel = new QLabel(scopeBar);
@@ -115,7 +115,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         + QString::number(G::iconOpacity) + ");"
         " background: transparent; font-size: " + G::strFontSize + "pt; }"
         " QLabel:disabled { color: " + G::disabledColor.name() + "; }");
-    barCountLabel->setToolTip("Scopes on this image, Global included");
+    barCountLabel->setToolTip("Masks on this image, Global not counted");
     barCountLabel->setCursor(Qt::PointingHandCursor);
     barCountLabel->installEventFilter(this);
 
@@ -164,6 +164,23 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         QTimer::singleShot(0, this, [this]{ emit addScopeRequested(); });
     });
 
+    /* [-] deletes the active mask. Shown only while a mask is active (Global cannot be
+       deleted), but it keeps its place when hidden so the combo does not jump wider and
+       narrower as the selection moves between Global and a mask. No confirmation: the
+       delete is a History step, so Undo brings the mask back. minus.png is new.png with
+       the vertical stroke removed, so the pair reads alike. */
+    barRemoveBtn = new BarBtn();
+    barRemoveBtn->setToolTip("Delete the selected mask");
+    barRemoveBtn->setIcon(":/images/icon16/minus.png", G::iconOpacity);
+    barRemoveBtn->setIconSize(QSize(16, 16));
+    QSizePolicy removeSp = barRemoveBtn->sizePolicy();
+    removeSp.setRetainSizeWhenHidden(true);
+    barRemoveBtn->setSizePolicy(removeSp);
+    barRemoveBtn->setVisible(false);         // Global is active until setScopeRows says not
+    connect(barRemoveBtn, &BarBtn::clicked, this, [this]{
+        QTimer::singleShot(0, this, [this]{ emit removeScopeRequested(); });
+    });
+
     barEyeBtn = new BarBtn();
     barEyeBtn->setToolTip("Show or hide the selected scope's changes");
     setEyeIcon(barEyeBtn, true);
@@ -198,12 +215,14 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     hb->addSpacing(barLabel->fontMetrics().averageCharWidth() * 2);
     hb->addWidget(scopeCombo, 1, vc);
     hb->addSpacing(G::headerBtnGap);
-    /* One bar-button width of clear space between the combo and the [+] [eye] [:] run, so
-       the buttons read as a group acting on the scope rather than as a fourth item in the
-       combo's own row. 16 is BarBtn::sizeHint's width -- the gap is literally one button
-       wide, which is what keeps it looking deliberate as the bar resizes. */
+    /* One bar-button width of clear space between the combo and the [+] [-] [eye] [:]
+       run, so the buttons read as a group acting on the scope rather than as a fourth
+       item in the combo's own row. 16 is BarBtn::sizeHint's width -- the gap is literally
+       one button wide, which is what keeps it looking deliberate as the bar resizes. */
     hb->addSpacing(16);
     hb->addWidget(barAddBtn, 0, vc);
+    hb->addSpacing(G::headerBtnGap);
+    hb->addWidget(barRemoveBtn, 0, vc);
     hb->addSpacing(G::headerBtnGap);
     hb->addWidget(barEyeBtn, 0, vc);
     hb->addSpacing(G::headerBtnGap);
@@ -297,8 +316,10 @@ void ScopeHeader::updateScopeBar()
     scopeCombo->setEditable(activeIndex != 0);
     hookScopeEdit();
     if (scopeCombo->lineEdit()) scopeCombo->lineEdit()->setText(names.value(activeIndex));
-    if (barCountLabel) barCountLabel->setText(": " + QString::number(names.size()));
+    if (barCountLabel)
+        barCountLabel->setText(": " + QString::number(qMax(0, int(names.size()) - 1)));
     setEyeIcon(barEyeBtn, enabledStates.value(activeIndex, true));
+    if (barRemoveBtn) barRemoveBtn->setVisible(activeIndex != 0);
 }
 
 void ScopeHeader::hookScopeEdit()

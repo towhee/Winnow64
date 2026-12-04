@@ -869,6 +869,7 @@ Q_NAMESPACE
     extern QColor attentionColor;       // yellow: "look here" (filtering, scope caption)
     extern QColor accentTealColor;      // Develop accent: curve points, region handles
     extern QColor glyphColor;           // the grey drawn into toolbar glyph pngs
+    extern QColor resetGlyphColor;      // the red drawn into reset.png
     extern QColor popupKeyColor;        // red: key names in popup messages
     extern QColor secondaryTextColor;   // grey: notes and labels beside the main text
     /*  text in popupKeyColor, bold unless bold is false: "Press " + keyHtml("Esc") */

@@ -36,6 +36,7 @@ void WidgetCSS::styleGlobals()
     G::attentionColor = QColor(255,255,0);                   // #ffff00, yellow, filtering, current thumb, scope caption, zoom
     G::accentTealColor = QColor(120,200,195);                // #78c8c3, teal, curve/region handles, mask brush tint
     G::glyphColor = QColor(184,184,184);                     // #b8b8b8, grey, the grey drawn into the icon pngs
+    G::resetGlyphColor = QColor(221,60,55);                  // #dd3c37, red, the red drawn into reset.png
     G::popupKeyColor = QColor(255,0,0);                      // #ff0000, red, key names in popups ("Press Esc")
     G::secondaryTextColor = QColor(128,128,128);             // #808080, grey, notes, table labels, inactive status
 

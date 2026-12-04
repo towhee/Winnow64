@@ -14586,7 +14586,6 @@ struct ModelMaskCache {
     std::unique_ptr<BiRefNet>     birefnet;
     std::unique_ptr<EomtScene>    eomt;
     std::unique_ptr<Sam3People>   sam3;
-    std::unique_ptr<SkyPredictor> skyseg;       // skyseg alone, for "Sky (skyseg + EoMT)"
     QString key;                                // path | degrees the answers are for
     bool haveSubject = false;
     std::vector<float> subject;  int sw = 0, sh = 0;
@@ -14619,7 +14618,6 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     const QString failKey = refKey + '|' + QString::number(degrees);
     if (modelMaskFailed.contains(failKey)) return;
     QVector<ModelStore::Model> need = ModelMask::files(model);
-    if (part == QLatin1String("skyfused")) need << ModelStore::Model::SkySeg;
     if (need.isEmpty() || !ModelStore::isAvailable(need)) return;   // offered on the gesture
 
     if (!modelMaskCache) modelMaskCache = std::make_shared<ModelMaskCache>();
@@ -14682,46 +14680,25 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
             c.haveScene = true;
         }
         const EomtScene::Labels &L = c.scene;
-        if (part == QLatin1String("skyfused")) {
-            /* Winnow's sky matte with EoMT's soft sky in SegFormer's place, at the
-               resolution Select Sky builds at. */
-            if (!c.skyseg) c.skyseg = std::make_unique<SkyPredictor>(
-                               ModelStore::path(ModelStore::Model::SkySeg), QString());
-            if (!c.skyseg->hasSkySeg()) { fail("skyseg did not load"); return; }
-            const QImage g = segmenterGuideImage(fPath, work, base, degrees, 4096);
-            const cv::Mat prior(L.h, L.w, CV_32F, const_cast<float *>(L.sky.data()));
-            std::vector<uint8_t> alpha;
-            if (g.isNull() || !c.skyseg->predictWithPrior(g, prior, alpha, w, h)) {
-                fail("the sky matte failed");
-                return;
-            }
-            cov.resize(alpha.size());
-            for (size_t i = 0; i < alpha.size(); ++i) cov[i] = alpha[i] / 255.0f;
+        EomtScene::Group grp = EomtScene::Water;
+        if (!EomtScene::groupOfName(part, grp)) { fail("unknown part " + part); return; }
+        const EomtScene::Gate gate = EomtScene::groupGate(L, grp);
+        w = L.w;  h = L.h;
+        if (!gate.ok) {
+            cov.assign(size_t(w) * h, 0.0f);          // refused: an empty ref
+            note = "refused: " + gate.why;
         }
         else {
-            EomtScene::Group grp = EomtScene::Water;
-            const bool sky = part == QLatin1String("sky");
-            if (!sky && !EomtScene::groupOfName(part, grp)) { fail("unknown part " + part); return; }
-            const EomtScene::Gate gate = sky ? EomtScene::skyGate(L)
-                                             : EomtScene::groupGate(L, grp);
-            w = L.w;  h = L.h;
-            if (!gate.ok) {
-                cov.assign(size_t(w) * h, 0.0f);          // refused: an empty ref
-                note = "refused: " + gate.why;
-            }
-            else {
-                const std::vector<float> outline = sky ? EomtScene::skyOutline(L)
-                                                       : EomtScene::groupOutline(L, grp);
-                const cv::Mat m(h, w, CV_32F, const_cast<float *>(outline.data()));
-                const cv::Mat g = MaskModelUtil::luma(MaskModelUtil::rgb8(c.sceneGuide));
-                cv::Mat gl = g;
-                if (g.cols != w || g.rows != h) cv::resize(g, gl, cv::Size(w, h));
-                const cv::Mat r = MaskModelUtil::refine(m, gl,
-                                                        MaskModelUtil::refineRadius(w), 1e-3);
-                cov = MaskModelUtil::toVector(r);
-                note = QString("area %1% mean %2 core %3%").arg(gate.area * 100.0, 0, 'f', 2)
-                           .arg(gate.mean, 0, 'f', 3).arg(gate.core * 100.0, 0, 'f', 2);
-            }
+            const std::vector<float> outline = EomtScene::groupOutline(L, grp);
+            const cv::Mat m(h, w, CV_32F, const_cast<float *>(outline.data()));
+            const cv::Mat g = MaskModelUtil::luma(MaskModelUtil::rgb8(c.sceneGuide));
+            cv::Mat gl = g;
+            if (g.cols != w || g.rows != h) cv::resize(g, gl, cv::Size(w, h));
+            const cv::Mat r = MaskModelUtil::refine(m, gl,
+                                                    MaskModelUtil::refineRadius(w), 1e-3);
+            cov = MaskModelUtil::toVector(r);
+            note = QString("area %1% mean %2 core %3%").arg(gate.area * 100.0, 0, 'f', 2)
+                       .arg(gate.mean, 0, 'f', 3).arg(gate.core * 100.0, 0, 'f', 2);
         }
     }
     else if (model == QLatin1String("sam3")) {                        // M4
@@ -14825,7 +14802,6 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
         QString model, part;
         ModelMask::parse(paramsJson, model, part);
         QVector<ModelStore::Model> need = ModelMask::files(model);
-        if (part == QLatin1String("skyfused")) need << ModelStore::Model::SkySeg;
         if (fPath.isEmpty() || need.isEmpty() || !ModelStore::ensure(need, this))
             return;
         auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());

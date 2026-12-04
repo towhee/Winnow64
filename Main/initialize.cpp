@@ -3521,7 +3521,7 @@ void MW::createDevelopDock()
     developDock->setFloating(false);
     developDock->setVisible(true);
     /* Floor the dock so the MW splitter cannot squeeze the Edits bar's trailing buttons
-       ([+] [eye] [:]) out of sight. The panels live in a QScrollArea that scrolls
+       ([+] [-] [eye] [:]) out of sight. The panels live in a QScrollArea that scrolls
        VERTICALLY only, so a too-narrow dock CLIPS the bar rather than refusing to shrink
        -- the dock is the only place the limit can be enforced. barMinimumWidth is the
        bar's own layout minimum (arrow, "Masks", combo, gaps, three buttons), so

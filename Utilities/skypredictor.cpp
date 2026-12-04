@@ -118,16 +118,6 @@ void SkyPredictor::toAlpha(const cv::Mat &a, int w, int h, std::vector<uint8_t> 
     }
 }
 
-bool SkyPredictor::predictWithPrior(const QImage &image, const cv::Mat &pSemantic,
-                                    std::vector<uint8_t> &alpha, int &w, int &h)
-{
-    if (!hasSkySeg() || pSemantic.empty() || pSemantic.type() != CV_32F) return false;
-    cv::Mat rgb, pSky;
-    if (!rgbOf(image, rgb, w, h) || !skyProb(rgb, pSky)) return false;
-    toAlpha(SkyRefine::refine(pSky, pSemantic, rgb), w, h, alpha);
-    return true;
-}
-
 bool SkyPredictor::predict(const QImage &image, std::vector<uint8_t> &alpha, int &w, int &h)
 {
     if (!isLoaded() || image.isNull()) return false;

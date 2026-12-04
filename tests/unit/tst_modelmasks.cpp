@@ -51,15 +51,12 @@ void TestModelMasks::eomtLabelsASureSky()
     QCOMPARE(int(L.labels[5 * 64 + 10]), int(EomtScene::kSkyClass));
     QCOMPARE(int(L.labels[50 * 64 + 10]), int(EomtScene::kUnlabeled));
     QVERIFY(L.sky[5 * 64 + 10] > 0.99f);
-    const EomtScene::Gate g = EomtScene::skyGate(L);
-    QVERIFY2(g.ok, qPrintable(g.why));
-    QVERIFY(std::abs(g.area - 0.5f) < 0.05f);
     QVERIFY(!EomtScene::groupGate(L, EomtScene::Water).ok);   // nothing called water
 }
 
 void TestModelMasks::eomtDoubtsAnUnsureSky()
 {
-    /* A sky query kept but under 0.98: its pixels are DOUBT, and the gate refuses.
+    /* A sky query kept but under 0.98: its pixels are DOUBT.
        Logit 7 against 133 classes at 0 is p = e^7 / (e^7 + 133) = 0.89 (13 was 0.9997,
        a SURE sky: the fixture, not the rule, was wrong). */
     std::vector<float> cls, msk;
@@ -68,7 +65,6 @@ void TestModelMasks::eomtDoubtsAnUnsureSky()
     EomtScene::label(cls, msk, 640, 640, 64, 64, L);
     QCOMPARE(int(L.labels[5 * 64 + 10]), int(EomtScene::kDoubt));
     QVERIFY(L.sky[5 * 64 + 10] < 1e-3f);
-    QVERIFY(!EomtScene::skyGate(L).ok);
 }
 
 void TestModelMasks::sam3PhraseTableReads()
