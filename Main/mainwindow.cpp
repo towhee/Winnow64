@@ -58,6 +58,7 @@
 #include "Develop/depthmask.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
 #include "Develop/objectmask.h"
+#include "Develop/objecttrace.h"
 #include "Develop/embeddedmask.h"
 #include "Develop/develop.h"
 #include "Utilities/screensampler.h"
@@ -13999,14 +14000,14 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
 }
 
 namespace {
-/* Rasterize the object PERIMETER brush from paramsJson into a W*H coverage (row-major,
-   0/1, output-oriented), then fill the enclosed region -- the silhouette handed to SAM 2
-   as a dense prompt. CONTRACT (the perimeter brush UI emits this): {"size":N,"strokes":
-   [{"pts":[x,y,...],"size":N,"erase":bool},...]} with x,y output-normalized 0..1. The
-   strokes are the traced boundary; fillEnclosed decides closure + fills the interior.
-   Returns false (no coverage) unless the perimeter forms a CLOSED loop -- an open trace
-   is not a selection yet (mirrors the preview's amber/green signal). Uses the SAME
-   BrushStamp rasterize + ObjectMask::fillEnclosed as the overlay so the two agree. */
+/* The object PERIMETER brush from paramsJson as a W*H fill coverage (row-major, 0/1,
+   output-oriented) -- the silhouette handed to SAM 2 as a dense prompt. CONTRACT (the
+   perimeter brush UI emits this): {"size":N,"strokes":[{"pts":[x,y,...],"size":N,
+   "erase":bool},...]} with x,y output-normalized 0..1. The strokes are the traced
+   boundary. Returns false (no coverage) unless the perimeter forms a CLOSED loop -- an
+   open trace is not a selection yet (mirrors the preview's amber/green signal).
+   The closure is decided by ObjectTrace::build on a raster LOCAL to the trace, exactly
+   as ImageView decides it, then resampled onto W x H (see Develop/objecttrace.h). */
 bool parseObjectBrush(const QString &paramsJson, int W, int H,
                      std::vector<float> &cov, std::vector<float> &band)
 {
@@ -14015,19 +14016,14 @@ bool parseObjectBrush(const QString &paramsJson, int W, int H,
     const QJsonArray strokes = o.value("strokes").toArray();
     if (strokes.isEmpty()) return false;
 
-    /* Rasterize the perimeter strokes (output-oriented, so degrees = 0). Each stroke is a
-       solid dab run (feather 0, flow 100); erase strokes remove from the wall.
-       BrushStamp::rasterize reads size/feather/flow/erase per stroke (like Brush). */
-    std::vector<float> perim(size_t(W) * size_t(H), 0.0f), scratch;
-    BrushStamp::rasterize(strokes, perim.data(), scratch, W, H, /*degrees*/0);
-
     /* band = the thickened painted wall, handed on as SAM's "unknown" region: the trace
-       straddles the boundary, so claiming it as foreground paints the dabs into the mask. */
-    std::vector<float> fill;
-    const bool closed = ObjectMask::fillEnclosed(perim, W, H, ObjectMask::bridgePx(W, H), fill,
-                                                 /*minAreaFrac*/0.0008, &band);
-    if (!closed) return false;                 // open perimeter -> no selection yet
-    cov = std::move(fill);
+       straddles the boundary, so claiming it as foreground paints the dabs into the
+       mask. */
+    ObjectTrace::Trace t;
+    if (!ObjectTrace::build(strokes, W, H, t, /*wantBand*/true))
+        return false;                          // open perimeter -> no selection yet
+    ObjectTrace::toFrame(t.fill, t.r, W, H, cov);
+    ObjectTrace::toFrame(t.band, t.r, W, H, band);
     return true;
 }
 

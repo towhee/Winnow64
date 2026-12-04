@@ -172,6 +172,7 @@ QCursor buildDropperCursor()
 #include <QJsonArray>
 #include "Develop/brushstamp.h"
 #include "Develop/objectmask.h"
+#include "Develop/objecttrace.h"
 #include "Utilities/segmenter.h"
 #include "Develop/fillspot.h"
 #include "Develop/maskfalloff.h"
@@ -3857,11 +3858,14 @@ double ImageView::maskNormLongEdgeItemPx() const
     return std::max(f.width(), f.height()) * mag;
 }
 
-void ImageView::maskDrawSpaceImage(QPainter *painter, const QImage &img) const
+void ImageView::maskDrawSpaceImage(QPainter *painter, const QImage &img,
+                                   const QRectF &roi) const
 {
+    /* `roi`: the part of mask space the image covers (the whole of it by default; the
+       Object Mask's buffers cover only a box around the trace). */
     if (img.isNull() || img.width() <= 0 || img.height() <= 0 || !pmItem) return;
-    QTransform toNorm;                                  // buffer px -> mask normalized
-    toNorm.scale(1.0 / img.width(), 1.0 / img.height());
+    const QTransform toNorm(roi.width() / img.width(), 0, 0,    // buffer px -> mask norm
+                            roi.height() / img.height(), roi.x(), roi.y());
     painter->save();
     painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
     QPainterPath clip;
@@ -4159,7 +4163,8 @@ void ImageView::drawObjectMask(QPainter *painter, const QRectF &br, bool drawTin
     (drawTint=false, the SAM cutout has landed): only the size cursor remains. Like the brush.
 */
     objEnsureBuffers();             // heal if the pixmap size changed since beginMaskEdit
-    if (drawTint && !maskBrushPreview.isNull()) maskDrawSpaceImage(painter, maskBrushPreview);
+    if (drawTint && !maskBrushPreview.isNull())
+        maskDrawSpaceImage(painter, maskBrushPreview, maskObjRoi);
     /* Brush-size cursor circle (viewport coords, scales with zoom, constant pen width).
        Red while erasing (Alt held during a stroke); white otherwise. */
     if (maskBrushCursorOn) {
@@ -5260,38 +5265,99 @@ void ImageView::brushEmitLiveGeometry()
 
 void ImageView::objEnsureBuffers()
 {
-    /* Size the buffers to the MASK frame (capped -- see brushEnsureBuffers) and re-raster
-       the committed perimeter strokes into maskBrushMain (the wall). Rebuilds only when
-       that frame changed size, so a live paint stays cheap. Strokes normalized. */
+    /* Fit the ROI to the committed perimeter strokes and re-raster them into
+       maskBrushMain (the wall), in the local raster ObjectTrace::build uses -- so the
+       amber/green shown, and the Build Mask gate, are the render's own decision.
+       Rebuilds only when forced (maskBrushW = 0) or the mask frame changed, so a live
+       paint stays cheap. Strokes are normalized. */
     const QSizeF fr = maskNormFrameSize();
     if (fr.width() <= 0 || fr.height() <= 0) return;
-    const int cap = 1280;
-    const double longE = std::max(fr.width(), fr.height());
-    const double s = (longE > cap) ? cap / longE : 1.0;
-    const int w = std::max(1, int(fr.width()  * s));
-    const int h = std::max(1, int(fr.height() * s));
-    if (w == maskBrushW && h == maskBrushH && !maskBrushMain.empty()) return;   // current
-    maskBrushW = w; maskBrushH = h;
-    maskBrushMain.assign(size_t(w) * h, 0.0f);
-    maskBrushStroke.assign(size_t(w) * h, 0.0f);
-    BrushStamp::rasterize(maskBrushStrokesJson, maskBrushMain.data(), maskBrushScratch, w, h, 0);
+    if (maskBrushW > 0 && fr == maskObjFrame && !maskBrushMain.empty()) return;   // current
+    maskObjFrame = fr;
+    const ObjectTrace::Raster r = ObjectTrace::geometry(
+        ObjectTrace::roiFor(maskBrushStrokesJson, fr.width(), fr.height()),
+        fr.width(), fr.height());
+    if (r.w <= 0 || r.h <= 0) return;
+    maskObjRoi = r.roi;
+    maskObjLongPx = r.longPx;
+    maskBrushW = r.w; maskBrushH = r.h;
+    ObjectTrace::rasterize(maskBrushStrokesJson, r, maskBrushMain, maskBrushScratch);
+    maskBrushStroke.assign(size_t(r.w) * r.h, 0.0f);
     objRecomputeFill();
     objRebuildPreview();
+}
+
+void ImageView::objRegrow()
+{
+    /* The live stroke has left the ROI (or a first stroke has begun on a whole-frame
+       one): refit it around the committed strokes plus the live stroke so far, with a
+       generous pad so a growing stroke refits only now and then, and re-raster both. */
+    const QSizeF fr = maskObjFrame;
+    if (fr.width() <= 0 || fr.height() <= 0) return;
+    QJsonArray live;
+    QJsonArray pts;
+    for (double v : maskStrokePts) pts.append(v);
+    QJsonObject so;
+    so["pts"] = pts; so["size"] = maskBrushSize; so["erase"] = false;
+    live.append(so);
+    QJsonArray all = maskBrushStrokesJson;
+    all.append(so);
+    const ObjectTrace::Raster r = ObjectTrace::geometry(
+        ObjectTrace::roiFor(all, fr.width(), fr.height(), /*pad*/0.5),
+        fr.width(), fr.height());
+    if (r.w <= 0 || r.h <= 0) return;
+    maskObjRoi = r.roi;
+    maskObjLongPx = r.longPx;
+    maskBrushW = r.w; maskBrushH = r.h;
+    ObjectTrace::rasterize(maskBrushStrokesJson, r, maskBrushMain, maskBrushScratch);
+    ObjectTrace::rasterize(live, r, maskBrushStroke, maskBrushScratch);
+    if (maskStrokePts.size() >= 2)
+        maskBrushLast = objNormToBuf(QPointF(maskStrokePts[maskStrokePts.size() - 2],
+                                             maskStrokePts.last()));
+    maskBrushDabCarry = 0.0;
+}
+
+bool ImageView::objLiveFits(QPointF bp) const
+{
+    /* A dab at bp, plus room for the closure's bridge, stays inside the raster -- or
+       runs off a side of it that is the frame's own edge, which is as far as it goes. */
+    const double m = objRadiusBufPx() * 1.5 + 2.0;
+    const bool l = maskObjRoi.left()   <= 0.0 || bp.x() - m >= 0.0;
+    const bool t = maskObjRoi.top()    <= 0.0 || bp.y() - m >= 0.0;
+    const bool rr = maskObjRoi.right()  >= 1.0 || bp.x() + m <= maskBrushW;
+    const bool b = maskObjRoi.bottom() >= 1.0 || bp.y() + m <= maskBrushH;
+    return l && t && rr && b;
+}
+
+QPointF ImageView::objNormToBuf(QPointF n) const
+{
+    if (maskObjRoi.width() <= 0.0 || maskObjRoi.height() <= 0.0) return QPointF();
+    return QPointF((n.x() - maskObjRoi.x()) / maskObjRoi.width()  * maskBrushW,
+                   (n.y() - maskObjRoi.y()) / maskObjRoi.height() * maskBrushH);
+}
+
+double ImageView::objRadiusBufPx() const
+{
+    return (qBound(0.0, maskBrushSize, 100.0) / 200.0) * maskObjLongPx;
 }
 
 void ImageView::objRecomputeFill()
 {
     /* Combine the committed wall (maskBrushMain) with the current stroke, then flood-fill
-       the enclosed region. Same BrushStamp compositing + ObjectMask::fillEnclosed the
-       render runs, so the amber/green matches what SAM is handed on release. */
+       the enclosed region. Same raster and ObjectTrace::closure the render runs, so the
+       amber/green matches what SAM is handed on Build Mask. */
     const size_t n = size_t(maskBrushW) * maskBrushH;
     if (n == 0) { maskObjClosed = false; maskObjPerim.clear(); maskObjFill.clear(); return; }
     maskObjPerim.assign(maskBrushMain.begin(), maskBrushMain.end());
     if (maskObjDrawing)                         // fold the live stroke in (add / erase)
         BrushStamp::composite(maskObjPerim.data(), maskBrushStroke.data(), n, 1.0, maskBrushErase);
-    maskObjClosed = ObjectMask::fillEnclosed(maskObjPerim, maskBrushW, maskBrushH,
-                                             ObjectMask::bridgePx(maskBrushW, maskBrushH),
-                                             maskObjFill);
+    /* The live stroke is not in maskBrushStrokesJson yet, so its size is passed in. */
+    ObjectTrace::Raster r;
+    r.roi = maskObjRoi; r.w = maskBrushW; r.h = maskBrushH; r.longPx = maskObjLongPx;
+    maskObjClosed = ObjectTrace::closure(maskBrushStrokesJson, r, maskObjPerim,
+                                         (maskObjDrawing && !maskBrushErase) ? maskBrushSize
+                                                                             : 0.0,
+                                         maskObjFill);
 }
 
 void ImageView::objRebuildPreview()
@@ -7361,10 +7427,19 @@ void ImageView::mousePressEvent(QMouseEvent *event)
             const QPointF n = maskViewportToNorm(event->pos());
             maskStrokePts << n.x() << n.y();
             std::fill(maskBrushStroke.begin(), maskBrushStroke.end(), 0.0f);
-            maskBrushLast = brushNormToBuf(n);
-            maskBrushDabCarry = 0.0;         // new stroke: dab spacing starts here
-            BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
-                               maskBrushLast.x(), maskBrushLast.y(), brushRadiusBufPx(), 0.0);
+            /* The buffers cover a box around the trace. A first stroke starts with the
+               box fitted to this dab (the whole frame would leave a small object a few
+               dozen pixels); a press outside the box refits it. objRegrow rasterizes
+               the stroke so far itself. */
+            if (maskBrushStrokesJson.isEmpty() || !objLiveFits(objNormToBuf(n))) {
+                objRegrow();
+            } else {
+                maskBrushLast = objNormToBuf(n);
+                maskBrushDabCarry = 0.0;     // new stroke: dab spacing starts here
+                BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
+                                   maskBrushLast.x(), maskBrushLast.y(), objRadiusBufPx(),
+                                   0.0);
+            }
             maskBrushCursorVp = event->pos();
             maskBrushCursorOn = true;
             objRecomputeFill();
@@ -7657,14 +7732,19 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         if (maskObjDrawing) {
             const QPointF n = maskViewportToNorm(event->pos());
             maskStrokePts << n.x() << n.y();
-            const QPointF bp = brushNormToBuf(n);
-            maskBrushDabCarry =
-                BrushStamp::segmentMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
-                                       maskBrushLast, bp, brushRadiusBufPx(), 0.0,
-                                       nullptr, maskBrushDabCarry);
-            BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
-                               bp.x(), bp.y(), brushRadiusBufPx(), 0.0);
-            maskBrushLast = bp;
+            const QPointF bp = objNormToBuf(n);
+            if (!objLiveFits(bp)) {
+                objRegrow();                // the stroke left the box: refit, re-raster
+            } else {
+                const double rad = objRadiusBufPx();
+                maskBrushDabCarry =
+                    BrushStamp::segmentMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
+                                           maskBrushLast, bp, rad, 0.0,
+                                           nullptr, maskBrushDabCarry);
+                BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
+                                   bp.x(), bp.y(), rad, 0.0);
+                maskBrushLast = bp;
+            }
             objRecomputeFill();
             objRebuildPreview();
         }
@@ -8077,8 +8157,11 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
             stroke["erase"] = maskBrushErase;
             maskBrushStrokesJson.append(stroke);
         }
-        objRecomputeFill();             // re-evaluate closure on the committed wall
-        objRebuildPreview();
+        /* Refit the box to the committed strokes (the live one's pad was generous) and
+           re-evaluate closure there: the same raster ObjectTrace::build gives the
+           render, so the color shown is the Build Mask decision. */
+        maskBrushW = maskBrushH = 0;
+        objEnsureBuffers();
         objNotifyPending();             // Build Mask waits; nothing is emitted until then
         viewport()->update();
         return;

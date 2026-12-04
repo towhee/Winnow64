@@ -28,6 +28,9 @@
 #include "Develop/maskfeather.h"
 #include <QHash>
 #include <QString>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QMutex>
 
 namespace ObjectMask {
@@ -41,13 +44,43 @@ namespace ObjectMask {
     dense prompt. Header-only and shared so the ImageView live overlay (preview) and the
     develop render (parseObjectBrush) compute the SAME closure/fill.
 
-    bridgePx: the gap-bridging dilation, as a fraction of the long edge so the closure
-    decision is resolution-independent (preview and render rasterize at different sizes).
-    Both sides MUST call this so a loop shown closed (green) in the preview also fills.
+    bridgePx: the cap on the gap-bridging dilation, 0.8% of the FRAME's long edge,
+    given in the pixels of whatever raster the closure runs on (`longEdgePx` = the
+    frame's long edge in that raster's pixels, which is NOT the raster's own size when it
+    covers only the trace -- see Develop/objecttrace.h).
 */
-inline int bridgePx(int w, int h)
+inline int bridgePx(double longEdgePx)
 {
-    return std::max(1, int(std::round(0.008 * std::max(w, h))));
+    return std::max(1, int(std::round(0.008 * longEdgePx)));
+}
+
+/*
+    closureParams: the bridge and the minimum enclosed area, scaled to the BRUSH rather
+    than to the frame. Frame-scaled values rejected small objects: a hole ~20 px across in
+    the 1280 px preview buffer (a lens hood traced while zoomed in) was swallowed whole by
+    a 10 px bridge on each side, and was under the 0.08%-of-frame minimum area anyway, so a
+    plainly closed ring stayed amber. The gaps the bridge exists for (between separate
+    strokes, scallops at dab spacing) scale with the brush, and so does the speck a
+    near-closed loop leaves, so both are tied to the radius of the FINEST add stroke:
+      bridge  = a quarter of that radius, never more than the frame-relative cap;
+      minArea = a disc of half that radius (and at least a few pixels).
+    `longEdgePx` is the frame's long edge in raster pixels (brush sizes are a percentage
+    of it). `extraSize` (>0) is a stroke not yet in `strokes` (the live one in ImageView).
+*/
+inline void closureParams(const QJsonArray &strokes, double longEdgePx, double extraSize,
+                          int &bridge, double &minAreaPx)
+{
+    double size = extraSize > 0.0 ? extraSize : 1e9;
+    for (const QJsonValue &sv : strokes) {
+        const QJsonObject so = sv.toObject();
+        if (so.value("erase").toBool(false)) continue;
+        const double s = so.value("size").toDouble(20);
+        if (s > 0.0) size = std::min(size, s);
+    }
+    if (size >= 1e9) size = 8.0;                    // no add stroke: the default brush
+    const double r = (std::clamp(size, 0.0, 100.0) / 200.0) * longEdgePx;
+    bridge = std::clamp(int(std::round(0.25 * r)), 1, bridgePx(longEdgePx));
+    minAreaPx = std::max(4.0, 3.14159265 * 0.25 * r * r);
 }
 
 /*
@@ -58,8 +91,9 @@ inline int bridgePx(int w, int h)
          separate strokes still count as closed.
       3. Flood-fill the BACKGROUND inward from every border pixel (4-neighbour BFS over
          non-wall pixels). Any non-wall pixel the flood never reaches is ENCLOSED.
-      4. fill = wall OR enclosed. closed = enclosed-area fraction exceeds minAreaFrac
-         (ignores the speck a not-quite-closed loop leaves). Not closed -> fill = wall.
+      4. fill = wall OR enclosed. closed = enclosed area exceeds minAreaPx (ignores the
+         speck a not-quite-closed loop leaves). Not closed -> fill = wall.
+    Callers take `bridge` and `minAreaPx` from closureParams, so both scale with the brush.
     Returns closed; fill is always written.
 
     bandOut (optional): the THICKENED wall from step 2 -- the strip the user actually painted
@@ -70,7 +104,7 @@ inline int bridgePx(int w, int h)
     ObjectMaskPredictor::refine, which turns fill + band into a three-level dense prompt.
 */
 inline bool fillEnclosed(const std::vector<float>& perim, int w, int h, int bridge,
-                         std::vector<float>& fill, double minAreaFrac = 0.0008,
+                         std::vector<float>& fill, double minAreaPx,
                          std::vector<float>* bandOut = nullptr)
 {
     if (bandOut) bandOut->clear();
@@ -130,7 +164,7 @@ inline bool fillEnclosed(const std::vector<float>& perim, int w, int h, int brid
         if (inside) ++enclosed;
         fill[i] = (wall[i] || inside) ? 1.0f : 0.0f;
     }
-    const bool closed = double(enclosed) > minAreaFrac * double(w) * double(h);
+    const bool closed = double(enclosed) > minAreaPx;
     if (!closed)
         for (size_t i = 0; i < fill.size(); ++i) fill[i] = wall[i] ? 1.0f : 0.0f;
 

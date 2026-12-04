@@ -985,6 +985,14 @@ private:
        goes back to it. maskObjBuiltPath ties it to the image: a panel rebuild re-runs
        beginMaskEdit with the built params and must not drop the waiting strokes. */
     std::vector<float> maskObjPerim, maskObjFill;   // wall + filled silhouette
+    /* The maskBrush* buffers cover only maskObjRoi (mask-normalized), a padded box
+       around the trace, at a fixed long edge (Develop/objecttrace.h): a small object
+       gets ~1000 px instead of a few dozen of a whole-frame buffer, which is what lets
+       its closure be seen. maskObjLongPx = the frame's long edge in those pixels;
+       maskObjFrame = the frame size the ROI was fitted for. */
+    QRectF             maskObjRoi = QRectF(0, 0, 1, 1);
+    double             maskObjLongPx = 0.0;
+    QSizeF             maskObjFrame;
     bool               maskObjClosed  = false;      // an enclosed region was found
     bool               maskObjDrawing = false;
     int                refineBrushMode = -1;        // setRefineBrushMode
@@ -1067,7 +1075,8 @@ private:
        whole-mask veil) onto the photo, through that map and clipped to it: the buffer
        spans the UNCROPPED frame, so a crop would otherwise spill it over the canvas.
        Called with the painter in scene coords (drawForeground). */
-    void       maskDrawSpaceImage(QPainter *painter, const QImage &img) const;
+    void       maskDrawSpaceImage(QPainter *painter, const QImage &img,
+                                  const QRectF &roi = QRectF(0, 0, 1, 1)) const;
     /* Length in mask-normalized units of a fraction of the mask frame's long edge (brush
        radii and the like are stored that way), and the same length in displayed px. */
     double     maskNormLongEdgeItemPx() const;
@@ -1105,6 +1114,10 @@ private:
     void    drawObjectMask(QPainter *p, const QRectF &br, bool drawTint = true);
     /* Object Mask perimeter-paint helpers (reuse brush buffers; amber/green closure). */
     void    objEnsureBuffers();     // size buffers + re-raster committed strokes
+    void    objRegrow();            // refit the ROI around committed + live strokes
+    bool    objLiveFits(QPointF bp) const;   // a live dab at bp stays inside the ROI
+    QPointF objNormToBuf(QPointF n) const;   // mask-normalized -> local raster px
+    double  objRadiusBufPx() const;          // brush radius in local raster px
     void    objRecomputeFill();     // wall(main+stroke) -> fillEnclosed -> maskObjClosed
     void    objRebuildPreview();    // amber/green wall + fill tint image
     void    objUndoStroke();        // remove + re-raster the last perimeter stroke
