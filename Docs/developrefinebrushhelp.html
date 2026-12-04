@@ -33,9 +33,10 @@ not offered there.</p>
 edge; that is the brush's job.  Make as many strokes as you like.</p>
 
 <h2>The three modes</h2>
-<p>The <b>Mode</b> row chooses what the strokes do.  The mode belongs to the whole
-submask, so all of its strokes use it.  To add in one place and remove in another, use
-two Refine Brush submasks.</p>
+<p>The <b>Mode</b> row chooses what the strokes do.  The button on the submask's row and
+its <b>[&#8942;]</b> menu change it too.  The mode belongs to the whole submask, so all of
+its strokes use it, including ones already painted.  To add in one place and remove in
+another, use two Refine Brush submasks.</p>
 
 <p><b>Add</b> &mdash; paint over what the mask missed.  Inside the stroke, Winnow adds the
 pixels that <i>look like the mask</i> and leaves the rest alone.  Painting across a
@@ -51,10 +52,10 @@ from.</p>
 Winnow moves the edge onto the boundary in the photo and cleans up the fringe of
 color along it.  Paint so the stroke covers both sides of the edge.</p>
 
-<p>The modifier keys set the mode too: hold <b>Opt/Alt</b> for Remove, or
-<b>Shift + Opt/Alt</b> for Fix Edge.  The Mode row, the submask's row and the brush
-cursor change while the key is down.  If you paint a stroke while holding the key, the
-submask keeps that mode; if you let go without painting, it goes back.</p>
+<p>Unlike the other submasks, the modifier keys do not change a Refine Brush:
+<b>Opt/Alt</b> and <b>Shift + Opt/Alt</b> neither change its mode nor make it subtract or
+intersect.  Holding <b>Opt/Alt</b> while you paint erases part of your strokes, as it
+does with the Brush.</p>
 
 <h2>How it decides</h2>
 <p>For each stroke, Winnow looks at the photo in and around the stroke (a margin of about a

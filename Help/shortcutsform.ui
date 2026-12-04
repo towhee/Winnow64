@@ -1400,17 +1400,6 @@
        </item>
        <item>
         <property name="text">
-         <string>Refine Brush: Remove / Fix Edge</string>
-        </property>
-        <property name="text">
-         <string>Opt/Alt  /  Shift + Opt/Alt (held)</string>
-        </property>
-        <property name="text">
-         <string>Sets the Refine Brush mode while held; a stroke painted while held keeps it</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
          <string>Show Sharpening Mask</string>
         </property>
         <property name="text">

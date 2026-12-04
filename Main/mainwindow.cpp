@@ -15407,12 +15407,14 @@ void MW::updateMaskOverlayTint()
     /* A submask that has already landed gets the chip too, naming its committed op --
        the veil flashes its boundary either way, so the chip has to say whose boundary
        it is. Only a PENDING one shows the modifier hint: the modifiers
-       are inert on a landed submask (its op is changed on its row). */
+       are inert on a landed submask (its op is changed on its row), and on a Refine
+       Brush always (its Mode row sets the mode). */
     if (hasFocus)
         imageView->setMaskLegend(DevelopProperties::maskToolName(masks[focusIdx].tool),
                                  hasPending ? developProperties->pendingMaskOp()
                                             : masks[focusIdx].op,
-                                 hasPending && pendIdx > 0);
+                                 hasPending && pendIdx > 0
+                                     && masks[focusIdx].tool != int(MaskTool::RefineBrush));
     else
         imageView->setMaskLegend(QString(), -1, false);
 }
@@ -15519,16 +15521,10 @@ void MW::syncPendingMaskOp()
     from this stroke" -- the one rule that keeps the two meanings apart: Opt takes away
     from the STROKE while painting, from the MASK otherwise.
 */
-    /* A Refine Brush: the modifiers set its MODE (Opt = Remove, Shift+Opt = Fix Edge),
-       pending or landed, instead of previewing a combine op. */
-    /* With the erase stroke enabled (G::useBrushEraseStroke) Opt belongs to erasing
-       once there is a stroke to erase, so it is inert for the mode then too. */
-    const bool optErases = imageView && imageView->maskOptWouldErase()
-        && QGuiApplication::queryKeyboardModifiers().testFlag(Qt::AltModifier);
-    if (developProperties
-        && developProperties->syncRefineModifier(
-               (imageView && imageView->maskStrokeInFlight()) || optErases))
-        return;
+    /* A Refine Brush: no combine op to preview, and its mode is set by the Mode row
+       only (2026-12-04) -- the modifiers mean nothing for it. Opt+stroke still erases
+       from its strokes, which ImageView handles on its own. */
+    if (developProperties && developProperties->isRefineBrushOpen()) return;
     if (!developProperties || !developProperties->isMaskPanelOpen()) return;
     /* An ERASE stroke owns Opt, so the previewed op drops back to Add for its duration
        (the button and chip say "Update", not "Subtract", while erasing). A plain paint

@@ -60,10 +60,10 @@ void MaskEditor::showTool(const MaskComponent &m, bool firstSubmask, int effecti
         if (!firstSubmask) modes << "Remove";
         modes << "Fix Edge";
         QString tip = "Add: paint over what the mask missed.\n"
-                      "Remove: paint over what it wrongly took (or hold Opt/Alt).\n"
-                      "Fix Edge: paint along a poor edge to snap it to the subject "
-                      "(or hold Shift+Opt/Alt).\n\n"
-                      "A stroke painted while a key is held keeps that mode.";
+                      "Remove: paint over what it wrongly took.\n"
+                      "Fix Edge: paint along a poor edge to snap it to the subject.\n\n"
+                      "The mode applies to every stroke in this submask. To add in one "
+                      "place and remove in another, use two Refine Brush submasks.";
         if (firstSubmask)
             tip += "\n\nRemove is not offered: this is the first submask, so there is "
                    "no mask above it to remove from.";

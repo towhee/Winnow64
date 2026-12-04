@@ -1284,6 +1284,17 @@ void DevelopProperties::syncMaskPanel()
                        selectedMaskIndex < scope->components.size());
     maskPanel->setEditingExisting(open && pendingIdx < 0);
     maskPanel->showAttributes(open);
+    /* The Refine Brush's Mode row. showTool seeds it only when the submask opens, but
+       the mode also changes from the row's button and [:] menu, and undo -- each ends
+       in buildTree, so re-read it here or the row keeps showing the mode the submask
+       opened with. setComboValue is a programmatic seed and does not echo as an edit. */
+    if (open && scope->components.at(selectedMaskIndex).tool == int(MaskTool::RefineBrush)) {
+        if (MaskEditor *ed = maskPanel->editor()) {
+            const int mode = rows.at(selectedMaskIndex).refineMode;
+            ed->setComboValue("maskRefineMode", mode == 2 ? "Fix Edge"
+                                              : mode == 1 ? "Remove" : "Add");
+        }
+    }
     syncAttributeScopeLabel();      // names what the settings below will affect
     syncSegmenterNote();
     /* Object: the Build Mask / Cancel row (its pending state comes from ImageView). */
@@ -1422,15 +1433,14 @@ int DevelopProperties::refineModeIndex(const MaskComponent &m, int op)
     return op == int(MaskOp::Add) ? 0 : 1;
 }
 
-void DevelopProperties::setRefineMode(int index, int mode, bool quiet)
+void DevelopProperties::setRefineMode(int index, int mode)
 {
 /*
     Fix Edge is the "mode" key, which overrides the op in the fold (MW's refineModeOf);
-    Add / Remove ARE the op (the same one the Opt-at-stroke latch sets), so they go
-    through setSubmaskOp, which also moves a pending submask's previewed op and writes
+    Add / Remove ARE the op, so they go through setSubmaskOp, which also moves a pending submask's previewed op and writes
     its own history entry. One route for the panel's Mode row and the submask row's
-    button and menu, so the three cannot disagree; the Mode row re-reads the mode when
-    buildTree rebuilds the editor.
+    button and menu, so the three cannot disagree; the Mode row re-reads the mode in
+    syncMaskPanel, at the end of every buildTree.
 */
     EditScope *scope = activeScope();
     if (!scope || index < 0 || index >= scope->components.size()) return;
@@ -1439,21 +1449,6 @@ void DevelopProperties::setRefineMode(int index, int mode, bool quiet)
     /* The first submask has nothing above it to remove from. */
     if (index == 0 && mode == 1) return;
     const bool edge = (mode == 2);
-    if (quiet) {
-        /* A held modifier: write the mode with no History entry, then one rebuild + one
-           render, as setSubmaskOp would do. */
-        m.paramsJson = brushWith(m.paramsJson, "mode", edge ? "edge" : "");
-        if (!edge && index > 0) {
-            const int op = (mode == 1) ? int(MaskOp::Subtract) : int(MaskOp::Add);
-            m.op = op;
-            if (index == pendingIdx) { pendingOp = op; latchedMaskOp = op; }
-        }
-        buildTree();
-        emit paramsChanged();
-        if (index == pendingIdx) armMaskAutoCommit();
-        noteMaskInteraction();
-        return;
-    }
     const QString was = QJsonDocument::fromJson(m.paramsJson.toUtf8())
                             .object().value("mode").toString();
     if ((was == "edge") != edge) {
@@ -1997,48 +1992,18 @@ void DevelopProperties::setPendingMaskOp(int op)
     noteMaskInteraction();
 }
 
-bool DevelopProperties::syncRefineModifier(bool strokeInFlight)
+bool DevelopProperties::isRefineBrushOpen()
 {
-    MaskComponent *mm = editingMaskComp();
-    const bool refine = mm && mm->tool == int(MaskTool::RefineBrush);
-    /* Another submask opened (or none): any hold belonged to the old one. */
-    if (!refine || refineHoldIndex != selectedMaskIndex) {
-        refineHoldIndex = -1;
-        refineHoldBefore = -1;
-        refineHoldLatched = false;
-    }
-    if (!refine) return false;
-    if (strokeInFlight) return true;            // the stroke already has its mode
-
-    const int current = refineModeIndex(*mm, selectedMaskIndex == pendingIdx ? pendingOp
-                                                                            : mm->op);
-    const Qt::KeyboardModifiers k = QGuiApplication::queryKeyboardModifiers();
-    const bool alt = k & Qt::AltModifier, shift = k & Qt::ShiftModifier;
-    /* Opt = Remove, Shift+Opt = Fix Edge (the Refine Brush's own third mode, in the slot
-       Intersect has for every other submask). Remove needs a mask above it to take from,
-       so on the first submask Opt alone means nothing. */
-    int held = -1;
-    if (alt && shift)                   held = 2;
-    else if (alt && selectedMaskIndex > 0) held = 1;
-
-    if (held >= 0) {
-        if (refineHoldBefore < 0) {             // the hold starts
-            refineHoldIndex = selectedMaskIndex;
-            refineHoldBefore = current;
-            refineHoldLatched = false;
-        }
-        /* Latched by a stroke: the mode is decided until every key is up. */
-        if (!refineHoldLatched && current != held)
-            setRefineMode(selectedMaskIndex, held, /*quiet=*/true);
-    }
-    else if (refineHoldBefore >= 0) {           // all released
-        if (!refineHoldLatched && current != refineHoldBefore)
-            setRefineMode(selectedMaskIndex, refineHoldBefore, /*quiet=*/true);
-        refineHoldIndex = -1;
-        refineHoldBefore = -1;
-        refineHoldLatched = false;
-    }
-    return true;
+/*
+    The Refine Brush's mode is set ONLY by its Mode row (and the row's button / [:]
+    menu). It has one mode per submask, applied to all its strokes, so a modifier that
+    changed it mid-session silently re-moded strokes already painted (2026-12-04, the
+    user's call: no modifiers). MW asks this so Opt / Shift+Opt are not read as a
+    combine-op preview either -- for a Refine Brush they mean nothing. Opt+stroke still
+    erases from the strokes, as on the Brush (G::useBrushEraseStroke).
+*/
+    const MaskComponent *mm = editingMaskComp();
+    return mm && mm->tool == int(MaskTool::RefineBrush);
 }
 
 void DevelopProperties::latchMaskOp()
@@ -2061,15 +2026,10 @@ void DevelopProperties::latchMaskOp()
     overwrite it. A modifier PRESS alone still previews momentarily, so peeking at the
     outcome without committing to it works as before.
 */
-    /* A Refine Brush's mode is set by its Mode row, row button and the held modifier
-       (syncRefineModifier), never by this op latch -- which would put a submask set to
-       Remove back to its chosen Add on a plain stroke. A stroke begun during a modifier
-       hold keeps the held mode. */
-    if (const MaskComponent *mm = editingMaskComp();
-        mm && mm->tool == int(MaskTool::RefineBrush)) {
-        if (refineHoldBefore >= 0) refineHoldLatched = true;
-        return;
-    }
+    /* A Refine Brush's mode is set by its Mode row only (isRefineBrushOpen), never by
+       this op latch -- which would put a submask set to Remove back to its chosen Add
+       on a plain stroke. */
+    if (isRefineBrushOpen()) return;
     if (!maskPanelOpen) return;
     const int held = maskOpFromModifiers();
     latchedMaskOp = (pendingIdx <= 0) ? int(MaskOp::Add)    // first submask: nothing to

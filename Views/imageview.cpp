@@ -5521,14 +5521,13 @@ void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint
         const bool altNow = (mods & Qt::AltModifier) && !eraseNow;
         /* A Refine Brush (painted as the Brush) names its MODE instead: Add +, Remove -
            (Subtract and Intersect both remove for it, so never the cross), Fix Edge no
-           glyph. On Add, Opt still previews Remove -- the Opt-at-stroke latch sets it.
-           Read from refineBrushMode, not maskLegendOp: the legend is only pushed while
+           glyph. Read from refineBrushMode, not maskLegendOp: the legend is only pushed while
            the submask is pending, so a landed Remove showed a plus. */
         const bool refine = refineBrushMode >= 0;
         const bool intersectNow = !refine
             && ((altNow && (mods & Qt::ShiftModifier)) || maskLegendOp == 2);
-        /* The modifiers SET a Refine Brush's mode (DevelopProperties::
-           syncRefineModifier), so its glyph reads the mode alone. */
+        /* Only the Mode row sets a Refine Brush's mode -- no modifier does -- so its
+           glyph reads the mode alone. */
         const bool subtractNow = refine
             ? (refineBrushMode == 1)
             : (!intersectNow && (eraseNow || altNow || maskLegendOp == 1));

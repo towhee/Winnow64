@@ -501,14 +501,9 @@ public:
        Intersect, neither = Add. The ONE place that mapping exists -- the button label,
        the veil preview and the commit all read it, so they cannot disagree. */
     static int maskOpFromModifiers();
-    /* The modifiers SET a Refine Brush's mode, pending or landed: Opt = Remove, Shift+Opt
-       = Fix Edge, written into the submask while held so the Mode row, the row button,
-       the cursor and the render all say it. Released with no stroke painted -> back to
-       the mode before the press; a stroke started while held keeps it (latchMaskOp).
-       Called by MW on every Opt/Shift press and release. True when the open submask is a
-       Refine Brush (MW then skips the combine-op preview, syncPendingMaskOp).
-       strokeInFlight: a change mid-stroke is ignored -- the stroke has its mode. */
-    bool syncRefineModifier(bool strokeInFlight);
+    /* Is the open submask a Refine Brush? Its mode is set by the Mode row only, so MW
+       skips the modifier op preview for it (syncPendingMaskOp). */
+    bool isRefineBrushOpen();
     /* SHARPENING MASK PREVIEW (Detail panel), as Lightroom's Alt-drag does it. Sharpening's
        Masking slider gates the effect by local edge strength, and which pixels survive
        that gate is invisible in the result until you are at 1:1 on the right part of the
@@ -1876,11 +1871,6 @@ private:
        overrides it while shaping, and releasing the modifier comes back here rather than
        to Add, because the button is where the op was decided. */
     int  chosenMaskOp = 0;
-    /* syncRefineModifier's hold: the submask and its mode before the modifier went down
-       (-1 = no hold), and whether a stroke began during it (the mode then stays). */
-    int  refineHoldIndex = -1;
-    int  refineHoldBefore = -1;
-    bool refineHoldLatched = false;
     bool maskPanelOpen = false;
     /* Keep the combined-mask (red) overlay showing after a tool is committed/finished
        (the panel closes but the result stays visible + 'O'-toggleable). Cleared on scope/
@@ -1913,10 +1903,9 @@ private:
        submask's is pendingOp). Mirrors MW's refineModeOf. */
     static int refineModeIndex(const MaskComponent &m, int op);
     /* Set submask `index`'s Refine mode (the panel's Mode row, its list row button or
-       menu): Fix Edge is the "mode" key, Add / Remove are the op (setSubmaskOp). quiet =
-       a held modifier's change (syncRefineModifier): no History entry of its own -- the
-       stroke painted with it records the state, and a release with no stroke reverts. */
-    void setRefineMode(int index, int mode, bool quiet = false);
+       menu): Fix Edge is the "mode" key, Add / Remove are the op (setSubmaskOp). No
+       modifier sets it (isRefineBrushOpen). */
+    void setRefineMode(int index, int mode);
     /* The matte URN picked when chooseMaskTool returns MaskTool::Embedded; beginMaskTool
        writes it into the new submask's params. */
     QString chosenEmbeddedMatte;
