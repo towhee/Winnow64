@@ -2223,7 +2223,10 @@ bool MW::developShortcutIntercept(QEvent *event)
        needs -- arrows and digits are deliberately absent -- so membership is the right
        question. */
     const int key = e->key();
-    const bool developKey = !e->isAutoRepeat() && developShortcuts.contains(developKeyId(e));
+    /* Auto-repeat counts: a held table key must still be claimed (rule 1 swallows it
+       without acting), or its repeats reach the global action on the same key -- a held
+       or mashed O ran Open Folder. */
+    const bool developKey = developShortcuts.contains(developKeyId(e));
     if (isTextEntryWidget(fw)) return false;
     /* Esc from a Develop slider or spin box (whose focus proxy is its QLineEdit) is not
        the editor's either: it hands the focus back to the thumbnails (rule 1c below),
@@ -2321,20 +2324,20 @@ bool MW::developShortcutIntercept(QEvent *event)
     }
 
     /* 1. Develop mode local shortcut beats the global action on the same key. Held keys
-       must not re-fire: every one of these is a toggle or pops a dialog. A DISABLED
-       action (Apply Last Global with no earlier edit) still claims its key -- it must
-       not fall through to the global action -- and says why it did nothing, as the
-       Disabled Shortcut Feedback path does for QAction shortcuts. */
-    if (!e->isAutoRepeat()) {
-        if (QAction *a = developShortcuts.value(developKeyId(e))) {
-            event->accept();
-            if (!isOverride) {          // the override only frees the key; act now
-                if (G::isLogger) G::log("MW::developShortcutIntercept", a->objectName());
-                if (a->isEnabled()) a->trigger();
-                else if (G::popup) G::popup->showPopup(actionDisabledReason(a), 2500);
-            }
-            return true;
+       must not re-fire: every one of these is a toggle or pops a dialog. But a repeat is
+       still CLAIMED, only not acted on: letting it through handed it to the global
+       action on the same key (a held O opened the folder dialog over the Refine Brush).
+       A DISABLED action (Apply Last Global with no earlier edit) still claims its key --
+       it must not fall through to the global action -- and says why it did nothing, as
+       the Disabled Shortcut Feedback path does for QAction shortcuts. */
+    if (QAction *a = developShortcuts.value(developKeyId(e))) {
+        event->accept();
+        if (!isOverride && !e->isAutoRepeat()) {   // override only frees the key; act now
+            if (G::isLogger) G::log("MW::developShortcutIntercept", a->objectName());
+            if (a->isEnabled()) a->trigger();
+            else if (G::popup) G::popup->showPopup(actionDisabledReason(a), 2500);
         }
+        return true;
     }
 
     /* 2. Selection keys are inert unless the user is deliberately in the thumbnails --
