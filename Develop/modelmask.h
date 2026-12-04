@@ -80,12 +80,7 @@ inline const QVector<Section> &sections()
             {"sam3", "lips", "Lips (SAM 3)", "Found in a close crop of each mouth."},
             {"sam3", "teeth", "Teeth (SAM 3)", "Found in a close crop of each mouth."},
             {"sam3", "skin", "Skin (SAM 3)", ""},
-            {"sam3", "hair", "Hair (SAM 3)", ""},
-            {"sam3", "hands", "Hands (SAM 3)", ""},
-            {"sam3", "upper body clothing", "Top (SAM 3)", ""},
-            {"sam3", "lower body clothing", "Bottoms (SAM 3)", ""},
-            {"sam3", "shoes", "Shoes (SAM 3)", ""},
-            {"sam3", "clothing", "All Clothing (SAM 3)", ""}}},
+            {"sam3", "hair", "Hair (SAM 3)", ""}}},
     };
     return s;
 }
