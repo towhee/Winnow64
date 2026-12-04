@@ -7,6 +7,7 @@
 #include <QHelpEvent>
 #include <QMenu>
 #include <QToolTip>
+#include <QTimer>
 #include <cmath>
 
 namespace {
@@ -455,11 +456,16 @@ void PointColorWidget::contextMenuEvent(QContextMenuEvent *e)
     QAction *clr = menu.addAction(tr("Remove Added Samples"));
     last->setEnabled(pts[sw].extraN > 0);
     clr->setEnabled(pts[sw].extraN > 0);
+    menu.addSeparator();
+    QAction *resetAll = menu.addAction(tr("Reset all edits"));   // panel-wide, every menu
     QAction *hit = menu.exec(e->globalPos());
     if (hit == del) emit pointDeleted(sw);
     else if (hit == all) emit allPointsDeleted();
     else if (hit == last) emit lastSampleRemoved(sw);
     else if (hit == clr) emit addedSamplesCleared(sw);
+    /* Deferred: the reset rebuilds the tree, and this widget with it. */
+    else if (hit == resetAll)
+        QTimer::singleShot(0, this, [this]{ emit resetAllEditsRequested(); });
 }
 
 bool PointColorWidget::event(QEvent *e)

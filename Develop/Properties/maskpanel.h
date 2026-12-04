@@ -129,6 +129,8 @@ signals:
     /* Mask band [:]: put the folded mask back to Feather 0 / Edge 0 / Halo 0. The panel holds no
        model state, so DevelopProperties does the zeroing and pushes the rows back. */
     void resetMaskLevelRequested();
+    /* Any [:] menu in the Develop dock offers the panel-wide "Reset all edits". */
+    void resetAllEditsRequested();
     /* Mask band [:] last item, as on every band in the dock: the submasks help page
        (Edge and Halo are documented there). */
     void helpRequested();

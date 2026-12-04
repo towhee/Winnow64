@@ -3668,6 +3668,21 @@ void MW::createDevelopDock()
     // close the centered group of action buttons
     developActionLayout->addStretch(1);
 
+    /* Reset all edits: the red reset glyph the Transform panel's header uses, at the
+       right edge directly under the title bar's X (16 px, the title-bar size, and the
+       same 5 px right gap). DevelopProperties::resetAllEdits confirms first, on the
+       whole selection. A matching gap at the left keeps the tool group centered. */
+    BarBtn *developResetAllBtn = new BarBtn();
+    developResetAllBtn->setIcon(":/images/icon16/reset.png", G::iconOpacity);
+    developResetAllBtn->setToolTip("Reset all edits: remove every develop edit on the "
+                                   "selected images");
+    connect(developResetAllBtn, &BarBtn::clicked, developProperties,
+            &DevelopProperties::resetAllEdits);
+    developActionLayout->addWidget(developResetAllBtn);
+    developActionLayout->addSpacing(5);
+    const int resetAllW = developResetAllBtn->sizeHint().width() + 5;
+    developActionLayout->insertSpacing(0, resetAllW);
+
     // preferences button
     BarBtn *developGearBtn = new BarBtn();
     developGearBtn->setIcon(":/images/icon16/gear.png", G::iconOpacity);

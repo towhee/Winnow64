@@ -21,8 +21,11 @@ private:
 };
 
 /* Docs/ files that are deliberately NOT in the general help: the page template, the
-   general help itself, and the orphans listed in Documentation.md 20.6. */
-static const QStringList excluded = {"_template", "winnowhelp", "versions"};
+   general help itself, the orphans listed in Documentation.md 20.6, and the Refine
+   Brush page, withdrawn from the menu until a future release (still opened by the
+   [?] on a Refine Brush made earlier). */
+static const QStringList excluded = {"_template", "winnowhelp", "versions",
+                                     "developrefinebrushhelp"};
 
 void TstHelpDocs::initTestCase()
 {

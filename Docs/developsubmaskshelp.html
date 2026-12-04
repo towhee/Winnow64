@@ -33,10 +33,14 @@ Flow and Auto Mask settings are remembered, so a new Brush submask starts with t
 brush you last used.</li>
 <li><b>Color Range</b> and <b>Luminance Range</b> &mdash; content-based: sample a color
 or set a band of tones and the selection follows the picture, not a shape.</li>
-<li><b>Subject</b>, <b>Sky</b>, <b>Background</b>, <b>Depth Range</b> and <b>Object</b>
-&mdash; AI selections.  Subject / Sky / Background need nothing but a click; Depth Range
-selects a band of distance; Object asks you to trace the boundary of the thing you
-want and refines the result to its edge.</li>
+<li><b>Depth Range</b> &mdash; selects a band of distance from the camera, found by an AI
+model.</li>
+<li><b>Subject</b>, <b>Background</b> and <b>Object</b> &mdash; AI
+selections.  Subject and Background need nothing but a click; Object asks you to
+trace the boundary of the thing you want and refines the result to its edge.</li>
+<li>Subject and Background come in two kinds: <b>(fast)</b> is quick, and
+<b>(detailed)</b> uses a slower model that follows fine edges, such as hair, more
+closely.  Try both on a picture where one misses an edge.</li>
 <li><b>Object</b> tracing takes as many strokes as you need: the outline shows amber
 while it is still open and turns green once it closes around the object.  Nothing is
 built until you press <b>Build Mask</b> (or Return / Enter) at the bottom of the Mask
@@ -50,13 +54,10 @@ object again to take it back out.  <b>Detail</b> chooses what a click picks: who
 pieces and <b>]</b> bigger ones while the pointer is over the photo.  The submask is the
 union of everything selected.</li>
 <li><b>Scene</b> and <b>People</b> &mdash; more AI selections, each in a submenu of its
-own.  Scene finds water, foliage, mountains, buildings or people, and gives nothing
-when it is not sure the picture has them.  People finds parts of people: a face, its
+own.  Scene finds water, foliage, mountains, sky, buildings or people, and gives nothing
+when it is not sure the picture has them.  Sky, like Subject, needs nothing but a click.  People finds parts of people: a face, its
 skin, eyes, irises, lips, teeth, hair, hands, and their clothing.  Each model is
 downloaded the first time you choose it.</li>
-<li><b>Alternatives</b> &mdash; a submenu at the bottom of the menu: other AI models for Object,
-Subject and Background.  You trace and edit the alternative Object exactly as Object;
-try both on a picture where Object misses an edge.</li>
 </ul>
 
 <p>These models sit beside Subject, Sky and Object rather than replacing
@@ -78,21 +79,8 @@ survives.</li>
 
 <p>The tools are grouped: drawn (gradients, beam and the brush), by content (color and
 luminance ranges), automatic (subject, sky, background, depth, object, segmenter),
-embedded and the Refine Brush.  An empty mask has nothing to subtract from or intersect with, so
+and embedded.  An empty mask has nothing to subtract from or intersect with, so
 <b>[-]</b> and <b>[&#8745;]</b> stay greyed until it has its first submask.</p>
-
-<p>The <b>Refine Brush</b> fixes the mask you already have &mdash; a missed wing tip, a
-patch of background taken by mistake, a haloed edge &mdash; so it is added TO that mask:
-press <b>Opt/Alt + M</b> or the <b>+</b> on its Mask row.  New mask (<b>M</b>) starts an empty mask
-with nothing to refine, so the Refine Brush is not in that menu.</p>
-
-<p>The Refine Brush's <b>Mode</b> (Add, Remove, Fix Edge) is set on its <b>Mode</b> row,
-or with the button on its submask row.  The modifier keys do not change it.  The mode
-belongs to the whole submask, so to add in one place and remove in another, use two
-Refine Brush submasks.</p>
-
-<p>The <b>[?]</b> at the top right of a Refine Brush's settings opens its own help page,
-which explains each mode and how it decides which pixels to change.</p>
 
 <p>The <b>embedded</b> group appears only when the photo carries masks made by the camera,
 such as the person, skin, hair or sky masks an iPhone stores in a ProRAW file.  Each one

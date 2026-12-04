@@ -435,6 +435,7 @@ void MaskPanel::showLevelMenu()
     menu.addSeparator();
     QAction *aReset = menu.addAction(tr("Reset mask Feather, Edge, Halo and Opacity"));
     aReset->setEnabled(hasSubmasks);
+    QAction *aResetAll = menu.addAction(tr("Reset all edits"));   // panel-wide, every menu
     /* Last item, as on every band in the Develop dock. Edge and Halo are documented on
        the submask page, which is the mask's page. */
     menu.addSeparator();
@@ -450,6 +451,8 @@ void MaskPanel::showLevelMenu()
         submaskList->setAllEnabled(chosen == aShowAll);      // defers itself
     else if (chosen == aReset)
         QTimer::singleShot(0, this, [this]{ emit resetMaskLevelRequested(); });
+    else if (chosen == aResetAll)
+        QTimer::singleShot(0, this, [this]{ emit resetAllEditsRequested(); });
     else if (chosen == aHelp)
         QTimer::singleShot(0, this, [this]{ emit helpRequested(); });
 }

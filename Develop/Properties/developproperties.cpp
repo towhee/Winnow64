@@ -1194,6 +1194,8 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
         connect(sl, &SubmaskList::moveRequested,     this, &DevelopProperties::moveSubmask);
         connect(sl, &SubmaskList::duplicateRequested, this, &DevelopProperties::duplicateSubmask);
         connect(sl, &SubmaskList::deleteRequested,   this, &DevelopProperties::deleteMask);
+        connect(sl, &SubmaskList::resetAllEditsRequested,
+                this, &DevelopProperties::resetAllEdits);
         connect(sl, &SubmaskList::hoveredChanged,    this, &DevelopProperties::setHoveredSubmask);
     }
 
@@ -1205,6 +1207,8 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
     connect(maskPanel, &MaskPanel::resetMaskLevelRequested,
             this, &DevelopProperties::resetMaskLevel);
     connect(maskPanel, &MaskPanel::helpRequested, this, &DevelopProperties::submasksHelp);
+    connect(maskPanel, &MaskPanel::resetAllEditsRequested,
+            this, &DevelopProperties::resetAllEdits);
     connect(maskPanel, &MaskPanel::toolHelpRequested, this, &DevelopProperties::maskToolHelp);
 }
 
@@ -3417,6 +3421,9 @@ void DevelopProperties::showSectionMenu(int group)
     QAction *aReset = menu.addAction(group == PV_ColorPanel ? tr("Reset Tone, Hue, Mix and RGB")
                                                             : tr("Reset %1").arg(label));
     aReset->setEnabled(!currentImagePath.isEmpty());
+    // the panel-wide reset, offered from every Develop menu
+    QAction *aResetAll = menu.addAction(tr("Reset all edits"));
+    aResetAll->setEnabled(!currentImagePath.isEmpty());
     /* The layout switch, while the combined panel awaits sign-off: offered on every
        color section so either layout leads back to the other. */
     QAction *aLayout = nullptr;
@@ -3435,6 +3442,10 @@ void DevelopProperties::showSectionMenu(int group)
 
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return;
+    if (chosen == aResetAll) {
+        QTimer::singleShot(0, this, [this]{ resetAllEdits(); });
+        return;
+    }
     if (chosen == aResetMode) {
         const int g = colorPanelModeGroup();
         QTimer::singleShot(0, this, [this, g]{ resetSection(g); });
@@ -3726,7 +3737,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     }
 
     /* -------- The scope bands: the mask band's reset, the scope's, the panel's -------- */
-    QAction *aResetScope = nullptr, *aResetMask = nullptr, *aResetAll = nullptr;
+    QAction *aResetScope = nullptr, *aResetMask = nullptr;
     if (section == SectionScopeBar || section == SectionMask) {
         EditScope *l = activeScope();
         const QString scopeName = l ? l->name : tr("scope");
@@ -3736,8 +3747,6 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         }
         aResetScope = menu.addAction(tr("Reset %1").arg(scopeName));
         aResetScope->setEnabled(haveImage && l != nullptr);
-        aResetAll = menu.addAction(tr("Reset all edits"));
-        aResetAll->setEnabled(haveImage);
         menu.addSeparator();
     }
 
@@ -3787,6 +3796,11 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
        save them as a reusable preset (also Cmd+Shift+N). Paste names its source, so the
        menu itself says what is on the clipboard. */
     if (!menu.isEmpty()) menu.addSeparator();
+    /* "Reset all edits" from every band of the dock: the whole recipe, panel-wide, so it
+       is offered wherever the click lands (resetAllEdits confirms first). */
+    QAction *aResetAll = menu.addAction(tr("Reset all edits"));
+    aResetAll->setEnabled(haveImage);
+    menu.addSeparator();
     QAction *aCopySettings = menu.addAction(tr("Copy Develop Settings…"));
     aCopySettings->setEnabled(haveImage && !currentIsIdentity());
     const QString from = copiedSettingsSource();
@@ -3937,8 +3951,13 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     /* The Refine Brush re-mattes the mask ABOVE it. New mask (M) always starts empty, so
        there it could only ever be greyed: leave it out of that menu. It stays in the
        submask menu (M, a Mask row's [+]), greyed with its reason on an empty mask. */
+    /* WITHDRAWN from the menu (2026-12-04, user's call): not effective enough yet, to be
+       improved for a future release. All its code stays -- render, panel, help, [?] --
+       so a Refine Brush already saved in a sidecar still loads, renders and edits. Set
+       true to offer it again; the empty group's separators are skipped. */
+    constexpr bool kOfferRefineBrush = false;
     QVector<int> refineGroup;
-    if (!newMask) refineGroup << int(MaskTool::RefineBrush);
+    if (kOfferRefineBrush && !newMask) refineGroup << int(MaskTool::RefineBrush);
     /* The model a menu name is built on, "(SAM 2.1)", is shown only to Rory: everyone
        else sees "Object". */
     auto shown = [](const QString &name) {
@@ -3949,9 +3968,9 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     const QVector<QVector<int>> groups = {
         {int(MaskTool::LinearGradient), int(MaskTool::RadialGradient),
          int(MaskTool::Beam), int(MaskTool::Brush)},
-        {int(MaskTool::ColorRange), int(MaskTool::LuminanceRange)},
-        {int(MaskTool::Subject), int(MaskTool::Sky), int(MaskTool::Background),
-         int(MaskTool::Depth), int(MaskTool::Object), int(MaskTool::Segmenter)},
+        {int(MaskTool::ColorRange), int(MaskTool::LuminanceRange), int(MaskTool::Depth)},
+        {int(MaskTool::Subject), int(MaskTool::Background),
+         int(MaskTool::Object), int(MaskTool::Segmenter)},
         refineGroup};
     for (int g = 0; g < groups.size(); ++g) {
         if (g) menu.addSeparator();
@@ -3959,7 +3978,8 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
            model named for it -- Scene (EoMT), People (SAM 3) -- beside Winnow's own
            Subject, Sky and Object rather than in place of them. Submenus keep the parts
            from crowding the list. The alternative models for tools Winnow already has
-           go in the Alternatives group at the bottom. */
+           (Section::alternative) sit in the Automatic group instead, as the
+           "(detailed)" twin of the tool they stand in for. */
         if (g == groups.size() - 1) {
             for (const ModelMask::Section &sec : ModelMask::sections()) {
                 if (sec.alternative) continue;
@@ -3970,6 +3990,10 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                     a->setData(int(MaskTool::Model));
                     a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
                     if (*e.tip) a->setToolTip(e.tip);
+                    /* Winnow's own Sky lives with the scene parts, after Mountain: EoMT's
+                       sky was dropped, so this IS the scene's sky. Still MaskTool::Sky. */
+                    if (!qstrcmp(e.model, "eomt") && !qstrcmp(e.part, "mountain"))
+                        sub->addAction("Sky")->setData(int(MaskTool::Sky));
                 }
             }
             if (!groups.at(g).isEmpty() || !mattes.isEmpty()) menu.addSeparator();
@@ -3989,8 +4013,29 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
             // "Linear Gradient Mask" -> "Linear Gradient": every entry here is a mask
             QString name = maskToolName(t);
             if (name.endsWith(" Mask")) name.chop(5);
+            /* Subject and Background each have a second model (BiRefNet): the menu
+               names the pair by what they give, "(fast)" Winnow's own U^2-Net and
+               "(detailed)" BiRefNet, the slower model with the finer edge. */
+            const char *detailedPart = t == int(MaskTool::Subject)    ? "subject"
+                                     : t == int(MaskTool::Background) ? "background"
+                                                                      : nullptr;
+            if (detailedPart) name += " (fast)";
             QAction *a = menu.addAction(name);
             a->setData(t);
+            if (detailedPart) {
+                for (const ModelMask::Section &sec : ModelMask::sections()) {
+                    if (!sec.alternative) continue;
+                    for (const ModelMask::Entry &e : sec.entries) {
+                        if (qstrcmp(e.part, detailedPart)) continue;
+                        const QString base = name.chopped(7);       // drop " (fast)"
+                        QAction *d = menu.addAction(base + " (detailed)");
+                        d->setData(int(MaskTool::Model));
+                        d->setProperty("modelParams",
+                                       ModelMask::paramsJson(e.model, e.part));
+                        if (*e.tip) d->setToolTip(e.tip);
+                    }
+                }
+            }
             /* The Segmenter's way of working -- point and click, nothing to draw -- is
                not guessable from its name. */
             if (t == int(MaskTool::Segmenter))
@@ -4007,26 +4052,6 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                       "what it missed, remove what it wrongly took, or fix a haloed edge.");
                 a->setEnabled(!firstMask);
             }
-        }
-    }
-
-    /* Alternatives: other models for tools Winnow already has -- Object on SAM 2.1,
-       Subject and Background on BiRefNet -- in a submenu of their own. */
-    menu.addSeparator();
-    QMenu *alt = menu.addMenu("Alternatives");
-    alt->setToolTipsVisible(true);
-    QAction *sam21 = alt->addAction(shown("Object (SAM 2.1)"));
-    sam21->setData(int(MaskTool::Object));
-    sam21->setProperty("modelParams", QString(ModelMask::kSam21));
-    sam21->setToolTip("The Object mask on SAM 2.1 small, the newer model: drawn "
-                      "and edited as Object is.");
-    for (const ModelMask::Section &sec : ModelMask::sections()) {
-        if (!sec.alternative) continue;
-        for (const ModelMask::Entry &e : sec.entries) {
-            QAction *a = alt->addAction(shown(e.label));
-            a->setData(int(MaskTool::Model));
-            a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
-            if (*e.tip) a->setToolTip(e.tip);
         }
     }
 
@@ -7591,6 +7616,8 @@ void DevelopProperties::addPointColorBody(const QModelIndex &parIdx, const QStri
         connect(w, &PointColorWidget::addedSamplesCleared, this, [this](int idx){
             removePointColorSamples(idx, true);
         });
+        connect(w, &PointColorWidget::resetAllEditsRequested,
+                this, &DevelopProperties::resetAllEdits);
         connect(w, &PointColorWidget::pointSelected, this, [this](int idx){
             pointColorSel = idx;
             refreshPointColorRow();

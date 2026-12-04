@@ -10,6 +10,7 @@ WHAT'S NEW
 
 
 BUGS / TO DO
+- Fix refine brush
 - Check out camera looks. Profile vs tone mapping.
 - SAM 3 opportunities (prompt?)
 - Refine edges review (check if greycard algorithm better)

@@ -49,6 +49,7 @@ signals:
     void pointSelected(int index);
     void pointDeleted(int index);
     void allPointsDeleted();
+    void resetAllEditsRequested();          // the panel-wide reset, every menu
     /* A drag of the large ring: the selected point's new shifts. commit on release. */
     void shiftsDragged(float hueShift, float satShift, float lumShift, bool commit);
 

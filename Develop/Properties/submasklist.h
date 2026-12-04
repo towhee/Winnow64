@@ -108,6 +108,7 @@ signals:
     void deleteRequested(int index);
     void moveRequested(int from, int to);
     void duplicateRequested(int index);
+    void resetAllEditsRequested();                // the panel-wide reset, every menu
     /* The cursor settled on a submask row (index), or left the rows (-1). Entering is
        debounced (kHoverDelayMs) so sweeping down the list does not build a footprint per
        row passed; leaving is immediate, so the outcome veil comes straight back. */

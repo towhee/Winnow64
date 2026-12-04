@@ -377,7 +377,7 @@ void SubmaskList::showRowMenu(int index)
     /* Read the choice as an int code while the menu is alive, then fire on the next tick:
        every action rebuilds these rows, deleting the button whose click we are inside. */
     enum { Edit = 1, OpAdd, OpSubtract, OpIntersect, Invert, Up, Down, Dup, Del,
-           RefineAdd, RefineRemove, RefineEdge };
+           RefineAdd, RefineRemove, RefineEdge, ResetAll };
     QMenu menu(this);
     /* Selecting the submask that is ALREADY open closes it (DevelopProperties::
        reopenSubmask), so this item has to say so -- it emits the same signal the row
@@ -421,6 +421,8 @@ void SubmaskList::showRowMenu(int index)
     menu.addAction(tr("Move down"))->setData(Down);
     menu.addAction(tr("Duplicate"))->setData(Dup);
     menu.addAction(tr("Delete"))->setData(Del);
+    menu.addSeparator();
+    menu.addAction(tr("Reset all edits"))->setData(ResetAll);   // panel-wide, every menu
 
     QAction *chosen = menu.exec(QCursor::pos());
     const int code = chosen ? chosen->data().toInt() : 0;
@@ -441,6 +443,7 @@ void SubmaskList::showRowMenu(int index)
             case Down: if (index < last) emit moveRequested(index, index + 1);  break;
             case Dup:         emit duplicateRequested(index);     break;
             case Del:         emit deleteRequested(index);        break;
+            case ResetAll:    emit resetAllEditsRequested();      break;
         }
     });
 }
