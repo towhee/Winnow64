@@ -190,6 +190,11 @@ bool Jpeg::parse(MetadataParameters &p,
         m.offsetFull = 0;
         m.lengthFull = static_cast<uint>(p.file.size());
         getDimensions2(p, m);
+        /*  The image is its own preview, as on the EXIF path below. Left at 0 the
+            Metadata panel showed "Preview dim" blank for every scan or export that
+            carries JFIF but no EXIF, and the image cache budgeted it as 0 pixels. */
+        m.widthOrigPreview = m.width;
+        m.heightOrigPreview = m.height;
         return true;
     }
     else {
