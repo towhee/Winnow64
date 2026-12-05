@@ -7682,7 +7682,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
 
     // forward button
     if (event->button() == Qt::ForwardButton) {
-        bool noModifier = event->modifiers() && Qt::NoModifier;
+        bool noModifier = event->modifiers() == Qt::NoModifier;
         qDebug() << "ImageView::mousePressEvent ForwardButton"
                  << "noModifier =" << noModifier
                  << event->button()
