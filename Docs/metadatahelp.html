@@ -27,12 +27,39 @@ YYYY-MM-DD HH:MM:SS. Type over it.</p>
 the beginning of that period: 1997-10 becomes 1997-10-01 00:00:00, and
 1997 becomes 1997-01-01 00:00:00.</p>
 
-<p>The new date is saved the same way as a title, and applies to every
-selected image. The date recorded inside the image by the camera is
-kept.</p>
+<p>The new date applies to every selected image.</p>
 
 <p>When the date has been changed, the <strong>*</strong> after Created
 turns red. Type the camera's date again to put it back.</p>
+
+<p>When the images are sorted by Created, a changed image moves to its
+new place. The <strong>Previous</strong> button at the bottom of the
+Filters panel takes you back to where you were, and
+<strong>Next</strong> returns to the changed image.</p>
+
+<h3>Where the new date is saved</h3>
+<p>The date is saved in the same place as a title edit. Where that is
+depends on the kind of file and on <em>Permit image file
+modification</em> (Preferences &gt; General, or the delta button in the
+status bar). The Tags heading in this panel shows where edits to the
+current image go.</p>
+
+<p><strong>JPEG, TIFF, PNG and DNG:</strong> with Permit image file
+modification on, the date is written into the image file itself. With
+it off, it goes to a Winnow sidecar beside the image, named like
+photo.jpg.xmp.</p>
+
+<p><strong>Raw files (NEF, CR2, ARW and others) and HEIC:</strong> the
+date always goes to the .xmp sidecar beside the image, the same sidecar
+Lightroom uses.</p>
+
+<p>In every case the date is saved as the XMP item
+exif:DateTimeOriginal. The capture date the camera recorded in the
+image's EXIF data is never changed, which is how Winnow knows the date
+was edited.</p>
+
+<p>Programs that read the XMP date show your new date. A program that
+reads only the camera's EXIF date still shows the original date.</p>
 
 <h2>Image</h2>
 <p>Camera, lens and exposure information read from the EXIF block:
