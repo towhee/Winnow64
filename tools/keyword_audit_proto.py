@@ -10,7 +10,7 @@ image -- or any frame of its burst -- labelled, so a wrong tag cannot vouch for 
 
     kNN    similarity-weighted vote of the k nearest images, burst-mates excluded
     probe  multi-label linear probe, 5-fold cross-fit, folds grouped by burst
-    text   SigLIP zero-shot "a photo of <leaf>" (comparison only: is Phase 3 worth it?)
+    text   SigLIP zero-shot "a photo of <leaf>, <parent>." lowercased (comparison only)
 
 Scores are turned into RANKS so rare and common keywords share one threshold:
 
@@ -323,7 +323,15 @@ def text_scores(E, keywords, model_name):
     dev = device()
     model = AutoModel.from_pretrained(model_name, dtype=torch.float32).to(dev).eval()
     tok = AutoTokenizer.from_pretrained(model_name)
-    prompts = [f"a photo of {nodes(k)[-1]}." for k in keywords]
+    # SigLIP 2's text tower was trained on LOWERCASE text, and GemmaTokenizer ignores the
+    # do_lower_case flag in its own config -- so lowercase here or AUC collapses (0.55 vs
+    # 0.95 median on the real library, 2026-12-05). The parent node in the prompt
+    # ("a photo of heron, bird.") adds ~0.015.
+    def prompt(k):
+        ns = nodes(k)
+        return (f"a photo of {ns[-1]}, {ns[-2]}." if len(ns) > 1
+                else f"a photo of {ns[-1]}.").lower()
+    prompts = [prompt(k) for k in keywords]
     T = []
     with torch.no_grad():
         for s in range(0, len(prompts), 256):

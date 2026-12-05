@@ -8600,7 +8600,7 @@ QByteArray MW::developRecipeKey(const QString &fPath)
     return Metadata::devPreviewKey(blob).toLatin1();
 }
 
-QImage MW::developFrameForBrowse(const QString &fPath, QString *why)
+QImage MW::developFrameForBrowse(const QString &fPath)
 {
 /*
     The developed picture Browse would show for fPath, if it is already in memory: the
@@ -8620,15 +8620,10 @@ QImage MW::developFrameForBrowse(const QString &fPath, QString *why)
     embedded preview). An unedited raw's frame is its default render, so it seeds Browse
     like an edited one. See MW::setOperationMode.
 */
-    auto refuse = [why](const char *reason) {
-        if (why) *why = reason;
-        return QImage();
-    };
-    if (fPath.isEmpty()) return refuse("no current image");
-    if (G::previewSource != G::PreviewSource::Developed)
-        return refuse("preview source is not Developed");
+    if (fPath.isEmpty()) return QImage();
+    if (G::previewSource != G::PreviewSource::Developed) return QImage();   // Original
     const QByteArray recipe = developRecipeKey(fPath);
-    if (recipe.isEmpty()) return refuse("no devPreview key (unedited, not a raw render)");
+    if (recipe.isEmpty()) return QImage();   // no devPreview key (unedited, not a raw)
     if (fPath == developFullFramePath && !developFullFrame.isNull()
         && developFullFrameFaithful && developFullFrameRecipe == recipe)
         return developFullFrame;
@@ -8643,7 +8638,7 @@ QImage MW::developFrameForBrowse(const QString &fPath, QString *why)
                                                                .arg(d.height()));
         return f;
     }
-    return refuse("no faithful frame of this recipe");
+    return QImage();   // no faithful frame of this recipe
 }
 
 void MW::waitForDevelopFrame(const QString &fPath, int timeoutMs)
@@ -16568,6 +16563,7 @@ void MW::toggleClipOverlay()
         QSignalBlocker b(developClipOverlayAction);
         developClipOverlayAction->setChecked(developClipOverlay);
     }
+    syncDevelopViewToggleBtns();
     G::popup->showPopup(developClipOverlay ? "Clipping shown: black in blue, white in red"
                                            : "Clipping hidden", 1500);
     updateClipOverlay(developShownImage);
@@ -16581,6 +16577,7 @@ void MW::togglePeakOverlay()
         QSignalBlocker b(developPeakOverlayAction);
         developPeakOverlayAction->setChecked(developPeakOverlay);
     }
+    syncDevelopViewToggleBtns();
     G::popup->showPopup(developPeakOverlay ? "Focus peaking on" : "Focus peaking off", 1500);
     updateClipOverlay(developShownImage);
 }
@@ -16636,8 +16633,109 @@ void MW::setSoftProof(const SoftProof::Spec &specIn)
 
 void MW::updateSoftProofBadge()
 {
+    syncDevelopViewToggleBtns();    // every spec change passes through here
     if (!imageView) return;
     imageView->setProofBadge(developProof.active() ? developProof.badge() : QString());
+}
+
+void MW::syncDevelopViewToggleBtns()
+{
+/*
+    The Develop action row's left-hand view toggles follow the state, whichever path
+    flipped it (button, menu, shortcut, histogram lamp, proof badge).
+*/
+    const struct { BarBtn *btn; DevelopViewToggle which; bool on; } rows[] = {
+        { developClipBtn,  DevelopViewToggle::Clip,  developClipOverlay },
+        { developPeakBtn,  DevelopViewToggle::Peak,  developPeakOverlay },
+        { developProofBtn, DevelopViewToggle::Proof, developProof.active() },
+    };
+    for (const auto &r : rows) {
+        if (!r.btn) continue;
+        r.btn->setIcon(developViewToggleIcon(r.which, r.on));
+        r.btn->setActive(r.on);
+    }
+}
+
+QIcon MW::developViewToggleIcon(DevelopViewToggle which, bool on)
+{
+/*
+    16 px glyphs for the action row's view toggles, drawn rather than shipped (as
+    DevelopProperties::dropperIcon; the painter works in LOGICAL coordinates, dpr is
+    already applied). Off sits at G::iconOpacity like the other tool buttons; on is full
+    opacity, beside the active border BarBtn::setActive draws.
+
+    Clip   a frame with diagonal zebra stripes in its top-right half: the video "zebras"
+           that mark blown highlights.
+    Peak   focus-bracket corners around a mountain edge outlined in green: the edges
+           peaking paints.
+    Proof  a printer with a sheet coming out: a print preview.
+*/
+    const qreal dpr = 2.0;
+    const int S = 16;
+    QPixmap pm(int(S * dpr), int(S * dpr));
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setOpacity(on ? 1.0 : G::iconOpacity);
+    const QColor c(225, 225, 225);
+    QPen pen(c, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+
+    switch (which) {
+    case DevelopViewToggle::Clip: {
+        const QRectF frame(1.5, 2.5, 13.0, 11.0);
+        p.drawRoundedRect(frame, 1.5, 1.5);
+        /* Stripes clipped to the frame's top-right triangle. */
+        QPainterPath tri;
+        tri.moveTo(frame.topLeft() + QPointF(1.0, 1.0));
+        tri.lineTo(frame.topRight() + QPointF(-1.0, 1.0));
+        tri.lineTo(frame.bottomRight() + QPointF(-1.0, -1.0));
+        tri.closeSubpath();
+        p.save();
+        p.setClipPath(tri);
+        p.setPen(QPen(c, 1.2, Qt::SolidLine, Qt::FlatCap));
+        for (qreal x = -4.0; x < 20.0; x += 2.8)
+            p.drawLine(QPointF(x, 14.0), QPointF(x + 11.0, 3.0));
+        p.restore();
+        p.drawLine(frame.topLeft() + QPointF(1.0, 1.0),
+                   frame.bottomRight() + QPointF(-1.0, -1.0));
+        break;
+    }
+    case DevelopViewToggle::Peak: {
+        const qreal a = 1.5, b = 14.5, L = 3.5;           // bracket corners
+        p.drawLine(QPointF(a, a + L), QPointF(a, a));  p.drawLine(QPointF(a, a), QPointF(a + L, a));
+        p.drawLine(QPointF(b - L, a), QPointF(b, a));  p.drawLine(QPointF(b, a), QPointF(b, a + L));
+        p.drawLine(QPointF(a, b - L), QPointF(a, b));  p.drawLine(QPointF(a, b), QPointF(a + L, b));
+        p.drawLine(QPointF(b - L, b), QPointF(b, b));  p.drawLine(QPointF(b, b), QPointF(b, b - L));
+        QPainterPath edge;                                // a peak, its outline "peaking"
+        edge.moveTo(4.0, 11.5);
+        edge.lineTo(7.0, 5.5);
+        edge.lineTo(9.0, 8.8);
+        edge.lineTo(10.2, 7.2);
+        edge.lineTo(12.0, 11.5);
+        p.setPen(QPen(on ? QColor(90, 230, 90) : c, 1.4,
+                      Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(edge);
+        break;
+    }
+    case DevelopViewToggle::Proof: {
+        p.drawRect(QRectF(4.5, 1.5, 7.0, 4.0));                    // paper in
+        p.drawRoundedRect(QRectF(1.5, 5.5, 13.0, 6.0), 1.5, 1.5);  // body
+        p.setBrush(QColor(30, 30, 30));
+        p.drawRect(QRectF(4.5, 9.5, 7.0, 5.0));                    // sheet out
+        p.setBrush(Qt::NoBrush);
+        p.drawLine(QPointF(6.0, 11.5), QPointF(10.0, 11.5));       // printed lines
+        p.drawLine(QPointF(6.0, 13.0), QPointF(9.0, 13.0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawEllipse(QPointF(12.6, 7.6), 0.7, 0.7);               // status light
+        break;
+    }
+    }
+    p.end();
+    return QIcon(pm);
 }
 
 void MW::chooseSoftProofProfile()

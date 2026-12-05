@@ -188,8 +188,17 @@ void VideoWidget::attachAudioWhilePlaying()
 
 void VideoWidget::play()
 {
-    // attach before play() so the first frames are not silent
-    if (mediaPlayer->audioOutput() != audioOutput) mediaPlayer->setAudioOutput(audioOutput);
+    /* Attach before play() so the first frames are not silent.  Attaching an audio
+       output to a paused player (Qt 6.11 FFmpeg backend) drops the video frames
+       already buffered: the first frame shown on play was ~4 s into the clip and
+       the picture then froze until the audio clock caught up, a 3-4 s pause.  A
+       seek to the current position flushes the pipeline and resyncs audio and video.
+       Measured on a 24 fps MJPEG MOV: first motion 4.2 s without the seek, 45 ms
+       with it. */
+    if (mediaPlayer->audioOutput() != audioOutput) {
+        mediaPlayer->setAudioOutput(audioOutput);
+        mediaPlayer->setPosition(mediaPlayer->position());
+    }
     mediaPlayer->play();
 }
 void VideoWidget::pause() { mediaPlayer->pause(); }

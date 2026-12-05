@@ -1370,6 +1370,9 @@ private slots:
     void buildDevelopSoftProofMenu();
     void chooseSoftProofProfile();
     void updateSoftProofBadge();
+    /* The action row's left-hand view toggles (Clipping, Focus peaking, Soft proof):
+       active border + full opacity while on. Called by the three toggle paths above. */
+    void syncDevelopViewToggleBtns();
     /* Refresh the Develop scopes (histogram + vectorscope) from the image currently shown: the
        develop preview after a render, else the decoded image. One strided sample pass feeds both
        scopes; no-op (cheap) while the scopes are hidden. A null image clears the scopes. */
@@ -1668,9 +1671,8 @@ private slots:
     QByteArray developRecipeKey(const QString &fPath);
     /* The retained develop frame of fPath (full-res settle render, else the proxy) when
        it is exactly what Browse would show for it (its devPreview), else null. Seeds the
-       image cache on leaving Develop. why, when given, names the test that refused the
-       frame ([BrowseSwitch] probe). */
-    QImage developFrameForBrowse(const QString &fPath, QString *why = nullptr);
+       image cache on leaving Develop. */
+    QImage developFrameForBrowse(const QString &fPath);
     /* Leaving Develop with the crop tool open: wait (user input excluded) for the
        committed crop's proxy render, so Browse has a cropped frame to show. */
     void waitForDevelopFrame(const QString &fPath, int timeoutMs);
@@ -2288,6 +2290,11 @@ private:
     BarBtn *developTransformBtn = nullptr;
     BarBtn *developReplaceBtn = nullptr;
     BarBtn *developSamplerBtn = nullptr;   // Screen Sampler (pipette)
+    BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), action row left
+    BarBtn *developPeakBtn = nullptr;      // Focus peaking (Shift+J)
+    BarBtn *developProofBtn = nullptr;     // Soft proof (S)
+    enum class DevelopViewToggle { Clip, Peak, Proof };
+    static QIcon developViewToggleIcon(DevelopViewToggle which, bool on);
     ScreenSampler *screenSampler = nullptr;   // built on first use
     QAction *screenSamplerAction = nullptr;
     BarBtn *developMaskTintBtn = nullptr;  // mask overlay tint on/off (O)
@@ -3936,11 +3943,6 @@ private:
         read at the end of MW::folderChanged. Compares a switch from a loaded folder with
         the one at startup. */
     QElapsedTimer catalogSwitchClock;
-    /*  [BrowseSwitch] probe: D-to-loupe for leaving Develop, started in
-        MW::setOperationMode and read in MW::refreshViewsOnCacheChange when the current
-        image's picture lands. Catches an intermittent delay switching to Browse. */
-    QElapsedTimer browseSwitchClock;
-    QString browseSwitchPath;
     /*  Current-image watchdog state -- see MW::loupeWatchdog. */
     QTimer *loupeWatchTimer = nullptr;
     QString loupeWatchKey;

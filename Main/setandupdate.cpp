@@ -2322,14 +2322,6 @@ void MW::refreshViewsOnCacheChange(QString fPath, bool isCached, QString src)
            refreshed by applyDevelopPreviewIfEdited below). */
         if (fPath == developEntryDecodePath) developEntryDecodePath.clear();
         imageView->loadImage(fPath, true, "MW::refreshViewsOnCacheChange");
-        /* [BrowseSwitch] probe, commented out pending retest
-        if (browseSwitchClock.isValid() && fPath == browseSwitchPath) {
-            qDebug().noquote() << QString("[BrowseSwitch] %1  loupe loaded +%2 ms (%3)")
-                                      .arg(QFileInfo(fPath).fileName())
-                                      .arg(browseSwitchClock.elapsed()).arg(src);
-            browseSwitchClock.invalidate();
-        }
-        */
         /*  DON'T FLASH THE UNDEVELOPED IMAGE. loadImage above paints the decode -- the
             picture WITHOUT the saved recipe. In Develop that is the one thing the user
             has already decided to change, and applyDevelopPreviewIfEdited below only

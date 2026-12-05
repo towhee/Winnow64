@@ -3682,7 +3682,41 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developResetAllBtn);
     developActionLayout->addSpacing(5);
     const int resetAllW = developResetAllBtn->sizeHint().width() + 5;
-    developActionLayout->insertSpacing(0, resetAllW);
+
+    /* Loupe view toggles, left-justified at the row's left edge: Clipping (J), Focus
+       peaking (Shift+J) and Soft proof (S). 16 px like Reset all, so they read as a
+       small utility group apart from the centered 24 px tools. Their glyphs are drawn
+       (MW::developViewToggleIcon) and they carry the active border and full opacity
+       while on, kept in sync by MW::syncDevelopViewToggleBtns from the toggle handlers
+       (menu, shortcut, histogram lamp and these buttons all land there). */
+    const int viewGap = 6;
+    QWidget *developViewGroup = new QWidget(developActionRow);
+    QHBoxLayout *viewLayout = new QHBoxLayout(developViewGroup);
+    viewLayout->setContentsMargins(8, 0, 0, 0);
+    viewLayout->setSpacing(viewGap);
+    developClipBtn = new BarBtn();
+    developClipBtn->setToolTip("Show or hide clipping: black clipping in blue, white "
+                               "clipping in red  (J)");
+    connect(developClipBtn, &BarBtn::clicked, this, &MW::toggleClipOverlay);
+    viewLayout->addWidget(developClipBtn);
+    developPeakBtn = new BarBtn();
+    developPeakBtn->setToolTip("Show or hide focus peaking: the sharpest edges are "
+                               "highlighted  (Shift+J)");
+    connect(developPeakBtn, &BarBtn::clicked, this, &MW::togglePeakOverlay);
+    viewLayout->addWidget(developPeakBtn);
+    developProofBtn = new BarBtn();
+    developProofBtn->setToolTip("Soft proof: preview the image as it will look in the "
+                                "chosen output space or printer  (S)\n"
+                                "Choose the target in Develop > Soft Proof.");
+    connect(developProofBtn, &BarBtn::clicked, this, &MW::toggleSoftProof);
+    viewLayout->addWidget(developProofBtn);
+    syncDevelopViewToggleBtns();
+    /* Keep the tool group centered: whichever side group is narrower is padded to the
+       wider one's width. */
+    const int viewGroupW = developViewGroup->sizeHint().width();
+    developActionLayout->insertWidget(0, developViewGroup);
+    if (viewGroupW > resetAllW) developActionLayout->addSpacing(viewGroupW - resetAllW);
+    else developActionLayout->insertSpacing(1, resetAllW - viewGroupW);
 
     // preferences button
     BarBtn *developGearBtn = new BarBtn();
@@ -4521,12 +4555,6 @@ void MW::setOperationMode(G::OperationMode mode)
        not lost to a workflow switch. */
     if (mode != G::OperationMode::Develop
         && G::operationMode == G::OperationMode::Develop) {
-        /* [BrowseSwitch] probe (commented out pending retest; delete if D -> E stays
-           smooth): time D to the loupe repaint (refreshViewsOnCacheChange).
-        browseSwitchClock.start();
-        browseSwitchPath = dm ? dm->currentKey : QString();
-        if (imageView) imageView->startFrameProbe();
-        */
         if (developTransformVisible) toggleDevelopTransform();
         /* Whatever render is still in flight -- the cropped proxy the close above just
            launched, or one an edit or an R a moment ago did -- is the picture Browse
@@ -4594,7 +4622,6 @@ void MW::setOperationMode(G::OperationMode mode)
         return;
     }
     G::operationMode = mode;
-    // if (mode == G::OperationMode::Develop) browseSwitchClock.invalidate();  // probe
     updateDevelopRenderingHint();     // Preview hides the chip; Develop re-evaluates
     /* Entering Develop with Effects > Kaleidoscope on show: its handles come back. */
     if (mode == G::OperationMode::Develop)
@@ -4719,32 +4746,10 @@ void MW::setOperationMode(G::OperationMode mode)
        An unedited raw seeds too: its frame is the default render Browse serves. */
     const bool refreshCurrent = imageCache && dm && !dm->currentKey.isEmpty()
                                 && !currentIsVideo();
-    QString seedRefused = "not a refresh";
     const QImage browseSeed = (mode != G::OperationMode::Develop && refreshCurrent)
-                                  ? developFrameForBrowse(dm->currentKey, &seedRefused)
+                                  ? developFrameForBrowse(dm->currentKey)
                                   : QImage();
     const bool seeded = !browseSeed.isNull();
-    /* [BrowseSwitch] probe, commented out pending retest
-    if (mode != G::OperationMode::Develop && browseSwitchClock.isValid())
-        qDebug().noquote() << QString("[BrowseSwitch] %1  seeded %2%3  useRaw flip %4  "
-                                      "+%5 ms (flush done)  seed %6x%7 tag '%8'  "
-                                      "full %9  proxy %10")
-            .arg(QFileInfo(browseSwitchPath).fileName(), seeded ? "yes" : "NO",
-                 seeded ? QString() : " (" + seedRefused + ")",
-                 G::useRaw ? "yes" : "no")
-            .arg(browseSwitchClock.elapsed())
-            .arg(browseSeed.width()).arg(browseSeed.height())
-            .arg(browseSeed.text(DevPreviewCache::kDisplaySizeText))
-            .arg(QString("%1x%2 faithful %3 recipeMatch %4")
-                     .arg(developFullFrame.width()).arg(developFullFrame.height())
-                     .arg(developFullFrameFaithful)
-                     .arg(developFullFrameRecipe == developRecipeKey(browseSwitchPath)))
-            .arg(QString("%1x%2 faithful %3 recipeMatch %4 inFlight %5")
-                     .arg(developFrame.width()).arg(developFrame.height())
-                     .arg(developFrameFaithful)
-                     .arg(developFrameRecipe == developRecipeKey(browseSwitchPath))
-                     .arg(developProxyInFlight || developProxyPending));
-    */
 
     /* The mode owns the raw/preview decode: Develop decodes RAW sensor data (best
     quality), Preview shows embedded previews (fast). toggleUseRaw() flips G::useRaw,
@@ -4825,11 +4830,6 @@ void MW::setOperationMode(G::OperationMode mode)
        image are added/removed to match the new mode. */
     if (thumbView) thumbView->viewport()->update();
     if (gridView) gridView->viewport()->update();
-    /* [BrowseSwitch] probe, commented out pending retest
-    if (mode != G::OperationMode::Develop && browseSwitchClock.isValid())
-        qDebug().noquote() << QString("[BrowseSwitch] setOperationMode returned +%1 ms")
-                                  .arg(browseSwitchClock.elapsed());
-    */
 }
 
 void MW::updateDevelopSelectionWarning()

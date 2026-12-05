@@ -165,10 +165,6 @@ public slots:
        DEVELOPED look instead of the untouched camera render. Framing is identical either
        way: both are reduced-resolution stand-ins for the same image. */
     bool loadImageInterim(QString fPath, const QImage &substitute = QImage());
-    /* [BrowseSwitch] probe: for 5 s after MW::setOperationMode leaves Develop, every
-       loupe pixmap change is logged (probeFrame). Temporary; remove once the D -> E
-       flash is found. */
-    void startFrameProbe();
     /* A cache miss with no Develop stand-in: show the thumbnail, presented at the full
        image's size so zoom and fit are in the same terms as the real image that
        replaces it. Returns false (shows nothing) without a thumbnail. Documentation
@@ -710,8 +706,6 @@ protected:
     void drawForeground(QPainter *painter, const QRectF &rect) override;   // mask overlay
 
 private:
-    QElapsedTimer frameProbeClock;
-    void probeFrame(const QString &where);
     QString slidePrefetchKey;
     QImage slidePrefetchImage;
     void noJpgAvailable();

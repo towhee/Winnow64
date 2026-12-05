@@ -455,7 +455,6 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
             if (wh.size() == 2) logical = QSize(wh.at(0).toInt(), wh.at(1).toInt());
             pmItem->setTransformationMode(Qt::SmoothTransformation);
             pmItem->setPixmapScaled(QPixmap::fromImage(slide), logical);
-            probeFrame("loadImage slideshow");
             isBusy = false;
         }
         else {
@@ -514,7 +513,6 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
         if (wh.size() == 2) logical = QSize(wh.at(0).toInt(), wh.at(1).toInt());
         pmItem->setTransformationMode(Qt::SmoothTransformation);
         pmItem->setPixmapScaled(QPixmap::fromImage(cached), logical);
-        probeFrame("loadImage icd (" + src + ")");
         isLoaded = true;
         if (isDebug)
             qDebug() << srcFun
@@ -622,7 +620,6 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
         // set null pixmap
         QPixmap nullPm;
         pmItem->setPixmap(nullPm);
-        probeFrame("loadImage MISS (null)");
         /*
         qDebug() << "ImageView::loadImage failed"
                  << "isFirstImageNewInstance =" << isFirstImageNewInstance
@@ -630,35 +627,6 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
         isLoadingImage = false;
         return false;
     }
-}
-
-void ImageView::startFrameProbe()
-{
-    frameProbeClock.start();
-    probeFrame("start (frame on screen)");
-}
-
-void ImageView::probeFrame(const QString &where)
-{
-/*
-    [BrowseSwitch] probe. One line per loupe pixmap change while the clock runs: the
-    caller, the pixmap held, the size presented to the scene, and the frame kind. A
-    WRONG extent shows as a display size with the uncropped aspect.
-*/
-    /* Commented out pending retest; delete with the rest of [BrowseSwitch].
-    if (!frameProbeClock.isValid()) return;
-    if (frameProbeClock.elapsed() > 5000) { frameProbeClock.invalidate(); return; }
-    const QSize pm = pmItem ? pmItem->pixmap().size() : QSize();
-    const QSize ds = pmItem ? pmItem->displaySize() : QSize();
-    qDebug().noquote() << QString("[BrowseSwitch] frame +%1 ms  %2  pixmap %3x%4  "
-                                  "shown %5x%6  aspect %7  scene %8x%9  %10")
-        .arg(frameProbeClock.elapsed()).arg(where)
-        .arg(pm.width()).arg(pm.height()).arg(ds.width()).arg(ds.height())
-        .arg(ds.height() ? double(ds.width()) / ds.height() : 0.0, 0, 'f', 3)
-        .arg(qRound(sceneRect().width())).arg(qRound(sceneRect().height()))
-        .arg(QFileInfo(currentImagePath).fileName());
-    */
-    Q_UNUSED(where)
 }
 
 bool ImageView::loadImageInterim(QString fPath, const QImage &substitute)
@@ -701,8 +669,6 @@ bool ImageView::loadImageInterim(QString fPath, const QImage &substitute)
     loupeShown.noteInterim(fPath);
     placeholderChipCheck(before);
     pmItem->setPixmap(QPixmap::fromImage(preview));
-    probeFrame(substitute.isNull() ? "loadImageInterim embedded"
-                                   : "loadImageInterim devPreview");
     pmItem->setVisible(true);
     setSceneRect(scene->itemsBoundingRect());
 
@@ -769,7 +735,6 @@ bool ImageView::loadImagePlaceholder(const QString &fPath, const QImage &thumb,
     placeholderChipCheck(before);
     pmItem->setTransformationMode(Qt::SmoothTransformation);
     pmItem->setPixmapScaled(QPixmap::fromImage(thumb), logical);
-    probeFrame("loadImagePlaceholder thumb");
     pmItem->setVisible(true);
     shownFrame = ShownFrame::None;   // a thumbnail: its geometry is not known here
     cropUpdateCanvasReady();
@@ -875,7 +840,6 @@ void ImageView::setDevelopPreviewPixmap(const QPixmap &pm, QSize displaySize)
     pmItem->setTransformationMode(shown == pm.size() ? Qt::SmoothTransformation
                                                      : Qt::FastTransformation);
     pmItem->setPixmapScaled(pm, shown);
-    probeFrame("setDevelopPreview");
     pmItem->setVisible(true);
     shownFrame = ShownFrame::Render;     // geometry: developGeom (setDevelopGeometry)
     // the render of the image whose stand-in was up: the loupe now shows the real thing
@@ -973,7 +937,6 @@ void ImageView::endCompare()
         pmItem->setTransformationMode(pm.size() == size ? Qt::SmoothTransformation
                                                         : Qt::FastTransformation);
         pmItem->setPixmapScaled(pm, size);
-        probeFrame("endCompare");
     }
     else {
         // the compare changed the aspect; let setDevelopPreview reframe

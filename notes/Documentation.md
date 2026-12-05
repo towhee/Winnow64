@@ -986,7 +986,6 @@
 - [22 Diagnostics and Probes](#22-diagnostics-and-probes)
   - [22.1 Probe Switches](#221-probe-switches)
     - [22.1.1 The Row Trail Has No Switch](#2211-the-row-trail-has-no-switch)
-    - [22.1.2 [BrowseSwitch] Has No Switch](#2212-browseswitch-has-no-switch)
   - [22.2 Measuring a Live Session (--perfprobe)](#222-measuring-a-live-session---perfprobe)
   - [22.3 A/B Knobs (Test Mode)](#223-ab-knobs-test-mode)
   - [22.4 Ingest Probe](#224-ingest-probe)
@@ -1581,8 +1580,6 @@ The fix has three parts:
 - (2026-11-16) setOperationMode waits on every leave, not only with the Transform panel open: R then E, or an edit then E, could leave before the render of the new recipe landed, and Browse then decoded the stale devPreview's camera JPEG. waitForDevelopFrame returns at once unless a proxy is in flight or queued (developProxyInFlight / developProxyPending), so a leave with nothing rendering is not stalled.
 - (2026-11-16) Entering Develop on a raw sets developEntryDecodePath until the image cache's re-decode lands (refreshViewsOnCacheChange), a real render is shown, or the image changes. updateDevelopRenderingHint treats it like developWorkInFlight, so the 2-3 s wait on D shows "Decoding raw" (camera JPEG up) or "Cached preview - decoding raw" (devPreview up). Before this the chip only tracked Develop's own decode and the settle render, and the status-bar cache lights are hidden in Develop.
 
-The [BrowseSwitch] refusal reasons are now: preview source is not Developed, unedited, and no faithful frame of this recipe.
-
 ### 2.8 UI Style Values
 
 Every G:: UI style value is assigned in WidgetCSS::styleGlobals (Main/widgetcss.cpp): colors (text, headers, chrome, pick labels, the named palette), the Develop panel surfaces and separators, and the Develop layout metrics (header insets, button gaps, panelBorderHeight ...). It is THE place to experiment with the app's look.
@@ -1802,7 +1799,7 @@ The cause is in Qt (qtmultimedia/src/multimedia/darwin/qdarwinaudiodevices.mm). 
 Any open QAudioSink is exposed, so Winnow holds an audio stream only while sound plays:
 
 - **Pick click.** Qt 6.11's QSoundEffect opens its audio stream as soon as a source is set and holds it until the source is cleared or the effect is destroyed. Winnow used to create MW::pickClick at startup, so a stream ran for the whole session. MW::playPickClick (Main/pick.cpp) now creates the QSoundEffect on demand and deletes it 3 s after the last play (pickClickReleaseTimer). MW::pickClickvolume holds the volume between instances.
-- **Video.** VideoWidget::attachAudioWhilePlaying attaches the QAudioOutput to the QMediaPlayer only in PlayingState and detaches it on pause, stop and end of media. VideoWidget::play attaches it before calling play so playback does not start silent.
+- **Video.** VideoWidget::attachAudioWhilePlaying attaches the QAudioOutput to the QMediaPlayer only in PlayingState and detaches it on pause, stop and end of media. VideoWidget::play attaches it before calling play so playback does not start silent, then seeks to the current position: attaching an output to a paused player drops the buffered video frames, so the first Play after a load jumped ~4 s into the clip and the picture froze for 3-4 s until the audio clock caught up. The seek flushes the pipeline and resyncs audio and video.
 
 This narrows the exposure but does not remove it: a device that disconnects during a click or a playing video can still crash. The fix is in Qt (Block_copy/Block_release the listener block, or compile the file with ARC), reported as [QTBUG-152859](https://bugreports.qt.io/browse/QTBUG-152859). Revisit these workarounds when Qt ships that fix.
 
@@ -6597,6 +6594,8 @@ Like the other row buttons the toggle glyphs are drawn at G::iconOpacity (0.5) a
 The New mask button (2026-10-31), between Transform and Spot, does exactly what the Scope header's [+] does: it calls DevelopProperties::newScope (the mask tools menu, then a new scope named for that tool). It is a plain local BarBtn with no active state. Glyph: newmask.png, a ring of 10 rounded dashes around a checkerboard-filled disc (the conventional "mask" read) with a "+" badge knocked out of the ring at the bottom right; drawn on a 24-unit grid by a CoreGraphics script, 48 px in icon24/ and 16 px in icon16/. newmask_yellow.png (same shape, #FACC38) is in both folders and winnow.qrc but unused: to switch, change the path at developNewMaskBtn->setIcon in MW::createDevelopDock.
 
 Button size (2026-10-31): the row's buttons are 24 px, set by `devActSide` at the top of the row in MW::createDevelopDock (initialize.cpp); 24 loads the glyphs from images/icon24/. The original 16 px set in images/icon16/ (and its winnow.qrc entries) is deliberately KEPT so the row can be reverted: set `devActSide = 16`. Do not delete those files as unused. The icon24 PNGs are 48x48: BarBtn::setSide(px) sets the button's sizeHint and iconSize, and BarBtn::setIcon(path, opacity) treats a PNG wider than the side as high-dpi (devicePixelRatio = width / side), so they are sharp on retina, unlike the 1x icon16 originals. They were redrawn, not upscaled, following the 16 px shapes (scaled histogram humps, crop frame with corner handles, ring + dot, bolt, hue wheel) with a CoreGraphics script. The Screen Sampler pipette is drawn in code; DevelopProperties::dropperIcon(armed, size) scales its 16-grid glyph to the button, and MW::toggleScreenSampler passes the button's iconSize so the armed ghost matches.
+
+View toggles (2026-12-05): three 16 px BarBtns are LEFT-justified at the row's left edge (8 px inset, 6 px apart), apart from the centered 24 px tools: Clipping (MW::toggleClipOverlay, J), Focus peaking (MW::togglePeakOverlay, Shift+J) and Soft proof (MW::toggleSoftProof, S). They sit in one QWidget (developViewGroup) inserted at index 0. To keep the tool group centered, whichever side is narrower (that group, or Reset all + its 5 px gap) is padded to the wider one. Glyphs are drawn in code by MW::developViewToggleIcon: a frame with diagonal zebra stripes in its top-right half (clipping), focus-bracket corners around a mountain edge that turns green when on (peaking), and a printer with a sheet coming out (soft proof). Off = G::iconOpacity; on = full opacity plus the white active border. MW::syncDevelopViewToggleBtns sets both, called from toggleClipOverlay, togglePeakOverlay and updateSoftProofBadge (which every setSoftProof passes through), so the buttons track the menu, the shortcuts, the histogram clip lamps and the loupe's proof badge. Soft proof shows on only when developProof.active() (a printer target with no profile is not on), matching the badge.
 
 #### 11.13.2 Screen Sampler
 
@@ -12475,22 +12474,6 @@ Utilities/rowtrail.h is the one deliberate exception. It exists for the intermit
 - Self-heal: MetaRead::setStartRow re-arms the VISIBLE rows on every call in both modes (brute force used to skip re-arming entirely), so a row whose icon was lost after a successful read is re-read on the next selection or scroll. Each heal is a RowTrail event ("MetaRead visible re-arm") and an issue-log Warning naming the files, so the underlying cause is still recorded.
 - Help > Diagnostics > Blank thumbnail report writes the same report on demand for every row blank right now (a blank cell cannot be selected, so Current Row Diagnostics cannot reach it).
 - Remove it with the bug.
-
-#### 22.1.2 [BrowseSwitch] Has No Switch
-
-For an intermittent delay switching from Develop to Browse (seen once, after a crop + Auto + Exposure, not reproduced). Leaving Develop is meant to be instant: MW::setOperationMode hands the image cache the retained full-res settle render (MW::developFrameForBrowse) instead of a decode. Always on, because it cannot be armed after the fact, and it prints at most three lines per D:
-
-```
-[BrowseSwitch] <file>  seeded yes|NO (<reason>)  useRaw flip yes|no  +N ms (flush done)
-[BrowseSwitch] setOperationMode returned +N ms
-[BrowseSwitch] <file>  loupe loaded +N ms (<src>)
-```
-
-- The reason names the developFrameForBrowse test that refused the frame: preview source is not Developed, unedited, or no faithful frame of this recipe (neither the full-res settle render nor the proxy; see 2.7.5).
-- "flush done" is after DevelopProperties::flushAll, so a large first number means the flush (sidecar + devPreview top-up) held the main thread. A large gap between "returned" and "loupe loaded" means the cache decoded or reloaded the devPreview.
-- The clock starts in setOperationMode and stops in MW::refreshViewsOnCacheChange when the current image's picture lands; entering Develop resets it.
-- Remove it with the bug.
-- 2026-12-05: the delay is fixed, and every probe site (MW::setOperationMode, MW::refreshViewsOnCacheChange, ImageView::probeFrame) is commented out pending a retest. If D -> E stays smooth, delete the probe: the commented blocks, browseSwitchClock/browseSwitchPath, ImageView::startFrameProbe/probeFrame/frameProbeClock and their callers, and this section.
 
 ### 22.2 Measuring a Live Session (--perfprobe)
 

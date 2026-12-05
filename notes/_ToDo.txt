@@ -3,10 +3,11 @@ WHAT'S NEW
 - Add sort to status bar.
 - Match camera looks.
 - Waveforms.
-- Clipping indicator.
-- Focus peaking indicator.
-- Soft proofing.
+- toggle Clipping indicator.
+- toggle Focus peaking indicator.
+- toggle Soft proofing.
 - Scene types, people parts and custom masks.
+- Added tag and filter buttons to the keyword list panel.
 - Edit corrupted or missing created date.
 
 BUGS / TO DO
