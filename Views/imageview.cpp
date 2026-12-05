@@ -455,6 +455,7 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
             if (wh.size() == 2) logical = QSize(wh.at(0).toInt(), wh.at(1).toInt());
             pmItem->setTransformationMode(Qt::SmoothTransformation);
             pmItem->setPixmapScaled(QPixmap::fromImage(slide), logical);
+            probeFrame("loadImage slideshow");
             isBusy = false;
         }
         else {
@@ -513,6 +514,7 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
         if (wh.size() == 2) logical = QSize(wh.at(0).toInt(), wh.at(1).toInt());
         pmItem->setTransformationMode(Qt::SmoothTransformation);
         pmItem->setPixmapScaled(QPixmap::fromImage(cached), logical);
+        probeFrame("loadImage icd (" + src + ")");
         isLoaded = true;
         if (isDebug)
             qDebug() << srcFun
@@ -620,6 +622,7 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
         // set null pixmap
         QPixmap nullPm;
         pmItem->setPixmap(nullPm);
+        probeFrame("loadImage MISS (null)");
         /*
         qDebug() << "ImageView::loadImage failed"
                  << "isFirstImageNewInstance =" << isFirstImageNewInstance
@@ -627,6 +630,32 @@ bool ImageView::loadImage(QString fPath, bool replace, QString src)
         isLoadingImage = false;
         return false;
     }
+}
+
+void ImageView::startFrameProbe()
+{
+    frameProbeClock.start();
+    probeFrame("start (frame on screen)");
+}
+
+void ImageView::probeFrame(const QString &where)
+{
+/*
+    [BrowseSwitch] probe. One line per loupe pixmap change while the clock runs: the
+    caller, the pixmap held, the size presented to the scene, and the frame kind. A
+    WRONG extent shows as a display size with the uncropped aspect.
+*/
+    if (!frameProbeClock.isValid()) return;
+    if (frameProbeClock.elapsed() > 5000) { frameProbeClock.invalidate(); return; }
+    const QSize pm = pmItem ? pmItem->pixmap().size() : QSize();
+    const QSize ds = pmItem ? pmItem->displaySize() : QSize();
+    qDebug().noquote() << QString("[BrowseSwitch] frame +%1 ms  %2  pixmap %3x%4  "
+                                  "shown %5x%6  aspect %7  scene %8x%9  %10")
+        .arg(frameProbeClock.elapsed()).arg(where)
+        .arg(pm.width()).arg(pm.height()).arg(ds.width()).arg(ds.height())
+        .arg(ds.height() ? double(ds.width()) / ds.height() : 0.0, 0, 'f', 3)
+        .arg(qRound(sceneRect().width())).arg(qRound(sceneRect().height()))
+        .arg(QFileInfo(currentImagePath).fileName());
 }
 
 bool ImageView::loadImageInterim(QString fPath, const QImage &substitute)
@@ -669,6 +698,8 @@ bool ImageView::loadImageInterim(QString fPath, const QImage &substitute)
     loupeShown.noteInterim(fPath);
     placeholderChipCheck(before);
     pmItem->setPixmap(QPixmap::fromImage(preview));
+    probeFrame(substitute.isNull() ? "loadImageInterim embedded"
+                                   : "loadImageInterim devPreview");
     pmItem->setVisible(true);
     setSceneRect(scene->itemsBoundingRect());
 
@@ -735,6 +766,7 @@ bool ImageView::loadImagePlaceholder(const QString &fPath, const QImage &thumb,
     placeholderChipCheck(before);
     pmItem->setTransformationMode(Qt::SmoothTransformation);
     pmItem->setPixmapScaled(QPixmap::fromImage(thumb), logical);
+    probeFrame("loadImagePlaceholder thumb");
     pmItem->setVisible(true);
     shownFrame = ShownFrame::None;   // a thumbnail: its geometry is not known here
     cropUpdateCanvasReady();
@@ -840,6 +872,7 @@ void ImageView::setDevelopPreviewPixmap(const QPixmap &pm, QSize displaySize)
     pmItem->setTransformationMode(shown == pm.size() ? Qt::SmoothTransformation
                                                      : Qt::FastTransformation);
     pmItem->setPixmapScaled(pm, shown);
+    probeFrame("setDevelopPreview");
     pmItem->setVisible(true);
     shownFrame = ShownFrame::Render;     // geometry: developGeom (setDevelopGeometry)
     // the render of the image whose stand-in was up: the loupe now shows the real thing
@@ -937,6 +970,7 @@ void ImageView::endCompare()
         pmItem->setTransformationMode(pm.size() == size ? Qt::SmoothTransformation
                                                         : Qt::FastTransformation);
         pmItem->setPixmapScaled(pm, size);
+        probeFrame("endCompare");
     }
     else {
         // the compare changed the aspect; let setDevelopPreview reframe
@@ -2228,14 +2262,35 @@ void ImageView::drawSpotOverlay(QPainter *painter, const QRectF &br)
            composite time (lamafill.cpp featherFromHole). */
         ring(rVp, 1.4, 235);
 
-        /* Subtle center + marking the exact heal centre. */
-        const QPointF hL(-3.5, 0), hR(3.5, 0), vT(0, -3.5), vB(0, 3.5);
-        painter->setPen(QPen(QColor(0, 0, 0, 140), 2.0));           // halo
-        painter->drawLine(cVp + hL, cVp + hR);
-        painter->drawLine(cVp + vT, cVp + vB);
-        painter->setPen(QPen(QColor(255, 255, 255, 200), 1.0));     // subtle white
-        painter->drawLine(cVp + hL, cVp + hR);
-        painter->drawLine(cVp + vT, cVp + vB);
+        /* Center glyph: a subtle white + marking the exact heal centre, or -- in the
+           paint-area modes (Fill, Inpaint), where Opt strokes ERASE the pending area --
+           a red minus while the stroke will erase. spotStrokeErase is latched at the
+           press; on hover predict it from the Opt key held right now (the same test the
+           press uses). Same glyph idiom as the mask brush cursor. */
+        const bool eraseNow = spotPainting
+            ? spotStrokeErase
+            : (spotCursorOn && FillSpotGeom::isPaintArea(spotReplaceMode)
+               && (QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier));
+        if (eraseNow) {
+            const double arm = qBound(3.0, rVp * 0.25, 7.0);
+            const QLineF hLine(cVp - QPointF(arm, 0), cVp + QPointF(arm, 0));
+            QPen pen(QColor(0, 0, 0, 150), 3.6);
+            pen.setCapStyle(Qt::RoundCap);
+            painter->setPen(pen);                                   // halo
+            painter->drawLine(hLine);
+            pen.setColor(QColor(255, 80, 80, 245));
+            pen.setWidthF(2.0);
+            painter->setPen(pen);                                   // red minus
+            painter->drawLine(hLine);
+        } else {
+            const QPointF hL(-3.5, 0), hR(3.5, 0), vT(0, -3.5), vB(0, 3.5);
+            painter->setPen(QPen(QColor(0, 0, 0, 140), 2.0));       // halo
+            painter->drawLine(cVp + hL, cVp + hR);
+            painter->drawLine(cVp + vT, cVp + vB);
+            painter->setPen(QPen(QColor(255, 255, 255, 200), 1.0)); // subtle white
+            painter->drawLine(cVp + hL, cVp + hR);
+            painter->drawLine(cVp + vT, cVp + vB);
+        }
     }
     painter->restore();
 }
@@ -7103,10 +7158,17 @@ bool ImageView::event(QEvent *event) {
     return true;
 }
 
+void ImageView::syncBrushCursorModifiers()
+{
+    /* The mask brush and the Replace brush (Fill / Inpaint) both read Opt live for their
+       centre glyph, so a bare Opt press or release must repaint them. */
+    if (maskBrushCursorOn || (spotEditMode && spotCursorOn)) viewport()->update();
+}
+
 void ImageView::keyPressEvent(QKeyEvent *event){
     /* Opt toggles the brush cursor between the add (+) and erase (red -) glyph, so a
        bare modifier press has to repaint the overlay. Never consumed. */
-    if (maskBrushCursorOn && event->key() == Qt::Key_Alt) viewport()->update();
+    if (event->key() == Qt::Key_Alt) syncBrushCursorModifiers();
     /* Commit a perspective warp with Enter/Return (the ShortcutOverride above frees the key from its
        global binding while the quad is being traced). */
     if (cropActive() && cropWarp && G::isEnterKey(event)) {
@@ -7176,7 +7238,7 @@ void ImageView::keyPressEvent(QKeyEvent *event){
 void ImageView::keyReleaseEvent(QKeyEvent *event)
 {
     /* See keyPressEvent: releasing Opt flips the brush cursor glyph back to add. */
-    if (maskBrushCursorOn && event->key() == Qt::Key_Alt) viewport()->update();
+    if (event->key() == Qt::Key_Alt) syncBrushCursorModifiers();
     QGraphicsView::keyReleaseEvent(event);
 }
 

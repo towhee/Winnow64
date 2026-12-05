@@ -162,7 +162,25 @@ ExportDlg::ExportDlg(ImageExporter *exporter,
     buildUi();
     sections->restore();
     syncSectionButtons();
-    reloadPresetCombo();
+    /* Reopen as the last close left it: the selected preset (the form holds readLast,
+       which is that preset's values plus any edits, so the preset is selected without
+       being re-applied) and its modified state. A preset since deleted or renamed
+       elsewhere simply is not found, leaving "(none)". */
+    QString lastPreset;
+    bool lastModified = false;
+    if (presets) {
+        lastPreset = presets->lastPreset(&lastModified);
+        if (!presets->contains(lastPreset)) lastPreset.clear();
+    }
+    presetDirty = !lastPreset.isEmpty() && lastModified;
+    reloadPresetCombo(lastPreset);
+    /* The scope, when there is a choice to make. populating: restoring it is not an edit
+       of the preset. */
+    if (presets && srcPaths.count() > 1 && presets->lastCurrentOnly()) {
+        populating = true;
+        currentOnlyRadio->setChecked(true);
+        populating = false;
+    }
     settingsToUi();
     updateEnabledStates();
     updateExample();
@@ -239,6 +257,19 @@ void ExportDlg::fitToContents()
         G::log("ExportDlg::fitToContents", QString("bodyH %1  h %2  avail %3")
                    .arg(bodyH).arg(h).arg(avail));
     setFixedHeight(h);
+}
+
+void ExportDlg::done(int r)
+{
+    if (presets) {
+        presets->writeLastPreset(selectedPreset(), presetDirty);
+        /* Only when the choice was offered: a one-image export says nothing about what
+           the user wants for the next multi-image one. */
+        if (srcPaths.count() > 1)
+            presets->writeLastCurrentOnly(currentOnlyRadio->isChecked());
+        presets->writeLast(current);     // last: it flushes all of the above to disk
+    }
+    QDialog::done(r);
 }
 
 void ExportDlg::showEvent(QShowEvent *event)

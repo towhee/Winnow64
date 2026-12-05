@@ -62,6 +62,15 @@ public:
     ExportSettings readLast() const;
     void           writeLast(const ExportSettings &s);
 
+    /* Dialog state kept beside the last settings, so the Export dialog reopens -- in a
+       later session too -- as it was closed: the preset that was selected (and whether
+       the form had been edited away from it), and the All selected / Current image only
+       choice. Not part of any preset. lastPreset returns "" when none was selected. */
+    QString        lastPreset(bool *modified = nullptr) const;
+    void           writeLastPreset(const QString &name, bool modified);
+    bool           lastCurrentOnly() const;
+    void           writeLastCurrentOnly(bool currentOnly);
+
     /* The Embellish templates (Embel/Templates/<name>), sorted, without the "Do not
        Embellish" placeholder. */
     QStringList    embellishTemplates() const;

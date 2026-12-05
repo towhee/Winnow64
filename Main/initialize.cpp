@@ -4523,6 +4523,7 @@ void MW::setOperationMode(G::OperationMode mode)
         /* [BrowseSwitch] probe: time D to the loupe repaint (refreshViewsOnCacheChange). */
         browseSwitchClock.start();
         browseSwitchPath = dm ? dm->currentKey : QString();
+        if (imageView) imageView->startFrameProbe();
         if (developTransformVisible) toggleDevelopTransform();
         /* Whatever render is still in flight -- the cropped proxy the close above just
            launched, or one an edit or an R a moment ago did -- is the picture Browse
@@ -4722,11 +4723,23 @@ void MW::setOperationMode(G::OperationMode mode)
     const bool seeded = !browseSeed.isNull();
     if (mode != G::OperationMode::Develop && browseSwitchClock.isValid())
         qDebug().noquote() << QString("[BrowseSwitch] %1  seeded %2%3  useRaw flip %4  "
-                                      "+%5 ms (flush done)")
+                                      "+%5 ms (flush done)  seed %6x%7 tag '%8'  "
+                                      "full %9  proxy %10")
             .arg(QFileInfo(browseSwitchPath).fileName(), seeded ? "yes" : "NO",
                  seeded ? QString() : " (" + seedRefused + ")",
                  G::useRaw ? "yes" : "no")
-            .arg(browseSwitchClock.elapsed());
+            .arg(browseSwitchClock.elapsed())
+            .arg(browseSeed.width()).arg(browseSeed.height())
+            .arg(browseSeed.text(DevPreviewCache::kDisplaySizeText))
+            .arg(QString("%1x%2 faithful %3 recipeMatch %4")
+                     .arg(developFullFrame.width()).arg(developFullFrame.height())
+                     .arg(developFullFrameFaithful)
+                     .arg(developFullFrameRecipe == developRecipeKey(browseSwitchPath)))
+            .arg(QString("%1x%2 faithful %3 recipeMatch %4 inFlight %5")
+                     .arg(developFrame.width()).arg(developFrame.height())
+                     .arg(developFrameFaithful)
+                     .arg(developFrameRecipe == developRecipeKey(browseSwitchPath))
+                     .arg(developProxyInFlight || developProxyPending));
 
     /* The mode owns the raw/preview decode: Develop decodes RAW sensor data (best
     quality), Preview shows embedded previews (fast). toggleUseRaw() flips G::useRaw,

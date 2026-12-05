@@ -325,7 +325,6 @@ void MW::saveAsFile()
     ExportDlg dlg(imageExporter, exportPresets, targets, dm->currentKey,
                   filenameTemplates, ExportDlg::Mode::Preview, this);
     const bool go = dlg.exec() == QDialog::Accepted;
-    if (exportPresets) exportPresets->writeLast(dlg.settings());
     if (!go) return;
     runExport(dlg.targetPaths(), dlg.settings(),
         [this](const QString &fPath, ImageExporter::Done done) {

@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QVector>
 #include <QPointF>
+#include <functional>
 #include "Develop/editstack.h"        // FillSpot
 
 /*
@@ -39,9 +40,14 @@ bool isAvailable();
    geometry (FillSpotGeom), applied in order so each heals over the accumulation of
    prior ones. cachePath (the image's file path) keys the pinned-source-offset cache so
    a spot's clone geometry stays stable across re-renders (develop-slider drags) --
-   empty disables pinning. Returns true if anything was applied. */
+   empty disables pinning. Returns true if anything was applied.
+
+   onSpot, when given, is called on the calling (render) thread as each spot's heal
+   begins, with its FillSpotGeom::Kind. It names the operation in the "Processing ..."
+   popup (applySpots in mainwindow.cpp). */
+using Progress = std::function<void(int kind)>;
 bool apply(QImage &img, const QVector<FillSpot> &spots,
-           const QString &cachePath = QString());
+           const QString &cachePath = QString(), const Progress &onSpot = {});
 
 /* The source a Heal/Clone spot (paramsJson without "src") was healed from by a render
    of cachePath, as a normalized offset (dx of the width, dy of the height). False until

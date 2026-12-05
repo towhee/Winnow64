@@ -51,7 +51,8 @@ public:
               Mode mode = Mode::Develop,
               QWidget *parent = nullptr);
 
-    /* The settings as last shown -- the caller persists them as the "last used" slot. */
+    /* The settings as last shown. The dialog itself persists them as the "last used"
+       slot when it closes (done), so the caller does not have to. */
     ExportSettings settings() const { return current; }
     /* The paths to export: the whole selection, or just the current image. */
     QStringList targetPaths() const;
@@ -59,6 +60,10 @@ public:
 protected:
     /* Re-fit once the dialog is polished and knows its screen (see fitToContents). */
     void showEvent(QShowEvent *event) override;
+    /* Every close -- Export, Cancel, Esc, the close box -- saves the form, the selected
+       preset and the scope, so the next open (this session or a later one) starts where
+       this one left off. */
+    void done(int r) override;
 
 private slots:
     void onExportClicked();          // validate, then accept: the caller runs the export

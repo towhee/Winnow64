@@ -14,6 +14,9 @@
 namespace {
 constexpr const char *kRoot = "Export Presets";
 constexpr const char *kLast = "Export Settings/Last";
+constexpr const char *kLastPreset = "Export Settings/LastPreset";
+constexpr const char *kLastPresetModified = "Export Settings/LastPresetModified";
+constexpr const char *kLastCurrentOnly = "Export Settings/LastCurrentOnly";
 }
 
 ExportPresets::ExportPresets(QSettings *setting, QObject *parent)
@@ -182,6 +185,34 @@ void ExportPresets::writeLast(const ExportSettings &s)
 {
     /* No presetsChanged(): this slot is not a named preset and is not in the menu. */
     writeGroup(setting, kLast, s);
+    /* Flushed now, not at quit, so a crash or force-quit later in the session does not
+       lose the settings the user just exported with. */
+    if (setting) setting->sync();
+}
+
+QString ExportPresets::lastPreset(bool *modified) const
+{
+    if (modified) *modified = false;
+    if (!setting) return QString();
+    if (modified) *modified = setting->value(kLastPresetModified, false).toBool();
+    return setting->value(kLastPreset).toString();
+}
+
+void ExportPresets::writeLastPreset(const QString &name, bool modified)
+{
+    if (!setting) return;
+    setting->setValue(kLastPreset, name);
+    setting->setValue(kLastPresetModified, modified);
+}
+
+bool ExportPresets::lastCurrentOnly() const
+{
+    return setting ? setting->value(kLastCurrentOnly, false).toBool() : false;
+}
+
+void ExportPresets::writeLastCurrentOnly(bool currentOnly)
+{
+    if (setting) setting->setValue(kLastCurrentOnly, currentOnly);
 }
 
 QStringList ExportPresets::embellishTemplates() const

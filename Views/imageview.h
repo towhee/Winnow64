@@ -165,6 +165,10 @@ public slots:
        DEVELOPED look instead of the untouched camera render. Framing is identical either
        way: both are reduced-resolution stand-ins for the same image. */
     bool loadImageInterim(QString fPath, const QImage &substitute = QImage());
+    /* [BrowseSwitch] probe: for 5 s after MW::setOperationMode leaves Develop, every
+       loupe pixmap change is logged (probeFrame). Temporary; remove once the D -> E
+       flash is found. */
+    void startFrameProbe();
     /* A cache miss with no Develop stand-in: show the thumbnail, presented at the full
        image's size so zoom and fit are in the same terms as the real image that
        replaces it. Returns false (shows nothing) without a thumbnail. Documentation
@@ -238,6 +242,10 @@ public slots:
        arbiter, since focus is usually in the dock while the tool is armed. */
     bool spotToolKey(QKeyEvent *event);
     bool spotToolWants(const QKeyEvent *event) const;   // spotToolKey would use it
+    /* Opt pressed/released: repaint a brush cursor whose centre glyph reads the key
+       (mask brush + / - / x, Replace Fill/Inpaint + / red -). Called by MW's filter too,
+       since focus is usually in the dock while a brush is armed. */
+    void syncBrushCursorModifiers();
     /* Shift+[ / Shift+] (Lightroom's feather keys): softer / harder edge on a Linear,
        Radial or Beam gradient or the Brush, the key form of Shift + wheel. Called by
        the Develop key arbiter so they work wherever the focus is. */
@@ -702,6 +710,8 @@ protected:
     void drawForeground(QPainter *painter, const QRectF &rect) override;   // mask overlay
 
 private:
+    QElapsedTimer frameProbeClock;
+    void probeFrame(const QString &where);
     QString slidePrefetchKey;
     QImage slidePrefetchImage;
     void noJpgAvailable();

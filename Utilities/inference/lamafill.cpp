@@ -860,7 +860,8 @@ bool autoSource(const QString &cachePath, const QString &paramsJson, QPointF &of
     return true;
 }
 
-bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath)
+bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath,
+           const Progress &onSpot)
 {
     if (img.isNull()) return false;
     /* Clone heals (Spot/Fill kinds) need no model; the session is only required for the
@@ -891,6 +892,7 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
         if (!sp.enabled || sp.paramsJson.isEmpty()) continue;
         const FillSpotGeom::Parsed p = FillSpotGeom::parse(sp.paramsJson);
         if (!p.valid()) continue;
+        if (onSpot) onSpot(p.kind);
         FillSpotGeom::rasterize(p, W, H, cov);
         if (cov.empty()) continue;                       // empty coverage
         const int bx0 = cov.bx0, by0 = cov.by0, bx1 = cov.bx1, by1 = cov.by1;

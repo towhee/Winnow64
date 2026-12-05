@@ -6,10 +6,11 @@ WHAT'S NEW
 - Clipping indicator.
 - Focus peaking indicator.
 - Soft proofing.
-- Scene and people parts masks.
+- Scene types, people parts and custom masks.
 
 
 BUGS / TO DO
+- Switch D>E clunky if cropped
 - Fix refine brush
 - Check out camera looks. Profile vs tone mapping.
 - SAM 3 opportunities (prompt?)

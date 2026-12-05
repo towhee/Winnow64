@@ -2744,8 +2744,12 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
         const QEvent::Type t = event->type();
         if (t == QEvent::KeyPress || t == QEvent::KeyRelease) {
             QKeyEvent *e = static_cast<QKeyEvent *>(event);
-            if (e->key() == Qt::Key_Alt && !e->isAutoRepeat())
+            if (e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
                 developProperties->syncSharpenMaskPreview();
+                /* The Replace brush's Fill/Inpaint erase glyph follows Opt with the
+                   mouse still and the focus in the dock. */
+                if (imageView) imageView->syncBrushCursorModifiers();
+            }
         }
         /* Posted AFTER the press/release has been delivered: the slider sets isSliderDown
            in its own handler, so reading it here (before it runs) would be one event
@@ -12586,18 +12590,147 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
    uncontended. */
 QMutex g_spotHealMutex;
 
+/*
+    THE REPLACE POPUP: A HEAL THAT RUNS PAST kReplaceAnnounceMs IS ANNOUNCED.
+
+    The heals run inside the render, on a pool thread, so the loupe's "Rendering full"
+    chip was all the user saw while an Inpaint (LaMa) or a long chunked Fill took several
+    seconds. ReplaceAnnouncer names the operation in G::popup ("Processing Inpaint")
+    once a heal has run 3 s, and resets it when the heal ends.
+
+    NO PROGRESS BAR, deliberately (2026-12-05, user's call): a spot count or a chunk
+    count does not track time -- one Inpaint inference can outlast every other spot put
+    together -- so any bar would be inaccurate. The name is updated when the heal moves
+    on to a spot of another kind.
+
+    ONLY THE INTERACTIVE RENDERS ANNOUNCE: the proxy and settle renders of the image on
+    the loupe set t_announceReplace (AnnounceReplaceScope) around their composite.
+    Export, developed thumbnails and background previews run the same applySpots and
+    stay silent.
+
+    THREADING. The worker never touches the popup. It posts to the GUI thread (queued
+    invokeMethod on qApp): start arms the timer, a kind change updates the name, finish
+    resets the popup LAST. Heals are serialised by g_spotHealMutex, so the generations
+    arrive in order: a finish is always posted before the next heal's start, and a stale
+    timer finds the generation moved on and does nothing.
+*/
+thread_local bool t_announceReplace = false;
+
+struct AnnounceReplaceScope {
+    bool prev;
+    AnnounceReplaceScope() : prev(t_announceReplace) { t_announceReplace = true; }
+    ~AnnounceReplaceScope() { t_announceReplace = prev; }
+};
+
+namespace {
+
+constexpr int kReplaceAnnounceMs = 3000;
+
+struct ReplacePopupState {          // GUI thread only
+    quint64 gen = 0;                // the heal running now, 0 = none
+    bool shown = false;             // its popup is up
+    int kind = -1;                  // FillSpotGeom::Kind being healed
+};
+ReplacePopupState g_replacePopup;
+std::atomic<quint64> g_replaceGen{0};
+
+QString replacePopupText(int kind)
+{
+    return QObject::tr("Processing %1")
+        .arg(ReplacePanel::modeName(kind < 0 ? FillSpotGeom::Spot : kind));
+}
+
+class ReplaceAnnouncer
+{
+public:
+    ReplaceAnnouncer() : active(t_announceReplace)
+    {
+        if (!active) return;
+        gen = ++g_replaceGen;
+        const quint64 g = gen;
+        QMetaObject::invokeMethod(qApp, [g]() {
+            g_replacePopup = ReplacePopupState();
+            g_replacePopup.gen = g;
+            QTimer::singleShot(kReplaceAnnounceMs, qApp, [g]() {
+                ReplacePopupState &st = g_replacePopup;
+                if (st.gen != g || st.shown || !G::popup) return;
+                if (G::operationMode != G::OperationMode::Develop) return;
+                /* A long operation's own popup is not taken over. */
+                if (G::popup->isVisible() && G::popup->openAndNoTimeout) return;
+                st.shown = true;
+                G::popup->setProgressVisible(false);
+                G::popup->showPopupNow(replacePopupText(st.kind), 0);
+            });
+        }, Qt::QueuedConnection);
+    }
+
+    ~ReplaceAnnouncer()
+    {
+        if (!active) return;
+        const quint64 g = gen;
+        QMetaObject::invokeMethod(qApp, [g]() {
+            ReplacePopupState &st = g_replacePopup;
+            if (st.gen != g) return;
+            const bool wasShown = st.shown;
+            st = ReplacePopupState();
+            if (wasShown && G::popup) G::popup->reset();     // reset LAST
+        }, Qt::QueuedConnection);
+    }
+
+    ReplaceAnnouncer(const ReplaceAnnouncer &) = delete;
+    ReplaceAnnouncer &operator=(const ReplaceAnnouncer &) = delete;
+
+    /* Worker thread: a spot of `kind` is starting. Posts only when the kind changes. */
+    void spot(int kind)
+    {
+        if (!active || kind == lastKind) return;
+        lastKind = kind;
+        const quint64 g = gen;
+        QMetaObject::invokeMethod(qApp, [g, kind]() {
+            ReplacePopupState &st = g_replacePopup;
+            if (st.gen != g) return;
+            st.kind = kind;
+            if (st.shown && G::popup) {
+                G::popup->label.setText(replacePopupText(kind));
+                G::popup->pulse(0);
+            }
+        }, Qt::QueuedConnection);
+    }
+
+private:
+    bool active = false;
+    quint64 gen = 0;
+    int lastKind = -2;
+};
+
+} // namespace
+
 void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPath,
                 bool logTiming)
 {
     QMutexLocker healLock(&g_spotHealMutex);
+    /* Constructed under the lock, so a heal waiting on another's is not announced as
+       running; destroyed before the unlock (reverse order), so its finish is posted
+       before the next heal's start. */
+    ReplaceAnnouncer announcer;
+    const LamaFill::Progress onSpot = [&announcer](int kind) { announcer.spot(kind); };
+    /* Name the first enabled spot's tool NOW, before the engine runs. The engine's own
+       first report comes only after its setup -- loading the Inpaint model can take
+       seconds on first use -- and a popup raised in that gap would say "Spot". MI-GAN
+       has no per-spot callback, so this is all it reports. */
+    for (const FillSpot &sp : spots) {
+        if (!sp.enabled || sp.paramsJson.isEmpty()) continue;
+        const FillSpotGeom::Parsed p = FillSpotGeom::parse(sp.paramsJson);
+        if (p.valid()) { announcer.spot(p.kind); break; }
+    }
     /* Timing goes to the issue log (Info): engine, how many spots, the frame size it
        ran on, and ms. Only for full-size renders (logTiming): proxy ticks while
        dragging a slider would flood the log. */
-    auto heal = [&spots, &fPath, logTiming](QImage &target) {
+    auto heal = [&spots, &fPath, logTiming, &onSpot](QImage &target) {
         if (spots.isEmpty()) return;
         QElapsedTimer t; t.start();
         if (G::useLamaSpotFill)
-            LamaFill::apply(target, spots, fPath);   // fPath keys the pinned sources
+            LamaFill::apply(target, spots, fPath, onSpot);   // fPath keys pinned sources
         else
             MiganFill::apply(target, spots);
         if (logTiming)
@@ -15906,6 +16039,7 @@ void MW::renderDevelopPreview(bool fullRes)
         QSize displaySize;
         const std::shared_ptr<const WorkingImage> lensSrc =
             lensCorrectedSource(fPath, proxySrc, mj.global, lensFull.get(), lensShot);
+        AnnounceReplaceScope announceReplace;    // a slow heal gets its popup
         QImage out = developCompositeStack(*lensSrc, mj, degrees, fullRes, fw, fh, fPath,
                                            wantTime ? &rt : nullptr,
                                            WorkingImageCache::OutDepth::Eight,
@@ -16977,6 +17111,7 @@ void MW::renderDevelopFullResAsync()
         if (probe) t.start();
         const std::shared_ptr<const WorkingImage> lensSrc =
             lensCorrectedSource(fPath, src, mj.global, src.get(), lensShot);
+        AnnounceReplaceScope announceReplace;    // a slow heal gets its popup
         const QImage out = developCompositeStack(*lensSrc, mj, degrees, /*fullRes*/true, 0, 0,
                                                  fPath, probe ? &rt : nullptr,
                                                  WorkingImageCache::OutDepth::Eight,
@@ -19865,7 +20000,6 @@ void MW::developExport()
     ExportDlg dlg(imageExporter, exportPresets, targets, dm->currentKey,
                   filenameTemplates, ExportDlg::Mode::Develop, this);
     const bool go = dlg.exec() == QDialog::Accepted;
-    if (exportPresets) exportPresets->writeLast(dlg.settings());
     if (!go) return;
     runExport(dlg.targetPaths(), dlg.settings(),
         [this](const QString &fPath, ImageExporter::Done done) {
