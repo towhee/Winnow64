@@ -609,6 +609,45 @@ void MW::recordFilterHistory()
     syncFilterHistoryButtons();
 }
 
+void MW::recordResortHistory(const QString &oldSpotKey)
+{
+/*
+    A Created* edit (InfoView::editCreated) with the grid sorted by capture date: the
+    edited images have moved to their new dates and the view went with them. Make that a
+    step, so Previous returns to where the user was working and Next goes back to the
+    edited image.
+
+    The filters did not change, so the two entries hold the SAME state and differ only
+    in their selection: the entry showing keeps the image that was beside the edited one
+    (oldSpotKey), and the new entry the edited selection, current image first. A step
+    between them is a refilter to the same state that re-selects the entry's images
+    (MW::stepFilterHistory, MW::filterHistorySelectionRows).
+
+    Not recorded for any other sort, where the edit moves nothing, nor while a step or a
+    load is running.
+*/
+    if (G::isLogger) G::log("MW::recordResortHistory", oldSpotKey);
+    if (!filters || filterHistoryStepping || oldSpotKey.isEmpty()) return;
+    if (sortColumn != G::CreatedColumn && sortColumn != G::DateColumn) return;
+    if (G::isModifyingDatamodel || G::isLoadRunning) return;
+    const QVariantMap state = filters->persistableState();
+    const QVector<FolderRoot> roots = G::scope == G::Scope::Folders ? folderRoots
+                                                                     : QVector<FolderRoot>();
+    if (filterHistoryPos < 0 || filterHistoryPos >= filterHistory.size()) {
+        filterHistory.clear();
+        filterHistory << FilterHistoryEntry{state, {}, roots};
+        filterHistoryPos = 0;
+    }
+    filterHistory[filterHistoryPos].selKeys = {oldSpotKey};
+    while (filterHistory.size() > filterHistoryPos + 1) filterHistory.removeLast();
+    filterHistory << FilterHistoryEntry{state, {}, roots};
+    const int maxEntries = 100;             // as recordFilterHistory
+    while (filterHistory.size() > maxEntries) filterHistory.removeFirst();
+    filterHistoryPos = filterHistory.size() - 1;
+    captureFilterHistorySelection();        // the edited images, at their new dates
+    syncFilterHistoryButtons();
+}
+
 void MW::clearFilterHistory()
 {
     filterHistory.clear();

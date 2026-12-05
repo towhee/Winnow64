@@ -5,6 +5,7 @@
 #include <QTimeZone>
 #include "Utilities/utilities.h"
 #include "Metadata/xmp.h"
+#include "Metadata/createddate.h"
 
 PNG::PNG()
 {
@@ -527,6 +528,8 @@ bool PNG::parse(MetadataParameters &p,
                     m.exposureCompensationNum = ev;
                     m.exposureCompensation = QString::number(ev, 'f', 1) + " EV";
                 }
+                /* an edited capture date, folded in by Metadata::resolveCreatedDate */
+                m.xmpCreatedDate = CreatedDate::fromXmp(xmp.getItem("DateTimeOriginal"));
                 if (!m.createdDate.isValid()) {
                     QString d = xmp.getItem("DateTimeOriginal");
                     if (!d.isEmpty()) {

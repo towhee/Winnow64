@@ -33,7 +33,7 @@ enum Field {
     F_ExposureComp, F_Duration, F_FocusX, F_FocusY, F_AspectRatio,
     F_IconAspectRatio, F_Orientation, F_Rotation, F_Email, F_Url,
     F_MetadataReading, F_Rating_, F_Label_, F_Creator_, F_Title_, F_Copyright_,
-    F_Email_, F_Url_, F_Permissions, F_ReadWrite, F_Sidecar, F_OrientationOffset,
+    F_Email_, F_Url_, F_Created_, F_Permissions, F_ReadWrite, F_Sidecar, F_OrientationOffset,
     F_RotationDegrees, F_ShootingInfo, F_Err, F_Develop, F_DevPreviewKey,
     F_Search, F_Ingested, F_Availability, F_FolderPath,
     F_CroppedDimensions, F_CroppedAspectRatio,
@@ -130,6 +130,7 @@ int fieldBit(int column, int role)
     case G::_CopyrightColumn:           return F_Copyright_;
     case G::_EmailColumn:               return F_Email_;
     case G::_UrlColumn:                 return F_Url_;
+    case G::_CreatedColumn:             return F_Created_;
     case G::PermissionsColumn:          return F_Permissions;
     case G::ReadWriteColumn:            return F_ReadWrite;
     case G::SidecarColumn:              return F_Sidecar;
@@ -303,6 +304,7 @@ QVariant RowStore::valueLocked(const ImageRow &r, int column, int role) const
     case G::_CopyrightColumn:      return mStrings.value(r._copyrightId);
     case G::_EmailColumn:          return mStrings.value(r._emailId);
     case G::_UrlColumn:            return mStrings.value(r._urlId);
+    case G::_CreatedColumn:        return mStrings.value(r._createdId);
     case G::PermissionsColumn:     return r.permissions;
     case G::ReadWriteColumn:       return r.isReadWrite;
     case G::SidecarColumn:         return r.hasSidecar;
@@ -448,6 +450,7 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     case G::_CopyrightColumn:      r._copyrightId = mStrings.id(v.toString()); break;
     case G::_EmailColumn:          r._emailId = mStrings.id(v.toString()); break;
     case G::_UrlColumn:            r._urlId = mStrings.id(v.toString()); break;
+    case G::_CreatedColumn:        r._createdId = mStrings.id(v.toString()); break;
     case G::PermissionsColumn:     r.permissions = v.toUInt(); break;
     case G::ReadWriteColumn:       r.isReadWrite = v.toBool(); break;
     case G::SidecarColumn:         r.hasSidecar = v.toBool(); break;
@@ -510,7 +513,7 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     X(aspectRatioId) X(rotationId) X(devPreviewKeyId) \
     X(croppedDimensionsId) X(croppedAspectRatioId) \
     X(_ratingId) X(_labelId) X(_creatorId) X(_titleId) X(_copyrightId) X(_emailId) \
-    X(_urlId) \
+    X(_urlId) X(_createdId) \
     X(permissions) X(orientationOffset) X(orientation) X(rotationDegrees) X(colorSpace) \
     X(previewTurn) \
     X(focusX) X(focusY) X(iconAspectRatio) X(iconRect) \
@@ -522,7 +525,7 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
 
 namespace {
 constexpr quint32 kRowMagic = 0x57524f57;      // "WROW"
-constexpr quint32 kRowFormat = 3;      // 2: colorSpace (2026-10-26); 3: previewTurn
+constexpr quint32 kRowFormat = 4;      // 2: colorSpace (2026-10-26); 3: previewTurn; 4: _created
 }
 /*  macOS only, where Winnow is developed: the guard is for the developer adding a field,
     and another compiler's layout need not match this number. Every platform still

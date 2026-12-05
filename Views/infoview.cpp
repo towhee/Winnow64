@@ -6,6 +6,7 @@
 #include "Main/global.h"
 #include "Utilities/htmlwindow.h"
 #include "Metadata/xmpembed.h"
+#include "Metadata/createddate.h"
 
 InfoDelegate::InfoDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
@@ -29,6 +30,30 @@ void InfoDelegate::updateEditorGeometry(QWidget *editor, const QStyleOptionViewI
     QPoint bottomRight(option.rect.right(), option.rect.bottom());
     QRect editRect(topLeft, bottomRight);
     editor->setGeometry(editRect);
+}
+
+QWidget *InfoDelegate::createEditor(QWidget *parent, const QStyleOptionViewItem &option,
+                                    const QModelIndex &index) const
+{
+/*
+    A blank Created* shows its format as a gray template, YYYY-MM-DD HH:MM:SS, which the
+    user types over (QLineEdit placeholder: gone at the first keystroke). The popup
+    saying only the year is needed is InfoView::mousePressEvent's.
+*/
+    QWidget *editor = QStyledItemDelegate::createEditor(parent, option, index);
+    auto *lineEdit = qobject_cast<QLineEdit *>(editor);
+    if (lineEdit && index.column() == 1
+        && index.siblingAtColumn(0).data().toString() == "Created*") {
+        lineEdit->setPlaceholderText("YYYY-MM-DD HH:MM:SS");
+        QPalette pal = lineEdit->palette();
+        pal.setColor(QPalette::PlaceholderText, G::disabledColor);
+        lineEdit->setPalette(pal);
+        /*  And in the style sheet, which the view's QLineEdit sheet (mousePressEvent)
+            would otherwise win over the palette with. Merges with that sheet. */
+        lineEdit->setStyleSheet("QLineEdit { placeholder-text-color: "
+                                + G::disabledColor.name() + "; }");
+    }
+    return editor;
 }
 
 void InfoDelegate::setTextColor(const QColor &color)
@@ -74,7 +99,19 @@ void InfoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
 
     // painter->setPen(QColor(G::textShade,G::textShade,G::textShade));
     painter->setPen(textColor);
-    painter->drawText(textRect, Qt::AlignVCenter|Qt::TextSingleLine, elidedText);
+    /*  An edited value's '*' in G::darkRed (Created*): the name, then its star. */
+    if (index.column() == 0 && elidedText.endsWith('*')
+        && index.data(EditedRole).toBool()) {
+        const QString name = elidedText.chopped(1);
+        painter->drawText(textRect, Qt::AlignVCenter|Qt::TextSingleLine, name);
+        QRect starRect = textRect;
+        starRect.setLeft(textRect.left() + painter->fontMetrics().horizontalAdvance(name));
+        painter->setPen(G::darkRed);
+        painter->drawText(starRect, Qt::AlignVCenter|Qt::TextSingleLine, "*");
+    }
+    else {
+        painter->drawText(textRect, Qt::AlignVCenter|Qt::TextSingleLine, elidedText);
+    }
 
     painter->setPen(QColor(75,75,75));
     painter->drawRect(option.rect);
@@ -135,7 +172,7 @@ InfoView::InfoView(QWidget *parent, DataModel *dm, Metadata *metadata, IconView 
     copyInfoAction = new QAction(tr("Copy item"), this);
 
     // metadata fields that can be edited
-    editFields << "Title*" << "Creator*" << "Copyright*" << "Email*" << "Url*";
+    editFields << "Created*" << "Title*" << "Creator*" << "Copyright*" << "Email*" << "Url*";
 
     connect(this, &InfoView::setValDm, dm, &DataModel::setValDm);
 
@@ -197,6 +234,15 @@ void InfoView::dataChanged(const QModelIndex &idx1, const QModelIndex&, const QV
 
             QModelIndex idx0 = ok->index(idx1.row(), 0, idx1.parent());
             field = idx0.data().toString();
+
+            /*  The capture date is not text: parsed, written as exif:DateTimeOriginal,
+                and it moves Year, Month and Day. See editCreated. */
+            if (field == "Created*") {
+                editCreated(idx1.data().toString(), rows);
+                count++;
+                if (count > 1) count = 0;
+                return;
+            }
 
             editProgress.emplace(field.chopped(field.endsWith('*') ? 1 : 0), n);
 
@@ -312,6 +358,111 @@ void InfoView::dataChanged(const QModelIndex &idx1, const QModelIndex&, const QV
     if (count > 1) count = 0;
 }
 
+void InfoView::refreshCurrent()
+{
+/*
+    Show the current image again after an edit. The CURRENT INDEX of the thumbnail view,
+    not dm->currentSfRow: in a Library set that read 0 while the current image was
+    12440, and the panel showed row 0's image -- another file -- after a Created* edit.
+*/
+    const QModelIndex cur = thumbView->selectionModel()->currentIndex();
+    const int sfRow = cur.isValid() ? cur.row() : dm->currentSfRow;
+    if (sfRow >= 0 && sfRow < dm->sf->rowCount()) updateInfo(sfRow);
+}
+
+void InfoView::editCreated(const QString &text, const QList<int> &rows)
+{
+/*
+    The Metadata panel's Created* edit, on every selected image (rows are datamodel rows).
+
+    The user types the capture date as YYYY-MM-DD HH:mm:ss, or any leading part of it,
+    which is the START of the period it names: "1997-10" is 1997-10-01 00:00:00
+    (CreatedDate::fromUserText). Text that is not a date is refused and said so, and the
+    date shown goes back to what it was.
+
+    Like the text fields, the date is the FILE's: a version row's edit is made on its
+    master's file, once per file, and DataModel::setCreatedDate carries it to the
+    versions. The model takes it first (with Year, Month and Day), then writeXMP writes
+    exif:DateTimeOriginal -- into the image or its sidecar, as for a title. The date the
+    image itself records is never changed; Created*'s '*' turns G::darkRed while the two
+    differ, and entering the image's own date again clears it.
+*/
+    if (G::isLogger) G::log("InfoView::editCreated", text);
+    const QString src = "InfoView::editCreated";
+    const QDateTime dt = CreatedDate::fromUserText(text);
+    if (!dt.isValid()) {
+        G::popup->showPopup("\"" + text.toHtmlEscaped() + "\" is not a date. Enter the "
+                            "capture date as " + G::keyHtml("YYYY-MM-DD HH:mm:ss") +
+                            ", or the start of it: 1997-10 is 1997-10-01 00:00:00.",
+                            5000);
+        refreshCurrent();     // put the date back
+        return;
+    }
+    const QString newText = CreatedDate::toText(dt);
+
+    /*  THE OLD SPOT: the image beside the current one, not itself being edited. When the
+        grid is sorted by Created the edit moves the edited images to their new dates;
+        Previous in the filter history comes back here (MW::recordResortHistory). Taken
+        before the edit, while the proxy still has the old order. */
+    QString oldSpotKey;
+    {
+        QItemSelectionModel *sel = thumbView->selectionModel();
+        const QModelIndex cur = sel->currentIndex();
+        const int n = dm->sf->rowCount();
+        if (cur.isValid()) {
+            for (int step : {1, -1}) {
+                for (int r = cur.row() + step; r >= 0 && r < n; r += step) {
+                    if (sel->isRowSelected(r, QModelIndex())) continue;
+                    oldSpotKey = dm->sf->index(r, G::PathColumn).data(G::KeyRole).toString();
+                    break;
+                }
+                if (!oldSpotKey.isEmpty()) break;
+            }
+        }
+    }
+
+    EditProgress editProgress("Created", rows.size());
+    QSet<QString> filesWritten;
+    PathValues before, after;               // per file, for Edit > Undo
+    int failed = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        int dmRow = rows.at(i);
+        QString fPath = dm->index(dmRow, G::PathColumn).data(G::KeyRole).toString();
+        if (VersionKey::isVersion(fPath)) {
+            fPath = VersionKey::sourceOf(fPath);
+            dmRow = dm->rowFromKey(fPath);
+            if (dmRow < 0) continue;
+        }
+        if (filesWritten.contains(fPath)) continue;     // a master and its version
+        filesWritten.insert(fPath);
+        const QString oldText =
+            CreatedDate::toText(dm->index(dmRow, G::CreatedColumn).data().toDateTime());
+        if (oldText == newText) continue;
+        before.append({fPath, oldText});
+        after.append({fPath, newText});
+
+        dm->setCreatedDate(dmRow, dt);
+        dm->imMetadata(fPath, true);        // true = update metadata->m struct for image
+        metadata->m.createdDateWrite = true;
+        if (!metadata->writeXMP(fPath, src)) ++failed;
+        metadata->m.createdDateWrite = false;
+        editProgress.step(i + 1);
+    }
+
+    if (!before.isEmpty()) {
+        emit fieldEdited("Created*", before, after);
+        emit createdEdited(oldSpotKey);
+    }
+    emit dataEdited();                      // Embel texts and the loupe's info overlay
+    refreshCurrent();
+    if (failed) {
+        G::popup->showPopup(QString("The new capture date could not be saved for %1 of "
+                                    "%2 images. It is shown until the folder is "
+                                    "reloaded. See Help > Logs > View session issues.")
+                                .arg(failed).arg(before.size()), 5000);
+    }
+}
+
 void InfoView::refreshLayout()
 {
     if (G::isLogger) G::log("InfoView::refreshLayout");
@@ -392,7 +543,7 @@ void InfoView::setupOk()
     ok->setData(ok->index(FileNameRow, 0, fileInfoIdx), "File name");
     ok->setData(ok->index(LocationRow, 0, fileInfoIdx), "Path");
     ok->setData(ok->index(SizeRow, 0, fileInfoIdx), "Size");
-    ok->setData(ok->index(CreatedRow, 0, fileInfoIdx), "Created");
+    ok->setData(ok->index(CreatedRow, 0, fileInfoIdx), "Created*");
     ok->setData(ok->index(ModifiedRow, 0, fileInfoIdx), "Modified");
     ok->setData(ok->index(DimensionsRow, 0, fileInfoIdx), "Dimensions");
     ok->setData(ok->index(PreviewDimensionsRow, 0, fileInfoIdx), "Preview dim");
@@ -422,6 +573,10 @@ void InfoView::setupOk()
 
     // tooltip for EC
     ok->setData(ok->index(ExposureCompensationRow, 0, imageInfoIdx), "Exposure Compensation", Qt::ToolTipRole);
+    ok->setData(ok->index(CreatedRow, 0, fileInfoIdx),
+                "The capture date. Click the value to change it: YYYY-MM-DD HH:mm:ss, or "
+                "the start of it (1997-10 is 1997-10-01 00:00:00). A red * means it has "
+                "been changed from the date the image records.", Qt::ToolTipRole);
 
     // set default to show all rows - overridden in preferences
     // set all items not editable
@@ -438,6 +593,7 @@ void InfoView::setupOk()
 
     // set editable fields
 //    ok->itemFromIndex(ok->index(ModelRow, 1, imageInfoIdx))->setEditable(true);
+    ok->itemFromIndex(ok->index(CreatedRow, 1, fileInfoIdx))->setEditable(true);
     ok->itemFromIndex(ok->index(TitleRow, 1, tagInfoIdx))->setEditable(true);
     ok->itemFromIndex(ok->index(CreatorRow, 1, tagInfoIdx))->setEditable(true);
     ok->itemFromIndex(ok->index(CopyrightRow, 1, tagInfoIdx))->setEditable(true);
@@ -487,6 +643,7 @@ void InfoView::clearInfo()
             ok->setData(ok->index(childRow, 1, parentIdx), "");
         }
     }
+    ok->setData(ok->index(CreatedRow, 0, fileInfoIdx), false, InfoDelegate::EditedRole);
     /* Clearing the values blanks the display but leaves ToolTipRole holding the
        previous image's values; refresh tooltips so cleared cells show none. */
     updateTooltips();
@@ -649,8 +806,20 @@ void InfoView::updateInfo(const int &row)
     ok->setData(ok->index(FileNameRow, 1, fileInfoIdx), imageInfo.fileName());
     ok->setData(ok->index(LocationRow, 1, fileInfoIdx), imageInfo.path());
     ok->setData(ok->index(SizeRow, 1, fileInfoIdx), QString::number(imageInfo.size() / 1024000.0, 'f', 2) + " MB");
-    s = dm->sf->index(row, G::CreatedColumn).data().toDateTime().toString("yyyy-MM-dd hh:mm:ss");
-    ok->setData(ok->index(CreatedRow, 1, fileInfoIdx), s);
+    {
+        const QDateTime created = dm->sf->index(row, G::CreatedColumn).data().toDateTime();
+        const QDateTime original = dm->sf->index(row, G::_CreatedColumn).data().toDateTime();
+        ok->setData(ok->index(CreatedRow, 1, fileInfoIdx), CreatedDate::toText(created));
+        /*  Edited when it differs from the date the image records (Metadata/
+            createddate.h). No original known (a row indexed before it was kept) reads
+            as unedited. */
+        /*  A blank Created (an image with no date, from the index) is not an edit, even
+            though its original falls back to the file's birth time. */
+        const bool edited = created.isValid() && original.isValid()
+                            && CreatedDate::differs(created, original);
+        ok->setData(ok->index(CreatedRow, 0, fileInfoIdx), edited,
+                    InfoDelegate::EditedRole);
+    }
     s = dm->sf->index(row, G::ModifiedColumn).data().toString();
     ok->setData(ok->index(ModifiedRow, 1, fileInfoIdx), s);
 
@@ -736,6 +905,11 @@ void InfoView::updateInfo(const int &row)
 
     setColumn0Width();
     showOrHide();
+    /*  REPAINT. InfoView::dataChanged overrides the view's slot without calling
+        QTreeView::dataChanged, so a change to ok repaints nothing by itself. After an
+        edit only the edited cell redrew (its editor closing), and Created*'s red '*' --
+        a role on the NAME cell -- stayed white until something else repainted. */
+    viewport()->update();
 
     srcFunction = "";
     ignoreDataChange = false;
@@ -758,12 +932,24 @@ void InfoView::mousePressEvent(QMouseEvent *event)
             QString name = ok->index(idx.row(), 0, idx.parent()).data().toString();
             QString selectedCount = ok->index(SelectedRow, 1, statusInfoIdx).data().toString();
             selectedCount.remove(selectedCount.indexOf(" "), selectedCount.length() - 1);
+            QString msg;
+            int msec = 3000;
             if (selectedCount.toInt() > 1 && editFields.contains(name)) {
-                QString msg = G::keyHtml("Note: ") +
-                              "Any edits to " + name + " will be applied to all " +
-                              selectedCount + " selected images.";
-                G::popup->showPopup(msg, 3000);
+                msg = G::keyHtml("Note: ") +
+                      "Any edits to " + name + " will be applied to all " +
+                      selectedCount + " selected images.";
             }
+            /*  A blank capture date: the editor shows the full format as a template
+                (InfoDelegate::createEditor), so say that only the year is needed. */
+            if (name == "Created*" && idx.data().toString().isEmpty()) {
+                if (!msg.isEmpty()) msg += "<br><br>";
+                msg += "Type the capture date over the template. Only the " +
+                       G::keyHtml("year") + " is needed: the rest is filled in with the "
+                       "start of the period, so 1997 becomes 1997-01-01 00:00:00 and "
+                       "1997-10 becomes 1997-10-01 00:00:00.";
+                msec = 6000;
+            }
+            if (!msg.isEmpty()) G::popup->showPopup(msg, msec);
 
             // alternating colors
             int row = idx.row();

@@ -192,6 +192,7 @@ struct ImageRow
         differs. They intern as well as their live counterparts do. */
     qint32 _ratingId = -1, _labelId = -1, _creatorId = -1, _titleId = -1;
     qint32 _copyrightId = -1, _emailId = -1, _urlId = -1;
+    qint32 _createdId = -1;            // G::_CreatedColumn, the capture date as the file has it
 
     quint32 permissions = 0;           // a uint in the model (fileInfo.permissions())
     quint32 orientationOffset = 0;

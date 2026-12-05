@@ -24,6 +24,7 @@
 #include "Develop/Transform/croptransform.h"
 #include "Metadata/xmpembed.h"
 #include "ImageFormats/Video/mov.h"
+#include "Metadata/createddate.h"
 
 Metadata::Metadata(QObject *parent) : QObject(parent)
 {
@@ -1440,6 +1441,11 @@ bool Metadata::writeXMP(const QString &fPath, QString src)
     bool copyrightChanged = m.copyright != m._copyright;
     bool emailChanged = m.email != m._email;
     bool urlChanged = m.url != m._url;
+    /*  The capture date: written when the caller says it was just edited, and kept in
+        every write while it differs from the image's own (see applyEdits). */
+    const bool createdChanged = m.createdDateWrite && m.createdDate.isValid();
+    const bool createdEdited = m.createdDate.isValid()
+                               && CreatedDate::differs(m.createdDate, m._createdDate);
     /*
         ORDER-INSENSITIVE, and it has to be. applyXmp reads the two properties in FILE
         order and this writes them sorted, so a plain list compare would report a change
@@ -1466,6 +1472,7 @@ bool Metadata::writeXMP(const QString &fPath, QString src)
         && !copyrightChanged
         && !emailChanged
         && !urlChanged
+        && !createdChanged
         && !keywordsChanged
         // && !orientationChanged
         // && !rotationChanged
@@ -1515,6 +1522,13 @@ bool Metadata::writeXMP(const QString &fPath, QString src)
             xmp.setItemList("subject", m.keywords);
             xmp.setItemList("hierarchicalsubject", m.keywordPaths);
         }
+        /*  AN EDITED CAPTURE DATE GOES WITH EVERY WRITE, into whichever packet this is.
+            It is written when made (createdChanged, from InfoView::dataChanged), but a
+            later edit can move the image's metadata from the sidecar into the file (or
+            back), and a date left behind in the other packet would be lost: a stripped
+            sidecar is not read for it (markSidecarEmbedded). */
+        if (createdChanged || createdEdited)
+            xmp.setItem("datetimeoriginal", CreatedDate::toXmp(m.createdDate).toUtf8());
         xmp.setItem("ModifyDate", xmpNow());
     };
 
@@ -1824,6 +1838,28 @@ bool Metadata::parseHEIF()
     #endif
 }
 
+void Metadata::resolveCreatedDate()
+{
+/*
+    The capture date Winnow shows. m._createdDate keeps the date the image records, and an
+    XMP exif:DateTimeOriginal that differs from it (to the second) replaces m.createdDate:
+    the user edited the date, in the Metadata panel (Created*) or in Lightroom. An XMP
+    copy equal to the image's date changes nothing, so the image's subseconds survive.
+    Called once the parser and the sidecar have both been read.
+*/
+    m._createdDate = m.createdDate;
+    /*  AN IMAGE THAT RECORDS NO DATE (a scan) has the file's birth time as its original,
+        as its Created column already does before any edit. Set HERE, so every holder of
+        the original -- the datamodel, the catalog scanner, image.orig_captured -- gets
+        the same one; left invalid, a scan's edited date had nothing to differ from and
+        Created*'s '*' stayed white (2026-12-05). */
+    if (!m._createdDate.isValid() && !m.fPath.isEmpty())
+        m._createdDate = QFileInfo(m.fPath).birthTime();
+    if (m.xmpCreatedDate.isValid() && CreatedDate::differs(m.xmpCreatedDate, m.createdDate))
+        m.createdDate = m.xmpCreatedDate;
+    m.xmpCreatedDate = QDateTime();
+}
+
 bool Metadata::parseSidecar()
 {
     if (G::isLogger) G::log("Metadata::parseSidecar");
@@ -1960,6 +1996,11 @@ bool Metadata::parseSidecar()
     s = xmp.getItem("email"); if (!s.isEmpty()) {m.email = s; m._email = s;}
     s = xmp.getItem("url"); if (!s.isEmpty()) {m.url = s; m._url = s;}
     s = xmp.getItem("orientation"); if (!s.isEmpty()) applySidecarOrientation(m, s.toInt());
+    // an edited capture date (Metadata/createddate.h); resolveCreatedDate folds it in
+    {
+        const QDateTime dt = CreatedDate::fromXmp(xmp.getItem("datetimeoriginal"));
+        if (dt.isValid()) m.xmpCreatedDate = dt;
+    }
 
     /* KEYWORDS. This is the only route by which keywords reach a raw file: Lightroom
        does not write into a NEF, CR2, ARW or RW2, it writes a .xmp beside it, so a
@@ -1994,6 +2035,9 @@ void Metadata::clearMetadata()
     m.fPath = "";
     m.fName = "";
     m.createdDate = QDateTime();
+    m._createdDate = QDateTime();
+    m.xmpCreatedDate = QDateTime();
+    m.createdDateWrite = false;
     m.modifiedDate = QDateTime();
     m.year = "";
     m.day = "";
@@ -2330,6 +2374,7 @@ bool Metadata::readMetadata(bool isReport, const QString &path, QString source)
         }
 
         parseSidecar();
+        resolveCreatedDate();
 
         // binary or runaway user text (see Metadata/metatext.h)
         const QStringList junk = MetaText::cleanFields(m);
@@ -2439,6 +2484,7 @@ bool Metadata::loadImageMetadata(const QFileInfo &fileInfo, int row, int instanc
             }
             p.file.close();
         }
+        resolveCreatedDate();
         // qDebug() << "Metadata::loadImageMetadata non-meta file type" << fPath;
         return true;
     }

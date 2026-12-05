@@ -55,6 +55,8 @@ public:
     void reportMetadata();
     void testNewFileFormat(const QString &path);
     bool parseSidecar();
+    /* Folds an edited (XMP) capture date into m -- see the definition. */
+    void resolveCreatedDate();
     inline QString b(bool x)
     {
         if (x == true)  return "true";

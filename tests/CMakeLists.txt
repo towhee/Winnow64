@@ -676,6 +676,10 @@ winnow_add_unit_test(tst_searchterms unit/tst_searchterms.cpp)
 # tst_metatext is header-only (Metadata/metatext.h). It pins the guard that discards a
 # binary title/creator/... -- a DNG's own bytes read as its title hung the Filters sort.
 winnow_add_unit_test(tst_metatext unit/tst_metatext.cpp)
+# tst_createddate is header-only (Metadata/createddate.h). It pins the Metadata panel's
+# Created* edit: a partial date is the start of its period ("1997-10" is 1997-10-01
+# 00:00:00), and an XMP date keeps its wall-clock digits rather than converting a zone.
+winnow_add_unit_test(tst_createddate unit/tst_createddate.cpp)
 # tst_catalog covers the catalog tables in the shared index database (schema 4).
 # Catalog.cpp is already in WINNOW_CORE_TEST_SOURCES; Main/catalogenumerate.cpp is added
 # for the scope walk and the gap classifier behind Catalog Diagnostics.

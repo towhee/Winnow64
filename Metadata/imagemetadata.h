@@ -26,6 +26,18 @@ public:
 
     QString fName = "";
     QDateTime createdDate;
+    /*  The capture date as the IMAGE records it (EXIF, MakerNote, QuickTime), before an
+        XMP exif:DateTimeOriginal that differs replaces createdDate -- an edit made in the
+        Metadata panel (Created*) or in Lightroom. Invalid when the image records none.
+        See Metadata/createddate.h and Metadata::resolveCreatedDate. */
+    QDateTime _createdDate;
+    /*  exif:DateTimeOriginal as the image's own XMP packet or its sidecar has it (the
+        sidecar wins). Read-time only: Metadata::resolveCreatedDate folds it in. */
+    QDateTime xmpCreatedDate;
+    /*  Set by the caller of Metadata::writeXMP when the capture date itself was just
+        edited, so it is written even when it now equals _createdDate (the edit put the
+        image's own date back, over an earlier edit). Transient. */
+    bool createdDateWrite = false;
     QDateTime modifiedDate;
     QString year = "";
     QString day = "";

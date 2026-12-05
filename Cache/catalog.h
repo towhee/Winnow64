@@ -168,6 +168,10 @@ struct CatalogRow
     QString _copyright;
     QString _email;
     QString _url;
+    /*  schema 39: the capture date as the image records it (ImageMetadata::_createdDate)
+        when captured is an edit -- see Metadata/createddate.h. Invalid (NULL) when not
+        known: a row indexed before schema 39 reads as unedited. */
+    QDateTime _captured;
     /*  Whether the sidecar holds a develop recipe, and its hash. The badge in
         the icon delegate reads the first; the devPreview cache is keyed on the
         second. */

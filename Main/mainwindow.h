@@ -2923,6 +2923,7 @@ private:
     QList<FilterHistoryEntry> otherScopeHistory;    // the scope not showing (setScope)
     int otherScopeHistoryPos = -1;
     void recordFilterHistory();
+    void recordResortHistory(const QString &oldSpotKey);
     void recordFolderHistory(const QVector<FolderRoot> &prevRoots, bool resetDataModel);
     bool stepFilterHistoryFolders(int to);
     static bool sameFolderRoots(const QVector<FolderRoot> &a, const QVector<FolderRoot> &b);
@@ -4236,6 +4237,7 @@ private:
     bool saveFactoryOverrides(const QStringList &keys, QString &path, QString &err);
     int confirmRestoreAndFactory(QWidget *parent);   // 0 cancel, 1 ok, -1 nothing changed
     void migrateSortColumnLayout();
+    void migrateInfoFieldNames();
     void setupPlatform();
     void recoverGeometry(const QByteArray &geometry, RecoverGeometry &r) const;
     void checkRecoveredGeometry(const QRect &availableGeometry, QRect *restoredGeometry,

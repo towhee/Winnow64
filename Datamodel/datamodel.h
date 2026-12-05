@@ -554,6 +554,9 @@ public:
         version rows and into the captured master metadata, so a later refill keeps them.
         No-op for an image without versions. */
     void syncSharedToVersions(const QString &masterKey);
+    /*  The Metadata panel's Created* edit: the capture date, with Year, Month and Day,
+        on this row and its versions. See the definition. */
+    void setCreatedDate(int dmRow, const QDateTime &dt);
     /*  The master's FILE was renamed in place (the Rename dialog): its version rows'
         keys are the old path + "/#v" + id, so re-key them onto the new path -- row key,
         fPathRow, name, captured metadata, collapse state. Returns (old, new) key pairs
@@ -929,6 +932,7 @@ public slots:
     void publishMetaAttempted();
     void beginMetaLoad();
     bool addMetadataForItem(ImageMetadata m, QString src);
+    void setCreatedParts(int row, const QDateTime &createdDT);
     /*  Reader's entry point: decrements the backpressure counter Reader incremented,
         then delegates. Every other caller uses addMetadataForItem directly. */
     bool addMetadataForItemFromReader(ImageMetadata m, QString key, QString src);

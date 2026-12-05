@@ -15,9 +15,14 @@ class InfoDelegate : public QStyledItemDelegate
 {
     Q_OBJECT
 public:
+    /*  On a field name (column 0): true when the value has been edited away from the
+        image's own, which paints the name's '*' in G::darkRed (Created*). */
+    static constexpr int EditedRole = Qt::UserRole + 1;
     explicit InfoDelegate(QObject *parent = nullptr);
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex  &index) const override;
     void updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
+                          const QModelIndex &index) const override;
     void setTextColor(const QColor &color);
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 private:
@@ -41,6 +46,8 @@ public:
     /* The Tags header says where an edit to the current image is saved -- see the
        definition. Called by updateInfo and when the permission is toggled. */
     void updateSaveNote();
+    /* updateInfo for the thumbnail view's current image -- see the definition. */
+    void refreshCurrent();
     void clearInfo();
     void refreshLayout();
     void enable(bool isEnable);
@@ -120,6 +127,10 @@ signals:
        value before and after, for Edit > Undo (MW::applyInfoField). */
     void fieldEdited(const QString &field, const PathValues &before,
                      const PathValues &after);
+    /*  A Created* edit changed at least one image's date. oldSpotKey is the image that was
+        beside the current one before the edit, for the filter history's Previous when the
+        grid is sorted by Created (MW::recordResortHistory). */
+    void createdEdited(const QString &oldSpotKey);
     void updateFilter(BuildFilters::Category category, BuildFilters::AfterAction afterAction);
     void filterChange(QString source);
     // void addToImageCache(ImageMetadata m);
@@ -141,6 +152,7 @@ protected:
 private:
     void setupOk();
     void updateTooltips();
+    void editCreated(const QString &text, const QList<int> &rows);
 
     InfoDelegate *infoDelegate;
     QModelIndex selectedEntry;

@@ -392,6 +392,7 @@ void DataModel::setModelProperties()
         { G::DuplicateColumn,            "Duplicate",                false },
         { G::DuplicateTwinsColumn,       "Duplicates Of",            true },
         { G::PreviewTurnColumn,          "PreviewTurn",              true },
+        { G::_CreatedColumn,             "_Created",                 true },
     };
     mHeaderName.assign(G::TotalColumns, QString());
     mHeaderGeek.assign(G::TotalColumns, false);
@@ -3821,6 +3822,7 @@ bool DataModel::catalogRowFor(int row, CatalogRow &r) const
     r._copyright = index(row, G::_CopyrightColumn).data().toString();
     r._email = index(row, G::_EmailColumn).data().toString();
     r._url = index(row, G::_UrlColumn).data().toString();
+    r._captured = index(row, G::_CreatedColumn).data().toDateTime();       // schema 39
     r.developed = index(row, G::DevelopColumn).data().toBool();
     r.devPreviewKey = index(row, G::DevPreviewKeyColumn).data().toString();
     /*  schema 30: the develop crop, recovered from the cropped size the row shows
@@ -3993,6 +3995,7 @@ ImageMetadata DataModel::imMetadata(QString fPath, bool updateInMetadata)
 //    m._orientation = index(row, G::_OrientationColumn).data().toInt();
 //    m._rotationDegrees = index(row, G::_RotationColumn).data().toInt();
     m.createdDate = index(row, G::CreatedColumn).data().toDateTime();
+    m._createdDate = index(row, G::_CreatedColumn).data().toDateTime();
     m.modifiedDate = index(row, G::ModifiedColumn).data().toDateTime();
     m.year = index(row, G::YearColumn).data().toString();
     m.day = index(row, G::DayColumn).data().toString();
@@ -4590,17 +4593,25 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
     else {
         createdDT = index(row, G::CreatedColumn).data().toDateTime();
     }
-    if (createdDT.isValid()) {
-        setData(index(row, G::YearColumn), createdDT.toString("yyyy"));
-        /*  The month NUMBER, "1".."12" (Catalog::monthLabel, the one spelling both
-            scopes read, and which Catalog::categorySql produces too), so a query can
-            compare it: month:>5. */
-        setData(index(row, G::MonthColumn), Catalog::monthLabel(createdDT.date().month()));
-        /*  The day of the MONTH, "1".."31", not the date: Year, Month and Day are three
-            independent categories that AND together, so "the 15th of every month" is a
-            filter, and one date is the three items checked together (MW::filterLastDay). */
-        setData(index(row, G::DayColumn), QString::number(createdDT.date().day()));
+    /*  THE ORIGINAL capture date (G::_CreatedColumn): what the image records, before an
+        edit in XMP (Metadata/createddate.h). A file that records none falls back to the
+        date the row had before metadata arrived -- the file's birth time, or for a row
+        from the index the captured date -- so an edit to it still reads as an edit.
+
+        AND WHEN THAT IS BLANK TOO, the file's birth time. A row from the index whose
+        image records no date at all (a scan) has no captured date, so the row's Created
+        is blank and the fallback above gave a blank original: there was nothing for an
+        edit to differ from, and Created*'s '*' never turned red (1920Gladys on
+        stairs2.jpg, 2026-12-05). Only such rows pay the stat. */
+    QString originalCreated = m._createdDate.isValid()
+                                  ? m._createdDate.toString("yyyy-MM-dd hh:mm:ss.zzz")
+                                  : sysCreatedDT;
+    if (originalCreated.isEmpty() && !m.fPath.isEmpty()) {
+        const QDateTime birth = QFileInfo(m.fPath).birthTime();
+        if (birth.isValid()) originalCreated = birth.toString("yyyy-MM-dd hh:mm:ss.zzz");
     }
+    setData(index(row, G::_CreatedColumn), originalCreated);
+    setCreatedParts(row, createdDT);
 
     /*  INT, not QString::number. The other writer of these two columns --
         Thumb::setImageDimensions via setValDm -- has always sent an int, so the
@@ -5162,6 +5173,58 @@ bool DataModel::iconRowVisible(const QModelIndex &dmIdx)
     if (visible) G::probeEmitVisible.fetch_add(1, std::memory_order_relaxed);
     else         G::probeEmitSuppressed.fetch_add(1, std::memory_order_relaxed);
     return visible;
+}
+
+void DataModel::setCreatedParts(int row, const QDateTime &createdDT)
+{
+/*
+    Year, Month and Day, derived from the capture date. Shared by addMetadataForItem and
+    setCreatedDate (the Metadata panel's Created* edit). No signals of its own: the
+    callers emit dataChanged for the row.
+*/
+    if (!createdDT.isValid()) return;
+    setData(index(row, G::YearColumn), createdDT.toString("yyyy"));
+    /*  The month NUMBER, "1".."12" (Catalog::monthLabel, the one spelling both scopes
+        read, and which Catalog::categorySql produces too), so a query can compare it:
+        month:>5. */
+    setData(index(row, G::MonthColumn), Catalog::monthLabel(createdDT.date().month()));
+    /*  The day of the MONTH, "1".."31", not the date: Year, Month and Day are three
+        independent categories that AND together, so "the 15th of every month" is a
+        filter, and one date is the three items checked together (MW::filterLastDay). */
+    setData(index(row, G::DayColumn), QString::number(createdDT.date().day()));
+}
+
+void DataModel::setCreatedDate(int dmRow, const QDateTime &dt)
+{
+/*
+    The Metadata panel's Created* edit (InfoView::dataChanged, and its Edit > Undo in
+    MW::applyInfoField): the capture date and the Year, Month and Day derived from it, on
+    this row and on its versions (a version is its master's file, so it has its date).
+    G::_CreatedColumn -- the date the file records -- is left alone; the row differing
+    from it is what marks the date edited. GUI thread. The caller writes the XMP.
+*/
+    if (G::isLogger) G::log("DataModel::setCreatedDate", QString::number(dmRow));
+    if (!dt.isValid() || dmRow < 0 || dmRow >= rowCount()) return;
+    QList<int> rows{dmRow};
+    const QString key = index(dmRow, G::PathColumn).data(G::KeyRole).toString();
+    auto it = versionMasters.find(key);
+    if (it != versionMasters.end()) {
+        it.value().createdDate = dt;            // fillVersionRow replays it
+        for (const VersionSummary &v : std::as_const(it.value().versions)) {
+            const int r = fPathRowValue(VersionKey::make(key, v.id));
+            if (r >= 0) rows << r;
+        }
+    }
+    const QString s = dt.toString("yyyy-MM-dd hh:mm:ss.zzz");
+    for (int r : std::as_const(rows)) {
+        {
+            QMutexLocker locker(&dmMutex);
+            const QSignalBlocker b(this);
+            setData(index(r, G::CreatedColumn), s);
+            setCreatedParts(r, dt);
+        }
+        emit dataChanged(index(r, 0), index(r, columnCount() - 1));
+    }
 }
 
 void DataModel::setValDm(int dmRow, int dmCol, QVariant value, int instance,
@@ -8129,6 +8192,7 @@ void DataModel::getDiagnosticsForRow(int row, QTextStream& rpt)
     rpt << "\n  " << G::sj("_email", dots) << G::s(index(row, G::_EmailColumn).data());
     rpt << "\n  " << G::sj("url", dots) << G::s(index(row, G::UrlColumn).data());
     rpt << "\n  " << G::sj("_url", dots) << G::s(index(row, G::_UrlColumn).data());
+    rpt << "\n  " << G::sj("_created", dots) << G::s(index(row, G::_CreatedColumn).data());
     rpt << "\n  " << G::sj("offsetFull", dots) << G::s(index(row, G::OffsetFullColumn).data());
     rpt << "\n  " << G::sj("lengthFull", dots) << G::s(index(row, G::LengthFullColumn).data());
     rpt << "\n  " << G::sj("widthOrigPreview", dots) << G::s(index(row, G::WidthOrigPreviewColumn).data());

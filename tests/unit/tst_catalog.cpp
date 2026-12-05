@@ -296,8 +296,10 @@ void tst_catalog::schemaIsCurrentAndBothTenantsCoexist()
         the misshapen NEF thumbnails again, after Reader::readIcon had stored some
         under the wrong turn. Version 38 adds no table either: it trims image.make,
         model and lens, which cameras pad ("NIKON D100 ") and the Filters panel matches
-        trimmed (cameraTextIsStoredTrimmed). */
-    QCOMPARE(CacheDb::schemaVersion(), 38);
+        trimmed (cameraTextIsStoredTrimmed). Version 39 adds no table either:
+        image.orig_captured, the capture date as the image records it, beside an edited
+        captured (Metadata/createddate.h). */
+    QCOMPARE(CacheDb::schemaVersion(), 39);
     QVERIFY(Catalog::instance().isAvailable());
 
     /* The catalog's tables were ADDED to the preview index's database, so both tenants
@@ -878,6 +880,8 @@ void tst_catalog::displayFieldsSurviveTheRoundTrip()
     a._copyright = "(c) 2026";
     a._email = "orig@example.com";
     a._url = "https://orig.example.com";
+    a.captured = QDateTime(QDate(1997, 10, 1), QTime(0, 0));    // edited (schema 39)
+    a._captured = QDateTime(QDate(2019, 9, 9), QTime(9, 8, 7));
     a.developed = true;
     a.devPreviewKey = "abc123";
     QCOMPARE(cat.commit({a}), 1);
@@ -899,6 +903,8 @@ void tst_catalog::displayFieldsSurviveTheRoundTrip()
     QCOMPARE(r._copyright, QString("(c) 2026"));
     QCOMPARE(r._email, QString("orig@example.com"));
     QCOMPARE(r._url, QString("https://orig.example.com"));
+    QCOMPARE(r.captured, a.captured);
+    QCOMPARE(r._captured, a._captured);
     QCOMPARE(r.developed, true);
     QCOMPARE(r.devPreviewKey, QString("abc123"));
 
@@ -909,10 +915,12 @@ void tst_catalog::displayFieldsSurviveTheRoundTrip()
     b.srcMtime += 1;                    // force the update path
     b.orientation = 8;
     b._title = "Changed";
+    b._captured = QDateTime();          // not known: NULL, read back invalid
     QCOMPARE(cat.commit({b}), 1);
     const CatalogRow r2 = cat.fetchFresh({b}).value(b.path);
     QCOMPARE(r2.orientation, 8);
     QCOMPARE(r2._title, QString("Changed"));
+    QVERIFY(!r2._captured.isValid());
 
     /*  THE HIERARCHICAL PATHS COME BACK VERBATIM (schema 7). Schema 4 flattened
         the hierarchy to node names on purpose -- the flat vocabulary is what is

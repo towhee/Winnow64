@@ -3,6 +3,7 @@
 
 #include "Metadata/xmp.h"
 #include "Metadata/imagemetadata.h"
+#include "Metadata/createddate.h"
 
 /*
     Copy the fields Winnow reads out of an XMP packet into an ImageMetadata, then
@@ -56,6 +57,9 @@ inline void applyXmp(Xmp &xmp, ImageMetadata &m, MetadataParameters &p)
         m.copyright = xmp.getItem("rights");
         m.email = xmp.getItem("email");
         m.url = xmp.getItem("url");
+        /* The capture date, when edited (Metadata/createddate.h). Folded in after the
+           parser has read the image's own date, by Metadata::resolveCreatedDate. */
+        m.xmpCreatedDate = CreatedDate::fromXmp(xmp.getItem("datetimeoriginal"));
         /* Keywords. dc:subject is the flat list every application writes;
            lr:hierarchicalSubject is Lightroom's parallel list of full keyword paths
            ie "Wildlife|Birds|Heron". A file can carry either, both or neither. */

@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr int kSchemaVersion = 38;
+constexpr int kSchemaVersion = 39;
 
 /*
     One connection per thread, closed when the thread ends.
@@ -2168,6 +2168,26 @@ bool CacheDb::migrate(QSqlDatabase &db)
                     " lens = trim(lens)"
                     " WHERE make <> trim(make) OR model <> trim(model)"
                     "    OR lens <> trim(lens)")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 39) {
+    /*
+        THE CAPTURE DATE AS THE IMAGE RECORDS IT, beside captured, which is now the date
+        Winnow shows -- an edit made in the Metadata panel (Created*) or in Lightroom, kept
+        as XMP exif:DateTimeOriginal (Metadata/createddate.h). The two differing is what
+        marks the date edited, and a row served from the index needs both. NULL = not
+        known, the default every existing row takes: it reads as unedited, which it was
+        for any row indexed before the date could be edited here. ADDITIVE, nothing is
+        re-read. Re-runnable.
+    */
+        bool has = false;
+        if (q.exec("PRAGMA table_info(image)"))
+            while (q.next()) if (q.value(1).toString() == "orig_captured") has = true;
+        if (!has && !q.exec("ALTER TABLE image ADD COLUMN orig_captured INTEGER")) {
             gMigrateError = q.lastError().text();
             db.rollback();
             return false;

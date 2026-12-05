@@ -7,7 +7,7 @@ WHAT'S NEW
 - Focus peaking indicator.
 - Soft proofing.
 - Scene types, people parts and custom masks.
-
+- Edit corrupted or missing created date.
 
 BUGS / TO DO
 - Switch D>E clunky if cropped.  Fixed - remove logging.

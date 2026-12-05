@@ -217,6 +217,7 @@ bool CatalogScanner::parseInto(CatalogRow &row)
     row._copyright = m._copyright;
     row._email = m._email;
     row._url = m._url;
+    row._captured = m._createdDate;         // schema 39
     row.developed = m.developEdited;
     row.versions = m.versions;          // schema 17: the sidecar's versions (virtual copies)
     row.devPreviewKey = m.devPreviewKey;

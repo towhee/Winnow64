@@ -1,5 +1,6 @@
 #include "Main/mainwindow.h"
 #include "Undo/undomanager.h"
+#include "Metadata/createddate.h"
 
 /*
     EDIT > UNDO / REDO, ROUTED BY MODE.
@@ -63,6 +64,34 @@ void MW::applyInfoField(const QString &field, const PathValues &values)
 */
     if (G::isLogger) G::log("MW::applyInfoField", field);
     if (!dm || !metadata) return;
+
+    /*  The capture date (InfoView::editCreated): parsed, carried to Year, Month, Day and
+        the versions, and written as exif:DateTimeOriginal. */
+    if (field == "Created*") {
+        const QString src = "MW::applyInfoField Created";
+        for (const auto &pv : values) {
+            const QString fPath = pv.first;
+            const QDateTime dt = CreatedDate::fromUserText(pv.second.toString());
+            if (!dt.isValid()) continue;
+            const int dmRow = dm->rowFromKey(fPath);
+            if (dmRow < 0) {
+                metadata->writeItemsToSidecar(fPath,
+                    {{"datetimeoriginal", CreatedDate::toXmp(dt).toUtf8()}},
+                    /*allowEmbed*/ true, src);
+                continue;
+            }
+            dm->setCreatedDate(dmRow, dt);
+            dm->imMetadata(fPath, true);
+            metadata->m.createdDateWrite = true;
+            metadata->writeXMP(fPath, src);
+            metadata->m.createdDateWrite = false;
+        }
+        if (G::useInfoView && infoView) {
+            infoView->refreshCurrent();
+            emit infoView->dataEdited();
+        }
+        return;
+    }
     struct Field { int column; QByteArray xmpItem; };
     static const QHash<QString, Field> fields = {
         {"Title*",     {G::TitleColumn,     "title"}},
@@ -101,7 +130,7 @@ void MW::applyInfoField(const QString &field, const PathValues &values)
         filterChange(src);
     }
     if (G::useInfoView && infoView) {
-        if (dm->currentSfRow >= 0) infoView->updateInfo(dm->currentSfRow);
+        infoView->refreshCurrent();
         emit infoView->dataEdited();        // Embel texts and the loupe's info overlay
     }
 }

@@ -320,6 +320,7 @@
     - [9.4.4 Orientation](#944-orientation)
     - [9.4.5 Limits](#945-limits)
     - [9.4.6 Every Caller Now Writes a File the User Can Lose](#946-every-caller-now-writes-a-file-the-user-can-lose)
+    - [9.4.7 Editing the Capture Date (Created\*)](#947-editing-the-capture-date-created)
   - [9.5 Folder Tree Auto-Refresh](#95-folder-tree-auto-refresh)
   - [9.6 Creating a Folder (Folders Context Menu)](#96-creating-a-folder-folders-context-menu)
   - [9.7 Memory Card Eject](#97-memory-card-eject)
@@ -1888,6 +1889,7 @@ Each edit records one PathValuesCommand (Undo/undocommands.h): the field's value
 | Pick, reject, clear picks, refine | Main/pick.cpp, MW::recordPickUndo | MW::applyPickStates | SavedPicks::Set; a reject has nothing to restore (rejects are model-only) |
 | Rating, color label | MW::setRating / setColorClass | MW::applyClassification | Metadata::writeItemsToSidecar; a version is skipped and reported |
 | Title, creator, copyright, email, URL | InfoView::dataChanged emits fieldEdited | MW::applyInfoField | Metadata::writeItemsToSidecar |
+| Capture date (Created\*) | InfoView::editCreated emits fieldEdited | MW::applyInfoField ("Created\*" branch) | Metadata::writeItemsToSidecar (exif:DateTimeOriginal) |
 | Rotate | MW::setRotation (ActionCommand) | MW::rotateFiles, opposite angle | skipped and reported (orientation and recipes are rotated through rows) |
 | Keywords on images | MW::applyKeywordsToSelection | MW::writeKeywordRow per image, MW::applyKeywordLists | Metadata::writeKeywordsToSidecar |
 | Duplicate OK | MW::toggleDuplicateOk | MW::applyDuplicateOk | path-keyed in userdata.db, so the same |
@@ -5032,6 +5034,22 @@ A caller that names the WRONG image is no longer a stray sidecar but a changed o
 Where edits go is shown while editing: InfoView::updateSaveNote puts it on the Tags header ("saved in the image file", "saved to a Winnow sidecar" with a tooltip saying Lightroom will not see it and how to turn the permission on, or "saved to sidecar" for raw), refreshed on selection and when the permission is toggled (MW::toggleModifyImages).
 
 Verified on real files (two Lightroom-edited JPEGs, a PNG, a DNG, a 209 MB TIFF): every existing XMP property survived as ExifTool reports it, the added one appeared, and exiftool -validate gave the same warnings before and after. Pinned by tst_xmpembed.
+
+#### 9.4.7 Editing the Capture Date (Created\*)
+
+Added 2026-12-05 (user request). The Metadata panel's File row "Created" is now "Created\*" and editable like Title\*. The user types YYYY-MM-DD HH:mm:ss or any leading part of it, and the missing part is the START of the period: "1997-10" is 1997-10-01 00:00:00, "1997-10-05 14" is 14:00:00. Separators may be '-', ':', '/', '.', 'T' or spaces. Text that is not a date (1997-13, 2019-02-30, words) is refused with a popup and the old date is put back. A blank Created\* opens with a gray template, YYYY-MM-DD HH:MM:SS (the QLineEdit placeholder, set in InfoDelegate::createEditor, colored G::disabledColor), and the click shows a popup saying only the year is needed (InfoView::mousePressEvent). The parse is Metadata/createddate.h (CreatedDate::fromUserText), header-only, pinned by tests/unit/tst_createddate.cpp.
+
+Where the date lives:
+
+- The image's own date (EXIF, MakerNote, QuickTime) is never changed. The edit is written as XMP exif:DateTimeOriginal, the property Lightroom's Edit Capture Time writes, through Metadata::writeXMP, so it goes where a title goes: into the file when "Permit image file modification" allows it, else the sidecar ([9.4.3](#943-xmp-shapes-and-read-precedence)). Written without a zone: a camera records wall-clock time.
+- On read, applyXmp (and Png's own reader, and parseSidecar, which wins) put the XMP date in ImageMetadata::xmpCreatedDate. Metadata::resolveCreatedDate runs after the parser and the sidecar: m.\_createdDate keeps the image's date, and an XMP date that differs TO THE SECOND replaces m.createdDate. An XMP copy equal to the image's (Lightroom writes one) changes nothing, so the image's subseconds survive. A Lightroom capture-time edit now shows in Winnow too.
+- The original rides beside Created as G::\_CreatedColumn (appended; ImageRow::\_createdId, kRowFormat 4) and in the catalog as image.orig\_captured (schema 39, NULL = not known; a row indexed before 39 reads as unedited and nothing is re-read). A file that records no date (a scan) has its birth time as the original, set in Metadata::resolveCreatedDate so the datamodel, the scanner and orig\_captured agree; a row from an index made before schema 39 falls back to its captured date, then to the birth time. Without that, a scan served from the index had a blank original and its edit never turned the '\*' red (2026-12-05). A blank Created is never "edited".
+- Edited = Created differs from \_Created to the second. After an edit the panel is refreshed for the thumbnail view's CURRENT INDEX (InfoView::refreshCurrent), not dm->currentSfRow, which read 0 in a Library set and showed another image. InfoView::updateInfo sets InfoDelegate::EditedRole on the name cell and the delegate paints the '\*' in G::darkRed. Entering the image's own date again clears it: ImageMetadata::createdDateWrite makes writeXMP write the date even when it equals the original, over the earlier edit.
+- writeXMP writes an edited date with EVERY write (not only the edit), so a later rating edit that moves the metadata from the sidecar into the file (or back) does not leave the date behind in a packet that is no longer read.
+
+The edit (InfoView::editCreated) runs on every selected image, retargeting a version to its master file once per file, like the text fields. DataModel::setCreatedDate sets Created with Year, Month and Day (DataModel::setCreatedParts, shared with addMetadataForItem) on the row and its versions. It is an Edit > Undo step through fieldEdited and MW::applyInfoField. With the grid sorted by Created (or Date) the edit moves the edited images to their new dates, so it is also a FILTER HISTORY step (MW::recordResortHistory, from InfoView::createdEdited): the entry showing keeps the image that was beside the current one before the edit, and a new entry with the same filters holds the edited selection. Previous returns to where the user was working; Next goes back to the edited image. Under any other sort nothing moves and nothing is recorded. The Year/Month/Day filter categories are NOT rebuilt by the edit; they catch up at the next filter build.
+
+The show/hide choice for the row is saved under its name in "InfoFields", so MW::migrateInfoFieldNames carries "Created" over to "Created\*".
 
 ### 9.5 Folder Tree Auto-Refresh
 

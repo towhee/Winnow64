@@ -320,6 +320,11 @@ Q_NAMESPACE
            included in OrientationColumn (ImageMetadata::previewTurn,
            Metadata/previewturn.h). Appended for the same reason as DevelopColumn. */
         PreviewTurnColumn,
+        /* The ORIGINAL capture date, as the image itself records it (EXIF, MakerNote,
+           QuickTime) -- ImageMetadata::_createdDate. CreatedColumn differing from it is
+           an edited capture date: the red '*' on Created* in the Metadata panel. Same
+           text form as CreatedColumn. Appended for the same reason as DevelopColumn. */
+        _CreatedColumn,
         TotalColumns    // insert additional columns before this
     };
 
@@ -872,6 +877,7 @@ Q_NAMESPACE
     extern QColor resetGlyphColor;      // the red drawn into reset.png
     extern QColor popupKeyColor;        // red: key names in popup messages
     extern QColor secondaryTextColor;   // grey: notes and labels beside the main text
+    extern QColor darkRed;              // dark red: an edited value's marker (Created*)
     /*  text in popupKeyColor, bold unless bold is false: "Press " + keyHtml("Esc") */
     QString keyHtml(const QString &text, bool bold = true);
     /*  text in secondaryTextColor, as a rich-text span */

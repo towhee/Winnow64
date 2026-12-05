@@ -1335,6 +1335,7 @@ void MW::createInfoView()
             });
 
     connect(infoView, &InfoView::filterChange, this, &MW::filterChange);
+    connect(infoView, &InfoView::createdEdited, this, &MW::recordResortHistory);
 
     /* A title, creator ... typed in the Metadata panel is an Edit > Undo step. */
     connect(infoView, &InfoView::fieldEdited, this,

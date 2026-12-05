@@ -39,6 +39,7 @@ void WidgetCSS::styleGlobals()
     G::resetGlyphColor = QColor(221,60,55);                  // #dd3c37, red, the red drawn into reset.png
     G::popupKeyColor = QColor(255,0,0);                      // #ff0000, red, key names in popups ("Press Esc")
     G::secondaryTextColor = QColor(128,128,128);             // #808080, grey, notes, table labels, inactive status
+    G::darkRed = QColor(180,40,40);                          // #b42828, dark red, edited marker: Metadata panel Created*
 
     /* ---------------------------------------------------------------------------------
        STATUS, ALERT AND ERROR COLORS

@@ -101,6 +101,7 @@ inline void fill(ImageMetadata &m, const CatalogRow &r, const QDateTime &modifie
     m._copyright = r._copyright;
     m._email = r._email;
     m._url = r._url;
+    m._createdDate = r._captured;        // schema 39; invalid = not known, reads unedited
     m.developEdited = r.developed;
     m.devPreviewKey = r.devPreviewKey;
     m.cropFx = r.cropFx;                 // schema 30; -1 = not known

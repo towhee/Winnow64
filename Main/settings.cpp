@@ -985,6 +985,7 @@ bool MW::loadSettings()
     settings->endGroup();
 
     migrateSortColumnLayout();
+    migrateInfoFieldNames();
     loadWorkspaces();
     // moved read workspaces to separate function as req'd by actions while the
     // rest of QSettings are dependent on actions being defined first.
@@ -1382,6 +1383,30 @@ void MW::migrateSortColumnLayout()
             settings->setValue(key, col + 1);
     }
     settings->setValue(flag, true);
+}
+
+void MW::migrateInfoFieldNames()
+{
+/*
+    The Metadata panel's show/hide choices ("InfoFields") are saved under each row's
+    NAME, and a row that became editable took a '*' (2026-12-05: "Created" is now
+    "Created*"). Carry a saved choice over to the new name, so a row the user hid stays
+    hidden. Runs before MW::createInfoView reads the group; harmless when there is
+    nothing to move.
+*/
+    if (G::isLogger) G::log("MW::migrateInfoFieldNames");
+    if (!isSettings) return;
+    static const QList<QPair<QString, QString>> renamed = {
+        {"Created", "Created*"},
+    };
+    settings->beginGroup("InfoFields");
+    for (const auto &r : renamed) {
+        if (!settings->contains(r.first)) continue;
+        if (!settings->contains(r.second))
+            settings->setValue(r.second, settings->value(r.first));
+        settings->remove(r.first);
+    }
+    settings->endGroup();
 }
 
 void MW::removeDeprecatedSettings()
