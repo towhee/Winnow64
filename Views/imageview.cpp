@@ -645,6 +645,7 @@ void ImageView::probeFrame(const QString &where)
     caller, the pixmap held, the size presented to the scene, and the frame kind. A
     WRONG extent shows as a display size with the uncropped aspect.
 */
+    /* Commented out pending retest; delete with the rest of [BrowseSwitch].
     if (!frameProbeClock.isValid()) return;
     if (frameProbeClock.elapsed() > 5000) { frameProbeClock.invalidate(); return; }
     const QSize pm = pmItem ? pmItem->pixmap().size() : QSize();
@@ -656,6 +657,8 @@ void ImageView::probeFrame(const QString &where)
         .arg(ds.height() ? double(ds.width()) / ds.height() : 0.0, 0, 'f', 3)
         .arg(qRound(sceneRect().width())).arg(qRound(sceneRect().height()))
         .arg(QFileInfo(currentImagePath).fileName());
+    */
+    Q_UNUSED(where)
 }
 
 bool ImageView::loadImageInterim(QString fPath, const QImage &substitute)

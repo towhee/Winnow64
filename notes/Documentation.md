@@ -12490,6 +12490,7 @@ For an intermittent delay switching from Develop to Browse (seen once, after a c
 - "flush done" is after DevelopProperties::flushAll, so a large first number means the flush (sidecar + devPreview top-up) held the main thread. A large gap between "returned" and "loupe loaded" means the cache decoded or reloaded the devPreview.
 - The clock starts in setOperationMode and stops in MW::refreshViewsOnCacheChange when the current image's picture lands; entering Develop resets it.
 - Remove it with the bug.
+- 2026-12-05: the delay is fixed, and every probe site (MW::setOperationMode, MW::refreshViewsOnCacheChange, ImageView::probeFrame) is commented out pending a retest. If D -> E stays smooth, delete the probe: the commented blocks, browseSwitchClock/browseSwitchPath, ImageView::startFrameProbe/probeFrame/frameProbeClock and their callers, and this section.
 
 ### 22.2 Measuring a Live Session (--perfprobe)
 

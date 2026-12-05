@@ -4521,10 +4521,12 @@ void MW::setOperationMode(G::OperationMode mode)
        not lost to a workflow switch. */
     if (mode != G::OperationMode::Develop
         && G::operationMode == G::OperationMode::Develop) {
-        /* [BrowseSwitch] probe: time D to the loupe repaint (refreshViewsOnCacheChange). */
+        /* [BrowseSwitch] probe (commented out pending retest; delete if D -> E stays
+           smooth): time D to the loupe repaint (refreshViewsOnCacheChange).
         browseSwitchClock.start();
         browseSwitchPath = dm ? dm->currentKey : QString();
         if (imageView) imageView->startFrameProbe();
+        */
         if (developTransformVisible) toggleDevelopTransform();
         /* Whatever render is still in flight -- the cropped proxy the close above just
            launched, or one an edit or an R a moment ago did -- is the picture Browse
@@ -4592,7 +4594,7 @@ void MW::setOperationMode(G::OperationMode mode)
         return;
     }
     G::operationMode = mode;
-    if (mode == G::OperationMode::Develop) browseSwitchClock.invalidate();  // probe
+    // if (mode == G::OperationMode::Develop) browseSwitchClock.invalidate();  // probe
     updateDevelopRenderingHint();     // Preview hides the chip; Develop re-evaluates
     /* Entering Develop with Effects > Kaleidoscope on show: its handles come back. */
     if (mode == G::OperationMode::Develop)
@@ -4722,6 +4724,7 @@ void MW::setOperationMode(G::OperationMode mode)
                                   ? developFrameForBrowse(dm->currentKey, &seedRefused)
                                   : QImage();
     const bool seeded = !browseSeed.isNull();
+    /* [BrowseSwitch] probe, commented out pending retest
     if (mode != G::OperationMode::Develop && browseSwitchClock.isValid())
         qDebug().noquote() << QString("[BrowseSwitch] %1  seeded %2%3  useRaw flip %4  "
                                       "+%5 ms (flush done)  seed %6x%7 tag '%8'  "
@@ -4741,6 +4744,7 @@ void MW::setOperationMode(G::OperationMode mode)
                      .arg(developFrameFaithful)
                      .arg(developFrameRecipe == developRecipeKey(browseSwitchPath))
                      .arg(developProxyInFlight || developProxyPending));
+    */
 
     /* The mode owns the raw/preview decode: Develop decodes RAW sensor data (best
     quality), Preview shows embedded previews (fast). toggleUseRaw() flips G::useRaw,
@@ -4821,9 +4825,11 @@ void MW::setOperationMode(G::OperationMode mode)
        image are added/removed to match the new mode. */
     if (thumbView) thumbView->viewport()->update();
     if (gridView) gridView->viewport()->update();
+    /* [BrowseSwitch] probe, commented out pending retest
     if (mode != G::OperationMode::Develop && browseSwitchClock.isValid())
         qDebug().noquote() << QString("[BrowseSwitch] setOperationMode returned +%1 ms")
                                   .arg(browseSwitchClock.elapsed());
+    */
 }
 
 void MW::updateDevelopSelectionWarning()
