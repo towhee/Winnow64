@@ -143,6 +143,33 @@ public:
         QStyledItemDelegate::updateEditorGeometry(editor, shifted(option, index), index);
     }
 
+    /*  THE SEARCH PROMPT IS NOT TEXT TO EDIT. Clicking "Enter search query" opens an
+        empty editor, and committing it still empty leaves the prompt as it was rather
+        than writing "" (which dataChanged would turn back into the prompt anyway, after
+        a needless searchStringChange and filterChange). */
+    static bool isPrompt(const QModelIndex &index, const QObject *delegateParent)
+    {
+        const Filters *f = qobject_cast<const Filters *>(delegateParent);
+        return f && index.column() == 0
+               && index.data(Qt::EditRole).toString() == f->enterSearchString;
+    }
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override
+    {
+        if (auto *le = qobject_cast<QLineEdit *>(editor); le && isPrompt(index, parent())) {
+            le->clear();
+            return;
+        }
+        QStyledItemDelegate::setEditorData(editor, index);
+    }
+    void setModelData(QWidget *editor, QAbstractItemModel *model,
+                      const QModelIndex &index) const override
+    {
+        if (auto *le = qobject_cast<QLineEdit *>(editor);
+            le && le->text().trimmed().isEmpty() && isPrompt(index, parent()))
+            return;
+        QStyledItemDelegate::setModelData(editor, model, index);
+    }
+
     /*  WHERE paint() PUTS THE ITEM'S ICON. The option is completed by initStyleOption,
         as paint() completes it -- the icon's actual size, the text, the font -- so the
         rect is the one drawn. A bare QTreeView::initViewItemOption put a header's arrow
@@ -265,7 +292,6 @@ Filters::Filters(QWidget *parent) : QTreeWidget(parent)
         so the placeholder text must stay in that list. */
     enterSearchString = "Enter search query";
     ignoreSearchStrings << "" << enterSearchString << enterSearchString.toLower();
-    setSearchDefaultTextColor();
     searchDefaultTextFont = font();
     searchDefaultTextFont.setItalic(true);
 
@@ -414,7 +440,7 @@ void Filters::createPredefinedFilters()
     searchTrue->setData(1, Qt::EditRole, true);
     searchTrue->setFlags(searchTrue->flags() | Qt::ItemIsEditable);
     searchTrue->setFont(0, searchDefaultTextFont);
-    searchTrue->setForeground(0, searchDefaultTextColor);
+    setSearchTextColor();
     searchTrue->setToolTip(0,
         "Click to type a search, then press Return.\n"
         "Use OR, \"quotes\" and -word to refine it. Click ? in the title bar for more.\n"
@@ -815,20 +841,19 @@ void Filters::setCategoryBackground(QTreeWidgetItem *cat)
     cat->setBackground(3, categoryBackground);
 }
 
-void Filters::setSearchDefaultTextColor()
+void Filters::setSearchTextColor()
 {
 /*
-    The tint of the "Enter search query" prompt, derived from G::textShade. Called at
-    construction and when the user changes the text shade in preferences, which recolors
-    the prompt if it is showing.
+    The "Enter search query" prompt is drawn in G::disabledColor, like any other inactive
+    filter row; a query the user typed is drawn in G::textColor. Called from dataChanged
+    whenever the searchTrue text changes, and from MW::setBackgroundShade/setTextShade
+    because both colors follow the shade preferences.
 */
-    const QColor was = searchDefaultTextColor;
-    const int c = G::textShade + 15;
-    const int d = G::textShade - 15;
-    searchDefaultTextColor = QColor(c,d,c);
-    // the first call (constructor) runs before searchTrue exists: was is invalid then
-    if (was.isValid() && searchTrue->foreground(0).color() == was)
-        searchTrue->setForeground(0, searchDefaultTextColor);
+    if (!searchTrue) return;
+    const QColor want = searchTrue->text(0) == enterSearchString ? G::disabledColor
+                                                                 : G::textColor;
+    // guarded: setForeground re-enters dataChanged (ForegroundRole only)
+    if (searchTrue->foreground(0).color() != want) searchTrue->setForeground(0, want);
 }
 
 void Filters::setCategoryBackground()
@@ -5247,6 +5272,11 @@ void Filters::dataChanged(const QModelIndex &topLeft,
 */
     //if (G::isLogger) G::log("Filters::dataChanged");
     //qDebug() << "Filters::dataChanged" << topLeft << bottomRight;
+
+    // the prompt is gray, a typed query is text color, however the text got there
+    if (topLeft.column() == 0 && !roles.contains(Qt::ForegroundRole)
+        && itemFromIndex(topLeft) == searchTrue)
+        setSearchTextColor();
 
     // checkstate has changed
     if (roles.contains(Qt::CheckStateRole)) {

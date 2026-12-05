@@ -10346,7 +10346,7 @@ void MW::setTextShade(int shade)
         infoView->enable(infoView->isEnabled());                     // its delegate's pen
         infoView->viewport()->update();
     }
-    filters->setSearchDefaultTextColor();
+    filters->setSearchTextColor();
     // views that paint with G::textColor directly (Presets, History, ShowHideBar ...)
     for (QWidget *w : QApplication::topLevelWidgets()) w->update();
 }
@@ -10371,6 +10371,7 @@ void MW::setBackgroundShade(int shade)
     filters->applyCss(G::css);
     filters->verticalScrollBar()->setStyleSheet(G::css);
     filters->setCategoryBackground();
+    filters->setSearchTextColor();      // G::disabledColor follows the background shade
     if (libTree) {
         libTree->setStyleSheet(G::css);
         libTree->verticalScrollBar()->setStyleSheet(G::css);

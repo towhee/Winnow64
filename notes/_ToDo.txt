@@ -10,7 +10,7 @@ WHAT'S NEW
 
 
 BUGS / TO DO
-- Switch D>E clunky if cropped
+- Switch D>E clunky if cropped.  Fixed - remove logging.
 - Fix refine brush
 - Check out camera looks. Profile vs tone mapping.
 - SAM 3 opportunities (prompt?)

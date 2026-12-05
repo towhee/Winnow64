@@ -329,7 +329,7 @@ public:
     void updateZeroCountCheckedItems(QMap<QString, int> itemMap, QTreeWidgetItem *category);
     void setCategoryBackground();      // re-reads G::headerGradientTop/Bottom
     void setCategoryBackground(QTreeWidgetItem *cat);
-    void setSearchDefaultTextColor();  // from G::textShade (MW::setTextShade)
+    void setSearchTextColor();         // prompt gray, query text color (MW shade setters)
     void setSearchNewFolder();
     void setCategoryFilterStatus(QTreeWidgetItem *item);
     bool isPredefinedNonZeroCount(QString itemName);
@@ -751,7 +751,6 @@ private:
     QLinearGradient categoryBackground;
     QFont categoryFont;
     QFont searchDefaultTextFont;
-    QColor searchDefaultTextColor;
     QColor hdrIsFilteringColor;
     QColor hdrIsEmptyColor;
     int indentation = 0;
