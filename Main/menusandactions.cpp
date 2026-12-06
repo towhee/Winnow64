@@ -1947,9 +1947,9 @@ void MW::createViewActions()
        view. */
     resetLayoutAction = new QAction(tr("Reset Layout"), this);
     resetLayoutAction->setObjectName("resetLayout");
-    /* Set here, not in loadShortcuts' default block (see gotoFolderAction). */
-    resetLayoutAction->setShortcut(QKeySequence("Ctrl+Shift+R"));
-    resetLayoutAction->setShortcutVisibleInContextMenu(true);
+    /* No shortcut and not in the Workspace menu since 2026-12-06 (it had Ctrl+Shift+R),
+       and not in loadShortcuts' actionKeys, so a key saved in a profile cannot bring it
+       back.  Reset Default > <layout on screen> is the recovery now. */
     /* Names the layout once the Workspace menu is shown (syncWorkflowWorkspaceMenus). */
     resetLayoutAction->setToolTip(
         tr("Put the panels back the way the current layout has them.  "
@@ -2394,23 +2394,36 @@ void MW::createWindowActions()
     }
     addActions(workspaceActions);
 
-    /*  WORKFLOW LAYOUTS (see MW::invokeWorkflowLayout).  All three act on the CURRENT
-        layout slot, so their text follows it -- MW::syncWorkflowWorkspaceMenus sets it
-        when the Workspace menu is about to show. */
-    saveLayoutAction = new QAction(tr("Save Layout"), this);
-    saveLayoutAction->setObjectName("saveLayout");
-    saveLayoutAction->setShortcutVisibleInContextMenu(true);
-    connect(saveLayoutAction, &QAction::triggered, this, &MW::saveCurrentLayout);
+    /*  THE DEFAULT WORKSPACES (see MW::invokeWorkflowLayout and MW::workflowLayoutOrder).
+        One Modify and one Reset item per layout, indexed by WorkflowLayout, so a layout
+        other than the one on screen can be saved over or reset.
+        MW::syncWorkflowWorkspaceMenus sets their enabled state and tooltips when the
+        Workspace menu is about to show. */
+    const QStringList layNames = workflowNames();
+    saveDefaultActions.resize(WsCount);
+    resetDefaultActions.resize(WsCount);
+    for (int lay : workflowLayoutOrder()) {
+        QAction *save = new QAction(layNames.at(lay), this);
+        save->setObjectName("saveDefault" + workflowKeys().at(lay));
+        connect(save, &QAction::triggered, this, [this, lay] { saveLayoutAsDefault(lay); });
+        saveDefaultActions[lay] = save;
 
-    revertLayoutAction = new QAction(tr("Revert to Winnow Default"), this);
-    revertLayoutAction->setObjectName("revertLayout");
-    revertLayoutAction->setShortcutVisibleInContextMenu(true);
-    connect(revertLayoutAction, &QAction::triggered, this, &MW::revertCurrentLayout);
+        QAction *reset = new QAction(layNames.at(lay), this);
+        reset->setObjectName("resetDefault" + workflowKeys().at(lay));
+        connect(reset, &QAction::triggered, this, [this, lay] { resetDefaultLayout(lay); });
+        resetDefaultActions[lay] = reset;
+    }
 
-    revertAllLayoutsAction = new QAction(tr("Revert All Layouts to Winnow Defaults"), this);
+    revertAllLayoutsAction = new QAction(tr("All"), this);
     revertAllLayoutsAction->setObjectName("revertAllLayouts");
-    revertAllLayoutsAction->setShortcutVisibleInContextMenu(true);
     connect(revertAllLayoutsAction, &QAction::triggered, this, &MW::revertAllLayouts);
+
+    /*  Shown only while a custom workspace is in use; its text names it. */
+    updateCustomWorkspaceAction = new QAction(tr("Update Custom Workspace"), this);
+    updateCustomWorkspaceAction->setObjectName("updateCustomWorkspace");
+    updateCustomWorkspaceAction->setVisible(false);
+    connect(updateCustomWorkspaceAction, &QAction::triggered,
+            this, &MW::updateCustomWorkspace);
 }
 
 void MW::createHelpActions()
@@ -3420,20 +3433,32 @@ void MW::createWindowMenu()
     windowGroupAct->setMenu(windowMenu);
 
     workspaceMenu = windowMenu->addMenu(tr("&Workspace"));
-    /*  The workflow layout actions first: they act on the current layout slot. */
-    workspaceMenu->addAction(saveLayoutAction);
-    workspaceMenu->addAction(revertLayoutAction);
-    workspaceMenu->addAction(revertAllLayoutsAction);
-    workspaceMenu->addAction(resetLayoutAction);
+    /*  The default workspaces first, one submenu to save over each and one to reset
+        each.  Reset Layout is not listed and has no shortcut (2026-12-06). */
+    saveDefaultMenu = workspaceMenu->addMenu(tr("Modify Default with Current Layout"));
+    resetDefaultMenu = workspaceMenu->addMenu(tr("Reset Default"));
+    for (int lay : workflowLayoutOrder()) {
+        saveDefaultMenu->addAction(saveDefaultActions.at(lay));
+        resetDefaultMenu->addAction(resetDefaultActions.at(lay));
+    }
+    resetDefaultMenu->addAction(revertAllLayoutsAction);
     workspaceMenu->addAction(syncBrowseDevelopAction);
     workspaceMenu->addSeparator();
     workspaceMenu->addAction(newWorkspaceAction);
     workspaceMenu->addAction(manageWorkspaceAction);
-    /*  Revert says why it is greyed, so the menu shows tooltips. */
+    workspaceMenu->addAction(updateCustomWorkspaceAction);
+    /*  A greyed item says why, so the menus show tooltips. */
     workspaceMenu->setToolTipsVisible(true);
+    saveDefaultMenu->setToolTipsVisible(true);
+    resetDefaultMenu->setToolTipsVisible(true);
     connect(workspaceMenu, &QMenu::aboutToShow, this, &MW::syncWorkflowWorkspaceMenus);
 
-    workspaceMenu->addSeparator();
+    /*  A title over the custom workspaces: a disabled item rather than addSection,
+        whose text the native macOS menu drops.  It and its separator are hidden when
+        there are no custom workspaces (MW::syncWorkflowWorkspaceMenus). */
+    customWorkspacesSeparator = workspaceMenu->addSeparator();
+    customWorkspacesTitleAction = workspaceMenu->addAction(tr("Custom workspaces"));
+    customWorkspacesTitleAction->setEnabled(false);
     // add 10 dummy menu items for custom workspaces
     for (int i=0; i<10; i++) {
         workspaceMenu->addAction(workspaceActions.at(i));
@@ -4288,7 +4313,6 @@ void MW::loadShortcuts(bool defaultShortcuts)
     actionKeys[renameAction->objectName()] = renameAction;
     actionKeys[reportMetadataAction->objectName()] = reportMetadataAction;
     actionKeys[slideShowAction->objectName()] = slideShowAction;
-    actionKeys[resetLayoutAction->objectName()] = resetLayoutAction;
     actionKeys[showLibrarySourceAction->objectName()] = showLibrarySourceAction;
     actionKeys[showFoldersSourceAction->objectName()] = showFoldersSourceAction;
 //    actionKeys[keyHomeAction->objectName()] = keyHomeAction;
@@ -4535,9 +4559,8 @@ void MW::loadShortcuts(bool defaultShortcuts)
         thumbsShrinkAction->setShortcut(QKeySequence("["));
 
 
-        // Window
-        newWorkspaceAction->setShortcut(QKeySequence("W"));
-        manageWorkspaceAction->setShortcut(QKeySequence("Ctrl+W"));
+        /* Window: New / Manage Custom Workspace had W and Ctrl+W until 2026-12-06; both
+           are unbound now (W is Develop's white-balance sampler). */
 
         /* Lightroom's panel keys. The individual panels have no F-key any more (they
            were F3-F9); they are reached from the Window menu and their tabs. */
@@ -4628,7 +4651,7 @@ void MW::loadDevelopShortcuts()
     bind(toggleMaskOverlayAction,  Qt::Key_O);          // global: Open folder
     bind(developSpotAction,        Qt::Key_Q);          // global: Ingest
     bind(developSoftProofAction,   Qt::Key_S);          // global: Slideshow
-    bind(developWbSamplerAction,   Qt::Key_W);          // global: New Workspace
+    bind(developWbSamplerAction,   Qt::Key_W);          // global: unbound
     bind(developHidePinsAction,    Qt::Key_H);          // global: unbound
     /* C is free in Develop: Compare needs two images and is disabled there (see
        enableSelectionDependentMenus), so the arbiter claims it for the Screen Sampler. */

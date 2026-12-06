@@ -1206,26 +1206,28 @@ There is a layout PER WORKFLOW rather than one default layout for the whole app,
 
 - The layout slots (MW::layoutSlots, one MW::LayoutSlot each) are indexed by LAYOUT (MW::WorkflowLayout), not by workflow. Layouts 0 .. WfCount-1 are the workflows' own (WfSource's is the Folders layout), and WsLibrary (= WfCount) is Browse's Library layout.
 - MW::workflowLayout(wf) maps a workflow to the layout it uses now, and MW::currentLayoutSlot is the one on screen. MW::invokeWorkflowWorkspace applies it through MW::invokeWorkflowLayout, which records the Browse one in MW::browseLayoutApplied.
-- Diagnostics list the layouts in MW::workflowLayoutOrder: Library, Folders, Develop, Keywords, Embellish, Slide Show, Map.
+- MW::workflowLayoutOrder is THE LIST OF DEFAULT WORKSPACES: Browse Library, Browse Folders, Develop, Keywords, Embellish, Map, Slide Show. The Workspace submenus and the diagnostics list the layouts in that order.
 
 Each slot resolves in one line, in MW::invokeWorkflowLayout (the one resolver): the USER LAYOUT if the user has saved one, else the WINNOW DEFAULT (shipped), else MW::builtInDefaultWorkspace. A custom workspace standing in for the workflow comes before all three (see [2.3.2.4 Custom Workspaces](#2324-custom-workspaces)).
 
 The Window > Workspace menu, top to bottom:
 
 ```
-Save Layout for Develop                  (Rory: Save as Winnow Default for Develop;
-                                          a custom workspace: Update Custom Workspace "x")
-Revert Develop to Winnow Default         (greyed, with the reason, when there is nothing to revert)
-Revert All Layouts to Winnow Defaults
-Reset Layout                Ctrl+Shift+R
+Modify Default with Current Layout  >  Browse Library .. Slide Show   (one per default workspace)
+Reset Default                       >  Browse Library .. Slide Show, All
+Sync Browse/Develop
 ---
 New Custom Workspace ...
 Manage Custom Workspaces ...
+Update Custom Workspace "x"         (shown only while a custom workspace is in use)
 ---
+Custom workspaces                   (disabled title; it and the separator hide when there are none)
 <custom workspaces>  "Name  —  Workflow"  Ctrl+0 .. Ctrl+9
 ```
 
-Every layout action acts on the CURRENT slot, so there is no list of layouts to choose from. MW::syncWorkflowWorkspaceMenus sets the text, enabled state and reason on QMenu::aboutToShow, and MW::rory runs it too, since Save's target follows G::isRory.
+Both submenus list every default workspace, so a layout other than the one on screen can be saved over or reset: Modify > Keywords saves the panels on screen now as the Keywords default, whatever workflow is showing (MW::saveLayoutAsDefault). Reset > <layout> (MW::resetDefaultLayout) deletes that layout's user layout and applies the Winnow default only when it is the layout on screen; another layout shows it the next time it is opened. Each action holds its WorkflowLayout in its lambda (MW::saveDefaultActions / MW::resetDefaultActions, indexed by WorkflowLayout). MW::syncWorkflowWorkspaceMenus sets the enabled state, tooltips and reasons on QMenu::aboutToShow, and MW::rory runs it too, since what Modify saves follows G::isRory.
+
+Reset Layout (MW::resetLayout) was taken out of the menu and lost its Ctrl+Shift+R shortcut on 2026-12-06, so nothing triggers it now; Reset Default > <the layout on screen> is the recovery for a stranded panel. New and Manage Custom Workspaces lost their W and Ctrl+W shortcuts the same day; W is Develop's white-balance sampler only.
 
 The keys that apply them:
 
@@ -1233,7 +1235,7 @@ The keys that apply them:
 - D applies the Develop layout, then enters Develop mode.
 - K applies the Keywords layout (MW::keywordsWorkspaceAction, View > Keywords Mode). Like E / G / T / C it leaves Develop first, and it is deliberately NOT in developShortcuts, so it means the same in both modes.
 - Embellish has no key yet; it is reached from the Module dock and View > Embellish Mode (MW::embellishWorkspaceAction). Slide Show has no key either: the Module dock and View > Slide Show Mode apply its layout AND start the show. S starts a show without changing the layout. Focus Stack is reached from Window > Workspace.
-- Window > Workspace > Reset Layout (Cmd/Ctrl+Shift+R) recovers a layout that has got away from the user: a panel left open, or a dock stranded on a monitor that has been unplugged.
+- Reset Layout (no menu item or shortcut since 2026-12-06) recovered a layout that has got away from the user: a panel left open, or a dock stranded on a monitor that has been unplugged.
 
 ##### 2.3.2.1 Layout Keys and Their History
 
@@ -1252,15 +1254,15 @@ The word Library has its own precise meaning elsewhere: everything browsed, acro
 
 The Winnow defaults live in the resource ":/Workspaces/defaults.json" (source file Workspaces/defaults.json, listed in winnow.qrc), read once by MW::loadWorkflowDefaults before loadSettings into LayoutSlot::shipped. They are a compiled-in resource rather than QSettings because they have to reach users, not just the machine they were captured on.
 
-The developer captures them with G::isRory on: Window > Workspace > "Save as Winnow Default for &lt;layout>" (MW::saveCurrentLayout) snapshots the live layout into the current slot and writes the whole file back into the source tree. MW::writeWorkflowDefaultsJson uses WINNOW_SOURCE_DIR (a CMake compile definition) and falls back to the desktop when there is no source tree, telling the user which it did. The layout then ships with the next build. The same save deletes any user layout for that slot, so what is on screen is what ships.
+The developer captures them with G::isRory on: Window > Workspace > Modify Default with Current Layout > &lt;layout> (MW::saveLayoutAsDefault) snapshots the live layout into that slot and writes the whole file back into the source tree. MW::writeWorkflowDefaultsJson uses WINNOW_SOURCE_DIR (a CMake compile definition) and falls back to the desktop when there is no source tree, telling the user which it did. The layout then ships with the next build. The same save deletes any user layout for that slot, so what is on screen is what ships.
 
 A layout the resource does not mention keeps hasShipped false and falls back to the built-in layout, so an empty defaults.json is a valid state.
 
 ##### 2.3.2.3 User Layouts
 
-Window > Workspace > "Save Layout for &lt;layout>" (MW::saveCurrentLayout, G::isRory off) snapshots the live layout as the user layout for the current slot. The common case is "the panels are how I want them for culling, make that my layout", and that is one click.
+Window > Workspace > Modify Default with Current Layout > &lt;layout> (MW::saveLayoutAsDefault, G::isRory off) snapshots the live layout as the user layout for that slot. The common case is "the panels are how I want them for culling, make that my layout", and that is one click.
 
-A user layout either exists or it does not. "Revert &lt;layout> to Winnow Default" (MW::revertCurrentLayout) deletes it and applies the Winnow default; "Revert All Layouts to Winnow Defaults" (MW::revertAllLayouts) deletes every one and reapplies the current workflow's layout. Both also reset the front tab of each tab group: they drop the layout's entry in frontDockTabsByWorkspace, so MW::restoreDockTabSelection does not raise the panel last used there over the captured one. Because a revert of the layout on screen is LEAVING the same workspace it applies, MW::invokeWorkspace would re-remember the current front tabs on the way in; isFrontDockTabsReset, set around the call, makes it drop that entry again after the remember.
+A user layout either exists or it does not. Reset Default > &lt;layout> (MW::resetDefaultLayout) deletes it, and applies the Winnow default when it is the layout on screen; Reset Default > All (MW::revertAllLayouts) deletes every one and reapplies the current workflow's layout. Both also reset the front tab of each tab group: they drop the layout's entry in frontDockTabsByWorkspace, so MW::restoreDockTabSelection does not raise the panel last used there over the captured one. Because a revert of the layout on screen is LEAVING the same workspace it applies, MW::invokeWorkspace would re-remember the current front tabs on the way in; isFrontDockTabsReset, set around the call, makes it drop that entry again after the remember.
 
 User layouts are saved per slot in the QSettings group "WorkflowWorkspaces/&lt;key>" (MW::saveWorkflowLayout, which drops the group when there is none) and read back by MW::loadWorkflowLayouts from MW::loadWorkspaces.
 
@@ -1273,8 +1275,8 @@ A custom workspace (Window > Workspace > New Custom Workspace ..., MW::newWorksp
 - Invoking one (Ctrl+0..9, MW::invokeCustomWorkspace) sets MW::activeCustomWs and triggers the WORKFLOW'S OWN ACTION with keepCustomWs set, so Develop enters Develop mode, the module button lights, and the resolver applies the custom layout instead of the slot's. currentWorkflow is therefore always a workflow; the old -1 "named workspace" state and its special cases are gone.
 - A workflow that is not available (its action disabled) says why in a popup, the way a disabled shortcut does (MW::actionDisabledReason).
 - It stays in use for Reset Layout (keepCustomWs), a Browse source switch (MW::chooseSource leaves a custom Browse layout alone) and the return from a slide show. Any other workflow switch, the workflow's own button or key included, clears it and goes back to the slot's layout; that is how to leave a custom Develop workspace for the normal Develop layout (D, or the Develop button).
-- While one is in use, Revert &lt;layout> to Winnow Default (and Revert All) stays enabled even when the slot has no user layout: the custom layout on screen is not the Winnow default, so Revert leaves it for the slot's Winnow default. The custom workspace itself is not changed.
-- While one is in use, Save Layout reads "Update Custom Workspace "x"" and updates it (this replaced Manage Workspaces' "Update to current layout" button).
+- While one is in use, Reset Default > &lt;the layout on screen> (and All) stays enabled even when the slot has no user layout: the custom layout on screen is not the Winnow default, so Reset leaves it for the slot's Winnow default. The custom workspace itself is not changed.
+- While one is in use, Window > Workspace > Update Custom Workspace "x" (MW::updateCustomWorkspace) appears below Manage and saves the panels on screen into it. Modify Default never touches a custom workspace.
 - A custom workspace saved before 2026-11-05 has no workflow; MW::loadWorkspaces infers one from the docks it shows (Develop panel -> Develop, Embellish -> Embellish, Places -> Map, else Browse) and saves it.
 
 ###### 2.3.2.4.1 The Module Dock Context Menu
@@ -1294,7 +1296,7 @@ Manage custom workspaces ...   Manage Custom Workspaces listing only this workfl
 
 - The layout in use is ticked; for another workflow, the one it would open with.
 - Every item enters the workflow through MW::enterWorkflowLayout, which sets the choice (MW::activeCustomWs, or MW::winnowDefaultWf for Winnow default) and triggers the workflow's own action with keepCustomWs set. MW::invokeCustomWorkspace is the same call.
-- A chosen Winnow default follows the custom workspace rules: Reset Layout, a Browse source switch and the return from a slide show keep it; any other workflow switch drops it, after which the user layout applies again. Save Layout drops it too, since what is saved is then what is used.
+- A chosen Winnow default follows the custom workspace rules: Reset Layout, a Browse source switch and the return from a slide show keep it; any other workflow switch drops it, after which the user layout applies again. Modify Default for the layout on screen drops it too, since what is saved is then what is used.
 
 ##### 2.3.2.5 A Workflow Workspace Never Moves the Window
 
@@ -1338,7 +1340,7 @@ Startup applies the Browse layout, and only resumes another workflow as saved. M
 - the state is unreadable or absent, or
 - the last session was left in Develop (below).
 
-It used to leave the restored state alone, but the restored state carries whatever width the left dock drifted to during the session: a splitter drag, a collapse/restore round trip (the deferred resizeDocks in MW::toggleDockArea), or a Develop or Embellish detour never reasserted before quitting. Measured on a real profile, a state written from a Browse session had a 238 px left dock area where the shipped layout is 337 px, in the same size window. The cost is that a left dock widened during a Browse session does not persist across a launch; that is the same trade Reset Layout makes, and Window > Workspace > Save Layout is how a different width is made permanent.
+It used to leave the restored state alone, but the restored state carries whatever width the left dock drifted to during the session: a splitter drag, a collapse/restore round trip (the deferred resizeDocks in MW::toggleDockArea), or a Develop or Embellish detour never reasserted before quitting. Measured on a real profile, a state written from a Browse session had a 238 px left dock area where the shipped layout is 337 px, in the same size window. The cost is that a left dock widened during a Browse session does not persist across a launch; that is the same trade Reset Layout makes, and Window > Workspace > Modify Default with Current Layout is how a different width is made permanent.
 
 A state written before currentWorkflow was persisted (lastWf &lt; 0) reaches this branch with the Develop panel hidden, so it is a Browse layout and is treated as one. Every OTHER workflow's layout is a Preview layout and is restored as saved.
 
@@ -1355,7 +1357,7 @@ WorkspaceData::isGeometryIncluded (QSettings key "isGeometryIncluded"). A worksp
 - A workspace saved before the flag existed reads as TRUE (the original behaviour), and a new workspace starts TRUE.
 - A restored window geometry is fitted to the usable screen area (ScreenFit::fit, see 2.13.2), so a workspace saved on a larger monitor does not put the window under the taskbar.
 
-The Workspace menu flags a workspace that restores the window position and size with " \*" (MW::workspaceMenuName). Because the menu text is therefore NOT the workspace name, MW::invokeWorkspaceFromAction matches the triggered action by its POSITION in workspaceActions, not by text; name matching there would silently do nothing. The positional match also keeps the layout actions safe: QMenu::triggered fires for every item in the menu, so Save Layout, Revert and the rest reach invokeWorkspaceFromAction, are not found in workspaceActions, and are ignored.
+The Workspace menu flags a workspace that restores the window position and size with " \*" (MW::workspaceMenuName). Because the menu text is therefore NOT the workspace name, MW::invokeWorkspaceFromAction matches the triggered action by its POSITION in workspaceActions, not by text; name matching there would silently do nothing. The positional match also keeps the layout actions safe: QMenu::triggered fires for every item in the menu and its submenus, so Modify Default, Reset Default and the rest reach invokeWorkspaceFromAction, are not found in workspaceActions, and are ignored.
 
 The choice is made in Manage Custom Workspaces (WorkspaceDlg, built in code; the .ui was removed 2026-11-05). It is a table, one row per custom workspace:
 
@@ -1399,7 +1401,7 @@ With the sync on, each side gets the WIDER of the two layouts' widths and the fi
 - THE FILMSTRIP is synced through its THUMBNAIL SIZE, not a dock height. MW::setThumbDockFeatures fits a top or bottom strip to the thumbnail cell, so a dock height alone would leave a gap or clip the thumbs. The saved bottom-area height cannot be read either: the Browse layouts are captured in Grid, with the strip hidden. So the larger WorkspaceData::thumbWidth / thumbHeight of the two layouts is applied (MW::SetFilmstripThumbSize, the same steps invokeWorkspace takes), and MW::FitFilmstrip refits the dock through setThumbDockFeatures. The refit runs again on the queued pass, because in Browse the strip is hidden while the layout is applied and is shown just after by the loupe view (MW::requestView).
 - Not synced: a side that only one layout shows (there is nothing to widen on the other side), a side held collapsed by a show/hide bar, and any top or bottom panel other than the filmstrip.
 - Unticking re-applies the current layout's own widths and thumbnail size. Ticking applies the sync at once.
-- The widths come from the LAYOUTS, not the screen. A panel dragged during the session is dropped by the next E / D, the same as without the sync. Save Layout while synced saves the synced widths and thumbnail size into that layout.
+- The widths come from the LAYOUTS, not the screen. A panel dragged during the session is dropped by the next E / D, the same as without the sync. Modify Default while synced saves the synced widths and thumbnail size into that layout.
 
 #### 2.3.9 Restore Previous Size and Position
 
@@ -8139,7 +8141,7 @@ As Shot, Auto, Daylight 5500/+10, Cloudy 6500/+10, Shade 7500/+10, Tungsten 2850
 
 #### 11.28.10 The Dropper
 
-Armed from the row's button, the Develop menu, or W (a Develop-mode local shortcut; New Workspace in Preview; an active Transform owns W for Warp, so W reaches the dropper only when no Transform is up). All three go through DevelopProperties::toggleWbDropper, which refuses to arm with no current image, so the key cannot arm a dropper that can only fail. It toggles ImageView's wbPickMode (beginWbPick / endWbPick).
+Armed from the row's button, the Develop menu, or W (a Develop-mode local shortcut; unbound in Preview; an active Transform owns W for Warp, so W reaches the dropper only when no Transform is up). All three go through DevelopProperties::toggleWbDropper, which refuses to arm with no current image, so the key cannot arm a dropper that can only fail. It toggles ImageView's wbPickMode (beginWbPick / endWbPick).
 
 Arming it LIFTS THE DROPPER OUT OF THE BUTTON: the mouse cursor becomes a pipette (ImageView::dropperCursor, buildDropperCursor, hotspot at the TIP so the sampled pixel is the one under the point) and the button's icon becomes a faint dashed ghost of the same glyph, the empty socket. A ghost rather than a blank keeps the button's size, so the row does not twitch. The cursor is RE-ASSERTED from mouseMoveEvent, not just set in beginWbPick: the base view resets it as the pointer moves, which is why spot / level / crop / mask all re-apply their cursors there too.
 

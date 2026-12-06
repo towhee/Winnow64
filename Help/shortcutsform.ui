@@ -1770,22 +1770,6 @@
        </item>
        <item>
         <property name="text">
-         <string>New Custom Workspace</string>
-        </property>
-        <property name="text">
-         <string>W</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
-         <string>Manage Custom Workspaces</string>
-        </property>
-        <property name="text">
-         <string>Cmd/Ctrl + W</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
          <string>Browse Workspace</string>
         </property>
         <property name="text">
@@ -1793,17 +1777,6 @@
         </property>
         <property name="text">
          <string>The view keys return to Browse from any other workflow; in Browse they only change the view</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
-         <string>Reset Layout</string>
-        </property>
-        <property name="text">
-         <string>Cmd/Ctrl + Shift + R</string>
-        </property>
-        <property name="text">
-         <string>Reapplies the current workflow's layout (recovers a stranded panel)</string>
         </property>
        </item>
        <item>

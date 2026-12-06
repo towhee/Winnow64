@@ -7,12 +7,12 @@ WHAT'S NEW
 - toggle Focus peaking indicator.
 - toggle Soft proofing.
 - Scene types, people parts and custom masks.
-- Added tag and filter buttons to the keyword list panel.
+- The keyword list panel is upgraded.
 - Edit corrupted or missing created date.
 
 BUGS / TO DO
 - Add synonyms to keywords
-- Add 'Show current image folder' to main menu: File, only in Library mode.
+- Add 'Show current image folder' to main menu: File, under , only in Library mode.
 - Fix refine brush
 - Remove shortcut J for Jump.
 - Add help for audit keywords

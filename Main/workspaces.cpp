@@ -194,7 +194,7 @@ void MW::showWorkflowContextMenu(int wf, QToolButton *btn, const QPoint &pos)
     user->setEnabled(hasUser);
     user->setToolTip(hasUser
         ? tr("Open %1 with the layout you saved").arg(name)
-        : tr("No %1 layout saved yet.  Window > Workspace > Save Layout saves one.")
+        : tr("No %1 layout saved yet.  Window > Workspace > Modify Default with Current Layout saves one.")
               .arg(name));
     connect(user, &QAction::triggered, this, [this, wf] {
         enterWorkflowLayout(wf, -1, false);
@@ -1406,9 +1406,9 @@ void MW::recoverGeometry(const QByteArray &geometry, RecoverGeometry &r) const
       living in one machine's QSettings.  A slot with no entry in the resource falls
       back to MW::builtInDefaultWorkspace, so an empty defaults.json is a working state.
 
-    - THE USER LAYOUT, saved by "Save Layout for <layout>" in the QSettings group
-      "WorkflowWorkspaces/<key>".  It exists or it does not: "Revert <layout> to Winnow
-      Default" deletes it.
+    - THE USER LAYOUT, saved by "Modify Default with Current Layout > <layout>" in the
+      QSettings group "WorkflowWorkspaces/<key>".  It exists or it does not: "Reset
+      Default > <layout>" deletes it.
 
     Every Window > Workspace action works on the CURRENT slot, so there is no list of
     layouts to pick from.
@@ -1453,7 +1453,7 @@ QStringList MW::workflowNames()
 const QList<int> &MW::workflowLayoutOrder()
 {
     static const QList<int> order{WsLibrary, WfSource, WfDevelop, WfKeywords, WfEmbellish,
-                                  WfSlideShow, WfMap};
+                                  WfMap, WfSlideShow};
     return order;
 }
 
@@ -1997,37 +1997,35 @@ void MW::focusKeywordsFilters()
     });
 }
 
-void MW::saveCurrentLayout()
+void MW::saveLayoutAsDefault(int lay)
 {
 /*
-    Window > Workspace > Save Layout.  What is saved depends on what is on screen:
+    Window > Workspace > Modify Default with Current Layout > <layout>.  The panels on
+    screen become layout `lay`'s default, whichever layout is on screen -- so the
+    Develop panels can be saved as the Keywords default.
 
-    - A custom workspace in use: update it (its name, workflow and window position
-      choice are kept).
-    - Otherwise, with G::isRory on: the WINNOW DEFAULT for the current slot.  The whole
-      resource is written back to the source tree, so the next build carries it, and
-      any user layout for the slot is deleted, so what Rory sees is what ships.
-    - Otherwise: the user layout for the current slot.
+    - G::isRory off: the USER LAYOUT for the slot, used from then on in place of the
+      Winnow default (Reset Default puts the Winnow default back).
+    - G::isRory on: the WINNOW DEFAULT for the slot.  The whole resource is written back
+      to the source tree, so the next build carries it, and any user layout for the slot
+      is deleted, so what Rory sees is what ships.
+
+    A custom workspace in use is not changed (Update Custom Workspace does that).
 */
-    if (G::isLogger) G::log("MW::saveCurrentLayout");
-
-    if (activeCustomWs >= 0 && activeCustomWs < workspaces->count()) {
-        populateWorkspace(activeCustomWs, workspaces->at(activeCustomWs).name);
-        saveWorkspaces();
-        return;
-    }
-
-    const int lay = currentLayoutSlot();
+    if (G::isLogger) G::log("MW::saveLayoutAsDefault", QString::number(lay));
     if (lay < 0 || lay >= layoutSlots.count()) return;
     LayoutSlot &slot = layoutSlots[lay];
 
-    winnowDefaultWf = -1;       // what is saved is what is used from now on
+    // what is saved is what is used from now on
+    if (lay == currentLayoutSlot()) winnowDefaultWf = -1;
     if (!G::isRory) {
         snapshotWorkspace(slot.user);
         slot.user.name = workflowNames().at(lay);
         slot.user.isGeometryIncluded = false;
         saveWorkflowLayout(lay);
         syncWorkflowWorkspaceMenus();
+        G::popup->showPopup(tr("Current layout saved as the %1 default")
+                                .arg(workflowNames().at(lay)), 1500);
         return;
     }
 
@@ -2052,37 +2050,57 @@ void MW::saveCurrentLayout()
     syncWorkflowWorkspaceMenus();
 }
 
-void MW::revertCurrentLayout()
+void MW::updateCustomWorkspace()
 {
 /*
-    Window > Workspace > Revert <layout> to Winnow Default.  Delete the user layout for
-    the current slot and apply the Winnow default.  A custom workspace in use is left
-    for the slot's layout, like any workflow switch.
+    Window > Workspace > Update Custom Workspace "x": save the panels on screen into the
+    custom workspace in use (its name, workflow and window position choice are kept).
+    Shown only while one is in use (MW::syncWorkflowWorkspaceMenus).
+*/
+    if (G::isLogger) G::log("MW::updateCustomWorkspace");
+    if (activeCustomWs < 0 || activeCustomWs >= workspaces->count()) return;
+    const QString name = workspaces->at(activeCustomWs).name;
+    populateWorkspace(activeCustomWs, name);
+    saveWorkspaces();
+    G::popup->showPopup(tr("Custom workspace \"%1\" updated").arg(name), 1500);
+}
+
+void MW::resetDefaultLayout(int lay)
+{
+/*
+    Window > Workspace > Reset Default > <layout>.  Delete the user layout for slot `lay`
+    so it is back to the Winnow default.  When `lay` is the layout on screen it is
+    applied now; a custom workspace in use is left for it, like any workflow switch.
+    Another layout is only reset, and shows the Winnow default next time it is opened.
 
     The front tab of each tab group is reset too: MW::restoreDockTabSelection would
     otherwise raise the panel last used in this layout instead of the captured one.
     Because the reset is LEAVING the same workspace it applies, isFrontDockTabsReset
     makes invokeWorkspace drop the entry again after it remembers it.
 */
-    if (G::isLogger) G::log("MW::revertCurrentLayout");
-    const int lay = currentLayoutSlot();
+    if (G::isLogger) G::log("MW::resetDefaultLayout", QString::number(lay));
     if (lay < 0 || lay >= layoutSlots.count()) return;
 
     layoutSlots[lay].user = WorkspaceData();
     saveWorkflowLayout(lay);
     frontDockTabsByWorkspace.remove(workflowNames().at(lay));
-    isFrontDockTabsReset = true;
-    invokeWorkflowLayout(currentWorkflow, lay);
-    isFrontDockTabsReset = false;
-    if (currentWorkflow == WfSource) requestView(browseView);
+    if (lay == currentLayoutSlot()) {
+        isFrontDockTabsReset = true;
+        invokeWorkflowLayout(currentWorkflow, lay);
+        isFrontDockTabsReset = false;
+        if (currentWorkflow == WfSource) requestView(browseView);
+    }
     syncWorkflowWorkspaceMenus();
+    G::popup->showPopup(tr("%1 reset to the Winnow default")
+                            .arg(workflowNames().at(lay)), 1500);
 }
 
 void MW::revertAllLayouts()
 {
 /*
-    Window > Workspace > Revert All Layouts to Winnow Defaults: MW::revertCurrentLayout
-    for every slot.  Custom workspaces are not touched, and keep their front tabs.
+    Window > Workspace > Reset Default > All: MW::resetDefaultLayout for every slot, then
+    the current workflow's layout is applied.  Custom workspaces are not touched, and
+    keep their front tabs.
 */
     if (G::isLogger) G::log("MW::revertAllLayouts");
 
@@ -2139,73 +2157,101 @@ bool MW::writeWorkflowDefaultsJson(QString &path, QString &err) const
 void MW::syncWorkflowWorkspaceMenus()
 {
 /*
-    The three layout actions name what they will act on: the current slot, or the
-    custom workspace in use.  Run when the Workspace menu is about to show, and by
-    MW::rory, since Save's target follows G::isRory.  Revert is greyed, with the reason,
-    when there is no user layout to revert.
+    The Workspace menu's layout items.  Run when the menu is about to show, and by
+    MW::rory, since what Modify saves follows G::isRory.
+
+    - Modify Default with Current Layout > <layout>: always enabled; the tooltip says
+      what is saved where.
+    - Reset Default > <layout>: greyed, with the reason, when the layout is already the
+      Winnow default -- unless it is the layout on screen and a custom workspace stands
+      in for it, which Reset leaves.  All: enabled when any of them is.
+    - Update Custom Workspace "x": shown only while a custom workspace is in use.
+    - The "Custom workspaces" title and its separator: shown only when there are any.
+    - Reset Layout (not listed, no shortcut): its tooltip names what it reapplies.
 */
     if (G::isLogger) G::log("MW::syncWorkflowWorkspaceMenus");
-    if (saveLayoutAction == nullptr) return;
+    if (saveDefaultActions.isEmpty() || !revertAllLayoutsAction) return;
 
-    const int lay = currentLayoutSlot();
-    if (lay < 0 || lay >= layoutSlots.count()) return;
-    const QString name = workflowNames().at(lay);
+    const int cur = currentLayoutSlot();
+    if (cur < 0 || cur >= layoutSlots.count()) return;
     const bool isCustom = activeCustomWs >= 0 && activeCustomWs < workspaces->count();
+    const QString customName = isCustom ? workspaces->at(activeCustomWs).name : QString();
+    const QString curName = workflowNames().at(cur);
 
-    if (isCustom) {
-        const QString wsName = workspaces->at(activeCustomWs).name;
-        saveLayoutAction->setText(tr("Update Custom Workspace \"%1\"").arg(wsName));
-        saveLayoutAction->setToolTip(
-            tr("Save the current layout as the custom workspace \"%1\"").arg(wsName));
+    bool anyReset = false;
+    for (int lay : workflowLayoutOrder()) {
+        if (lay >= layoutSlots.count()) continue;
+        const QString name = workflowNames().at(lay);
+        const bool isCur = lay == cur;
+
+        QAction *save = saveDefaultActions.value(lay);
+        if (save) {
+            QString tip = G::isRory
+                ? tr("Write the current layout to Workspaces/defaults.json as the %1 "
+                     "layout Winnow ships with, and delete your own %1 layout").arg(name)
+                : tr("Use the current layout whenever %1 is opened").arg(name);
+            if (!isCur)
+                tip += tr(" (the layout on screen now is %1)").arg(curName);
+            save->setToolTip(tip);
+        }
+
+        QAction *reset = resetDefaultActions.value(lay);
+        if (!reset) continue;
+        const bool hasUser = hasUserLayout(lay);
+        const bool customHere = isCur && isCustom;
+        const bool canReset = hasUser || customHere;
+        anyReset |= canReset;
+        const QString notReason =
+            tr("%1 is already using the layout Winnow ships with").arg(name);
+        reset->setEnabled(canReset);
+        if (hasUser)
+            reset->setToolTip(
+                tr("Delete your %1 layout and use the one Winnow ships with").arg(name));
+        else if (customHere)
+            reset->setToolTip(
+                tr("Leave the custom workspace \"%1\" and use the %2 layout Winnow "
+                   "ships with").arg(customName, name));
+        else
+            reset->setToolTip(notReason);
+        reset->setProperty("disabledReason", canReset ? QString() : notReason);
     }
-    else if (G::isRory) {
-        saveLayoutAction->setText(tr("Save as Winnow Default for %1").arg(name));
-        saveLayoutAction->setToolTip(
-            tr("Write the current layout to Workspaces/defaults.json, the %1 layout "
-               "Winnow ships with, and delete your own %1 layout").arg(name));
-    }
-    else {
-        saveLayoutAction->setText(tr("Save Layout for %1").arg(name));
-        saveLayoutAction->setToolTip(
-            tr("Use the current layout whenever %1 is opened").arg(name));
-    }
 
-    /*  A custom workspace on screen is not the Winnow default either: Revert leaves it
-        (MW::revertCurrentLayout applies the slot, which clears activeCustomWs). */
-    /*  Reset Layout re-applies whatever is in use (MW::resetLayout); say which. */
-    const QString inUse = isCustom
-        ? tr("the custom workspace \"%1\"").arg(workspaces->at(activeCustomWs).name)
-        : winnowDefaultWf == currentWorkflow || !hasUserLayout(lay)
-              ? tr("the %1 layout Winnow ships with").arg(name)
-              : tr("your %1 layout").arg(name);
-    resetLayoutAction->setToolTip(
-        tr("Put the panels back the way %1 has them: a panel left open, moved, or "
-           "stranded on a monitor that is gone.  Nothing is saved or deleted.")
-            .arg(inUse));
-
-    const bool hasUser = hasUserLayout(lay);
-    const bool canRevert = hasUser || isCustom;
-    const QString notReason =
-        tr("%1 is already using the layout Winnow ships with").arg(name);
-    revertLayoutAction->setText(tr("Revert %1 to Winnow Default").arg(name));
-    revertLayoutAction->setEnabled(canRevert);
-    if (isCustom && !hasUser)
-        revertLayoutAction->setToolTip(
-            tr("Leave the custom workspace \"%1\" and use the %2 layout Winnow ships with")
-                .arg(workspaces->at(activeCustomWs).name, name));
-    else if (hasUser)
-        revertLayoutAction->setToolTip(
-            tr("Delete your %1 layout and use the one Winnow ships with").arg(name));
-    else
-        revertLayoutAction->setToolTip(notReason);
-    revertLayoutAction->setProperty("disabledReason", canRevert ? QString() : notReason);
-
-    bool hasAnyUser = false;
-    for (int i = 0; i < layoutSlots.count(); ++i) hasAnyUser |= hasUserLayout(i);
-    revertAllLayoutsAction->setEnabled(hasAnyUser || isCustom);
-    revertAllLayoutsAction->setToolTip(hasAnyUser || isCustom
+    const QString allReason =
+        tr("Every layout is already using the one Winnow ships with");
+    revertAllLayoutsAction->setEnabled(anyReset);
+    revertAllLayoutsAction->setToolTip(anyReset
         ? tr("Delete every layout you have saved and use the ones Winnow ships with")
-        : tr("Every workflow is already using the layout Winnow ships with"));
+        : allReason);
+    revertAllLayoutsAction->setProperty("disabledReason",
+                                        anyReset ? QString() : allReason);
+
+    if (updateCustomWorkspaceAction) {
+        updateCustomWorkspaceAction->setVisible(isCustom);
+        if (isCustom) {
+            updateCustomWorkspaceAction->setText(
+                tr("Update Custom Workspace \"%1\"").arg(customName));
+            updateCustomWorkspaceAction->setToolTip(
+                tr("Save the current layout as the custom workspace \"%1\"")
+                    .arg(customName));
+        }
+    }
+
+    const bool hasCustom = workspaces && !workspaces->isEmpty();
+    if (customWorkspacesSeparator) customWorkspacesSeparator->setVisible(hasCustom);
+    if (customWorkspacesTitleAction) customWorkspacesTitleAction->setVisible(hasCustom);
+
+    /*  Reset Layout re-applies whatever is in use (MW::resetLayout); say which. */
+    if (resetLayoutAction) {
+        const QString inUse = isCustom
+            ? tr("the custom workspace \"%1\"").arg(customName)
+            : winnowDefaultWf == currentWorkflow || !hasUserLayout(cur)
+                  ? tr("the %1 layout Winnow ships with").arg(curName)
+                  : tr("your %1 layout").arg(curName);
+        resetLayoutAction->setToolTip(
+            tr("Put the panels back the way %1 has them: a panel left open, moved, or "
+               "stranded on a monitor that is gone.  Nothing is saved or deleted.")
+                .arg(inUse));
+    }
 }
 
 /*  THE UI MODEL: SOURCE x WORKFLOW x VIEW *****************************************

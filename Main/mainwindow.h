@@ -418,9 +418,10 @@ public:
         Each layout slot resolves as USER LAYOUT ?? WINNOW DEFAULT ?? BUILT-IN.  The
         Winnow default ships in the resource ":/Workspaces/defaults.json"
         (MW::loadWorkflowDefaults); the user layout is saved by Window > Workspace >
-        Save Layout in the QSettings group "WorkflowWorkspaces/<key>".  A CUSTOM
-        workspace (Ctrl+0..9) belongs to a workflow and stands in for its layout
-        (activeCustomWs).  See MW::invokeWorkflowLayout.
+        Modify Default with Current Layout in the QSettings group
+        "WorkflowWorkspaces/<key>".  A CUSTOM workspace (Ctrl+0..9) belongs to a
+        workflow and stands in for its layout (activeCustomWs).  See
+        MW::invokeWorkflowLayout.
 
         To add a workflow: append to the enum before WfCount, add a row to
         MW::workflowKeys / MW::workflowNames, and capture a default layout. */
@@ -432,8 +433,9 @@ public:
     /*  The layout workflow `wf` uses now: its own, except Browse, whose layout follows
         the source. */
     int workflowLayout(int wf) const;
-    /*  Library, Folders, Develop ... Map: the order the Workspace menus and the capture
-        dialogs list the layouts in. */
+    /*  The default workspaces -- Browse Library, Browse Folders, Develop, Keywords,
+        Embellish, Map, Slide Show -- in the order the Workspace submenus and the
+        diagnostics list them. */
     static const QList<int> &workflowLayoutOrder();
     /* Stable keys for JSON and QSettings (never translated) and the menu names
        (translated).  Both are indexed by WorkflowLayout.  The keys are not renamed
@@ -1079,9 +1081,12 @@ public slots:
     /*  Workflow workspaces.  See the Workflow enum above. */
     void invokeWorkflowWorkspace(int wf);
     void invokeWorkflowLayout(int wf, int lay);
-    void saveCurrentLayout();
-    void revertCurrentLayout();
+    /*  Window > Workspace > Modify Default with Current Layout > <layout>, Reset
+        Default > <layout> / All, and Update Custom Workspace "x". */
+    void saveLayoutAsDefault(int lay);
+    void resetDefaultLayout(int lay);
     void revertAllLayouts();
+    void updateCustomWorkspace();
     /*  Library | Folders: the Module dock's source buttons and View > Library / Folders.
         In Browse the layout follows the source. */
     void chooseSource(bool library, const QString &src);
@@ -2382,11 +2387,19 @@ private:
     QAction *newWorkspaceAction;
     QAction *manageWorkspaceAction;
     QList<QAction *> workspaceActions;
-    /*  Workflow layouts (see the Workflow enum).  All three act on the CURRENT layout
-        slot; their text follows it (MW::syncWorkflowWorkspaceMenus). */
-    QAction *saveLayoutAction = nullptr;
-    QAction *revertLayoutAction = nullptr;
+    /*  The default workspaces (workflowLayoutOrder): Window > Workspace > Modify Default
+        with Current Layout and Reset Default, one item per layout, indexed by
+        WorkflowLayout.  Enabled state and tooltips are set by
+        MW::syncWorkflowWorkspaceMenus.  updateCustomWorkspaceAction shows only while a
+        custom workspace is in use. */
+    QMenu *saveDefaultMenu = nullptr;
+    QMenu *resetDefaultMenu = nullptr;
+    QList<QAction *> saveDefaultActions;
+    QList<QAction *> resetDefaultActions;
     QAction *revertAllLayoutsAction = nullptr;
+    QAction *updateCustomWorkspaceAction = nullptr;
+    QAction *customWorkspacesSeparator = nullptr;      // above the title
+    QAction *customWorkspacesTitleAction = nullptr;    // "Custom workspaces", disabled
     QAction *keywordsWorkspaceAction = nullptr;     // "K"
     QAction *browseWorkflowAction = nullptr;        // Browse, in the view it was last in
     QAction *embellishWorkspaceAction = nullptr;    // no key yet

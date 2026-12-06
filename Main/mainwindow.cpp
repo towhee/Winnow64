@@ -1406,8 +1406,8 @@ void MW::showEvent(QShowEvent *event)
             / C apply it, and "Winnow opens in the Source workspace" is true of the
             layout and not only of currentWorkflow.  The cost is that a left dock the
             user widened during a Source session does not persist across a launch --
-            the same trade E already makes, and Window > Workspace > Save Layout is
-            how a different Source width is made permanent.
+            the same trade E already makes, and Window > Workspace > Modify Default
+            with Current Layout is how a different Source width is made permanent.
 
             lastWf < 0 is a state written before currentWorkflow was persisted; it
             reached here with the Develop panel hidden, so it is a Source layout. */
@@ -22207,9 +22207,9 @@ void MW::rory()
 {
     if (pref != nullptr) pref->rory();
     if (preferencesDlg != nullptr) preferencesDlg->syncResetButtons(isFactorySettingsTest);
-    /* Save Layout writes the Winnow default for Rory, and the Help > Diagnostics >
-       Tests > Developer submenu is Rory only, so they follow the flag rather than only
-       being set at startup. */
+    /* Modify Default with Current Layout writes the Winnow default for Rory, and the
+       Help > Diagnostics > Tests > Developer submenu is Rory only, so they follow the
+       flag rather than only being set at startup. */
     syncWorkflowWorkspaceMenus();
     syncDeveloperTestMenu();
     if (G::isRory) {
