@@ -576,8 +576,8 @@ void MW::updateLibraryTree()
     }
 
     /*  File > Open Library greys out when the index could not be opened, with the reason
-        in its tooltip. Manage Catalog... stays enabled: choosing which folders are
-        indexed and rescanning them is what the user would do about it. */
+        in its tooltip. Manage Catalog... stays enabled in the Library: choosing which
+        folders are indexed and rescanning them is what the user would do about it. */
     const bool open = (n >= 0);
     if (openCatalogAction) {
         openCatalogAction->setEnabled(open);
@@ -805,23 +805,24 @@ void MW::setScope(G::Scope s, QString src)
 void MW::updateLibraryOnlyActions()
 {
 /*
-    TWO MENU ITEMS BELONG TO THE LIBRARY: the Collections and Queries panels. In Folders
-    they are disabled, and the tooltip -- shown by the Window menu -- says why and how to
-    get there, rather than leaving a greyed item to explain itself (feedback: disable with
-    a reason). A panel already open stays on screen, greyed with its own reason
-    (updateCollectionsAvailability). Called from createActions and from setScope on every
-    scope change.
+    THREE MENU ITEMS BELONG TO THE LIBRARY: the Collections and Queries panels and File >
+    Manage Catalog... In Folders they are disabled, and the tooltip -- shown by the menu --
+    says why and how to get there, rather than leaving a greyed item to explain itself
+    (feedback: disable with a reason). A panel already open stays on screen, greyed with
+    its own reason (updateCollectionsAvailability). Called from createActions and from
+    setScope on every scope change.
 
-    MANAGE CATALOG IS NOT ONE OF THEM (2026-10-16). It configures the index, which is
-    set up from Folders as often as from the Library -- the first-folder prompt
-    (promptForCatalogScope) sends a Folders user to File > Manage Catalog by name -- so
-    it is enabled in both sources.
+    MANAGE CATALOG IS LIBRARY ONLY AGAIN (2026-12-06, user request). It was enabled in
+    both sources from 2026-10-16. A Folders user still reaches it: the first-folder prompt
+    (promptForCatalogScope) has its own Manage Catalog... button, and choosing Library
+    while the catalog is empty opens it (catalogEmptyOpenManage). Both call
+    manageCatalogRoots directly, not through the action.
 
     TWO BELONG TO FOLDERS: the Folders panel and File > Move folder to trash. The Library
     spans every catalogued folder, so there is no folder tree to drive the panel and no
     one loaded folder for the File menu item to trash -- it took dm->folderList.at(0),
     an arbitrary Library folder. Both are disabled there with their reason, the mirror
-    of the two above. A Library folder is trashed from its row in the Filters panel's
+    of the panels above. A Library folder is trashed from its row in the Filters panel's
     Folders category (MW::trashLibraryFolder).
 */
     if (!collectionsDockVisibleAction || !queriesDockVisibleAction || !manageCatalogAction
@@ -850,6 +851,10 @@ void MW::updateLibraryOnlyActions()
     /*  "SHOW CURRENT IMAGE FOLDER" IS HIDDEN, not greyed, in Folders (user request): there the
         Folders panel already shows the folder. */
     if (syncFiltersFolderAction) syncFiltersFolderAction->setVisible(library);
+    /*  "COLLAPSE ALL FOLDERS" IS HIDDEN, not greyed, in the Library (2026-12-06, user
+        request): it collapses the Folders panel's tree, which the Library does not have.
+        The same action is in that tree's context menu, only reachable in Folders. */
+    if (collapseFoldersAction) collapseFoldersAction->setVisible(!library);
     // not G::trash: setupPlatform sets it after createActions has called this
 #ifdef Q_OS_WIN
     const QString bin = tr("recycle bin");
@@ -859,8 +864,12 @@ void MW::updateLibraryOnlyActions()
     deleteActiveFolderAction->setToolTip(library
         ? trashWhy : tr("Move the loaded folder and all its subfolders to the %1.")
                          .arg(bin));
-    manageCatalogAction->setEnabled(true);
-    manageCatalogAction->setToolTip(tr("Choose the folders that make up the Library."));
+    // the reason first: setEnabled emits QAction::changed (see enableSelectionDependentMenus)
+    manageCatalogAction->setProperty("disabledReason", library
+        ? QString() : QString("Library only: choose Library at the top left of the window"));
+    manageCatalogAction->setEnabled(library);
+    manageCatalogAction->setToolTip(library
+        ? tr("Choose the folders that make up the Library.") : why);
     updateTargetCollectionActions();
 }
 

@@ -4611,8 +4611,9 @@ void MW::promptForCatalogScope()
 
     ONCE PER SESSION, UNTIL THE USER SAYS STOP. A prompt that returns on every folder is
     one the user learns to dismiss without reading; "Don't show this message again" is
-    persisted (skipCatalogScopePrompt). Whoever declines can still get there: File >
-    Manage Catalog is enabled in both sources, and the text names it.
+    persisted (skipCatalogScopePrompt). Whoever declines can still get there: choosing
+    Library while the catalog is empty opens Manage Catalog (catalogEmptyOpenManage), and
+    the text says so. File > Manage Catalog is Library only (updateLibraryOnlyActions).
 */
     if (skipCatalogScopePrompt || catalogScopePrompted) return;
     /* A harness run has isolated settings, so the scope is always empty and the modal
@@ -4635,9 +4636,10 @@ void MW::promptForCatalogScope()
         "including folders, date and keywords. Collections and Queries work in the "
         "Library.\n\n"
         "The Library holds only what the catalog holds, so to use it you will need to "
-        "manage the catalog: choose the folders to index in the main menu: File > Manage "
-        "Catalog, and Winnow keeps them up to date. Folders outside that list are not "
-        "catalogued, even when you browse them.\n\n"
+        "manage the catalog: choose the folders to index in Manage Catalog, and Winnow "
+        "keeps them up to date. To get there later, choose Library at the top left of "
+        "the window. Folders outside that list are not catalogued, even when you browse "
+        "them.\n\n"
         "If you only use Folders, there is nothing to do.");
     QPushButton *manage = box.addButton("Manage Catalog...", QMessageBox::AcceptRole);
     box.addButton("Not Now", QMessageBox::RejectRole);

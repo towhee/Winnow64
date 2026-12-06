@@ -2897,7 +2897,7 @@ void MW::createFileMenu()
         commented out here, and collapseFoldersAction reached the user only from the
         folder tree's context menu, where it still is. */
     fileMenu->addAction(refreshCurrentAction);
-    fileMenu->addAction(collapseFoldersAction);
+    fileMenu->addAction(collapseFoldersAction);     // Folders only: updateLibraryOnlyActions
 
     // fileMenu->addSeparator();
     // fileMenu->addAction(ingestAction);
