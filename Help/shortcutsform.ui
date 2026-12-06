@@ -644,10 +644,10 @@
          <string>Jump</string>
         </property>
         <property name="text">
-         <string>J or =</string>
+         <string>=</string>
         </property>
         <property name="text">
-         <string>Enter row #. In Develop, J shows clipping instead; = still jumps</string>
+         <string>Enter row #</string>
         </property>
        </item>
        <item>
@@ -1637,7 +1637,7 @@
          <string>J</string>
         </property>
         <property name="text">
-         <string>Paints pure white red and pure black blue on the photo. Also Develop &gt; Show Clipping, or click a histogram corner lamp. Outside Develop J is Jump to Row</string>
+         <string>Paints pure white red and pure black blue on the photo. Also Develop &gt; Show Clipping, or click a histogram corner lamp</string>
         </property>
        </item>
        <item>

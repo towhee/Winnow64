@@ -4598,7 +4598,7 @@ H            Hide tool pins             developHidePinsAction      (Preview: unb
 W            White balance sampler      developWbSamplerAction     (Preview: New workspace)
 C            Screen Sampler             screenSamplerAction        (Preview: Compare)
 \            Before / After             developBeforeAfterAction   (Browse: compare the current image)
-J            Show clipping              developClipOverlayAction   (Preview: Jump to Row)
+J            Show clipping              developClipOverlayAction   (Preview: unbound)
 Shift+J      Focus peaking              developPeakOverlayAction   (Preview: unbound)
 Cmd+U        Auto tone                  developAutoToneAction      (Preview: unbound)
 Cmd+Shift+C  Copy Develop Settings      developCopySettingsAction  (Preview: Copy Image)
@@ -4684,7 +4684,7 @@ They are not gated on a loaded folder either. D enters the Develop layout with n
 
 #### 7.5.8 Discoverability
 
-A key-less QAction renders no shortcut column, so each Develop action embeds its hint in its text after a tab ("New Mask\\tN"), the idiom pickAction and jumpAction use for their multi-key hints. The keys appear in three places: the Utilities > Develop submenu (built in MW::createUtilMenu; MW::syncDevelopMenuEnabled greys the mode-local items outside Develop so they never advertise a key that does something else), the Develop action-row button tooltips, and Help > Shortcuts.
+A key-less QAction renders no shortcut column, so each Develop action embeds its hint in its text after a tab ("New Mask\\tN"), the idiom pickAction uses for its multi-key hint. The keys appear in three places: the Utilities > Develop submenu (built in MW::createUtilMenu; MW::syncDevelopMenuEnabled greys the mode-local items outside Develop so they never advertise a key that does something else), the Develop action-row button tooltips, and Help > Shortcuts.
 
 syncDevelopMenuEnabled must run on the MODE CHANGE, not only on the menu's aboutToShow. The arbiter dispatches the keys by calling QAction::trigger(), which is a no-op on a disabled action, so opening the Develop menu once in Preview (which greys those items) left R/S/O/N/M/W/Q dead for the whole next Develop session. MW::setOperationMode calls it too.
 
@@ -7570,7 +7570,7 @@ ToneRegionSlider, under the histogram and sharing its x-axis: a black -> white t
 
 From greycard's trials F3 and F4, adopted for every user 2026-11-30 (before that, isRory only behind Develop/greycard.h). Both are views of the frame on screen, never part of a render or a recipe, and neither is remembered between sessions.
 
-- Clipping lamps and overlay (session state, not a render change). HistogramView draws two lamps (black top-left, white top-right) lit in the color of the channels with samples in the end bin: red, green, blue for one, yellow, magenta, cyan for two, white for all three. Clicking a lamp, J in Develop (MW::eventFilter, ahead of Go > Jump to Row, which J stays everywhere else), or Develop > Show Clipping toggles MW::developClipOverlay; the menu item is ticked to match. MW::updateClipOverlay builds an ARGB image from each frame shown (called from updateDevelopScopes): any channel at 255 red, any at 0 blue. ImageView draws it over the pixmap like the sharpen mask, nearest-sampled, only in Develop. J is in the shortcuts help, Develop section.
+- Clipping lamps and overlay (session state, not a render change). HistogramView draws two lamps (black top-left, white top-right) lit in the color of the channels with samples in the end bin: red, green, blue for one, yellow, magenta, cyan for two, white for all three. Clicking a lamp, J in Develop (the Develop shortcut table; J has no binding outside Develop, and Go > Jump to Row is = only, so the two cannot be confused), or Develop > Show Clipping toggles MW::developClipOverlay; the menu item is ticked to match. MW::updateClipOverlay builds an ARGB image from each frame shown (called from updateDevelopScopes): any channel at 255 red, any at 0 blue. ImageView draws it over the pixmap like the sharpen mask, nearest-sampled, only in Develop. J is in the shortcuts help, Develop section.
 - Focus peaking (session state). Shift+J in Develop, or Develop > Focus Peaking, toggles MW::developPeakOverlay; MW::updateClipOverlay paints green over the pixels whose luma Sobel magnitude (after a 0.8 px blur) clears both an absolute floor of 0.045 and the frame's 97th percentile, in the same overlay image as the clipping paint (which wins where both apply). Built from the frame shown, so at 1:1 it reads the full-resolution render. The floor and percentile are first guesses, not tuned on real frames.
 
 #### 11.20.5 Waveform and RGB Parade

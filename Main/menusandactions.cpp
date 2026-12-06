@@ -3261,7 +3261,7 @@ void MW::createDevelopMenu()
     addDevelopScopesItems(developScopesMenu);
     connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
     /* The loupe overlays. Their keys (J, Shift+J) are in the Develop table
-       (loadDevelopShortcuts), since J is Jump to Row outside Develop, so the key is
+       (loadDevelopShortcuts), since they are Develop-only keys, so the key is
        shown in the text rather than bound to the action. Ticked by the toggles. */
     developClipOverlayAction = developMenu->addAction(tr("Show Clipping")
                                                       + developKeyHint("J"));
@@ -4455,13 +4455,9 @@ void MW::loadShortcuts(bool defaultShortcuts)
         prefAction->setShortcut(QKeySequence("Ctrl+,"));
 
         // Go
-        shortcuts.clear();
-        shortcuts << QKeySequence("J") << QKeySequence("=");
-        jumpAction->setShortcuts(shortcuts);
-        QString jumpActionText = QString("Jump to Row\t%1, %2")
-                                 .arg(shortcuts.at(0).toString(QKeySequence::NativeText))
-                                 .arg(shortcuts.at(1).toString(QKeySequence::NativeText));
-        jumpAction->setText(jumpActionText);
+        /* "=" only: J is left unbound so it cannot be confused with Develop's J (Show
+           Clipping). */
+        jumpAction->setShortcut(QKeySequence("="));
 
         // do not setShortcut for left/right - slower than using eventFilter
         // keyRightAction->setShortcut(QKeySequence("Right"));
@@ -4620,7 +4616,7 @@ void MW::loadDevelopShortcuts()
     The Develop mode local shortcut table: a key + modifiers -> the action to run INSTEAD
     of whatever the global table above binds that key to.  MW::developShortcutIntercept
     looks the key up here while G::operationMode == Develop; in Preview nothing changes,
-    so S is still Slideshow, Q still Ingest, J still Jump to Row and Shift+Cmd+C still
+    so S is still Slideshow, Q still Ingest and Shift+Cmd+C still
     Copy Image.  The one exception is R: in Preview MW::eventFilter sends it to
     MW::toggleDevelopTransform, which enters Develop and opens the Transform panel.
 
@@ -4665,7 +4661,7 @@ void MW::loadDevelopShortcuts()
        Develop dock slider for most of a session and a slider has no more use for "\"
        than it has for a letter. */
     bind(developBeforeAfterAction, Qt::Key_Backslash);  // global: Compare
-    bind(developClipOverlayAction, Qt::Key_J);          // global: Jump to Row
+    bind(developClipOverlayAction, Qt::Key_J);          // global: unbound
     bind(developPeakOverlayAction, Qt::Key_J, Qt::ShiftModifier);   // global: unbound
 
     bind(developAutoToneAction,      Qt::Key_U, cmd);                       // unbound

@@ -2185,7 +2185,7 @@ private:
     QAction *keyHomeAddToSelectionAction;
     QAction *keyEndAddToSelectionAction;
 
-    QAction *jumpAction;                    // shortcut "J", "="
+    QAction *jumpAction;                    // shortcut "="
     QAction *gotoFolderAction;              // shortcut "Ctrl+Shift+G"
 
     QAction *keyScrollLeftAction;
