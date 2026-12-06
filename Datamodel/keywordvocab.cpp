@@ -437,9 +437,13 @@ void KeywordVocab::refreshCounts()
         it.value()->count = counts.value(it.key(), 0);
 
     if (root->children.isEmpty()) return;
-    /*  One dataChanged over the count column for the whole tree. Emitting per node would
-        be thousands of signals for a folder change. */
-    emit dataChanged(index(0, CountColumn),
+    /*  One dataChanged for the whole tree. Emitting per node would be thousands of
+        signals for a folder change. It names only top-level rows, so it SPANS BOTH
+        COLUMNS: QAbstractItemView repaints the whole viewport for a range but only the
+        one cell when topLeft == bottomRight -- so with a single root keyword, a
+        count-column-only range repainted that root and left every count beneath it
+        stale. */
+    emit dataChanged(index(0, NameColumn),
                      index(root->children.size() - 1, CountColumn),
                      {Qt::DisplayRole, CountRole});
 }
@@ -449,8 +453,10 @@ void KeywordVocab::setAppliedPaths(const QStringList &paths)
     appliedFold.clear();
     for (const QString &p : paths) appliedFold.insert(keywordFold(p), true);
     if (root->children.isEmpty()) return;
+    /*  Both columns, for the same reason as refreshCounts: a one-cell range repaints
+        one cell, and the applied marks are all through the tree. */
     emit dataChanged(index(0, NameColumn),
-                     index(root->children.size() - 1, NameColumn), {AppliedRole});
+                     index(root->children.size() - 1, CountColumn), {AppliedRole});
 }
 
 QModelIndex KeywordVocab::indexForPath(const QString &path) const

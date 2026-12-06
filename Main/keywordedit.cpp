@@ -474,6 +474,9 @@ void MW::applyKeywordsToSelection(const QStringList &add, const QStringList &rem
     if (rebuildFilters) {
         editProgress->phase("rebuilding the keyword filters");
         rebuildKeywordFilters(src);
+        /*  The Keyword list's image counts. A looping caller (applyKeywordMoves)
+            refreshes them once itself. */
+        if (!before.isEmpty()) scheduleKeywordCountsRefresh();
     }
 }
 
@@ -503,6 +506,7 @@ void MW::applyKeywordLists(const PathValues &lists)
     editProgress.phase("rebuilding the keyword filters");
     rebuildKeywordFilters(src);
     refreshKeywordsDock();
+    scheduleKeywordCountsRefresh();     // the Keyword list's image counts
 }
 
 void MW::filterBuildCompleted()
