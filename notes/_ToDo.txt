@@ -12,7 +12,7 @@ WHAT'S NEW
 
 BUGS / TO DO
 - Add synonyms to keywords
-- Add 'Show current image folder' to main menu: File, under , only in Library mode.
+- Add 'Show current image folder' to main menu: File, under 'Reveal in Finder', only in Library mode.
 - Fix refine brush
 - Remove shortcut J for Jump.
 - Add help for audit keywords

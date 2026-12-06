@@ -21642,10 +21642,10 @@ void MW::revealFileFromContext()
 void MW::syncFiltersFolder()
 {
 /*
-    "Show current image folder", in the Filters panel and thumbnail context menus. Library
-    only (updateLibraryOnlyActions hides it in Folders). Opens the Filters panel and
-    expands its Folders category to the folder holding the image: the one right-clicked
-    (contextThumbPath, set in MW::eventFilter), else the current image.
+    "Show current image folder", in the File menu and the Filters panel and thumbnail
+    context menus. Library only (updateLibraryOnlyActions hides it in Folders). Opens the
+    Filters panel and expands its Folders category to the folder holding the image: the
+    one right-clicked (contextThumbPath, set in MW::eventFilter), else the current image.
 */
     if (G::isLogger) G::log("MW::syncFiltersFolder");
     QString path = contextThumbPath;

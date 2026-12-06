@@ -953,8 +953,8 @@ void MW::createGoActions()
     addAction(keyScrollCurrentAction);
     connect(keyScrollCurrentAction, &QAction::triggered, this, &MW::keyScrollCurrent);
 
-    /*  Library only: hidden in Folders by updateLibraryOnlyActions. In the Filters panel
-        and thumbnail context menus (not the Go menu). */
+    /*  Library only: hidden in Folders by updateLibraryOnlyActions. In the File menu and
+        the Filters panel and thumbnail context menus (not the Go menu). */
     syncFiltersFolderAction = new QAction(tr("Show current image folder"), this);
     syncFiltersFolderAction->setObjectName("syncFiltersFolder");
     syncFiltersFolderAction->setShortcutVisibleInContextMenu(true);
@@ -2882,6 +2882,10 @@ void MW::createFileMenu()
     connect(recentFoldersMenu, &QMenu::aboutToShow, this, &MW::updateRecentFoldersEnabled);
 
     fileMenu->addAction(revealFileAction);
+    /* Library only (hidden in Folders by updateLibraryOnlyActions). From this menu it
+       acts on the current image, so drop any thumbnail right-clicked and dismissed. */
+    fileMenu->addAction(syncFiltersFolderAction);
+    connect(fileMenu, &QMenu::aboutToShow, this, [this]() { contextThumbPath.clear(); });
 
     fileMenu->addSeparator();
     fileMenu->addAction(openCatalogAction);
