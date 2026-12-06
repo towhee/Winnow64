@@ -2892,7 +2892,7 @@ void MW::createFileMenu()
     fileMenu->addAction(manageCatalogAction);
 
     fileMenu->addSeparator();
-    fileMenu->addAction(refreshFoldersAction);
+    fileMenu->addAction(refreshFoldersAction);      // Folders only: updateLibraryOnlyActions
     /*  Alt+F5 and Alt+C were live shortcuts with no menu item: refreshCurrentAction was
         commented out here, and collapseFoldersAction reached the user only from the
         folder tree's context menu, where it still is. */

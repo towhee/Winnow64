@@ -851,10 +851,12 @@ void MW::updateLibraryOnlyActions()
     /*  "SHOW CURRENT IMAGE FOLDER" IS HIDDEN, not greyed, in Folders (user request): there the
         Folders panel already shows the folder. */
     if (syncFiltersFolderAction) syncFiltersFolderAction->setVisible(library);
-    /*  "COLLAPSE ALL FOLDERS" IS HIDDEN, not greyed, in the Library (2026-12-06, user
-        request): it collapses the Folders panel's tree, which the Library does not have.
-        The same action is in that tree's context menu, only reachable in Folders. */
+    /*  "COLLAPSE ALL FOLDERS" AND "REFRESH" (refreshFoldersAction) ARE HIDDEN, not greyed,
+        in the Library (2026-12-06, user request): both belong to the Folders panel's tree,
+        which the Library does not have. The same actions are in that tree's context menu,
+        only reachable in Folders. */
     if (collapseFoldersAction) collapseFoldersAction->setVisible(!library);
+    if (refreshFoldersAction) refreshFoldersAction->setVisible(!library);
     // not G::trash: setupPlatform sets it after createActions has called this
 #ifdef Q_OS_WIN
     const QString bin = tr("recycle bin");
