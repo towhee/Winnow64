@@ -163,6 +163,8 @@ QColor resetGlyphColor;
 QColor popupKeyColor;
 QColor secondaryTextColor;
 QColor darkRed;
+QColor findMatchColor;
+QColor findCurrentColor;
 QColor errorColor;
 QColor warningColor;
 QColor okColor;

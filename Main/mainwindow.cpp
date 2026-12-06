@@ -3,6 +3,7 @@
 #include "Develop/Scopes/waveformview.h"
 #include "Main/thumbsizecontrol.h"
 #include "Utilities/waitcursor.h"
+#include "Utilities/findbar.h"
 #include "Utilities/backgroundpriority.h"
 #include "Datamodel/savedpicks.h"
 #include "Datamodel/duplicateok.h"
@@ -22114,6 +22115,26 @@ void MW::helpShortcuts()
     Ui::shortcutsForm ui;
     ui.setupUi(helpShortcuts);
 
+    /*  Find bar above the table: filters the rows as you type (FindBar::filterTree),
+        so the count is of shortcuts left showing. Focused on open, so typing finds
+        at once; Cmd/Ctrl+F returns to it. */
+    FindBar *findBar = new FindBar;
+    findBar->setFieldToolTip("Show only the shortcuts that contain these words ("
+        + QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText)
+        + "). Words can be in any column or in the section name. Esc clears.");
+    ui.verticalLayout->insertWidget(0, findBar);
+    QTreeWidget *tree = ui.treeWidget;
+    connect(findBar, &FindBar::findChanged, helpShortcuts, [findBar, tree](const QString &t) {
+        const int n = FindBar::filterTree(tree, t);
+        if (t.trimmed().isEmpty()) findBar->setStatus(QString());
+        else if (n == 0) findBar->setStatus("No matches");
+        else findBar->setStatus(QString("%1 shortcut%2").arg(n).arg(n == 1 ? "" : "s"));
+    });
+    QAction *findAction = new QAction(helpShortcuts);
+    findAction->setShortcut(QKeySequence::Find);
+    helpShortcuts->addAction(findAction);
+    connect(findAction, &QAction::triggered, findBar, &FindBar::focusFind);
+
     styleShortcutsWindow(helpShortcuts);                // font scaling + fit columns to text
     #ifdef Q_OS_WIN
     Win::setTitleBarColor(helpShortcuts->winId(), G::backgroundColor);
@@ -22121,6 +22142,7 @@ void MW::helpShortcuts()
     openWindows.append(helpShortcuts);
     shortcutsWindows.append(helpShortcuts);             // tracked for live font-size updates
     helpShortcuts->show();
+    findBar->focusFind();
 }
 
 void MW::styleShortcutsWindow(QScrollArea *w)

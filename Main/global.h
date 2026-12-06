@@ -878,6 +878,8 @@ Q_NAMESPACE
     extern QColor popupKeyColor;        // red: key names in popup messages
     extern QColor secondaryTextColor;   // grey: notes and labels beside the main text
     extern QColor darkRed;              // dark red: an edited value's marker (Created*)
+    extern QColor findMatchColor;       // dull amber: every find-bar hit in a help page
+    extern QColor findCurrentColor;     // bright amber: the current find-bar hit
     /*  text in popupKeyColor, bold unless bold is false: "Press " + keyHtml("Esc") */
     QString keyHtml(const QString &text, bool bold = true);
     /*  text in secondaryTextColor, as a rich-text span */

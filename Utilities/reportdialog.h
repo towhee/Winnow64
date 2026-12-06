@@ -5,6 +5,8 @@
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+class FindBar;
+
 class ReportDialog : public QDialog
 {
     Q_OBJECT
@@ -20,6 +22,7 @@ protected:
 
 private:
     QTextBrowser *textBrowser;
+    FindBar *findBar;           // Find row above the report (Cmd/Ctrl+F)
 };
 
 #endif // REPORTDIALOG_H

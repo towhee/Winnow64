@@ -974,6 +974,7 @@
     - [20.3.1 Editing Tools](#2031-editing-tools)
   - [20.4 Entry Points](#204-entry-points)
     - [20.4.1 The General Help (Winnow Help)](#2041-the-general-help-winnow-help)
+    - [20.4.2 Find in Help, Diagnostics and Shortcuts](#2042-find-in-help-diagnostics-and-shortcuts)
   - [20.5 Develop Panel Help Pages](#205-develop-panel-help-pages)
   - [20.6 Orphaned Help Documents](#206-orphaned-help-documents)
 - [21 Check for Updates](#21-check-for-updates)
@@ -12200,6 +12201,8 @@ Docs/<topic>.html          One file per topic. The <head> needs only
 Docs/winnowhelp.html       The general help (Help > Winnow Help): a table of contents
                            and the Overview. Every other page is appended to it at open
                            time (Utilities/helpassembler.h); see 20.4.1.
+Utilities/findbar.h        FindBar, the Find row at the top of every HtmlWindow, every
+                           diagnostics ReportDialog and the Winnow Shortcuts window (20.4.2).
 Utilities/helpassembler.h  HelpAssembler::assemble, called by HtmlWindow::applyStyle on
                            every page. Expands "#<page>" TOC links into chapters; pages
                            without such links pass through unchanged.
@@ -12295,7 +12298,7 @@ Develop Raw panel "?"                  RawPanel::tipsRequested -> DevelopPropert
 Develop band [:] menus                 see [[Develop Panel Help Pages]]
 ```
 
-Not converted to HtmlWindow, intentionally: MW::helpShortcuts (Help/shortcutsform.ui), an interactive QTreeWidget. A shortcut change also edits that form; the real bindings are in Main/menusandactions.cpp.
+Not converted to HtmlWindow, intentionally: MW::helpShortcuts (Help/shortcutsform.ui), an interactive QTreeWidget, filtered by its Find row (20.4.2). A shortcut change also edits that form; the real bindings are in Main/menusandactions.cpp.
 
 #### 20.4.1 The General Help (Winnow Help)
 
@@ -12314,6 +12317,16 @@ Gotchas:
 Keeping it current: a new help page needs its Contents line (20.2 step 6); tests/unit/tst_helpdocs.cpp enforces that every Docs/\*.html is in the Contents or excluded, that every Contents target is in winnow.qrc, and that the assembled document has one anchor per page in Contents order.
 
 The Overview section is written for users, not developers: keep it NON-TECHNICAL, with no class names, file names or database terms beyond what the UI itself shows (Manage Catalog...). It explains the two ways of looking at photos: FOLDERS (one folder at a time, nothing to set up) and LIBRARY (every catalogued photo as one set, narrowed with filters; Collections and Queries live here). It covers how photos get into the Library (ONLY the folders listed in Manage Catalog...; browsing another folder does not add it), what works the same in both (filters and search, keywords/ratings/labels, Places), and how to switch. When the Library/Folders switch or Manage Catalog changes, update it.
+
+#### 20.4.2 Find in Help, Diagnostics and Shortcuts
+
+Every help window (HtmlWindow), every diagnostics report (ReportDialog: Help > Diagnostics reports, the issue and session-issue logs, the Winnow log, Metadata diagnostics) and the Winnow Shortcuts window open with a Find row at the top (Utilities/findbar.h, added 2026-12-06). FindBar has two modes.
+
+- DOCUMENT mode, `FindBar(textBrowser)` (help windows and reports): the bar searches the target itself. Case-insensitive QTextDocument::find over the whole document, live on every keystroke. Every hit is an ExtraSelection in G::findMatchColor and the current one in G::findCurrentColor (painted last, text in G::backgroundColor). Typing starts at the first hit on or below the top of the view, so the reader is not thrown back to the top. Enter / Shift+Enter, the up/down buttons and FindNext / FindPrevious (Cmd+G / Shift+Cmd+G on the Mac) step and wrap (FindBar::step); the current hit is centred when it is off screen or near an edge. Status: "3 of 12" or "No matches". After replacing the content the owner calls FindBar::refresh(), since a new document drops the highlights: HtmlWindow::applyStyle (font/theme change) and ReportDialog::setReport.
+- Cmd/Ctrl+F, FindNext and FindPrevious are caught in the owner's event() ShortcutOverride (HtmlWindow, ReportDialog), not by QActions: both accept every override (so Cmd+C reaches the browser), which would swallow an action's shortcut.
+- FILTER mode, `FindBar()` (Shortcuts window, MW::helpShortcuts): no step buttons; the bar only emits findChanged and FindBar::filterTree hides the rows that do not match. Each whitespace-separated word must appear in the row (any column) or in its section name, so "develop mask" works and a section name shows its whole section. Status counts the leaf rows left ("12 shortcuts"). The field has focus when the window opens; a window QAction binds Cmd/Ctrl+F.
+- Esc in a non-empty field clears it (in a report, Esc on an empty field closes the dialog as before). The keys are documented in Help/shortcutsform.ui (Help section) and in winnowhelp.html's introduction.
+- Not covered: the hue report (ColorAnalysis::hueReport builds its own QDialog + QTextBrowser).
 
 ### 20.5 Develop Panel Help Pages
 

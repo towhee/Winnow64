@@ -781,9 +781,10 @@ winnow_add_unit_test(tst_keywordpaths unit/tst_keywordpaths.cpp)
 # and that assumption was written into a dozen childCount loops and into save()'s
 # {parent, label} key -- all of which fail SILENTLY on a tree: a dropped filter is not a
 # crash, it is the user's filter quietly coming back empty after a folder change.
-# htmlwindow comes in for Filters::howThisWorks alone -- one help button, one symbol.
+# htmlwindow (and its findbar) comes in for Filters::howThisWorks alone -- one help button.
 winnow_add_unit_test(tst_filters unit/tst_filters.cpp
     ${CMAKE_SOURCE_DIR}/Datamodel/filters.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/findbar.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/htmlwindow.cpp
     ${CMAKE_SOURCE_DIR}/Main/widgetcss.cpp)
 

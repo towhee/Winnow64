@@ -1974,6 +1974,39 @@
          <string>Report the state of the selected image (error reporting)</string>
         </property>
        </item>
+       <item>
+        <property name="text">
+         <string>Find in help, diagnostics or shortcuts</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + F</string>
+        </property>
+        <property name="text">
+         <string>In a help window, a diagnostics report or this window: moves to the Find field at the top</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Next / previous match</string>
+        </property>
+        <property name="text">
+         <string>Enter / Shift + Enter</string>
+        </property>
+        <property name="text">
+         <string>In the Find field of a help window or diagnostics report.  Cmd/Ctrl + G and Shift + Cmd/Ctrl + G also step</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Clear Find</string>
+        </property>
+        <property name="text">
+         <string>Esc</string>
+        </property>
+        <property name="text">
+         <string>In the Find field</string>
+        </property>
+       </item>
       </item>
       <item>
        <property name="text">

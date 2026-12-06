@@ -1,5 +1,6 @@
 #include "htmlwindow.h"
 #include "helpassembler.h"
+#include "findbar.h"
 #include "Main/global.h"
 
 HtmlWindow::HtmlWindow(const QString &title,
@@ -76,12 +77,19 @@ HtmlWindow::HtmlWindow(const QString &title,
     text->setMinimumHeight(windowSize.height());
     text->setContentsMargins(9,9,9,9);
 
+    /* Find bar above the page (Cmd/Ctrl+F, handled in event()). Every match is
+       highlighted; the current one is brighter and scrolled into view. */
+    findBar = new FindBar(text);
+
     this->htmlPath = htmlPath;
     applyStyle();                       // builds the font-scaled style and renders
 
-    setLayout(new QHBoxLayout);
-    layout()->setContentsMargins(0,0,0,0);
-    layout()->addWidget(text);
+    QVBoxLayout *vLayout = new QVBoxLayout;
+    vLayout->setContentsMargins(0,0,0,0);
+    vLayout->setSpacing(0);
+    vLayout->addWidget(findBar);
+    vLayout->addWidget(text);
+    setLayout(vLayout);
 
     // Enable Cmd+C (Mac) / Ctrl+C (Win) — right-click Copy works without this,
     // but the standard shortcut is otherwise swallowed by the main window.
@@ -222,13 +230,22 @@ void HtmlWindow::applyStyle()
     text->setStyleSheet(G::css + QString("\nQTextBrowser { font-size: %1px; }").arg(bodyPx));
 
     text->verticalScrollBar()->setValue(scrollPos);
+
+    // setHtml() dropped the highlights: search the new document again
+    findBar->setStyleSheet(G::css);
+    findBar->refresh();
 }
 
 bool HtmlWindow::event(QEvent *e)
 {
     // Accept ShortcutOverride so Cmd+C / Ctrl+C is delivered as a key press here
-    // instead of being routed to MW's global shortcuts.
+    // instead of being routed to MW's global shortcuts. The find keys act here, as
+    // the override swallows any QAction shortcut this window could carry.
     if (e->type() == QEvent::ShortcutOverride) {
+        auto *ke = static_cast<QKeyEvent *>(e);
+        if (ke->matches(QKeySequence::Find)) findBar->focusFind();
+        else if (ke->matches(QKeySequence::FindNext)) findBar->step(+1);
+        else if (ke->matches(QKeySequence::FindPrevious)) findBar->step(-1);
         e->accept();
         return true;
     }

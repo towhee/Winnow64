@@ -3,6 +3,8 @@
 
 #include <QtWidgets>
 
+class FindBar;
+
 class HtmlWindow : public QScrollArea
 {
     Q_OBJECT
@@ -27,6 +29,7 @@ private:
     QTextBrowser *text;
     QString htmlPath;                       // source doc, kept so we can re-render
     QSet<QString> chapters;                 // pages assembled into this one (general help)
+    FindBar *findBar = nullptr;             // Find row above the page (Cmd/Ctrl+F)
 
     static QList<HtmlWindow*> instances;    // every open help window
 };

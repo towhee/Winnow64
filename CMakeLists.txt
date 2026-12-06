@@ -485,6 +485,7 @@ set(WINNOW_SOURCES
     Utilities/depthpredictor.cpp
     Utilities/foldercompressor.cpp
     Utilities/displaycolor.cpp
+    Utilities/findbar.cpp
     Utilities/htmlwindow.cpp
     Utilities/icc.cpp
     Utilities/ingestprobe.cpp
@@ -844,6 +845,7 @@ set(WINNOW_HEADERS
     Utilities/foldercompressor.h
     Utilities/displaycolor.h
     Utilities/helpassembler.h
+    Utilities/findbar.h
     Utilities/htmlwindow.h
     Utilities/icc.h
     Utilities/ingestprobe.h

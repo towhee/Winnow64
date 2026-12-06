@@ -40,6 +40,8 @@ void WidgetCSS::styleGlobals()
     G::popupKeyColor = QColor(255,0,0);                      // #ff0000, red, key names in popups ("Press Esc")
     G::secondaryTextColor = QColor(128,128,128);             // #808080, grey, notes, table labels, inactive status
     G::darkRed = QColor(180,40,40);                          // #b42828, dark red, edited marker: Metadata panel Created*
+    G::findMatchColor = QColor(110,88,30);                   // #6e581e, dull amber, help Find: every match
+    G::findCurrentColor = QColor(240,196,25);                // #f0c419, yellow, help Find: current match
 
     /* ---------------------------------------------------------------------------------
        STATUS, ALERT AND ERROR COLORS
