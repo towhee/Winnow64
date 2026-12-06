@@ -23,6 +23,8 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QSet>
 
 #include <functional>
 #include <QPainter>
@@ -62,6 +64,11 @@ public:
         dropRow = row;
     }
 
+    /*  The Find matches, as folded paths, drawn BOLD. The search does not hide the
+        rows that miss, so the hits need marking among them; bold rather than a fill,
+        because the fills already mean "selected" and "drop here". */
+    void setMatches(const QSet<QString> &folds) { matchFolds = folds; }
+
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
     {
@@ -82,11 +89,16 @@ public:
             opt.palette.setColor(QPalette::Text, G::appliedKeywordColor);
             opt.palette.setColor(QPalette::HighlightedText, G::appliedKeywordColor);
         }
+        if (!matchFolds.isEmpty() && index.column() == KeywordVocab::NameColumn
+            && matchFolds.contains(
+                   keywordFold(index.data(KeywordVocab::PathRole).toString())))
+            opt.font.setBold(true);
         QStyledItemDelegate::paint(painter, opt, index);
     }
 
 private:
     QModelIndex dropRow;
+    QSet<QString> matchFolds;
 };
 
 }   // namespace
@@ -100,7 +112,10 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
         is what the disclosure arrow is for, and the fast gesture should do the thing the
         panel is for. */
     setExpandsOnDoubleClick(false);
-    setSelectionMode(QAbstractItemView::ExtendedSelection);
+    /*  ONE KEYWORD AT A TIME. Tag, Filter, drag and the Find steps all act on the one
+        selected row; a second selected row only ever arrived by accident (a step taken
+        with Cmd held toggled rows under ExtendedSelection). */
+    setSelectionMode(QAbstractItemView::SingleSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     appliedDelegate = new AppliedKeywordDelegate(this);
     setItemDelegate(appliedDelegate);
@@ -133,6 +148,10 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
         follow the selection through keywordSelectionChanged. */
     connect(selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &KeywordTree::keywordSelectionChanged);
+    /*  "x of n matches" follows the current row, however it got there: Prev/Next, a
+        click, or the arrow keys. */
+    connect(selectionModel(), &QItemSelectionModel::currentChanged,
+            this, &KeywordTree::reportMatches);
 
     connect(vocab, &KeywordVocab::pathChanged, this, &KeywordTree::pathChanged);
 
@@ -230,12 +249,10 @@ void KeywordTree::restoreOpenBranches()
     };
     if (!openFold.isEmpty()) walk(QModelIndex());
 
-    /*  THE FILTER BOX TOO. A reset also drops every hidden row, so deleting a keyword
-        from a filtered list brought the whole vocabulary back while the filter text
-        still sat in the box. Re-applied after the expansion so it can open the branches
-        its matches live in, and before the current row so that one is not scrolled to
-        while hidden. */
-    if (!filterText.isEmpty()) applyFilter(QModelIndex(), keywordFold(filterText));
+    /*  THE FIND MATCHES TOO: a rename, add or delete changes which rows match. The
+        list is rebuilt without moving the selection -- the user is in the middle of
+        whatever reset the model. */
+    if (!searchText.isEmpty()) collectMatches();
 
     restoreCurrent();
 }
@@ -277,22 +294,143 @@ QModelIndex KeywordTree::currentNode() const
     return idx.sibling(idx.row(), KeywordVocab::NameColumn);
 }
 
-void KeywordTree::setFilterText(const QString &text)
+void KeywordTree::setSearch(const QString &text, bool wholeWords)
 {
-    const bool wasFiltered = !filterText.isEmpty();
-    filterText = text.trimmed();
-    applyFilter(QModelIndex(), keywordFold(filterText));
-
-    /*  CLEARING THE FILTER WITH A KEYWORD SELECTED: the filter was how the user FOUND it,
-        so the whole list opens and that keyword is centred in it -- found, in context,
-        rather than lost somewhere in the thousands of rows that just came back. */
-    if (wasFiltered && filterText.isEmpty()) {
-        const QModelIndex idx = currentNode();
-        if (idx.isValid() && selectionModel()->isSelected(currentIndex())) {
-            expandAll();
-            scrollTo(idx, QAbstractItemView::PositionAtCenter);
-        }
+/*
+    A new search. The first match in list order is selected and centred, so typing in
+    Find behaves the way find does everywhere: the hit is shown while the user types.
+    No text clears the bold and leaves the selection where it is.
+*/
+    searchText = text.trimmed();
+    searchWholeWords = wholeWords;
+    collectMatches();
+    matchPos = -1;
+    if (!matches.isEmpty()) {
+        matchPos = 0;
+        revealPath(matches.at(0));
     }
+}
+
+void KeywordTree::findNext()
+{
+    stepMatch(+1);
+}
+
+void KeywordTree::findPrevious()
+{
+    stepMatch(-1);
+}
+
+void KeywordTree::stepMatch(int dir)
+{
+/*
+    FROM WHERE THE USER IS. When they have clicked a match since the last step, the
+    next step goes on from that one rather than from wherever the search last stopped.
+*/
+    const int n = matches.size();
+    if (n == 0) return;
+    const QModelIndex cur = currentNode();
+    if (cur.isValid()) {
+        const int at =
+            matches.indexOf(keywordFold(cur.data(KeywordVocab::PathRole).toString()));
+        if (at >= 0) matchPos = at;
+    }
+    if (matchPos < 0) matchPos = dir > 0 ? 0 : n - 1;
+    else matchPos = (matchPos + dir + n) % n;
+    revealPath(matches.at(matchPos));
+}
+
+void KeywordTree::collectMatches()
+{
+/*
+    Every node whose LEAF or a SYNONYM contains the text, case-folded, walked over the
+    whole model in the order the rows are drawn so Next and Prev move down and up the
+    list. Whole words: the text may not touch a letter or digit on either side, so
+    "owl" finds "Barn Owl" and "owl, snowy" but not "Bowl".
+*/
+    matches.clear();
+    if (!searchText.isEmpty() && vocab) {
+        const QString needle = keywordFold(searchText);
+        const QRegularExpression wordRx(
+            "(?<![\\p{L}\\p{N}])" + QRegularExpression::escape(needle) +
+            "(?![\\p{L}\\p{N}])");
+        auto hit = [&](const QString &s) {
+            const QString f = keywordFold(s);
+            return searchWholeWords ? wordRx.match(f).hasMatch() : f.contains(needle);
+        };
+        std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
+            for (int r = 0; r < vocab->rowCount(parent); ++r) {
+                const QModelIndex idx = vocab->index(r, KeywordVocab::NameColumn, parent);
+                bool match = hit(idx.data(Qt::DisplayRole).toString());
+                if (!match)
+                    for (const QString &syn :
+                         idx.data(KeywordVocab::SynonymsRole).toStringList())
+                        if (hit(syn)) { match = true; break; }
+                if (match)
+                    matches << keywordFold(idx.data(KeywordVocab::PathRole).toString());
+                walk(idx);
+            }
+        };
+        walk(QModelIndex());
+    }
+    if (matchPos >= matches.size()) matchPos = matches.isEmpty() ? -1 : 0;
+    matchSet = QSet<QString>(matches.cbegin(), matches.cend());
+
+    if (appliedDelegate)
+        static_cast<AppliedKeywordDelegate *>(appliedDelegate)->setMatches(matchSet);
+    applyFilter(QModelIndex());
+    viewport()->update();
+    reportMatches();
+}
+
+void KeywordTree::reportMatches()
+{
+    int current = -1;
+    const QModelIndex cur = currentNode();
+    if (cur.isValid() && !matches.isEmpty())
+        current = matches.indexOf(keywordFold(cur.data(KeywordVocab::PathRole).toString()));
+    if (current >= 0) matchPos = current;
+    emit matchesChanged(current, matches.size());
+}
+
+void KeywordTree::setFilterMatches(bool on)
+{
+/*
+    Filter list on: the matches and their ancestors only. Off: the whole list, with the
+    current match centred so it is not lost among the rows that came back.
+*/
+    if (filterMatches == on) return;
+    filterMatches = on;
+    applyFilter(QModelIndex());
+    const QModelIndex idx = currentNode();
+    if (idx.isValid() && !isRowHidden(idx.row(), idx.parent()))
+        scrollTo(idx, QAbstractItemView::PositionAtCenter);
+    reportMatches();
+}
+
+bool KeywordTree::applyFilter(const QModelIndex &parent)
+{
+/*
+    A row is shown when it matches OR when anything beneath it does: a flat filter would
+    leave leaves floating with no branch above them, and in a vocabulary where the same
+    leaf appears in several places the branch is what tells them apart. With the filter
+    off, or no Find text, everything shows. Expansion is only ever added (so the matches
+    are on screen), never taken away -- the user's own open branches are worth more than
+    tidiness.
+*/
+    if (!vocab) return false;
+    const bool filtering = filterMatches && !searchText.isEmpty();
+    bool any = false;
+    for (int r = 0; r < vocab->rowCount(parent); ++r) {
+        const QModelIndex idx = vocab->index(r, KeywordVocab::NameColumn, parent);
+        const bool childShown = applyFilter(idx);
+        const bool show = !filtering || childShown
+            || matchSet.contains(keywordFold(idx.data(KeywordVocab::PathRole).toString()));
+        setRowHidden(r, parent, !show);
+        if (filtering && childShown) setExpanded(idx, true);
+        any = any || show;
+    }
+    return any;
 }
 
 bool KeywordTree::revealPath(const QString &path)
@@ -304,47 +442,22 @@ bool KeywordTree::revealPath(const QString &path)
         setExpanded(p, true);
     }
     if (isRowHidden(idx.row(), idx.parent())) return false;
-    setCurrentIndex(idx);
+    /*  THROUGH THE SELECTION MODEL WITH AN EXPLICIT COMMAND. QAbstractItemView::
+        setCurrentIndex derives the command from the LIVE keyboard modifiers, so a step
+        taken with Cmd (Cmd+Down) or Shift (Shift+Return) held toggled or extended the
+        selection instead of replacing it. */
+    selectionModel()->setCurrentIndex(
+        idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    /*  Scrolled now and again once the event loop turns: the branches just expanded
+        (and rows the filter just showed) are laid out lazily, so the first scrollTo can
+        work from stale row positions and leave the row off screen. */
     scrollTo(idx, QAbstractItemView::PositionAtCenter);
+    const QPersistentModelIndex keep(idx);
+    QTimer::singleShot(0, this, [this, keep] {
+        if (keep.isValid() && keep == currentIndex())
+            scrollTo(keep, QAbstractItemView::PositionAtCenter);
+    });
     return true;
-}
-
-void KeywordTree::applyFilter(const QModelIndex &parent, const QString &needle)
-{
-/*
-    Hide what does not match, keeping the ANCESTORS of a match visible.
-
-    A flat "hide non-matching rows" would hide the branches a match lives in, leaving
-    leaves floating with no context -- and in a vocabulary where the same leaf appears in
-    several places, the context is the only thing that tells them apart. So a row is shown
-    when it matches OR when anything beneath it does, which is what makes the filter
-    usable as a way of FINDING a keyword rather than just listing hits.
-*/
-    const int rows = model()->rowCount(parent);
-    for (int r = 0; r < rows; ++r) {
-        const QModelIndex idx = model()->index(r, KeywordVocab::NameColumn, parent);
-        applyFilter(idx, needle);
-
-        if (needle.isEmpty()) {
-            setRowHidden(r, parent, false);
-            continue;
-        }
-
-        bool match = keywordFold(idx.data(Qt::DisplayRole).toString()).contains(needle);
-        if (!match)
-            for (const QString &s : idx.data(KeywordVocab::SynonymsRole).toStringList())
-                if (keywordFold(s).contains(needle)) { match = true; break; }
-
-        bool childShown = false;
-        for (int c = 0; c < model()->rowCount(idx); ++c)
-            if (!isRowHidden(c, idx)) { childShown = true; break; }
-
-        setRowHidden(r, parent, !match && !childShown);
-        /*  Expanded so the match is actually on screen. Collapsing again when the filter
-            clears is not attempted: the user's own expansion state is more valuable than
-            tidiness, and a filter that silently collapsed branches would lose it. */
-        if (childShown) setExpanded(idx, true);
-    }
 }
 
 void KeywordTree::paintEvent(QPaintEvent *event)
@@ -477,8 +590,61 @@ void KeywordTree::contextMenuEvent(QContextMenuEvent *event)
     event->accept();
 }
 
+/*
+    Find Next / Find Previous: Cmd+G / Cmd+Shift+G (Qt::ControlModifier is Cmd on macOS,
+    Ctrl elsewhere), the keys every Mac app uses. +1 next, -1 previous, 0 not a step.
+    Cmd+Shift+G is also Go > Go to Folder; claiming it here (only while the list or the
+    Find field has the focus) leaves that action working everywhere else.
+*/
+static int findStepDir(const QKeyEvent *e)
+{
+    if (e->key() != Qt::Key_G) return 0;
+    const Qt::KeyboardModifiers mods = e->modifiers() & ~Qt::KeypadModifier;
+    if (mods == Qt::ControlModifier) return +1;
+    if (mods == (Qt::ControlModifier | Qt::ShiftModifier)) return -1;
+    return 0;
+}
+
+void KeywordTree::watchFindField(QWidget *field)
+{
+    if (field) field->installEventFilter(this);
+}
+
+bool KeywordTree::eventFilter(QObject *obj, QEvent *event)
+{
+/*
+    The Find field steps the matches too. Its ShortcutOverride is claimed so the global
+    Go to Folder action does not take Cmd+Shift+G from it; the step is done on the
+    KeyPress.
+*/
+    if (obj != this && (event->type() == QEvent::ShortcutOverride
+                        || event->type() == QEvent::KeyPress)) {
+        if (const int dir = findStepDir(static_cast<QKeyEvent *>(event))) {
+            if (event->type() == QEvent::KeyPress) stepMatch(dir);
+            event->accept();
+            return true;
+        }
+    }
+    return QTreeView::eventFilter(obj, event);
+}
+
+bool KeywordTree::event(QEvent *event)
+{
+    /*  Claimed so no global action takes the key; keyPressEvent steps. */
+    if (event->type() == QEvent::ShortcutOverride
+        && findStepDir(static_cast<QKeyEvent *>(event))) {
+        event->accept();
+        return true;
+    }
+    return QTreeView::event(event);
+}
+
 void KeywordTree::keyPressEvent(QKeyEvent *event)
 {
+    if (const int dir = findStepDir(event)) {
+        stepMatch(dir);
+        return;
+    }
     switch (event->key()) {
     case Qt::Key_F2:
         renameSelected();
@@ -807,8 +973,8 @@ void KeywordTree::dropEvent(QDropEvent *event)
         /*  THE TARGET IS REMEMBERED AS A PATH, NOT AS AN INDEX, and that is the whole
             reason this is not one line.
 
-            The tree allows ExtendedSelection, so a drag can carry several keywords, and
-            every pass of the loop below calls reparent or reparentMerging -- both of
+            The loop is written for a drag carrying several keywords (the tree once
+            allowed ExtendedSelection; it is SingleSelection now), and every pass of the loop below calls reparent or reparentMerging -- both of
             which wrap their work in beginResetModel/endResetModel, and both of which call
             reload() when a write fails. A reset invalidates every QModelIndex taken
             before it; reload() goes further and clearTree()s, DELETING every node. The

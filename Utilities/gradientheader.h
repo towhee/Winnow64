@@ -44,6 +44,9 @@ public:
 
     void setText(const QString &text) { label->setText(text); }
 
+    /*  A widget at the band's right end (after the stretch), e.g. a count. */
+    void addTrailingWidget(QWidget *w) { layout()->addWidget(w); }
+
 protected:
     void paintEvent(QPaintEvent *) override
     {

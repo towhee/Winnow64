@@ -625,7 +625,6 @@ void Embel::addImageToScene()
     // move the image to center in the borders
     pmItem->setPos(image.tl);
     pmItem->setZValue(ZImage);
-    pmItem->setToolTip("Image");
 //    pmItem->installSceneEventFilter(itemEventFilter);
 
     updateImage();

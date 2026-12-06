@@ -36,13 +36,28 @@ class KeywordTree : public QTreeView
 public:
     explicit KeywordTree(KeywordVocab *vocab, QWidget *parent = nullptr);
 
-    /*  The filter box above the tree. Typing hides everything that does not match, by
-        LEAF or by synonym, keeping ancestors of a match visible so the branch can be
-        read. */
-    void setFilterText(const QString &text);
+    /*  The Find field above the tree. It SEARCHES, it does not filter: every row stays
+        where it is, the matches (by LEAF or by synonym) are drawn bold, and the first one
+        is selected and centred. findNext/findPrevious step through the rest, in the
+        order they appear in the list, wrapping at the ends. wholeWords matches the text
+        only where it is not part of a longer word ("owl" finds "Barn Owl", not
+        "Bowl"). matchesChanged reports the count and which match is current.
+        Cmd+G / Cmd+Shift+G step while the tree or the Find field has the focus. */
+    void setSearch(const QString &text, bool wholeWords);
+    void findNext();
+    void findPrevious();
+    int matchCount() const { return matches.size(); }
+
+    /*  Filter list: with Find text, hide every row that is not a match or an ancestor of
+        one (so the branch a match lives in can still be read). Off, or with no Find
+        text, the whole list shows. */
+    void setFilterMatches(bool on);
+
+    /*  The Find field: Cmd+G / Cmd+Shift+G step the matches from there as well. */
+    void watchFindField(QWidget *field);
 
     /*  Expand to, select and centre the node at path. False when it is not in the list
-        or the Find filter hides it -- the caller clears the filter and tries again. */
+        or Filter list hides it -- the caller clears the Find text and tries again. */
     bool revealPath(const QString &path);
 
     /*  The paths of the selected keywords, in selection order. The dock's Tag and
@@ -86,8 +101,16 @@ signals:
         under the drop target if it was not there). The dock swaps tagPath for newPath on
         the selected images that carry it -- otherwise a filed red keyword stays red. */
     void tagFiled(const QString &tagPath, const QString &newPath);
+    /*  The Find search found count rows (0 with no search text, too: the caller tells
+        the two apart by whether there is text). current is the 0-based position of the
+        current row among them, -1 when the current row is not a match. */
+    void matchesChanged(int current, int count);
 
 protected:
+    /*  Claims Cmd+G / Cmd+Shift+G (ShortcutOverride) so no global action takes them
+        while the tree has focus; keyPressEvent steps the Find matches with them. */
+    bool event(QEvent *event) override;
+    bool eventFilter(QObject *obj, QEvent *event) override;
     /*  An empty list paints how to start one, with a tiny example, in the blank tree. */
     void paintEvent(QPaintEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
@@ -113,7 +136,17 @@ private:
     QModelIndex currentNode() const;
     /*  Names already used beside a node, for InputDlg's doNotUse list. */
     QStringList siblingNames(const QModelIndex &parent, const QModelIndex &except) const;
-    void applyFilter(const QModelIndex &parent, const QString &needle);
+    /*  Rebuild matches from searchText over the WHOLE vocabulary, in display order,
+        and hand them to the delegate to draw bold. */
+    void collectMatches();
+    /*  Step matchPos by dir (+1 / -1), starting from the current row when it is a
+        match, and reveal the match it lands on. */
+    void stepMatch(int dir);
+    /*  Hide the rows Filter list hides (or show them all), beneath parent. Returns
+        whether anything at or beneath parent is shown. */
+    bool applyFilter(const QModelIndex &parent);
+    /*  Emit matchesChanged with the current row's place among the matches. */
+    void reportMatches();
 
     /*  Highlight the row a drag is over, in the grey Folders and Bookmarks use. Held on
         the delegate, because that is what paints the row. */
@@ -134,7 +167,12 @@ private:
     /*  The item delegate, kept so the drop highlight can reach it. Base type: the
         delegate class is private to keywordtree.cpp. */
     QStyledItemDelegate *appliedDelegate = nullptr;
-    QString filterText;
+    QString searchText;                 // Find text, trimmed
+    bool searchWholeWords = false;
+    QStringList matches;                // folded paths, in display order
+    QSet<QString> matchSet;             // the same, for lookup
+    int matchPos = -1;                  // index into matches of the shown one
+    bool filterMatches = false;         // Filter list
 };
 
 #endif // KEYWORDTREE_H

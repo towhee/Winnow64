@@ -11,10 +11,12 @@ WHAT'S NEW
 - Edit corrupted or missing created date.
 
 BUGS / TO DO
-- Switch D>E clunky if cropped.  Fixed - remove logging.
+- Add synonyms to keywords
+- Add 'Show current image folder' to main menu: File, only in Library mode.
 - Fix refine brush
+- Remove shortcut J for Jump.
+- Add help for audit keywords
 - Check out camera looks. Profile vs tone mapping.
-- SAM 3 opportunities (prompt?)
 - Refine edges review (check if greycard algorithm better)
 - Tweak main menu (Library, Develop...) Slideshow
 - Winnow help link to videos.

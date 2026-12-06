@@ -687,8 +687,8 @@ public:
     int unfiledKeywordCount() const;
 
     /*  Hide keyword items that ARE filed, keeping the ancestors of an unfiled one visible
-        so its branch can still be read -- the rule KeywordTree::setFilterText already
-        uses. Session-only, and re-applied after every keyword rebuild. */
+        so its branch can still be read. Session-only, and re-applied after every
+        keyword rebuild. */
     void setShowUnfiledOnly(bool showUnfiledOnly);
     bool isShowUnfiledOnly() const { return showUnfiledOnly; }
 

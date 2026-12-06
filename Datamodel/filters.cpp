@@ -1921,7 +1921,7 @@ bool Filters::applyUnfiledVisibility(QTreeWidgetItem *item)
     Hide the keyword items that are filed. Returns whether anything at or beneath item is
     still visible, which is what keeps an unfiled node's ANCESTORS on screen: a stray
     shown with no branch above it cannot be read, and reading the branch is the whole
-    decision the user is making. The same rule KeywordTree::setFilterText uses.
+    decision the user is making.
 */
     if (!item) return false;
     if (item == keywords) {

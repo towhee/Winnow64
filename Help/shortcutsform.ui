@@ -1830,6 +1830,28 @@
        </item>
        <item>
         <property name="text">
+         <string>Keyword List: Previous Match</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + Shift + G</string>
+        </property>
+        <property name="text">
+         <string>In the Keywords panel list or Find keyword, selects the previous Find keyword match</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Keyword List: Next Match</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + G</string>
+        </property>
+        <property name="text">
+         <string>In the Keywords panel list or Find keyword, selects the next Find keyword match</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Library Source</string>
         </property>
         <property name="text">

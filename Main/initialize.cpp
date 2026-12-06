@@ -4185,15 +4185,153 @@ void MW::createKeywordsDock()
 
     /*  Both zones carry a band, so neither reads as a stray widget stacked on the other:
         the tags name the SELECTION they came from, this one names the vocabulary. */
-    treeLayout->addWidget(new GradientHeader(tr("Keyword list"), treePane));
+    /*  The band carries the Find count at its right end: "x of n matches" while there
+        is Find text (x the current row's place among them; "n matches" when the current
+        row is not one, and "0 matches" so a search that found nothing says so), nothing
+        otherwise. */
+    GradientHeader *listHeader = new GradientHeader(tr("Keyword list"), treePane);
+    QLabel *matchLbl = new QLabel(listHeader);
+    matchLbl->setStyleSheet(G::labelCss(G::textColor, G::strFontSize.toInt()));
+    matchLbl->setVisible(false);
+    listHeader->addTrailingWidget(matchLbl);
+    treeLayout->addWidget(listHeader);
 
+    /*  FIND SEARCHES; FILTERING IS A CHOICE. By default the whole list stays in place
+        with the matches drawn bold, the first one selected and centred; Prev and Next
+        (Cmd+G / Cmd+Shift+G in the field or the list, Return / Shift+Return in the field) step through
+        the rest. Filter list hides everything but the matches and their branches. */
     QLineEdit *filterEdit = new QLineEdit(treePane);
     filterEdit->setPlaceholderText("Find keyword");
     filterEdit->setClearButtonEnabled(true);
-    connect(filterEdit, &QLineEdit::textChanged,
-            keywordTree, &KeywordTree::setFilterText);
-    /*  A white tag clicked: show it in the list. If the Find filter is hiding it, clear
-        the filter rather than fail silently -- the user asked to SEE that keyword. */
+
+    /*  Whole words has no png: "ab" over a bracket, the usual find-bar glyph, drawn at
+        2x in the toolbar glyph grey. */
+    auto wholeWordIcon = [] {
+        QPixmap pm(32, 32);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setOpacity(G::iconOpacity);
+        p.setPen(QPen(G::glyphColor, 2));
+        QFont f = p.font();
+        f.setPixelSize(17);
+        f.setBold(true);
+        p.setFont(f);
+        p.drawText(QRect(0, 0, 32, 23), Qt::AlignCenter, "ab");
+        p.drawPolyline(QPolygon({QPoint(4, 23), QPoint(4, 28), QPoint(28, 28),
+                                 QPoint(28, 23)}));
+        p.end();
+        pm.setDevicePixelRatio(2);
+        return QIcon(pm);
+    };
+    /*  Filter list: a funnel, painted in the glyph grey (filter.png is orange). */
+    auto filterIcon = [] {
+        QPixmap pm(32, 32);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setOpacity(G::iconOpacity);
+        p.setPen(Qt::NoPen);
+        p.setBrush(G::glyphColor);
+        p.drawPolygon(QPolygon({QPoint(3, 5), QPoint(29, 5), QPoint(19, 17),
+                                QPoint(19, 28), QPoint(13, 24), QPoint(13, 17)}));
+        p.end();
+        pm.setDevicePixelRatio(2);
+        return QIcon(pm);
+    };
+    BarBtn *filterListBtn = new BarBtn();
+    filterListBtn->setIcon(filterIcon());
+    filterListBtn->setIconSize(QSize(16, 16));
+    filterListBtn->setCheckable(true);
+    BarBtn *wholeWordBtn = new BarBtn();
+    wholeWordBtn->setIcon(wholeWordIcon());
+    wholeWordBtn->setIconSize(QSize(16, 16));
+    wholeWordBtn->setCheckable(true);
+    BarBtn *prevMatchBtn = new BarBtn();
+    prevMatchBtn->setIcon(":/images/icon16/up.png", G::iconOpacity);
+    prevMatchBtn->setIconSize(QSize(16, 16));
+    BarBtn *nextMatchBtn = new BarBtn();
+    nextMatchBtn->setIcon(":/images/icon16/down.png", G::iconOpacity);
+    nextMatchBtn->setIconSize(QSize(16, 16));
+    for (BarBtn *b : {filterListBtn, wholeWordBtn, prevMatchBtn, nextMatchBtn})
+        b->setFocusPolicy(Qt::NoFocus);
+
+    /*  Filter list and Whole words are standing preferences, like a find bar's, so
+        they persist. */
+    const QString filterListKey = "KeywordFindFilterList";
+    const QString wholeWordKey = "KeywordFindWholeWords";
+    const bool filterOn = settings && settings->value(filterListKey, false).toBool();
+    const bool wholeOn = settings && settings->value(wholeWordKey, false).toBool();
+    filterListBtn->setChecked(filterOn);
+    filterListBtn->setActive(filterOn);
+    keywordTree->setFilterMatches(filterOn);
+    wholeWordBtn->setChecked(wholeOn);
+    wholeWordBtn->setActive(wholeOn);
+
+    auto updateFindUi = [=](int current, int n) {
+        const bool hasText = !filterEdit->text().trimmed().isEmpty();
+        const QString count = n == 1 ? tr("1 match") : tr("%1 matches").arg(n);
+        matchLbl->setText(current >= 0 ? tr("%1 of %2").arg(current + 1).arg(count)
+                                       : count);
+        matchLbl->setVisible(hasText);
+        const bool canStep = n > 0 && filterEdit->isEnabled();
+        prevMatchBtn->setEnabled(canStep);
+        nextMatchBtn->setEnabled(canStep);
+        const QString why = !hasText ? tr(" -- type in Find keyword first")
+                          : n == 0   ? tr(" -- nothing in the list matches")
+                                     : QString();
+        prevMatchBtn->setToolTip(tr("Previous match  (Cmd+Shift+G, or Shift+Return in "
+                                    "Find)") + why);
+        nextMatchBtn->setToolTip(tr("Next match  (Cmd+G, or Return in Find)") + why);
+        filterListBtn->setToolTip(filterListBtn->isChecked()
+            ? tr("Filter list is on: only the Find matches and the branches they sit in "
+                 "are shown. Click to show the whole list.")
+            : tr("Filter list is off: the whole list is shown with the Find matches in "
+                 "bold. Click to show only the matches."));
+        wholeWordBtn->setToolTip(wholeWordBtn->isChecked()
+            ? tr("Whole words is on: the Find text matches only whole words, so "
+                 "\"owl\" finds Barn Owl but not Bowl. Click to match any part of a word.")
+            : tr("Whole words is off: the Find text matches any part of a keyword. "
+                 "Click to match only whole words."));
+    };
+    connect(keywordTree, &KeywordTree::matchesChanged, this, updateFindUi);
+    connect(filterEdit, &QLineEdit::textChanged, this,
+            [this, wholeWordBtn](const QString &t) {
+        keywordTree->setSearch(t, wholeWordBtn->isChecked());
+    });
+    connect(wholeWordBtn, &BarBtn::toggled, this,
+            [this, filterEdit, wholeWordBtn, wholeWordKey](bool on) {
+        wholeWordBtn->setActive(on);
+        if (settings) settings->setValue(wholeWordKey, on);
+        keywordTree->setSearch(filterEdit->text(), on);
+    });
+    connect(filterListBtn, &BarBtn::toggled, this,
+            [this, filterListBtn, filterListKey](bool on) {
+        filterListBtn->setActive(on);
+        if (settings) settings->setValue(filterListKey, on);
+        keywordTree->setFilterMatches(on);      // re-emits matchesChanged: tooltip
+    });
+    connect(prevMatchBtn, &BarBtn::clicked, keywordTree, &KeywordTree::findPrevious);
+    connect(nextMatchBtn, &BarBtn::clicked, keywordTree, &KeywordTree::findNext);
+    keywordTree->watchFindField(filterEdit);
+    connect(filterEdit, &QLineEdit::returnPressed, this, [this] {
+        if (QApplication::keyboardModifiers() & Qt::ShiftModifier)
+            keywordTree->findPrevious();
+        else
+            keywordTree->findNext();
+    });
+
+    QHBoxLayout *findRow = new QHBoxLayout;
+    findRow->setContentsMargins(0, 0, 0, 0);
+    findRow->setSpacing(4);
+    findRow->addWidget(filterEdit, 1);
+    findRow->addWidget(filterListBtn);
+    findRow->addWidget(wholeWordBtn);
+    findRow->addWidget(prevMatchBtn);
+    findRow->addWidget(nextMatchBtn);
+
+    /*  A white tag clicked: show it in the list. If Filter list is hiding it, clear
+        the Find text rather than fail silently -- the user asked to SEE that keyword. */
     connect(keywordTags, &KeywordTags::showRequested, this,
             [this, filterEdit](const QString &p) {
         if (!keywordTree->revealPath(p) && !filterEdit->text().isEmpty()) {
@@ -4214,7 +4352,7 @@ void MW::createKeywordsDock()
             keywordTags->startReplace(p);
         });
     });
-    treeLayout->addWidget(filterEdit);
+    treeLayout->addLayout(findRow);
     keywordTree->setParent(treePane);
     treeLayout->addWidget(keywordTree, 1);
 
@@ -4259,9 +4397,12 @@ void MW::createKeywordsDock()
         reason->setStyleSheet(QString("color: %1;").arg(G::disabledColor.name()));
         treeLayout->insertWidget(1, reason);
         filterEdit->setEnabled(false);
+        wholeWordBtn->setEnabled(false);
+        filterListBtn->setEnabled(false);
         keywordTree->setEnabled(false);
     }
     updateKeywordListButtons();
+    updateFindUi(-1, 0);
 
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
