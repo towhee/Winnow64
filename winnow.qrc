@@ -246,6 +246,8 @@
         <file>images/lock.svg</file>
         <file>images/icon16/nolink.png</file>
         <file>Docs/performancetipshelp.html</file>
+        <file>Docs/basicshelp.html</file>
+        <file>Docs/reportissuehelp.html</file>
         <file>Docs/pictureshelp.html</file>
         <file>Docs/cachinghelp.html</file>
         <file>Docs/focusstackingtipshelp.html</file>

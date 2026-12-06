@@ -9,12 +9,11 @@ WHAT'S NEW
 - Scene types, people parts and custom masks.
 - The keyword list panel is upgraded.
 - Edit corrupted or missing created date.
+- Find added to Winnow documents.
 
 BUGS / TO DO
 - Add synonyms to keywords
 - Fix refine brush
-- Remove shortcut J for Jump.
-- Add help for audit keywords
 - Check out camera looks. Profile vs tone mapping.
 - Refine edges review (check if greycard algorithm better)
 - Tweak main menu (Library, Develop...) Slideshow
