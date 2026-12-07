@@ -1103,6 +1103,13 @@ void MW::sizeFilterNavButtons()
 
     The Clear floor is the text width in the current font, so MW::setFontSize calls this
     again.
+
+    MEASURE AFTER POLISH. addFilterNavBar calls this the moment a copy is built, before
+    the button has ever been polished, and until then its font is the application
+    default -- not the app sheet's "QWidget { font-size: <G::fontSize>pt }". At any font
+    size above the default the floor came out short, the dock could be dragged narrower
+    than the text, and "Clear filters" / "Clear picks" were clipped. ensurePolished
+    applies the sheet (font included) whether or not the button is visible yet.
 */
     if (G::isLogger) G::log("MW::sizeFilterNavButtons");
     const int arrowSize = 22;
@@ -1111,7 +1118,8 @@ void MW::sizeFilterNavButtons()
         if (btn) btn->setStyleSheet(arrowSheet);
     for (QPushButton *btn : std::as_const(filterNavClearBtns)) {
         if (!btn) continue;
-        const int textW = btn->fontMetrics().horizontalAdvance(btn->text()) + 2;
+        btn->ensurePolished();
+        const int textW = btn->fontMetrics().horizontalAdvance(btn->text()) + 4;
         btn->setStyleSheet(QString("QPushButton { min-width: %1px; }").arg(textW));
     }
 }
