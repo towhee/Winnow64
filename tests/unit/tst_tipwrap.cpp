@@ -47,14 +47,17 @@ void TstTipWrap::longTipNearTheRightEdgeStaysBesideTheCursor()
     host.show();
     /* A tip that fits the screen unwrapped (so Qt does not wrap it), but is wider than
        both the room right of the cursor and the room left of it: Qt flips it left
-       and, running off the screen, pins it at the left edge. */
-    const QPoint cursor(s.left() + s.width() * 3 / 5, s.top() + 200);
+       and, running off the screen, pins it at the left edge. The cursor sits near the
+       right edge so that the narrowed tip, whatever the font's width, cannot fit right
+       of it either and must flip (Windows' font wraps narrower than the Mac's). */
+    const QPoint cursor(s.left() + s.width() * 17 / 20, s.top() + 200);
     QCursor::setPos(cursor);
     const QFontMetrics fm(QToolTip::font());
     QString text;
-    while (fm.horizontalAdvance(text) < s.width() * 4 / 5)
-        text += QStringLiteral("words that wrap ");
+    while (fm.horizontalAdvance(text) < cursor.x() - s.left() + 8)
+        text += QStringLiteral("word ");
     text = text.trimmed();
+    QVERIFY(fm.horizontalAdvance(text) < s.width() - 40);   // still fits unwrapped
     QToolTip::showText(cursor, text, &host);
     QWidget *tip = visibleTip();
     QVERIFY(tip);

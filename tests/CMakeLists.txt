@@ -171,6 +171,13 @@ winnow_add_unit_test(tst_byteops   unit/tst_byteops.cpp)
 winnow_add_unit_test(tst_tipwrap unit/tst_tipwrap.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/tipwrap.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/tipwrap.h)
+# Qt's offscreen platform on Windows finds no fonts (it looks in Qt's lib/fonts), and
+# with none its metrics are too poor for TipWrap to measure: point it at the system's.
+if(WIN32)
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" WINNOW_WIN_FONTDIR)
+    set_property(TEST tst_tipwrap APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${WINNOW_WIN_FONTDIR}")
+endif()
 winnow_add_unit_test(tst_pathutils unit/tst_pathutils.cpp)
 # tst_versionkey tests Utilities/versionkey.h (header-only): the row key of a version
 # (virtual copy), its source path, and its sort position after the master.
