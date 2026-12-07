@@ -491,9 +491,9 @@ void Scratch::Run(const Plane &p, int top, int left, std::vector<float> &rgb)
             const float crnw = 2.0f * s[-m1] / (EPS + s[0] + s[-m2]);
             const float crne = 2.0f * s[p1] / (EPS + s[0] + s[p2]);
             const float crsw = 2.0f * s[-p1] / (EPS + s[0] + s[-p2]);
-            auto est = [&](float cr, float near, float far) {
+            auto est = [&](float cr, float nearV, float farV) {
                 return std::fabs(1.0f - cr) < AR_THRESH ? s[0] * cr
-                                                         : near + 0.5f * (s[0] - far);
+                                                         : nearV + 0.5f * (s[0] - farV);
             };
             const float rbse = est(crse, s[m1], s[m2]);
             const float rbnw = est(crnw, s[-m1], s[-m2]);
@@ -564,9 +564,9 @@ void Scratch::Run(const Plane &p, int top, int left, std::vector<float> &rgb)
             const float crd = s[v1] * 2.0f / (EPS + rb[0] + rb[v2]);
             const float crl = s[-1] * 2.0f / (EPS + rb[0] + rb[-2]);
             const float crr = s[1] * 2.0f / (EPS + rb[0] + rb[2]);
-            auto est = [&](float cr, float near, float far) {
+            auto est = [&](float cr, float nearV, float farV) {
                 return std::fabs(1.0f - cr) < AR_THRESH ? rb[0] * cr
-                                                         : near + 0.5f * (rb[0] - far);
+                                                         : nearV + 0.5f * (rb[0] - farV);
             };
             const float gu = est(cru, s[-v1], rb[-v2]);
             const float gd = est(crd, s[v1], rb[v2]);

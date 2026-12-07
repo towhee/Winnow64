@@ -586,10 +586,10 @@ void TestHighlightFill::hl2GateLeavesDeepRegions()
     const Weights *w = BuiltIn();
     QVERIFY(w);
     /* A small lamp is under hl-2's gate: hl-1 and hl-2 fill it alike. */
-    const Inputs small = Disk(96, 80, 14.0f);
-    std::vector<float> a = small.x, b = small.x;
-    const int n1 = FillPlain(a.data(), 96, 80, small.codes, small.clips, *w, Hl1(), 1.0);
-    const int n2 = FillPlain(b.data(), 96, 80, small.codes, small.clips, *w, Hl2(), 1.0);
+    const Inputs smallDisk = Disk(96, 80, 14.0f);
+    std::vector<float> a = smallDisk.x, b = smallDisk.x;
+    const int n1 = FillPlain(a.data(), 96, 80, smallDisk.codes, smallDisk.clips, *w, Hl1(), 1.0);
+    const int n2 = FillPlain(b.data(), 96, 80, smallDisk.codes, smallDisk.clips, *w, Hl2(), 1.0);
     QVERIFY(n1 > 0);
     QCOMPARE(n2, n1);
     QVERIFY(std::memcmp(a.data(), b.data(), a.size() * 4) == 0);

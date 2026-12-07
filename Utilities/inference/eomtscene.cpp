@@ -155,8 +155,8 @@ bool EomtScene::run(const QImage &image, Labels &out)
     const double s = double(kSize) / L;
     const int cw = std::clamp(int(std::lround(W * s)), 1, kSize);
     const int ch = std::clamp(int(std::lround(H * s)), 1, kSize);
-    cv::Mat small;
-    cv::resize(rgb, small, cv::Size(cw, ch), 0, 0, cv::INTER_AREA);
+    cv::Mat smallRgb;
+    cv::resize(rgb, smallRgb, cv::Size(cw, ch), 0, 0, cv::INTER_AREA);
     Tensor in;
     in.shape = {1, 3, kSize, kSize};
     in.data.assign(size_t(3) * kSize * kSize, 0.0f);
@@ -166,7 +166,7 @@ bool EomtScene::run(const QImage &image, Labels &out)
         std::fill(in.data.begin() + c * n, in.data.begin() + (c + 1) * n, pad);
     }
     for (int y = 0; y < ch; ++y) {
-        const uchar *p = small.ptr<uchar>(y);
+        const uchar *p = smallRgb.ptr<uchar>(y);
         for (int x = 0; x < cw; ++x)
             for (int c = 0; c < 3; ++c)
                 in.data[c * n + size_t(y) * kSize + x] =

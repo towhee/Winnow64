@@ -115,7 +115,7 @@ Vng4::Vng4(const Plane &plane) : p(plane)
                 for (int g = 0; g < 8; ++g) term.grads[g] = float((t.grads >> g) & 1);
                 terms[py][px].push_back(term);
             }
-    small = p.W < 2 * kVngBorder + 2 || p.H < 2 * kVngBorder + 2;
+    tooSmall = p.W < 2 * kVngBorder + 2 || p.H < 2 * kVngBorder + 2;
 }
 
 float Vng4::plane(int c, int y, int x) const
@@ -179,7 +179,7 @@ void Vng4::greens(int g0, int g1, float *gout, float *cache) const
     const int W = p.W, H = p.H;
     int next = std::max(1, g0 - 1);
     for (int y = g0; y < g1; ++y) {
-        const bool interior = !small && y >= 2 && y < H - 2;
+        const bool interior = !tooSmall && y >= 2 && y < H - 2;
         if (interior)
             for (; next <= y + 1; ++next)
                 for (int c : {1, 3})
@@ -213,7 +213,7 @@ void Vng4::Rows(int y0, int y1, float *out) const
 
     for (int y = y0; y < y1; ++y) {
         float *row = out + static_cast<size_t>(y - y0) * W * 3;
-        const bool edgeRow = small || y < kVngBorder || y >= H - kVngBorder;
+        const bool edgeRow = tooSmall || y < kVngBorder || y >= H - kVngBorder;
         /* Which of red and blue this row holds. */
         const int rowColor = (p.fc(y, 0) == 2 || p.fc(y, 1) == 2) ? 2 : 0;
         const int otherColor = 2 - rowColor;

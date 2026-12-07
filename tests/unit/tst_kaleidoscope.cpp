@@ -50,7 +50,7 @@ QImage maskOf(int w, int h, F inside)
     return m;
 }
 
-bool near(QRgb a, QRgb b, int tol = 1)
+bool nearRgb(QRgb a, QRgb b, int tol = 1)
 {
     return qAbs(qRed(a) - qRed(b)) <= tol && qAbs(qGreen(a) - qGreen(b)) <= tol &&
            qAbs(qBlue(a) - qBlue(b)) <= tol;
@@ -166,9 +166,9 @@ void TestKaleidoscope::twoSegmentsMirrorAcrossTheAngle()
     for (int x = 1; x < W - 1; ++x) {
         for (int d = 0; d < H / 2 - 1; ++d) {
             const int below = H / 2 + d, above = H / 2 - 1 - d;
-            QVERIFY2(near(out.pixel(x, below), src.pixel(x, below)),
+            QVERIFY2(nearRgb(out.pixel(x, below), src.pixel(x, below)),
                      qPrintable(QString("lower half moved at %1,%2").arg(x).arg(below)));
-            QVERIFY2(near(out.pixel(x, above), out.pixel(x, below)),
+            QVERIFY2(nearRgb(out.pixel(x, above), out.pixel(x, below)),
                      qPrintable(QString("not mirrored at %1,%2").arg(x).arg(above)));
         }
     }
@@ -177,7 +177,7 @@ void TestKaleidoscope::twoSegmentsMirrorAcrossTheAngle()
     const QImage v = CropTransform::applyKaleidoscope(src, kaleido(2, 90.0));
     for (int y = 1; y < H - 1; ++y)
         for (int d = 0; d < W / 2 - 1; ++d)
-            QVERIFY(near(v.pixel(W / 2 - 1 - d, y), v.pixel(W / 2 + d, y)));
+            QVERIFY(nearRgb(v.pixel(W / 2 - 1 - d, y), v.pixel(W / 2 + d, y)));
 }
 
 void TestKaleidoscope::firstWedgeIsThePhoto()
@@ -191,7 +191,7 @@ void TestKaleidoscope::firstWedgeIsThePhoto()
     for (int r = 4; r < 30; r += 3) {
         const int x = int(40.0 + r * std::cos(a));
         const int y = int(40.0 + r * std::sin(a));
-        QVERIFY2(near(out.pixel(x, y), src.pixel(x, y), 2),
+        QVERIFY2(nearRgb(out.pixel(x, y), src.pixel(x, y), 2),
                  qPrintable(QString("first wedge changed at %1,%2").arg(x).arg(y)));
     }
     const QImage turned = CropTransform::applyKaleidoscope(src, kaleido(6, 10.0, 25.0));
@@ -199,7 +199,7 @@ void TestKaleidoscope::firstWedgeIsThePhoto()
     for (int r = 4; r < 30; r += 3) {
         const int x = int(40.0 + r * std::cos(a));
         const int y = int(40.0 + r * std::sin(a));
-        if (!near(turned.pixel(x, y), src.pixel(x, y), 2)) ++differ;
+        if (!nearRgb(turned.pixel(x, y), src.pixel(x, y), 2)) ++differ;
     }
     QVERIFY(differ > 4);
 }
@@ -220,7 +220,7 @@ void TestKaleidoscope::pointFormMatchesPixels()
             const int sx = qBound(0, int(sn.x() * W), W - 1);
             const int sy = qBound(0, int(sn.y() * H), H - 1);
             /* Bilinear vs nearest: allow a neighbour's worth of the gradient. */
-            QVERIFY2(near(out.pixel(x, y), src.pixel(sx, sy), 4),
+            QVERIFY2(nearRgb(out.pixel(x, y), src.pixel(sx, sy), 4),
                      qPrintable(QString("point form disagrees at %1,%2").arg(x).arg(y)));
         }
     }
@@ -258,7 +258,7 @@ void TestKaleidoscope::zoomMagnifiesAboutTheCentre()
         const QRgb got = out.pixel(20, 32 + d);
         /* x moves toward the centre too: 32 + (20.5 - 32) / 2. */
         const QRgb want = src.pixel(26, 32 + d / 2);
-        QVERIFY2(near(got, want, 4),
+        QVERIFY2(nearRgb(got, want, 4),
                  qPrintable(QString("zoom sample off at d=%1").arg(d)));
     }
     /* Zoom 1 is the plain fold. */
@@ -274,7 +274,7 @@ void TestKaleidoscope::opacityBlendsWithTheFrame()
     Kaleido k = kaleido(2);
     const QImage full = CropTransform::applyKaleidoscope(src, k);
     k.opacity = 0.0;
-    QVERIFY(near(CropTransform::applyKaleidoscope(src, k).pixel(20, 5), src.pixel(20, 5)));
+    QVERIFY(nearRgb(CropTransform::applyKaleidoscope(src, k).pixel(20, 5), src.pixel(20, 5)));
     k.opacity = 0.5;
     const QImage half = CropTransform::applyKaleidoscope(src, k);
     for (int x = 4; x < W; x += 9) {
@@ -307,7 +307,7 @@ void TestKaleidoscope::maskedFoldsOnlyTheMaskedPixels()
         src, maskOf(W, H, [&](int x, int) { return x < W / 2; }), k);
     for (int y = 1; y < H - 1; ++y)
         for (int x = 1; x < W - 1; ++x)
-            QVERIFY2(near(left.pixel(x, y), full.pixel(x, y), 2),
+            QVERIFY2(nearRgb(left.pixel(x, y), full.pixel(x, y), 2),
                      qPrintable(QString("left-masked fold differs at %1,%2").arg(x).arg(y)));
 
     /* Mask = the OTHER half: the slice the fold samples is unmasked -- transparent --
@@ -318,7 +318,7 @@ void TestKaleidoscope::maskedFoldsOnlyTheMaskedPixels()
     for (int y = 1; y < H - 1; ++y)
         for (int x = 1; x < W - 1; ++x) {
             if (qAbs(x - W / 2) <= 1) continue;
-            QVERIFY2(near(right.pixel(x, y), src.pixel(x, y)),
+            QVERIFY2(nearRgb(right.pixel(x, y), src.pixel(x, y)),
                      qPrintable(QString("unmasked slice leaked at %1,%2").arg(x).arg(y)));
         }
 
@@ -327,9 +327,9 @@ void TestKaleidoscope::maskedFoldsOnlyTheMaskedPixels()
     const QImage blob = CropTransform::applyKaleidoscopeMasked(
         src, maskOf(W, H, [&](int x, int y) {
             return x >= 8 && x < 16 && y >= 20 && y < 28; }), k);
-    QVERIFY(near(blob.pixel(W - 1 - 12, 24), src.pixel(12, 24), 2));   // mirrored subject
-    QVERIFY(near(blob.pixel(40, 5), src.pixel(40, 5)));                 // elsewhere
-    QVERIFY(near(blob.pixel(12, 24), src.pixel(12, 24), 2));            // the subject
+    QVERIFY(nearRgb(blob.pixel(W - 1 - 12, 24), src.pixel(12, 24), 2));   // mirrored subject
+    QVERIFY(nearRgb(blob.pixel(40, 5), src.pixel(40, 5)));                 // elsewhere
+    QVERIFY(nearRgb(blob.pixel(12, 24), src.pixel(12, 24), 2));            // the subject
 }
 
 void TestKaleidoscope::maskedKeepsDepth()
@@ -569,14 +569,14 @@ void TestKaleidoscope::hyperbolicKeepsSizeDepthAndMask()
     const QImage m = CropTransform::applyKaleidoscopeMasked(src, none, hyper(3, 7));
     for (int y = 0; y < 60; y += 5)
         for (int x = 0; x < 80; x += 5)
-            QVERIFY(near(m.pixel(x, y), src.pixel(x, y), 0));
+            QVERIFY(nearRgb(m.pixel(x, y), src.pixel(x, y), 0));
     /* A full mask is the whole-frame fold. */
     const QImage all = maskOf(80, 60, [](int, int){ return true; });
     const QImage f = CropTransform::applyKaleidoscope(src, hyper(3, 7));
     const QImage fm = CropTransform::applyKaleidoscopeMasked(src, all, hyper(3, 7));
     for (int y = 0; y < 60; y += 5)
         for (int x = 0; x < 80; x += 5)
-            QVERIFY(near(fm.pixel(x, y), f.pixel(x, y), 1));
+            QVERIFY(nearRgb(fm.pixel(x, y), f.pixel(x, y), 1));
 }
 
 void TestKaleidoscope::hyperbolicParamsJsonAndSanitize()
@@ -746,7 +746,7 @@ void TestKaleidoscope::mipTypesPointFormMatchesPixels()
                 const int sx = qBound(0, int(sn.x() * W), W - 1);
                 const int sy = qBound(0, int(sn.y() * H), H - 1);
                 ++n;
-                if (!near(out.pixel(x, y), src.pixel(sx, sy), 8)) ++bad;
+                if (!nearRgb(out.pixel(x, y), src.pixel(sx, sy), 8)) ++bad;
             }
         }
         QVERIFY(n > 50);
@@ -949,7 +949,7 @@ void TestKaleidoscope::fluteFlatGlassIsIdentity()
             const QPointF n((x + 0.5) / W, (y + 0.5) / H);
             const QPointF sn = CropTransform::kaleidoSourceNorm(n, W, H, k);
             QVERIFY(std::abs(sn.x() - n.x()) < 1e-4 && std::abs(sn.y() - n.y()) < 1e-4);
-            QVERIFY(near(out.pixel(x, y), src.pixel(x, y), 1));
+            QVERIFY(nearRgb(out.pixel(x, y), src.pixel(x, y), 1));
         }
 }
 

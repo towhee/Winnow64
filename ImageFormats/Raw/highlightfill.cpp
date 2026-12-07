@@ -552,7 +552,7 @@ struct Scaled {
     float tieLo = 0, tieDen = 0, boost = 0, whiten = 0;
     bool hasReach = false;
     float gateLo = 0, gateHi = 0;
-    int near = 0;               // cells
+    int nearCells = 0;          // cells
     Scaled(const Look &look, double f) {
         const double sigma = std::max(look.gainSigma / f, 1.0);
         wide = sigma != kSigmaMix;
@@ -566,8 +566,8 @@ struct Scaled {
         if (hasReach) {
             gateLo = static_cast<float>(look.reach.gate[0] / f);
             gateHi = static_cast<float>(look.reach.gate[1] / f);
-            near = look.reach.near > 0
-                       ? static_cast<int>(std::round(look.reach.near / f / 2.0)) : 0;
+            nearCells = look.reach.nearPx > 0
+                       ? static_cast<int>(std::round(look.reach.nearPx / f / 2.0)) : 0;
         }
     }
     float Gate(float depth0) const {
@@ -723,18 +723,18 @@ std::vector<float> Transpose(const std::vector<float> &v, int width, int height)
 
 /* hl-2's shared gates: each row takes the smallest gate of any region with an fa cell
    within near cells (chessboard) of one of its own. */
-std::vector<float> SharedGates(const Analysis &a, const std::vector<float> &gate, int near)
+std::vector<float> SharedGates(const Analysis &a, const std::vector<float> &gate, int nearCells)
 {
     const int wh = a.halfWidth, hh = a.halfHeight;
     bool allOne = true;
     for (float g : gate) allOne = allOne && g >= 1.0f;
-    if (near == 0 || allOne) return gate;
+    if (nearCells == 0 || allOne) return gate;
     std::vector<float> field(a.cells.size());
     for (size_t i = 0; i < field.size(); ++i)
         field[i] = a.cells[i].fa() ? gate[a.inv[i]] : 1.0f;
-    const std::vector<float> rows = MinLines(field, wh, hh, near);
+    const std::vector<float> rows = MinLines(field, wh, hh, nearCells);
     const std::vector<float> t = Transpose(rows, wh, hh);
-    const std::vector<float> spread = Transpose(MinLines(t, hh, wh, near), hh, wh);
+    const std::vector<float> spread = Transpose(MinLines(t, hh, wh, nearCells), hh, wh);
     std::vector<float> shared = gate;
     for (size_t i = 0; i < spread.size(); ++i)
         if (a.cells[i].fa()) shared[a.inv[i]] = std::fmin(shared[a.inv[i]], spread[i]);
@@ -749,7 +749,7 @@ struct Tables {
         gate.resize(n);
         for (size_t r = 0; r < n; ++r)
             gate[r] = look.hasReach ? look.Gate(a.regions[r].depth0) : 1.0f;
-        if (look.hasReach && look.near > 0) gate = SharedGates(a, gate, look.near);
+        if (look.hasReach && look.nearCells > 0) gate = SharedGates(a, gate, look.nearCells);
         off.resize(n);
         for (size_t r = 0; r < n; ++r) off[r] = std::fmin(kOff, 0.5f * a.regions[r].depth0);
         depth.assign(n, 0.0f);

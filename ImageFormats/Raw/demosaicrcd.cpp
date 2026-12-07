@@ -255,8 +255,8 @@ bool Rcd(const Plane &p, std::vector<float> &rgb, const QAtomicInt *abort,
 
                     /* Ratio-corrected estimates: the neighbour's green scaled by how the
                        low-pass image changes across it. */
-                    auto est = [&](float g, float far) {
-                        return g * (1.0f + (l[0] - far) / (kEps + l[0] + far));
+                    auto est = [&](float g, float farV) {
+                        return g * (1.0f + (l[0] - farV) / (kEps + l[0] + farV));
                     };
                     const float nEst = est(q[-w], l[-2 * w]);
                     const float sEst = est(q[w], l[2 * w]);

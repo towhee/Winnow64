@@ -69,7 +69,7 @@ constexpr int kTile = 16;               // the fields' tile, half-size cells a s
 /* hl-2's size gate. Lengths in full-size px at look scale 1. */
 struct Reach {
     double gate[2] = {168.0, 224.0};    // whole up to gate[0], none from gate[1]
-    double near = 96.0;                 // a region takes its neighbors' smallest gate
+    double nearPx = 96.0;               // a region takes its neighbors' smallest gate
 };
 
 /* A version's look constants, fixed beside its weights (oracle.py's constants block). */

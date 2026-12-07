@@ -121,7 +121,7 @@ private:
     const Plane &p;
     int color4[2][2];               // dcraw's four colors: R 0, G on R rows 1, B 2, G 3
     std::vector<Term> terms[2][2];
-    bool small = false;
+    bool tooSmall = false;
     int fc4(int y, int x) const { return color4[y & 1][x & 1]; }
     float plane(int c, int y, int x) const;
     float green(int y, int x, const float *cache, int W) const;
