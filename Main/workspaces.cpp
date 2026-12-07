@@ -158,6 +158,160 @@ void MW::enterWorkflowLayout(int wf, int customWs, bool isWinnowDefault)
     keepCustomWs = false;
 }
 
+void MW::RecordWorkspaceHistory(const WorkspaceHistoryEntry &e,
+                                const WindowPlacement &leftAt)
+{
+/*
+    Called by MW::invokeWorkflowLayout, the one resolver, after every workspace it
+    enters.  The same workspace again (Reset Layout, a source change in Browse) is not a
+    new entry.  A Previous / Next step is entering an entry already in the history, so
+    it records nothing.  A new entry after stepping back drops the ones ahead.
+
+    leftAt is the window placement from before the layout was applied: it is written
+    into the entry being left.  The new entry's placement is written when it is left in
+    turn, so it is not set here.
+*/
+    if (workspaceHistoryStepping) return;
+    if (e.workflow < 0 || e.workflow >= WfCount || e.workflow == WfSlideShow) return;
+    const bool hasCurrent = workspaceHistoryPos >= 0
+                            && workspaceHistoryPos < workspaceHistory.size();
+    if (hasCurrent && workspaceHistory.at(workspaceHistoryPos).sameWorkspace(e)) return;
+    if (hasCurrent && leftAt.isValid())
+        workspaceHistory[workspaceHistoryPos].placement = leftAt;
+    while (workspaceHistory.size() > workspaceHistoryPos + 1) workspaceHistory.removeLast();
+    workspaceHistory.append(e);
+    while (workspaceHistory.size() > kWorkspaceHistoryMax) workspaceHistory.removeFirst();
+    workspaceHistoryPos = workspaceHistory.size() - 1;
+    SyncWorkspaceHistory();
+}
+
+void MW::StepWorkspaceHistory(int delta)
+{
+/*
+    Window > Workspace > Previous / Next Workspace (Opt/Alt+W, Shift+Opt/Alt+W) and the
+    status bar arrows: re-enter the workspace delta steps away, the way its Module dock
+    button or Ctrl+0..9 would (MW::enterWorkflowLayout), and put the window back where
+    it was in that workspace.  A workflow that is not
+    available now says why and the history stays where it is.
+*/
+    if (G::isLogger) G::log("MW::StepWorkspaceHistory", QString::number(delta));
+    const int to = workspaceHistoryPos + delta;
+    if (to < 0 || to >= workspaceHistory.size()) {
+        G::popup->showPopup(delta < 0 ? tr("No earlier workspace")
+                                      : tr("No later workspace"), 1500);
+        return;
+    }
+    const WorkspaceHistoryEntry e = workspaceHistory.at(to);
+    QAction *a = workflowAction(e.workflow);
+    if (!a) return;
+    if (!a->isEnabled()) {
+        G::popup->showPopup(actionDisabledReason(a), 2000);
+        return;
+    }
+    /*  The window placement goes with the entry being left, and the target's own is
+        put back after its layout (overriding a custom workspace that owns the window
+        position: the history has where the window actually was). */
+    const WindowPlacement leftAt = CurrentWindowPlacement();
+    if (leftAt.isValid() && workspaceHistoryPos >= 0
+        && workspaceHistoryPos < workspaceHistory.size())
+        workspaceHistory[workspaceHistoryPos].placement = leftAt;
+    workspaceHistoryPos = to;
+    workspaceHistoryStepping = true;
+    enterWorkflowLayout(e.workflow, e.customWs, e.isWinnowDefault);
+    workspaceHistoryStepping = false;
+    if (e.placement.isValid() && !isFullScreen()) ApplyWindowPlacement(e.placement);
+    SyncWorkspaceHistory();
+}
+
+void MW::DropCustomWorkspaceFromHistory(int n)
+{
+/*
+    Custom workspace n has been deleted: its entries go, the indexes after it shift down
+    one (as MW::deleteWorkspace shifts activeCustomWs), and neighbours left the same
+    workspace collapse into one entry.
+*/
+    const int oldPos = workspaceHistoryPos;
+    QList<WorkspaceHistoryEntry> kept;
+    int pos = -1;
+    for (int i = 0; i < workspaceHistory.size(); ++i) {
+        WorkspaceHistoryEntry e = workspaceHistory.at(i);
+        if (e.customWs == n) {
+            if (i <= oldPos) pos = kept.size() - 1;
+            continue;
+        }
+        if (e.customWs > n) --e.customWs;
+        if (kept.isEmpty() || !kept.last().sameWorkspace(e)) kept.append(e);
+        if (i <= oldPos) pos = kept.size() - 1;
+    }
+    workspaceHistory = kept;
+    workspaceHistoryPos = kept.isEmpty() ? -1 : qBound(0, pos, int(kept.size()) - 1);
+    SyncWorkspaceHistory();
+}
+
+QString MW::WorkspaceHistoryName(const WorkspaceHistoryEntry &e) const
+{
+    if (e.customWs >= 0 && e.customWs < workspaces->count())
+        return tr("%1 (%2)").arg(workspaces->at(e.customWs).name,
+                                 customWorkflowName(e.workflow));
+    const QString name = customWorkflowName(e.workflow);
+    return e.isWinnowDefault ? tr("%1 (Winnow default)").arg(name) : name;
+}
+
+void MW::SyncWorkspaceHistory()
+{
+/*
+    Previous / Next Workspace in Window > Workspace and the status bar arrows: enabled
+    when there is a workspace that way, the menu text and tooltips naming it, and a
+    greyed one saying why.
+*/
+    const bool back = workspaceHistoryPos > 0
+                      && workspaceHistoryPos < workspaceHistory.size();
+    const bool forward = workspaceHistoryPos >= 0
+                         && workspaceHistoryPos < workspaceHistory.size() - 1;
+    const QString backName =
+        back ? WorkspaceHistoryName(workspaceHistory.at(workspaceHistoryPos - 1)) : QString();
+    const QString forwardName =
+        forward ? WorkspaceHistoryName(workspaceHistory.at(workspaceHistoryPos + 1))
+                : QString();
+    const QString noBack = tr("No earlier workspace this session");
+    const QString noForward = tr("No later workspace: Next is available after Previous");
+
+    if (previousWorkspaceAction) {
+        previousWorkspaceAction->setEnabled(back);
+        previousWorkspaceAction->setText(back ? tr("Previous Workspace: %1").arg(backName)
+                                              : tr("Previous Workspace"));
+        previousWorkspaceAction->setToolTip(
+            back ? tr("Return to the workspace before this one") : noBack);
+        previousWorkspaceAction->setProperty("disabledReason", back ? QString() : noBack);
+    }
+    if (nextWorkspaceAction) {
+        nextWorkspaceAction->setEnabled(forward);
+        nextWorkspaceAction->setText(forward ? tr("Next Workspace: %1").arg(forwardName)
+                                             : tr("Next Workspace"));
+        nextWorkspaceAction->setToolTip(
+            forward ? tr("Go forward to the workspace left by Previous") : noForward);
+        nextWorkspaceAction->setProperty("disabledReason",
+                                         forward ? QString() : noForward);
+    }
+
+    auto keyOf = [](QAction *a) {
+        if (!a || a->shortcut().isEmpty()) return QString();
+        return "  (" + a->shortcut().toString(QKeySequence::NativeText) + ")";
+    };
+    if (workspaceBackBtn) {
+        workspaceBackBtn->setEnabled(back);
+        workspaceBackBtn->setToolTip(
+            (back ? tr("Previous workspace: %1").arg(backName) : noBack)
+            + keyOf(previousWorkspaceAction));
+    }
+    if (workspaceForwardBtn) {
+        workspaceForwardBtn->setEnabled(forward);
+        workspaceForwardBtn->setToolTip(
+            (forward ? tr("Next workspace: %1").arg(forwardName) : noForward)
+            + keyOf(nextWorkspaceAction));
+    }
+}
+
 void MW::showWorkflowContextMenu(int wf, QToolButton *btn, const QPoint &pos)
 {
 /*
@@ -661,6 +815,7 @@ void MW::deleteWorkspace(int n)
     else if (activeCustomWs > n) --activeCustomWs;
     if (slideShowReturnCustomWs == n) slideShowReturnCustomWs = -1;
     else if (slideShowReturnCustomWs > n) --slideShowReturnCustomWs;
+    DropCustomWorkspaceFromHistory(n);
 
     saveWorkspaces();
 
@@ -673,6 +828,7 @@ void MW::syncWorkspaceMenu()
 {
     if (G::isLogger) G::log("MW::syncWorkspaceMenu");
     syncWorkflowWorkspaceMenus();
+    SyncWorkspaceHistory();     // a renamed custom workspace is named by Previous/Next
     int count = workspaces->count();
     for (int i = 0; i < 10; i++) {
         if (i < count) {
@@ -1667,6 +1823,9 @@ void MW::invokeWorkflowLayout(int wf, int lay)
                           && workspaces->at(activeCustomWs).workflow == wf;
     const bool isWinnowDefault = !isCustom && keepCustomWs && winnowDefaultWf == wf;
     if (!isWinnowDefault) winnowDefaultWf = -1;
+    /*  Where the window is now belongs to the workspace being left (a custom workspace
+        that owns the window position moves it below). */
+    const WindowPlacement leftAt = CurrentWindowPlacement();
     /*  Stamped BEFORE the layout is applied, so everything the apply runs sees the
         workflow being entered, not the one being left (in Map, the views route
         elsewhere -- see MW::inMapModule). */
@@ -1686,6 +1845,8 @@ void MW::invokeWorkflowLayout(int wf, int lay)
         else builtInDefaultWorkspace();
     }
     if (wf == WfSource) browseLayoutApplied = lay;
+    RecordWorkspaceHistory({wf, isCustom ? activeCustomWs : -1, isWinnowDefault, {}},
+                           leftAt);
     syncWorkflowSwitcher();
     if (wf == WfKeywords) focusKeywordsFilters();
     /* A workspace carries a Browse view (Loupe, Grid ...) and invokeWorkspace just put
@@ -2775,12 +2936,8 @@ void MW::noteWindowPlacement()
     to its settled placement, which then records nothing.
 */
     if (G::isLogger) G::log("MW::noteWindowPlacement");
-    if (isFullScreen() || isMinimized()) return;
-
-    WindowPlacement p;
-    p.isMaximised = isMaximized();
-    if (!p.isMaximised) p.geometry = geometry();
-    p.screenNumber = qMax(0, QGuiApplication::screens().indexOf(screen()));
+    const WindowPlacement p = CurrentWindowPlacement();
+    if (!p.isValid()) return;
 
     if (!settledWindowPlacement.isValid()) {
         settledWindowPlacement = p;             // startup: nothing to go back to yet
@@ -2795,16 +2952,36 @@ void MW::noteWindowPlacement()
 void MW::restorePreviousWindowPlacement()
 {
 /*
-    Put the window back where it was before the last move or resize. Maximised is
-    handled the way MW::invokeWorkspace handles it (restoreGeometry's maximised
-    handling is unreliable, especially on macOS): place on the saved screen, then
-    maximise. A placement on a monitor that has since gone is fitted to the screen the
-    window lands on (ScreenFit::fit).
+    Put the window back where it was before the last move or resize
+    (MW::ApplyWindowPlacement).
 */
     if (G::isLogger) G::log("MW::restorePreviousWindowPlacement");
     if (!previousWindowPlacement.isValid() || isFullScreen()) return;
-    const WindowPlacement p = previousWindowPlacement;
+    ApplyWindowPlacement(previousWindowPlacement);
+    // the move / resize this makes settles in noteWindowPlacement, which swaps the slots
+}
 
+MW::WindowPlacement MW::CurrentWindowPlacement() const
+{
+    /* Full screen and minimised are not placements: returned invalid. */
+    WindowPlacement p;
+    if (isFullScreen() || isMinimized()) return p;
+    p.isMaximised = isMaximized();
+    if (!p.isMaximised) p.geometry = geometry();
+    p.screenNumber = qMax(0, int(QGuiApplication::screens().indexOf(screen())));
+    return p;
+}
+
+void MW::ApplyWindowPlacement(const WindowPlacement &p)
+{
+/*
+    Maximised is handled the way MW::invokeWorkspace handles it (restoreGeometry's
+    maximised handling is unreliable, especially on macOS): place on the saved screen,
+    then maximise.  A placement on a monitor that has since gone is fitted to the screen
+    the window lands on (ScreenFit::fit).  Nothing is done when the window is already
+    there.
+*/
+    if (!p.isValid() || p.sameAs(CurrentWindowPlacement())) return;
     if (p.isMaximised) {
         QScreen *target = QGuiApplication::screens().value(p.screenNumber);
         if (target && QGuiApplication::screens().indexOf(screen()) != p.screenNumber) {
@@ -2818,7 +2995,6 @@ void MW::restorePreviousWindowPlacement()
         setGeometry(p.geometry);
         ScreenFit::fit(this);
     }
-    // the move / resize this makes settles in noteWindowPlacement, which swaps the slots
 }
 
 void MW::refreshRestoreWindowAction()

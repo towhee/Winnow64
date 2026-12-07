@@ -468,6 +468,57 @@ public:
     /*  The Browse layout last applied (WfSource or WsLibrary), so a source change
         inside Browse knows whether the layout has to follow it. */
     int browseLayoutApplied = WfSource;
+    /*  WORKSPACE HISTORY: each workspace entered -- a workflow with the layout it
+        resolved to (its own, its Winnow default, or a custom workspace) -- oldest first,
+        with workspaceHistoryPos the one showing.  Recorded by the one resolver,
+        MW::invokeWorkflowLayout, so every route in (Module dock, keys, menus, Ctrl+0..9)
+        lands here.  Previous / Next (Window > Workspace, Opt/Alt+W, Shift+Opt/Alt+W,
+        the status bar arrows) re-enter an entry through MW::enterWorkflowLayout.  A new
+        entry after a step back drops the entries ahead of it, as a browser does.  Slide
+        Show is not recorded (entering it starts a show).  Session only. */
+    /*  A window placement: Window > Restore Previous Size and Position
+        (MW::noteWindowPlacement) and the workspace history.  Read and applied by
+        MW::CurrentWindowPlacement / MW::ApplyWindowPlacement. */
+    struct WindowPlacement {
+        QRect geometry;             // unused when maximised
+        bool isMaximised = false;
+        int screenNumber = -1;      // -1 = nothing recorded
+        bool isValid() const { return screenNumber >= 0; }
+        bool sameAs(const WindowPlacement &o) const {
+            if (isMaximised || o.isMaximised)
+                return isMaximised == o.isMaximised && screenNumber == o.screenNumber;
+            return geometry == o.geometry;
+        }
+    };
+    /*  EACH ENTRY ALSO KEEPS THE WINDOW'S PLACEMENT (position and size, or maximised on
+        screen N), written when the entry is LEFT -- a new workspace entered, or a
+        Previous / Next step -- and put back after a step re-enters it.  Not written in
+        full screen, and not applied in full screen. */
+    struct WorkspaceHistoryEntry {
+        int workflow = -1;
+        int customWs = -1;              // index into workspaces, or -1
+        bool isWinnowDefault = false;   // chosen from the Module dock context menu
+        WindowPlacement placement;      // where the window was when the entry was left
+        bool sameWorkspace(const WorkspaceHistoryEntry &o) const {
+            return workflow == o.workflow && customWs == o.customWs
+                   && isWinnowDefault == o.isWinnowDefault;
+        }
+    };
+    QList<WorkspaceHistoryEntry> workspaceHistory;
+    int workspaceHistoryPos = -1;
+    bool workspaceHistoryStepping = false;  // a Previous/Next is entering: do not record
+    static constexpr int kWorkspaceHistoryMax = 50;
+    void RecordWorkspaceHistory(const WorkspaceHistoryEntry &e,
+                                const WindowPlacement &leftAt);
+    WindowPlacement CurrentWindowPlacement() const;     // invalid in full screen
+    void ApplyWindowPlacement(const WindowPlacement &p);
+    void StepWorkspaceHistory(int delta);
+    void SyncWorkspaceHistory();
+    void DropCustomWorkspaceFromHistory(int n);
+    QString WorkspaceHistoryName(const WorkspaceHistoryEntry &e) const;
+    /*  The left/right arrow drawn for the Filters panel nav rows, and the status bar's
+        workspace history arrows. */
+    static QIcon NavArrowIcon(bool forward, int size);
     /*  The workflow the session is in.  Persisted ("currentWorkflow") because the
         layout a session is LEFT in is not always a layout the next session can start
         in -- see MW::showEvent. */
@@ -2402,6 +2453,8 @@ private:
     QAction *updateCustomWorkspaceAction = nullptr;
     QAction *customWorkspacesSeparator = nullptr;      // above the title
     QAction *customWorkspacesTitleAction = nullptr;    // "Custom workspaces", disabled
+    QAction *previousWorkspaceAction = nullptr;        // Opt/Alt+W, workspace history
+    QAction *nextWorkspaceAction = nullptr;            // Shift+Opt/Alt+W
     QAction *keywordsWorkspaceAction = nullptr;     // "K"
     QAction *browseWorkflowAction = nullptr;        // Browse, in the view it was last in
     QAction *embellishWorkspaceAction = nullptr;    // no key yet
@@ -2413,17 +2466,6 @@ private:
         resize that has settled (windowSettleTimer) makes the placement before it the
         previous one, so restoring it makes the current one previous and a second
         choice goes back. Session only. See MW::noteWindowPlacement. */
-    struct WindowPlacement {
-        QRect geometry;             // unused when maximised
-        bool isMaximised = false;
-        int screenNumber = -1;      // -1 = nothing recorded
-        bool isValid() const { return screenNumber >= 0; }
-        bool sameAs(const WindowPlacement &o) const {
-            if (isMaximised || o.isMaximised)
-                return isMaximised == o.isMaximised && screenNumber == o.screenNumber;
-            return geometry == o.geometry;
-        }
-    };
     WindowPlacement settledWindowPlacement;
     WindowPlacement previousWindowPlacement;
     QTimer *windowSettleTimer = nullptr;
@@ -2644,6 +2686,10 @@ private:
        reinstate. */
     static constexpr bool showCacheLights = false;
     ThumbSizeControl *thumbSizeControl = nullptr;
+    /*  The workspace history arrows at the right end of the status bar, after the
+        thumbnail sizer (MW::SyncWorkspaceHistory keeps them current). */
+    BarBtn *workspaceBackBtn = nullptr;
+    BarBtn *workspaceForwardBtn = nullptr;
     QLabel *cacheAmountLabel;
     DockWidget *folderDock;
     DockWidget *favDock;

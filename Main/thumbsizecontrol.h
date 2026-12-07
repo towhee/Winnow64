@@ -8,8 +8,9 @@ class QSlider;
 class IconView;
 
 /*
-    The status bar's thumbnail sizer: a 100 px slider pinned to the right edge, drawn as
-    a wedge that grows from thin and dark (small thumbnails) to fat and light (large).
+    The status bar's thumbnail sizer: a 100 px slider pinned near the right edge
+    (RightEdgePin, beside the workspace history arrows), drawn as a wedge that grows
+    from thin and dark (small thumbnails) to fat and light (large).
 
     It walks the same discrete steps as the [ and ] keys (IconView::setSizeStep, see
     Views/thumbsizesteps.h): thumbs per row in a wrapping view, the 1.1x ladder in the
@@ -30,16 +31,12 @@ public:
        the grid when that is visible, else the thumbnails (the view [ and ] resize). */
     void setViews(IconView *gridView, IconView *thumbView);
     void sync();
-    /* Pins the sizer to the right edge of bar, offset px in from it, outside the bar's
-       layout. See the comment in the .cpp. */
-    void pinToRightEdge(QWidget *bar, int offset);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
     void chooseView();
-    void place();
     void setView(IconView *view, const QString &disabledReason = QString());
     void onSliderMoved(int value);
 
@@ -51,8 +48,6 @@ private:
     QSlider *slider;
     QMetaObject::Connection viewConn;
     bool isSyncing = false;
-    QPointer<QWidget> bar;
-    int rightOffset = 0;
 };
 
 #endif // THUMBSIZECONTROL_H

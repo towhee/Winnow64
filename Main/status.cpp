@@ -322,7 +322,7 @@ int MW::availableSpaceForProgressBar()
     if (metadataThreadRunningLabel->isVisible()) w += s + metadataThreadRunningLabel->width();
     if (imageThreadRunningLabel->isVisible()) w += s + imageThreadRunningLabel->width();
     if (statusBarSpacer->isVisible()) w += s + statusBarSpacer->width();
-    // the room the pinned thumbnail sizer reserves (ThumbSizeControl::pinToRightEdge)
+    // the room the pinned sizer + workspace arrows reserve (RightEdgePin)
     w += statusBar()->contentsMargins().right();
     w += s;
     return statusBar()->width() - w - 30;

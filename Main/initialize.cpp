@@ -4,6 +4,7 @@
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
 #include "Main/thumbsizecontrol.h"
+#include "Main/rightedgepin.h"
 #include <QDir>
 #include <QStandardPaths>
 #ifdef Q_OS_LINUX
@@ -1696,16 +1697,38 @@ void MW::createStatusBar()
 
     setCacheRunningLightsWidth();
 
-    /* THUMBNAIL SIZER pinned to the right edge of the status bar, 8 px in: a wedge slider
-       taking the same steps as [ and ]. Pinned rather than added as a permanent widget,
-       which wandered across the bar during startup (ThumbSizeControl::pinToRightEdge).
-       The size grip (Windows, Linux) would sit beside it, not in the corner, so it is
-       off; the window edges still resize. It follows the grid and the thumbnails being
-       shown or hidden itself (ThumbSizeControl::setViews). */
+    /* THE RIGHT END OF THE STATUS BAR, pinned 8 px in from the edge: the THUMBNAIL SIZER
+       (a wedge slider taking the same steps as [ and ]), then the WORKSPACE HISTORY
+       arrows (Previous / Next workspace, MW::StepWorkspaceHistory). Pinned rather than
+       added as permanent widgets, which wandered across the bar during startup
+       (RightEdgePin). The size grip (Windows, Linux) would sit beside them, not in the
+       corner, so it is off; the window edges still resize. The sizer follows the grid
+       and the thumbnails being shown or hidden itself (ThumbSizeControl::setViews); the
+       arrows' enabled state and tooltips are MW::SyncWorkspaceHistory's. */
     statusBar()->setSizeGripEnabled(false);
     thumbSizeControl = new ThumbSizeControl;
-    thumbSizeControl->pinToRightEdge(statusBar(), 8);
     thumbSizeControl->setViews(gridView, thumbView);
+    workspaceBackBtn = new BarBtn();
+    workspaceBackBtn->setObjectName("workspaceBackBtn");
+    workspaceBackBtn->setIcon(NavArrowIcon(false, 16));
+    connect(workspaceBackBtn, &BarBtn::clicked, this, [this] { StepWorkspaceHistory(-1); });
+    workspaceForwardBtn = new BarBtn();
+    workspaceForwardBtn->setObjectName("workspaceForwardBtn");
+    workspaceForwardBtn->setIcon(NavArrowIcon(true, 16));
+    connect(workspaceForwardBtn, &BarBtn::clicked, this, [this] { StepWorkspaceHistory(1); });
+    {
+        QWidget *rightEnd = new QWidget;
+        rightEnd->setObjectName("statusBarRightEnd");
+        QHBoxLayout *rightLayout = new QHBoxLayout(rightEnd);
+        rightLayout->setContentsMargins(0, 0, 0, 0);
+        rightLayout->setSpacing(2);
+        rightLayout->addWidget(thumbSizeControl);
+        rightLayout->addSpacing(8);
+        rightLayout->addWidget(workspaceBackBtn);
+        rightLayout->addWidget(workspaceForwardBtn);
+        RightEdgePin::Pin(rightEnd, statusBar(), 8);
+    }
+    SyncWorkspaceHistory();
 
     /* THE STATUS-BAR WORKFLOW SWITCHER -- HIDDEN. The Module dock across the top of the
        window (MW::createModuleDock) is now where the workflow is chosen. It is still

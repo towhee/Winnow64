@@ -2367,6 +2367,24 @@ void MW::createWindowActions()
     /* A lambda: triggered(bool) would arrive as wf 0 (Browse) and filter the list. */
     connect(manageWorkspaceAction, &QAction::triggered, this, [this] { manageWorkspaces(); });
 
+    /*  Workspace history (MW::StepWorkspaceHistory).  The text names the workspace a
+        step goes to, and a greyed item says why (MW::SyncWorkspaceHistory). */
+    previousWorkspaceAction = new QAction(tr("Previous Workspace"), this);
+    previousWorkspaceAction->setObjectName("previousWorkspace");
+    previousWorkspaceAction->setShortcut(QKeySequence("Alt+W"));
+    previousWorkspaceAction->setShortcutVisibleInContextMenu(true);
+    addAction(previousWorkspaceAction);
+    connect(previousWorkspaceAction, &QAction::triggered, this,
+            [this] { StepWorkspaceHistory(-1); });
+
+    nextWorkspaceAction = new QAction(tr("Next Workspace"), this);
+    nextWorkspaceAction->setObjectName("nextWorkspace");
+    nextWorkspaceAction->setShortcut(QKeySequence("Shift+Alt+W"));
+    nextWorkspaceAction->setShortcutVisibleInContextMenu(true);
+    addAction(nextWorkspaceAction);
+    connect(nextWorkspaceAction, &QAction::triggered, this,
+            [this] { StepWorkspaceHistory(1); });
+
     // general connection to handle invoking new workspaces
     // MacOS will not allow runtime menu insertions.  Cludge workaround
     // add 10 dummy menu items and then hide until use.
@@ -3462,6 +3480,9 @@ void MW::createWindowMenu()
     saveWinnowDefaultMenu->menuAction()->setVisible(G::isRory);
     workspaceMenu->addAction(syncBrowseDevelopAction);
     workspaceMenu->addSeparator();
+    workspaceMenu->addAction(previousWorkspaceAction);
+    workspaceMenu->addAction(nextWorkspaceAction);
+    workspaceMenu->addSeparator();
     workspaceMenu->addAction(newWorkspaceAction);
     workspaceMenu->addAction(manageWorkspaceAction);
     workspaceMenu->addAction(updateCustomWorkspaceAction);
@@ -3488,6 +3509,7 @@ void MW::createWindowMenu()
     connect(workspaceMenu, SIGNAL(triggered(QAction*)),
             SLOT(invokeWorkspaceFromAction(QAction*)));
     syncWorkflowWorkspaceMenus();
+    SyncWorkspaceHistory();
 
     windowMenu->addAction(restorePreviousWindowAction);
     windowMenu->addAction(resizeWindowExactAction);

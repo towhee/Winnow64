@@ -139,39 +139,6 @@ ThumbSizeControl::ThumbSizeControl(QWidget *parent)
     setView(nullptr, "no thumbnails are showing");
 }
 
-void ThumbSizeControl::pinToRightEdge(QWidget *statusBar, int offset)
-{
-/*
-    PINNED, NOT LAID OUT. As a QStatusBar permanent widget the sizer wandered across the
-    bar while Winnow opened: the bar re-lays out its widgets whenever one changes width
-    (the progress bar is resized to the space left, labels fill in), and while their
-    minimum widths overflow the bar the permanent group is pushed around with them.
-
-    So it is a plain child of the bar, placed by hand offset px in from the right edge
-    and centered vertically, on every resize of the bar. The bar's right contents margin
-    reserves its width, so the bar's own layout never puts anything under it.
-*/
-    bar = statusBar;
-    rightOffset = offset;
-    setParent(bar);
-    QMargins m = bar->contentsMargins();
-    m.setRight(m.right() + sizeHint().width() + 2 * offset);
-    bar->setContentsMargins(m);
-    bar->installEventFilter(this);
-    show();
-    place();
-}
-
-void ThumbSizeControl::place()
-{
-    if (!bar) return;
-    const QSize s = sizeHint();
-    setGeometry(bar->width() - rightOffset - s.width(),
-                (bar->height() - s.height()) / 2,
-                s.width(), s.height());
-    raise();
-}
-
 void ThumbSizeControl::setViews(IconView *grid, IconView *thumbs)
 {
     gridView = grid;
@@ -183,12 +150,6 @@ void ThumbSizeControl::setViews(IconView *grid, IconView *thumbs)
 
 bool ThumbSizeControl::eventFilter(QObject *obj, QEvent *event)
 {
-    const QEvent::Type t = event->type();
-    if (obj == bar && (t == QEvent::Resize || t == QEvent::Show)) {
-        place();
-        return QWidget::eventFilter(obj, event);
-    }
-
     /* A view switch (grid, loupe, table, compare) or the thumb dock opening or closing
        shows or hides a view. Choose once the switch has settled: during it both views
        can be visible, or neither. */

@@ -10,6 +10,8 @@ WHAT'S NEW
 - The keyword list panel is upgraded.
 - Edit corrupted or missing created date.
 - Find added to Winnow documents.
+- Help updated.
+- Workspace history and navigation.
 
 BUGS / TO DO
 - Add prev/next workspace to Workspace menu in their own section above 'New custom workspace'.

@@ -1803,6 +1803,28 @@
        </item>
        <item>
         <property name="text">
+         <string>Previous Workspace</string>
+        </property>
+        <property name="text">
+         <string>Opt/Alt + W</string>
+        </property>
+        <property name="text">
+         <string>Returns to the workspace before this one (also the status bar arrows)</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Next Workspace</string>
+        </property>
+        <property name="text">
+         <string>Shift + Opt/Alt + W</string>
+        </property>
+        <property name="text">
+         <string>Goes forward again after Previous Workspace</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Keyword List: Previous Match</string>
         </property>
         <property name="text">

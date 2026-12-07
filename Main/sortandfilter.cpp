@@ -928,8 +928,9 @@ void MW::syncFilterHistoryButtons()
 /*  The prev/next arrow the Filters title bar used to carry (images/icon16/prev.png: a
     3-row shaft and a 10-row head on a 16 grid, grey 176) redrawn as a vector at size, so
     the larger panel-bottom buttons show it crisp rather than as an upscaled 16px bitmap.
-    Drawn at the screen's device pixel ratio; Qt derives the disabled look. */
-static QIcon filterNavArrowIcon(bool forward, int size)
+    Drawn at the screen's device pixel ratio; Qt derives the disabled look.  Also the
+    status bar's workspace history arrows. */
+QIcon MW::NavArrowIcon(bool forward, int size)
 {
     const qreal dpr = qApp->devicePixelRatio();
     QPixmap pm(QSize(size, size) * dpr);
@@ -991,7 +992,7 @@ QWidget *MW::addFilterNavBar(DockWidget *dock)
     const int arrowSize = 22;
 
     QPushButton *backBtn = new QPushButton;
-    backBtn->setIcon(filterNavArrowIcon(false, arrowSize));
+    backBtn->setIcon(NavArrowIcon(false, arrowSize));
     backBtn->setIconSize(QSize(arrowSize, arrowSize));
     connect(backBtn, &QPushButton::clicked, this, &MW::filterHistoryBack);
 
@@ -1002,7 +1003,7 @@ QWidget *MW::addFilterNavBar(DockWidget *dock)
         PanelButtonBar::MakeButton(clearPicksAction, tr("Clear picks"));
 
     QPushButton *forwardBtn = new QPushButton;
-    forwardBtn->setIcon(filterNavArrowIcon(true, arrowSize));
+    forwardBtn->setIcon(NavArrowIcon(true, arrowSize));
     forwardBtn->setIconSize(QSize(arrowSize, arrowSize));
     connect(forwardBtn, &QPushButton::clicked, this, &MW::filterHistoryForward);
 

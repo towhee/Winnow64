@@ -32,6 +32,7 @@
     - [2.3.8 Sync Browse/Develop](#238-sync-browsedevelop)
     - [2.3.9 Restore Previous Size and Position](#239-restore-previous-size-and-position)
     - [2.3.10 Resize to Exact Dimensions](#2310-resize-to-exact-dimensions)
+    - [2.3.11 Workspace History (Previous / Next)](#2311-workspace-history-previous--next)
   - [2.4 Dock Window State (Versioning)](#24-dock-window-state-versioning)
     - [2.4.1 Migration, Not Rejection](#241-migration-not-rejection)
     - [2.4.2 Keep the Fallback Layout Sane](#242-keep-the-fallback-layout-sane)
@@ -1426,6 +1427,19 @@ Window > Resize to Exact Dimensions... (MW::resizeWindowExactAction, MW::resizeW
 - A maximised window is restored first. The top-left stays put unless the new frame would run off the usable area, where it is moved inside.
 - 250 ms later a popup confirms the size, or says what the window actually is when the window manager or the panels' minimum sizes would not allow it.
 - Disabled with a reason in full screen (refreshRestoreWindowAction, on Window aboutToShow). The resize is an ordinary resize, so Restore Previous Size and Position (2.3.9) undoes it.
+
+#### 2.3.11 Workspace History (Previous / Next)
+
+Window > Workspace > Previous Workspace (Opt/Alt+W) and Next Workspace (Shift+Opt/Alt+W), in their own section above New Custom Workspace, plus two arrows at the right end of the status bar (added 2026-12-07). They step through the workspaces entered this session, the way a browser's Back / Forward does.
+
+- AN ENTRY IS A WORKSPACE, NOT A LAYOUT SNAPSHOT: MW::WorkspaceHistoryEntry is the workflow, the custom workspace standing in for it (-1 for none) and whether its Winnow default was chosen (winnowDefaultWf). Stepping re-enters it the way its Module dock button or Ctrl+0..9 would, so panels dragged since are not restored.
+- THE WINDOW PLACEMENT GOES WITH THE ENTRY (WorkspaceHistoryEntry::placement, an MW::WindowPlacement: geometry, or maximised on screen N). It is written when the entry is LEFT: MW::invokeWorkflowLayout reads MW::CurrentWindowPlacement before applying the new layout (a custom workspace that owns the window moves it during the apply) and RecordWorkspaceHistory stores it in the entry being left; MW::StepWorkspaceHistory stores it before stepping. After a step re-enters an entry, MW::ApplyWindowPlacement puts its placement back, overriding a custom workspace's own window geometry. Full screen is neither recorded (CurrentWindowPlacement is invalid) nor applied over. CurrentWindowPlacement / ApplyWindowPlacement were factored out of MW::noteWindowPlacement / MW::restorePreviousWindowPlacement (2.3.9), which use them too; WindowPlacement moved up in mainwindow.h so the entry can hold one. Identity (dedup, merging after a delete) is WorkspaceHistoryEntry::sameWorkspace, which ignores the placement.
+- RECORDED BY THE ONE RESOLVER: MW::invokeWorkflowLayout calls MW::RecordWorkspaceHistory after it applies a layout, so every route in (Module dock, D / K / E..., Ctrl+0..9, the context menu, Folders going to Browse) is caught. The same workspace again (Reset Layout, a source change inside Browse, re-applies at startup) is not a new entry. Browse is one entry for both sources: the source is not a workspace setting (Source x Workflow x View), so stepping into Browse uses the layout for the source loaded now.
+- Slide Show is not recorded, since entering it starts a show.
+- MW::StepWorkspaceHistory moves workspaceHistoryPos and calls MW::enterWorkflowLayout with workspaceHistoryStepping set, so the entry is not recorded again. A workflow whose action is disabled says why (actionDisabledReason) and the position stays. A new entry after a step back drops the ones ahead. Capped at 50 (kWorkspaceHistoryMax). Session only.
+- Deleting custom workspace n (MW::deleteWorkspace) calls MW::DropCustomWorkspaceFromHistory: its entries go, the indexes above n shift down, and neighbours left equal merge.
+- MW::SyncWorkspaceHistory sets the enabled state, the menu text ("Previous Workspace: Develop"), and the tooltips and disabledReason of both actions and both arrows.
+- THE STATUS BAR'S RIGHT END: the thumbnail sizer and the arrows (BarBtn, MW::NavArrowIcon -- the Filters nav row arrow, made an MW static) share one container pinned by RightEdgePin (Main/rightedgepin.h). The pin was ThumbSizeControl::pinToRightEdge, moved out so the group, not the sizer alone, reserves the bar's right margin.
 
 ### 2.4 Dock Window State (Versioning)
 

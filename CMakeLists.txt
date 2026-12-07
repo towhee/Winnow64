@@ -786,6 +786,7 @@ set(WINNOW_HEADERS
     Main/dockwidget.h
     Main/showhidebar.h
     Main/thumbsizecontrol.h
+    Main/rightedgepin.h
     Main/global.h
     Main/catalogenumerate.h
     Main/catalogscanner.h
