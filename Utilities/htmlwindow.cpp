@@ -29,11 +29,11 @@ HtmlWindow::HtmlWindow(const QString &title,
     a minimum size of size. The html and any other resources such as images need to
     be in Winnow resources. Example usage:
 
-    HtmlWindow *w = new HtmlWindow("Winnow - Embel Container and Coordinate System",
-                                   ":/Docs/embelcoordsystem.html",
-                                   QSize(939,736));
+    HtmlWindow *w = new HtmlWindow("Winnow - Embellish",
+                                   ":/Docs/embellishhelp.html",
+                                   QSize(980, 760));
 
-    and the associated file embelcoordsystem.html:
+    and the associated file embellishhelp.html, which includes:
 
     <!DOCTYPE html>
     <html>

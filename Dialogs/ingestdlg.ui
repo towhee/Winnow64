@@ -919,6 +919,9 @@
           <property name="text">
            <string>Destination folder:</string>
           </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
          </widget>
          <widget class="QLabel" name="folderLabel">
           <property name="geometry">
@@ -968,6 +971,9 @@
           </property>
           <property name="text">
            <string>Template:</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
           </property>
          </widget>
          <widget class="QPushButton" name="selectRootFolderBtn">
@@ -1091,6 +1097,9 @@ margin-left =  5px</string>
           </property>
           <property name="text">
            <string>Append Description:</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
           </property>
          </widget>
          <widget class="QLabel" name="rootFolderLabel">
@@ -1275,6 +1284,9 @@ margin-left =  5px</string>
           <property name="text">
            <string>Template:</string>
           </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
          </widget>
          <widget class="QPushButton" name="selectRootFolderBtn_2">
           <property name="geometry">
@@ -1394,6 +1406,9 @@ margin-left =  5px</string>
           <property name="text">
            <string>Append Description:</string>
           </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+          </property>
          </widget>
          <widget class="QLabel" name="destinationFolderLabel_2">
           <property name="geometry">
@@ -1415,6 +1430,9 @@ margin-left =  5px</string>
           </property>
           <property name="text">
            <string>Destination folder:</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
           </property>
          </widget>
          <widget class="QLabel" name="rootFolderLabel_2">
@@ -1742,6 +1760,9 @@ margin-left =  5px</string>
         <property name="text">
          <string>Start sequence from:</string>
         </property>
+        <property name="alignment">
+         <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+        </property>
        </widget>
        <widget class="QSpinBox" name="spinBoxStartNumber">
         <property name="geometry">
@@ -1773,7 +1794,7 @@ margin-left =  5px</string>
          <rect>
           <x>80</x>
           <y>39</y>
-          <width>140</width>
+          <width>141</width>
           <height>20</height>
          </rect>
         </property>
@@ -1788,6 +1809,9 @@ margin-left =  5px</string>
         </property>
         <property name="text">
          <string>Template:</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
         </property>
        </widget>
        <widget class="QComboBox" name="filenameTemplatesCB">

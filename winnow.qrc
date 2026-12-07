@@ -186,7 +186,7 @@
         <file>images/icon16/emboss_trough.png</file>
         <file>images/checkbox_disabled.png</file>
         <file>Docs/images/EmbelCoordSystem.png</file>
-        <file>Docs/embelcoordsystem.html</file>
+        <file>Docs/embellishhelp.html</file>
         <file>images/icon16/lightning.png</file>
         <file>images/icon16/lightning_white.png</file>
         <file>images/icon16/lightning1.png</file>
@@ -235,8 +235,6 @@
         <file>images/prev.png</file>
         <file>images/dragfoldershere.png</file>
         <file>Sounds/ingest.wav</file>
-        <file>Docs/images/HelpFilmStrip.png</file>
-        <file>Docs/helpfilmstrip.html</file>
         <file>Docs/thumbNailSchematic.html</file>
         <file>Docs/images/ThumbnailSchematic.png</file>
         <file>images/icon16/target_bw.png</file>

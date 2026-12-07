@@ -40,6 +40,10 @@ h3 { color: #013640;    font-size: 15px; margin: 0.8em 0 0.2em; }
 /* A little more leading than single spacing: long help paragraphs read far
    more easily. Qt takes a bare number as a proportional multiplier. */
 p, li { line-height: 1.25; }
+/* A paragraph holding an image is a figure: no extra leading.  Qt applies the
+   proportional line-height to the image's line too, so at 1.25 a 700 px picture
+   gets ~175 px of empty space under it.  Every <p> with an <img> takes this class. */
+p.figure { line-height: 1.0; }
 a  { color: #88BBEE; }
 /* A clear gap between list items -- many are several sentences long, and at a
    smaller gap a list reads as one block. em scales with the app font. */

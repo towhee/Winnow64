@@ -12,7 +12,8 @@ WHAT'S NEW
 - Find added to Winnow documents.
 
 BUGS / TO DO
-- Embellish help
+- Add prev/next workspace to Workspace menu in their own section above 'New custom workspace'.
+- Add a thumb badge for geotagged.
 - Add synonyms to keywords
 - Fix refine brush
 - Check out camera looks. Profile vs tone mapping.

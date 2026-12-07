@@ -1154,7 +1154,6 @@ private slots:
     void installUpdate(const QString &installerPath);
     void setShowImageCount();
     void about();
-    void helpThumbViewStatusBarSymbols();
     void helpThumbnailSchematic();
     void ingest();
     void exportEmbelFromAction(QAction *embelExportAction);

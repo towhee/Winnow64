@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Embellish</h1>
+
+<h2>What it does</h2>
+<p>Embellish frames a photo for sharing: borders, text, graphics such as a logo or
+signature, and effects such as drop shadows and embossing.  The look is saved as a
+<b>template</b>, so the same frame can be applied to one photo or to hundreds, each at the
+size you choose.</p>
+
+<p>Your original is never changed.  An embellished image is a new file, written when you
+export.</p>
+
+<p>The text can be fixed (your name, a copyright line) or read from each photo's metadata
+(the title, the camera and lens, the exposure, the date), so every exported image carries
+its own caption.</p>
+
+<h2>Getting started</h2>
+<ol>
+    <li>Choose <b>View &gt; Embellish Mode</b>, or click the <b>Embellish</b> mode at the top
+        of the window, to open the <b>Embellish Editor</b>.</li>
+    <li>Pick a template in <b>Select template</b>, or click the <b>+</b> on the
+        <b>Templates</b> row to start a new one.</li>
+    <li>Look at a photo in loupe view.  The embellishment is drawn over it, and every
+        change you make in the editor shows at once.</li>
+    <li>Select or pick the photos to export, then click the lightning button in the
+        editor's header.</li>
+</ol>
+
+<p>The embellishment is shown only in loupe view.  To see the plain photo again, choose
+<b>Do not Embellish</b> in <b>Select template</b>.</p>
+
+<h2>The Embellish Editor</h2>
+<p>The editor is a list of sections.  Click a section's arrow to open or close it.</p>
+
+<p><span class="highlight">Templates</span>: choose, create and delete templates.</p>
+
+<p><span class="highlight">Export</span>: the file type, quality, destination and name of
+the exported files.</p>
+
+<p><span class="highlight">General</span>: the size of the finished image, the direction
+of the light for shadows and embossing, and a style for the photo itself.</p>
+
+<p><span class="highlight">Borders</span>: add, remove, order and edit borders.</p>
+
+<p><span class="highlight">Texts</span>: add, remove and edit text.</p>
+
+<p><span class="highlight">Graphics</span>: add, remove and edit graphics.</p>
+
+<p><span class="highlight">Styles</span>: named sets of effects (shadow, emboss, stroke,
+and so on) that can be applied to the photo, a border, a text or a graphic.</p>
+
+<p>The buttons in the editor's header, from the left: <b>Export</b> (the lightning bolt)
+exports the selected images, <b>Tiles</b> opens Manage Tiles, the gear opens Preferences,
+and <b>?</b> opens this page.</p>
+
+<p>Right-click in the editor for more: Expand all, Collapse all, Solo (opening a section
+closes the others), Rename template, Copy template, Save current template to file, Read
+template from file, Rename style, Copy style, Token Editor and Manage tiles.</p>
+
+<p>The same template commands, with Manage graphics and the Winnets folder, are in
+<b>Tools &gt; Embellish</b>.</p>
+
+<h2>Templates</h2>
+<p>A template holds everything in the editor: the export settings, the size, the borders,
+texts, graphics and styles.  Every change is saved as you make it.  There is no Save
+button.</p>
+
+<p>Click <b>+</b> on the Templates row to make a new template, or the trash can to delete
+the one selected.  To start from an existing template, right-click and choose <b>Copy
+template</b>, then rename the copy with <b>Rename template</b>.</p>
+
+<p>To share a template or keep a backup, right-click and choose <b>Save current template
+to file</b>.  <b>Read template from file</b> adds it back, on this computer or another,
+along with the tiles and graphics it uses.</p>
+
+<h2>The frame and coordinate system</h2>
+<p>Everything in a template is measured in proportions, not pixels, so one template
+works for a landscape or a portrait photo, and at any export size.</p>
+
+<p class="figure"><img src="images/EmbelCoordSystem.png"></p>
+
+<h3><a name="embelframe"></a>The frame</h3>
+<p>The <b>frame</b> is the finished image: the photo plus all its borders.  Its size is
+set by <b>Fit horizontal</b> and <b>Fit vertical</b> in General.  The frame fits inside
+that box, the way a photo fits on a screen: the photo keeps its shape, so for a
+landscape photo the width matches Fit horizontal and the height is whatever the shape
+needs.  For 2000 &times; 2000, a 3:2 landscape photo with its borders comes out 2000
+pixels wide, and a 3:2 portrait photo 2000 pixels tall.</p>
+
+<p>The larger of the two Fit values is the <b>long side</b>.  Border widths, text size,
+graphic size and emboss margins are all a percentage of the long side, which is why the
+template looks the same at any size.  In the picture, the long side is 2000 pixels, so
+border 1's top of 5.3% is 106 pixels.</p>
+
+<h3>Borders nest</h3>
+<p>The first border in the list is the outermost.  Each later border sits inside the one
+before it, and the photo sits inside the last.  In the picture, Border 1 (green) is
+outside Border 2 (blue).  Use a border's up and down arrows to change the order.</p>
+
+<p>A border's <b>Top</b>, <b>Left</b>, <b>Right</b> and <b>Bottom</b> are its four
+thicknesses, each a percentage of the long side.  Set one to 0 for a border on three
+sides, or make the bottom thicker than the rest for a caption strip.</p>
+
+<h3>Containers</h3>
+<p>Text and graphics are placed in a <b>container</b>.  The photo is one container.  Each
+border is four: its <b>Top</b>, <b>Left</b>, <b>Right</b> and <b>Bottom</b> strips.  The
+Top and Bottom strips run the full width of the border; the Left and Right strips run
+between them.</p>
+
+<p>You choose the container with <b>Put text in</b> (or <b>Place graphic in</b>), which
+names the photo (<b>Image</b>) or a border, and, for a border, <b>Border area</b>, which
+names the strip.</p>
+
+<h3><a name="embelcoordinates"></a>Coordinates</h3>
+<p>Every container has its own coordinates, from <b>0, 0</b> at its top left corner to
+<b>100, 100</b> at its bottom right.  The <b>x coordinate</b> runs across and the
+<b>y coordinate</b> runs down, each as a percentage of the container's width or height.
+So 50, 50 is the middle of the container whatever its size, and 50, 50 in a border's
+Bottom strip is the middle of that strip.</p>
+
+<h3>The anchor point</h3>
+<p>A text or graphic is a box, and <b>Justify</b> chooses which of nine points of the box
+is placed on the coordinate: Top Left, Top Center, Top Right, Middle Left, Middle Center,
+Middle Right, Bottom Left, Bottom Center or Bottom Right.  In the picture, the text box's
+center point is at 20, 25 in the image container.</p>
+
+<p>The anchor point decides which way the box grows.  A caption anchored at <b>Bottom
+Right</b> on 98, 95 keeps its right edge and bottom in place however long the text is, so
+it never runs off the photo.  For text centered in a strip, use <b>Middle Center</b> at
+50, 50.</p>
+
+<p>When a text or graphic is rotated, its anchor point turns with it.</p>
+
+<h3>Align</h3>
+<p><b>Align</b> lines the anchor point up with the nearest edge of the photo rather than
+the edge of the border strip.  In a Top or Bottom strip it moves across to the photo's
+left edge (when x is under 50) or right edge (50 or more); in a Left or Right strip it
+moves to the photo's top or bottom edge the same way.  Use it to start a caption exactly
+under the photo's left edge, whatever the border widths.</p>
+
+<h2>General</h2>
+<p><b>Fit horizontal</b> and <b>Fit vertical</b>: the box the frame fits in, in pixels
+(see <a href="#embelframe">The frame</a> above).</p>
+
+<p><b>Light direction</b>: where the light comes from, in degrees clockwise from the top
+(0 is above, 90 the right, 315 the top left).  Shadows fall away from the light, and
+embossing is lit from it.</p>
+
+<p><b>Image style</b>: a style applied to the photo itself, for example a drop shadow
+onto the border.</p>
+
+<h2>Borders</h2>
+<p>Click <b>+</b> on the Borders row to add a border.  Each border has:</p>
+<ul>
+    <li><b>Top %</b>, <b>Left %</b>, <b>Right %</b>, <b>Bottom %</b>: its thickness on each
+        side, as a percentage of the long side.</li>
+    <li><b>Tile</b>: a texture that fills the border, such as paper or wood.  Choose
+        <b>Do not tile</b> for a plain color.</li>
+    <li><b>Border color</b> and <b>Opacity</b>: the fill when there is no tile.</li>
+    <li><b>Style</b>: effects applied to the border, such as an emboss to make it look
+        raised.</li>
+</ul>
+
+<p>The arrows on a border's row move it out (up) or in (down); the trash can deletes
+it.</p>
+
+<h2>Texts</h2>
+<p>Click <b>+</b> on the Texts row to add a text.  Each text has:</p>
+<ul>
+    <li><b>Put text in</b>, <b>Border area</b>, <b>x coordinate</b>, <b>y coordinate</b>,
+        <b>Justify</b> and <b>Align</b>: where it goes (see
+        <a href="#embelcoordinates">the coordinate system</a> above).</li>
+    <li><b>Rotation</b>: in degrees, from -360 to 360.  Use 90 or -90 to run text up or
+        down a Left or Right strip.</li>
+    <li><b>Source</b>: <b>Text</b> for words you type in the <b>Text</b> row, or
+        <b>Metadata template</b> to build the text from each photo's metadata.</li>
+    <li><b>Template</b>: the metadata template to use.  A metadata template mixes
+        metadata fields (tokens) with your own words, for example
+        <i>{Model} {FocalLength} {ShutterSpeed} at {Aperture}, ISO {ISO}</i>.  Right-click a
+        text row and choose <b>Token Editor</b> to make or change one.</li>
+    <li><b>Size</b>: the height of the font, as a percentage of the long side.</li>
+    <li><b>Font</b>, <b>Bold</b>, <b>Italic</b>, <b>Color</b> and <b>Opacity</b>.</li>
+    <li><b>Style</b>: effects for the text, such as a shadow or a stroke around the
+        letters.</li>
+</ul>
+
+<h2>Graphics</h2>
+<p>A graphic is a picture placed on the frame: a logo, a signature, a watermark.  A PNG
+with a transparent background works best, so only the mark itself shows.</p>
+
+<p>Add the picture first: choose <b>Tools &gt; Embellish &gt; Manage graphics</b>, click
+<b>New</b> and choose the file.  Winnow keeps its own copy, so the original file can be
+moved or deleted.  Double-click a name in the list to rename it.</p>
+
+<p>Then click <b>+</b> on the Graphics row and choose it in <b>Graphic</b>.  A graphic is
+placed exactly like a text, and has its own <b>Size</b> (the percentage of the long side),
+<b>Rotation</b>, <b>Opacity</b> and <b>Style</b>.  An Opacity of 30 to 50 makes a
+watermark.</p>
+
+<h2>Tiles</h2>
+<p>A tile is a small piece of texture repeated to fill a border.  Click the Tiles button
+in the editor's header (or <b>Tools &gt; Embellish &gt; Manage tiles</b>), click
+<b>New</b> and choose an image of the texture.</p>
+
+<p>The <b>Tile Extractor</b> opens.  Drag a selection over the texture and save it.  For a
+texture with a repeating pattern, such as a weave, select an area inside the pattern that
+is at least twice the size of one repeat: Winnow finds the repeat and shows it in a white
+box, so the tile joins without a seam.  A texture with no pattern can still be saved, but
+the joins may show.</p>
+
+<p>Manage tiles warns before deleting a tile that a template uses.</p>
+
+<h2>Styles and effects</h2>
+<p>A style is a named list of effects.  Make a style once, then choose it in the
+<b>Style</b> row of any border, text or graphic, or in <b>Image style</b>, and every item
+using it changes together when you change the style.</p>
+
+<p>Click <b>+</b> on the Styles row to make a style, then <b>+</b> on the style's row to
+add effects to it.  The effects are applied in list order, top first.  Use an effect's
+arrows to reorder it, and its trash can to delete it.</p>
+
+<p>Every effect has a <b>Blend mode</b>, which says how it combines with the item and the
+effects before it.  <b>Above</b> draws it on top; <b>Below</b> draws it behind, which is
+what a shadow needs.  The others are the usual compositing modes (Multiply, Screen,
+Overlay, Soft light, and so on).</p>
+
+<h3>Shadow</h3>
+<p>A drop shadow, cast away from the Light direction.  <b>Length</b> is how far it falls,
+<b>Blur</b> how soft its edge is, with <b>Color</b> and <b>Opacity</b>.</p>
+
+<h3>Emboss</h3>
+<p>Makes the item look raised or carved, lit from the Light direction.  <b>Margin</b> is
+how far in from the edge the bevel runs (a percentage of the long side).  <b>Start EV</b>, <b>Mid EV</b> and
+<b>End EV</b> set the brightness at the outer edge, the <b>Inflection point</b> and the
+inner edge.  <b>Exposure</b> and <b>Contrast</b> adjust the whole bevel, and
+<b>Umbra</b> and <b>Umbra gradient</b> darken the side away from the light.</p>
+
+<h3>Stroke</h3>
+<p>An outline around the item, such as a thin line round a photo or round the letters of a
+text.  <b>Width</b>, <b>Color</b> and <b>Opacity</b>.</p>
+
+<h3>Highlighter</h3>
+<p>A colored band behind the item, like a highlighter pen behind text, to make it stand
+out from a busy background.  The four margins extend it beyond the item, with
+<b>Color</b> and <b>Opacity</b>.</p>
+
+<h3>Brightness</h3>
+<p>Brightens or darkens the item.  A change of 1 is one stop: double or half the
+brightness.</p>
+
+<h3>Blur</h3>
+<p>Softens the item.  <b>Radius</b> sets how much.</p>
+
+<h2>Export</h2>
+<p>To export, select the photos (or pick them), then click the lightning button in the
+editor's header, or choose <b>Tools &gt; Embellish &gt; Export embellished images...</b>
+and the template to use.  When there are both picks and a selection, Winnow asks which to
+export.</p>
+
+<p>Each photo is exported with its Develop edits, then embellished, at the size the
+template sets.  A progress window shows how far the export has got; press <b>Esc</b> to
+stop it.  You can keep browsing while it runs.</p>
+
+<p>The template's <b>Export</b> section sets:</p>
+<ul>
+    <li><b>File type</b>: JPG, PNG or TIF.</li>
+    <li><b>File quality</b>: the JPG quality, 0 to 100.</li>
+    <li><b>Save method</b>: <b>Subfolder</b> puts the files in a subfolder of each photo's
+        folder, named in <b>Subfolder name</b>.  <b>Another folder somewhere else</b> puts
+        them all in the <b>Export folder path</b>; with no path set, Winnow asks for
+        one.</li>
+    <li><b>Suffix</b>: added to the file name, so img.jpg exported with the suffix _web is
+        img_web.jpg.  The default is an underscore and the template name.</li>
+    <li><b>Copy metadata</b>: copies the camera, lens, date, copyright and other metadata
+        from the original.  It makes the export noticeably slower.</li>
+    <li><b>Overwrite</b>: replace a file of the same name.  Off, the new file gets a
+        different name instead.</li>
+</ul>
+
+<p>A template can also be applied from the Develop export dialog
+(<b>Develop &gt; Export Images</b>): choose it under <b>Embellish</b>.  See
+<a href="#develophelp">Develop</a>.</p>
+
+<h2>Embellish from another program (Winnets)</h2>
+<p>A <b>winnet</b> is a small helper program that Winnow keeps for each template, named
+<i>Embellish</i> followed by the template name.  Send photos to a winnet and Winnow opens,
+embellishes them with that template, and saves them where the template's Export section
+says.  This lets another program, such as Lightroom, finish its export with a Winnow
+frame: set its export to open the files in the winnet afterwards.</p>
+
+<p>The winnets are added, renamed and removed as your templates are.  To find them,
+choose <b>Tools &gt; Embellish &gt; Show Winnets in Finder</b> (in Explorer on Windows,
+in your file manager on Linux).</p>
+
+<p>A winnet uses the template's export settings without asking anything, so give the
+template an export folder or subfolder before using it this way.</p>
+
+<h2>Tips</h2>
+<ul>
+    <li>Make the first border thin and dark and the second wide and light for a classic
+        mat-and-frame look.</li>
+    <li>For a caption strip, make one border's Bottom much thicker than its other sides
+        and put a text in it at 50, 50, Justify Middle Center.</li>
+    <li>Keep a template per destination, for example one for the web at 2048 pixels and
+        one for print at 6000, with the suffix set to tell them apart.</li>
+    <li>A text or graphic that disappears has usually been placed outside its container,
+        or in a border area that is 0% thick.</li>
+</ul>
+
+</body>
+</html>

@@ -12293,8 +12293,7 @@ Bookmarks panel "?"                    BookMarks::howThisWorks                  
 Collections panel "?"                  MW::buildLibrarySetDock (lambda)         collectionshelp.html
 Queries panel "?"                      MW::buildLibrarySetDock (lambda)         querieshelp.html
 Places panel "?"                       MW::createPlacesDock (lambda)            maphelp.html
-Embellish panel "?"                    EmbelProperties::coordHelp               embelcoordsystem.html
-Filmstrip / status bar help            MW::helpThumbViewStatusBarSymbols        helpfilmstrip.html
+Embellish panel "?"                    EmbelProperties::howThisWorks            embellishhelp.html
 Find Duplicates "?"                    FindDuplicatesDlg::on_helpBtn_clicked    findduplicateshelp.html
 Find Duplicates delta info             FindDuplicatesDlg::on_deltaThresholdToolBtn_clicked   pixeldeltahelp.html
 Ingest dialog "?"                      IngestDlg::on_helpBtn_clicked            ingestautopath.html

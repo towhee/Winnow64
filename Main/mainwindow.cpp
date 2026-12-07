@@ -10129,21 +10129,6 @@ void MW::about()
     aboutDlg->exec();
 }
 
-void MW::helpThumbViewStatusBarSymbols()
-{
-    if (G::isLogger) G::log("MW::helpThumbViewStatusBarSymbols");
-
-    const QSize windowSize(1601, 710);
-
-    // Center the HtmlWindow on top of the main window
-    const QRect mwRect = geometry(); // Get the geometry of the main window
-
-    HtmlWindow *w = new HtmlWindow("Winnow - Film Strip and Status Bar Symbols",
-                                   ":/Docs/helpfilmstrip.html",
-                                   windowSize, mwRect, this);
-    openWindows.append(w);
-}
-
 void MW::helpThumbnailSchematic()
 {
 /*

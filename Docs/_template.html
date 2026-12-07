@@ -38,6 +38,8 @@ Spacing (avoid the crowded look):
     inside the <li>; bare text there gets no space before the next item.
   - Paragraph, list and heading spacing lives in help.css; do not tighten it
     per page.
+  - An image goes in its own <p class="figure">.  A plain <p> adds 25% of the
+    image's height as empty space below it (help.css line-height 1.25).
 -->
 <!DOCTYPE html>
 <html>
@@ -59,7 +61,7 @@ Spacing (avoid the crowded look):
 
 <h2>Image</h2>
 <p>Images live in <code>Docs/images/</code> and are referenced with a relative path:</p>
-<img src="images/EmbelCoordSystem.png">
+<p class="figure"><img src="images/EmbelCoordSystem.png"></p>
 
 <h2>Lists</h2>
 <ul>

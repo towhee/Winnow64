@@ -2590,8 +2590,8 @@ void MW::createEmbelDock()
     // question mark button
     BarBtn *embelQuestionBtn = new BarBtn();
     embelQuestionBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
-    embelQuestionBtn->setToolTip("Embel Overview.");
-    connect(embelQuestionBtn, &BarBtn::clicked, embelProperties, &EmbelProperties::coordHelp);
+    embelQuestionBtn->setToolTip("Embellish help.");
+    connect(embelQuestionBtn, &BarBtn::clicked, embelProperties, &EmbelProperties::howThisWorks);
     embelTitleLayout->addWidget(embelQuestionBtn);
 
     // Spacer

@@ -5443,14 +5443,16 @@ void EmbelProperties::test2()
 
 }
 
-void EmbelProperties::coordHelp()
+void EmbelProperties::howThisWorks()
 {
-    if (G::isLogger) G::log("EmbelProperties::coordHelp");
+/*
+    The ? in the Embellish Editor title bar.  One page for the whole editor, with the
+    container and coordinate system (and its diagram, 929 px wide) as a section of it.
+*/
+    if (G::isLogger) G::log("EmbelProperties::howThisWorks");
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
-    qDebug() << "EmbelProperties::coordHelp  geometry() =" << r;
-    HtmlWindow *w = new HtmlWindow("Winnow - Embel Container and Coordinate System",
-                                   ":/Docs/embelcoordsystem.html",
-                                   QSize(939,736), r, window());
+    new HtmlWindow("Winnow - Embellish", ":/Docs/embellishhelp.html",
+                   QSize(980, 760), r, window());
 }
 
 void EmbelProperties::addBorder(int count, QString borderName)

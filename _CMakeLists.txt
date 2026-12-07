@@ -213,7 +213,7 @@ target_link_libraries(Winnow PRIVATE
 set(winnow_resource_files
     "Docs/Winnow help.html"
     "Docs/_template.html"
-    "Docs/embelcoordsystem.html"
+    "Docs/embellishhelp.html"
     "Docs/filtershelp.fld/colorschememapping.xml"
     "Docs/filtershelp.fld/filelist.xml"
     "Docs/filtershelp.fld/themedata.thmx"

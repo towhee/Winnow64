@@ -134,7 +134,7 @@ public slots:
     void manageGraphics();
     void invokeFromAction(QAction *embelAction);
     void setCurrentTemplate(QString name);
-    void coordHelp();
+    void howThisWorks();
     QString diagnostics();
     void renameMetadataTemplateList(QString oldName, QString newName);
     void updateMetadataTemplateList();
