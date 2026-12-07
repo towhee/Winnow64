@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Ingest: Copying Photos From a Card</h1>
+
+<h2>What it does</h2>
+<p><b>Ingest</b> copies the photos you have picked from a memory card (or any folder) to
+where you keep your photos, and can make a backup copy at the same time.  It can build
+the folder name from the date the photos were taken and rename the files as it copies
+them.  The photos on the card are not changed or removed.</p>
+
+<h2>The usual way</h2>
+<ol>
+<li>Insert the card.  Press <b>Cmd/Ctrl + O</b> to open it, or click it in the Folders
+panel.</li>
+<li>Go through the photos and press <b>P</b> on each one you want to keep.  A picked
+thumbnail has a green outline.  (To copy everything, select all with <b>Cmd/Ctrl +
+A</b> and press <b>P</b>.)</li>
+<li>Press <b>Q</b>, or choose <b>Ingest &gt; Ingest picks</b>.</li>
+<li>Check where the photos will go (see below) and click <b>Ingest</b>, or press
+<b>Q</b> again.</li>
+</ol>
+<p>Once copied, a picked thumbnail's outline turns from green to blue, so you can see
+what has been ingested.  You can keep picking and ingest again: only picks that have not
+been ingested yet are copied.  Only the picks you can see are copied, so a filter that
+hides some of them leaves those behind.</p>
+
+<p>Tip: press <b>Q Q</b> to ingest straight away with the same settings as last
+time.</p>
+
+<h2>Where the photos go</h2>
+<p>The <b>Primary Location</b> tab chooses the destination, in one of two ways:</p>
+<ul>
+<li><b>Manually select destination folder</b> &mdash; click <b>Primary</b> and choose a
+folder.  Simple, and fine for an occasional copy.</li>
+<li><b>Automatically generate destination folder from root folder</b> &mdash; choose a
+<b>Root Folder</b>, where all your photos live, and a <b>Template</b> that builds the
+rest of the path from each photo's date, such as <i>2026/202612/2026-12-06</i>.  Type
+an optional <b>description</b>, such as <i>Spring in Paris</i>, and it is added to the
+folder name.</li>
+</ul>
+<p>The dialog shows the full path the photos will be copied to before you click Ingest.
+<b>How this works</b> and <a href="ingestautopath.html">Ingest Automatic Path</a>
+explain the templates in detail.</p>
+
+<h2>File names</h2>
+<p>Under <b>File naming and sequencing</b>, choose a <b>Template</b> for the new file
+names.  <b>Original filename</b> keeps the names the camera gave them.  Other templates
+can name files from the date and a sequence number, such as
+<i>2026-12-06_0001.NEF</i>; <b>Start sequence from</b> sets the first number.  The
+dialog shows the first file's new name.  <b>Edit template(s)</b> makes your own.</p>
+
+<h2>Backup</h2>
+<p>Tick <b>Backup to second location while ingesting</b> to copy every photo to a second
+place as well, such as an external drive.  The <b>Backup Location</b> tab is set up the
+same way as the primary one.</p>
+
+<h2>Other options</h2>
+<ul>
+<li><b>If Raw+JPG also copy the JPG files</b> &mdash; when the camera saved both, and
+Combine Raw+JPG is on, copy the JPEGs as well as the raw files.</li>
+<li><b>Integrity check copied files</b> &mdash; read each copy back and compare it with
+the original.  Slower, but you know every file arrived intact.</li>
+<li><b>Background Ingest</b> &mdash; close the dialog and copy while you carry on
+working.  Progress shows at the left of the status bar.  <b>Beep when background ingest
+finished</b> tells you when it is done.</li>
+<li><b>Eject drive after ingesting</b> &mdash; eject the card when the copy is
+finished.</li>
+<li><b>Open ingest folder after ingest</b> &mdash; show the new folder in Winnow when the
+copy is finished.</li>
+</ul>
+<p>The bottom of the dialog shows how many files will be copied, their size, and the
+free space on the destination drives.</p>
+
+<h2>Things to know</h2>
+<ul>
+<li>Each photo's sidecar file (.xmp), with its ratings, keywords and any develop edits,
+is copied with it.</li>
+<li>If a file with the same name is already in the destination, the copy is given a new
+name; nothing is overwritten.</li>
+<li><b>Ingest &gt; Ingest History</b> lists the folders you ingested to recently, so you
+can open one quickly.</li>
+<li>If a file cannot be copied, Winnow lists it when the ingest finishes.</li>
+</ul>
+
+</body>
+</html>

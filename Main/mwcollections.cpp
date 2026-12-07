@@ -103,7 +103,7 @@ DockWidget *MW::buildLibrarySetDock(Kind kind, const QString &tabText,
         settings->setValue(expandKey, ids);
     });
 
-    // title bar: New, Cancel, preferences, collapse, close
+    // title bar: New, Cancel, preferences, help, collapse, close
     QHBoxLayout *titleLayout = new QHBoxLayout();
     titleLayout->setContentsMargins(0, 0, 0, 0);
     titleLayout->setSpacing(0);
@@ -136,6 +136,23 @@ DockWidget *MW::buildLibrarySetDock(Kind kind, const QString &tabText,
     gearBtn->setToolTip("Preferences");
     connect(gearBtn, &BarBtn::clicked, this, &MW::allPreferences);
     titleLayout->addWidget(gearBtn);
+    titleLayout->addSpacing(10);
+
+    // question mark button: the panel's help page, placed as Bookmarks' is
+    BarBtn *questionBtn = new BarBtn();
+    questionBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
+    questionBtn->setToolTip(isQuery ? tr("How this works: queries")
+                                    : tr("How this works: collections"));
+    connect(questionBtn, &BarBtn::clicked, this, [this, dock, isQuery] {
+        QRect r = QRect(dock->mapToGlobal(QPoint(0, 0)), dock->size());
+        if (isQuery)
+            new HtmlWindow("Winnow - Queries", ":/Docs/querieshelp.html",
+                           QSize(720, 680), r, window());
+        else
+            new HtmlWindow("Winnow - Collections", ":/Docs/collectionshelp.html",
+                           QSize(700, 640), r, window());
+    });
+    titleLayout->addWidget(questionBtn);
     titleLayout->addSpacing(10);
 
     if (G::useDWCollapse) {

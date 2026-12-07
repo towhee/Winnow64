@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Queries</h1>
+
+<h2>What it does</h2>
+<p>A <b>query</b> is a saved search: a set of rules, such as "rated 4 or more, taken in
+2024, with the keyword Birds".  Click it and Winnow shows every photo in the Library that
+matches.  Unlike a <a href="collectionshelp.html">collection</a>, you never add photos
+to a query by hand.  It is worked out afresh each time, so a photo you rate or keyword
+now joins it, or leaves it, straight away.</p>
+
+<p>The <b>Queries</b> panel (Window &gt; Queries Panel) lists your queries, each with the
+number of photos it matches.</p>
+
+<h2>Library only</h2>
+<p>Queries work in the <em>Library</em>.  In <em>Folders</em> the panel is greyed, with
+a line above it saying so.  Choose <b>Library</b> at the top left of the window to use
+it.</p>
+
+<h2>Making a query</h2>
+<p>There are three ways:</p>
+<ul>
+<li>Click <b>+</b> at the top of the panel, or right-click in the panel and choose
+<b>New Query...</b>.  The Query Builder opens (below).</li>
+<li>Type a search in the Filters panel's <b>Search</b> row, then right-click it and
+choose <b>Save search as Query...</b>.</li>
+<li>Set up the filters you want in the Filters panel, then right-click anywhere in it and
+choose <b>Save as a query...</b>.  The query means what the ticks mean now.  A few
+filters cannot be saved this way, such as Map pins and Places; Winnow tells you which
+before it saves.</li>
+</ul>
+
+<h2>The Query Builder</h2>
+<p>The builder shows the query as a list of rules.  Each rule is a field, a comparison
+and a value, such as <b>Rating</b> <b>is at least</b> <b>4</b>.</p>
+
+<ul>
+<li>The line at the top says whether a photo must match <b>all</b>, <b>any</b> or
+<b>none</b> of the rules below it.</li>
+<li><b>+ Rule</b> adds a rule; <b>-</b> at the end of a row removes it.</li>
+<li><b>+ Group</b> adds a group of rules with its own all / any / none, for queries such
+as "rated 5, and taken in either Canada or Norway".</li>
+<li>As you type a value, the builder suggests values your Library holds.  A value it
+cannot find in the Library turns red.</li>
+<li>A rule left blank is ignored.</li>
+</ul>
+
+<p>Below the rules, the same query is written out as text.  You can edit the text
+instead, and press Return to see the rules change to match.</p>
+
+<p><b>Test</b> counts how many photos in the Library match, so you can check the query
+before saving it.  Give it a name and click <b>OK</b>.</p>
+
+<h2>Using a query</h2>
+<ul>
+<li><b>Click</b> a query to show only the photos it matches.  This replaces any other
+filter.</li>
+<li><b>Cmd/Ctrl + click</b> to add or remove another query, and <b>Shift + click</b> to
+choose a run of them.  Photos matching any of the chosen queries are shown.</li>
+</ul>
+
+<p>To see the whole Library again, click the <b>reset</b> button at the top of the panel,
+or right-click and choose <b>Cancel</b>.  Any other filters you have set are kept.</p>
+
+<p>Each query is also an item in the <b>Queries</b> category of the Filters panel, so it
+can be combined with other filters.  In the Filters panel, Opt/Alt + click a query to
+show everything that does <i>not</i> match it.</p>
+
+<p>A saved query can also be put back into the Search row: right-click the Search row
+and choose <b>Load query</b>.</p>
+
+<h2>Changing and organizing queries</h2>
+<ul>
+<li><b>Double-click</b> a query, or right-click it and choose <b>Edit Query...</b>, to
+change it in the Query Builder.  If it is being shown, the thumbnails update when you
+click OK.</li>
+<li>Right-click a query to <b>Rename</b> it (or press F2), make a <b>Duplicate</b> to
+try a change without losing the original, or <b>Delete</b> it.  Deleting a query never
+deletes photos.</li>
+<li><b>Drag</b> queries to reorder them, or onto another query to file them inside it.
+This is only for tidiness: each query still matches by its own rules.</li>
+</ul>
+
+<h2>Writing a query as text</h2>
+<p>You do not need this to use queries, but if you like typing, the Search row and the
+builder's text box both understand the same short form.  Plain words search the photo's
+text (file name, title, keywords and so on).  A word with a field name in front of it
+searches that field:</p>
+
+<table>
+<tr><td><code>rating:&gt;=4</code></td><td>rated 4 or more</td></tr>
+<tr><td><code>rating:3..5</code></td><td>rated 3 to 5</td></tr>
+<tr><td><code>label:red,yellow</code></td><td>a red or yellow label</td></tr>
+<tr><td><code>-label:*</code></td><td>no label</td></tr>
+<tr><td><code>keyword:Birds</code></td><td>the keyword Birds, or any keyword under it</td></tr>
+<tr><td><code>collection:"Trip 2024"</code></td><td>in the collection named Trip 2024</td></tr>
+<tr><td><code>captured:2024-05</code></td><td>taken in May 2024</td></tr>
+<tr><td><code>iso:&gt;3200</code></td><td>ISO above 3200</td></tr>
+<tr><td><code>pick:rejected</code></td><td>rejected photos</td></tr>
+</table>
+
+<p>Words are joined by AND unless you write <b>OR</b> between them.  A <b>-</b> in front
+of a word, or <b>NOT</b>, means "does not match".  Brackets group words, and quotes keep
+a phrase together: <code>heron (rating:5 OR "great blue")</code>.</p>
+
+<p>If you mistype a field name, the builder says so beneath the text box.</p>
+
+<h2>Good to know</h2>
+<p>A query that names a collection stops matching if that collection is renamed.  Edit
+the query to use the new name.</p>
+
+<p>Queries are kept on your computer, not in the photos, so other programs do not see
+them.</p>
+
+</body>
+</html>

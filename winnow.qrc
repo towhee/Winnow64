@@ -248,6 +248,11 @@
         <file>Docs/performancetipshelp.html</file>
         <file>Docs/basicshelp.html</file>
         <file>Docs/reportissuehelp.html</file>
+        <file>Docs/maphelp.html</file>
+        <file>Docs/collectionshelp.html</file>
+        <file>Docs/querieshelp.html</file>
+        <file>Docs/slideshowhelp.html</file>
+        <file>Docs/ingesthelp.html</file>
         <file>Docs/pictureshelp.html</file>
         <file>Docs/cachinghelp.html</file>
         <file>Docs/focusstackingtipshelp.html</file>

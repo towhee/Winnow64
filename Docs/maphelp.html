@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Map</h1>
+
+<h2>What it does</h2>
+<p>The Map shows where your photos were taken.  Every photo that carries a location
+(most phones, and cameras with GPS, record one) appears as a pin on a world map.  You can
+click a pin to see just those photos, draw an area to find everything taken there, and
+drag photos onto the map to give them a location.</p>
+
+<p>The map shows the photos you are looking at: the current folder in Folders, the whole
+Library in Library, narrowed by any filters you have set.</p>
+
+<h2>Opening the map</h2>
+<p>Click <b>Map</b> in the mode buttons at the top of the window, or choose <b>View &gt;
+Map Mode</b>.  To go back, click <b>Browse</b>, or press <b>E</b>, <b>G</b> or <b>T</b>
+for the Loupe, Grid or Table view.</p>
+
+<p>The count at the bottom left, such as <i>120 of 450 images have a location</i>, tells
+you how many photos could be placed.  Photos without a location are not on the map.</p>
+
+<h2>Moving around</h2>
+<ul>
+<li><b>Drag</b> to move the map.</li>
+<li>The <b>scroll wheel</b> zooms in and out where the pointer is.  On a trackpad, two
+fingers move the map and a pinch zooms.</li>
+<li><b>Double-click</b> the map to zoom in.</li>
+<li>The buttons in the corner: <b>Fit All</b> zooms to show every photo with a location;
+<b>Fit Selection</b> zooms to the selected photos; <b>Follow</b>, on by default, moves
+the map to keep the current photo in view; and the zoom slider.</li>
+</ul>
+<p>The map opens where you left it last time.</p>
+
+<h2>Pins</h2>
+<p>Photos taken close together share one pin with a number on it.  Zoom in and the pin
+splits up.  Selected photos have yellow pins, and the current photo has a white
+ring.</p>
+
+<ul>
+<li><b>Hover</b> over a pin to see a small preview of its photos, with arrows to step
+through them.  Click the preview to select that photo.</li>
+<li><b>Click</b> a pin to show only its photos in the thumbnails.  This replaces any
+other filter.  The other pins stay on the map, dimmed.</li>
+<li><b>Cmd/Ctrl + click</b> another pin to add its photos, or to take them out again.</li>
+<li><b>Double-click</b> a pin to show its photos and open the first one in the
+Loupe.</li>
+</ul>
+<p>To see every photo again, untick <b>Map pin</b> in the Filters panel, or clear the
+filters with <b>Shift + C</b>.</p>
+
+<h2>Places</h2>
+<p>A <b>place</b> is an area you draw on the map and give a name, such as
+<i>Home</i>, <i>Banff</i> or <i>Grandma's</i>.  Click a place and Winnow shows every
+photo taken inside it.  Places work in both Folders and Library, and they are kept until
+you delete them.</p>
+
+<p>The <b>Places</b> panel (Window &gt; Places Panel) lists your places, each with the
+number of photos inside it.</p>
+
+<h3>Drawing a place</h3>
+<ol>
+<li>Click <b>+</b> at the top of the Places panel.</li>
+<li>Type a name and choose a shape: <b>Ellipse</b> or <b>Polygon</b>.</li>
+<li>For an ellipse, drag the white centre to move it, the blue handles to change its
+size (Shift keeps its shape), and the green knob to turn it.</li>
+<li>For a polygon, click on the map to place each corner.  Double-click, or click the
+first corner again, to close the shape.  <b>Delete</b> removes the last corner.</li>
+<li>Click <b>Done</b>.  Winnow then shows the photos inside the new place.</li>
+</ol>
+<p>Esc cancels.  You can still drag the map and zoom while you draw.</p>
+
+<h3>Using places</h3>
+<ul>
+<li><b>Click</b> a place to show only its photos.  This replaces any other filter.</li>
+<li><b>Cmd/Ctrl + click</b> to add or remove another place, and <b>Shift + click</b> to
+choose a run of them.</li>
+<li>Click a selected place again, or click empty space in the list, to stop filtering
+by place.</li>
+<li><b>Double-click</b> a place to zoom the map to it.</li>
+<li><b>Right-click</b> a place to rename it, change its shape or delete it.</li>
+</ul>
+<p>Places may overlap: a photo appears in every place it was taken inside.  The
+<b>Places</b> category in the Filters panel offers the same choices.</p>
+
+<h2>Giving photos a location</h2>
+<p>Select photos that have no location, drag them from the thumbnails onto the map, and
+drop them where they were taken.  A yellow pin shows where they will go.</p>
+
+<ul>
+<li>If some of them already have a location, Winnow asks before replacing it.</li>
+<li>The location is saved in each photo's sidecar file (the .xmp file beside it), which
+Lightroom and other programs read.  The image file itself is never changed, so the
+camera's own location, if it had one, is still in the file.</li>
+<li>A handy way to work through photos with no location: in the Filters panel, choose
+<b>GPS</b> &gt; <b>False</b>.  As you drop each photo on the map it leaves the list.</li>
+</ul>
+
+<h2>Map styles</h2>
+<p>The <b>Style</b> menu, in the map's corner, chooses the look of the map:</p>
+<ul>
+<li><b>Standard</b> &mdash; the usual OpenStreetMap street map.</li>
+<li><b>Cycle</b> &mdash; roads and trails for cycling.</li>
+<li><b>Topographic</b> &mdash; terrain with contour lines; it zooms in less far than the
+others.</li>
+<li><b>Custom</b> &mdash; another map provider, set up in <b>Preferences &gt; Map</b>.
+Many providers need you to sign up for a key.</li>
+</ul>
+
+<p>The maps come from free, volunteer-run services and are downloaded as you look at
+them, so the map needs an internet connection.  Areas you have already seen are kept on
+your computer and appear without one.  If the maps cannot be downloaded, a banner at the
+top of the map says why; the pins still work on a plain background.</p>
+
+</body>
+</html>

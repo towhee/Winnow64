@@ -91,7 +91,7 @@ void MW::createPlacesDock()
         mapView->fitPlaces({id});
     });
 
-    // title bar: New, Cancel, preferences, collapse, close
+    // title bar: New, Cancel, preferences, help, collapse, close
     QHBoxLayout *titleLayout = new QHBoxLayout();
     titleLayout->setContentsMargins(0, 0, 0, 0);
     titleLayout->setSpacing(0);
@@ -118,6 +118,19 @@ void MW::createPlacesDock()
     gearBtn->setToolTip("Preferences");
     connect(gearBtn, &BarBtn::clicked, this, &MW::allPreferences);
     titleLayout->addWidget(gearBtn);
+    titleLayout->addSpacing(10);
+
+    /*  QUESTION MARK BUTTON, placed as Bookmarks' is. Places are part of the Map
+        module, so it opens the Map page, whose Places section covers the panel. */
+    BarBtn *questionBtn = new BarBtn();
+    questionBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
+    questionBtn->setToolTip(tr("How this works: the map and places"));
+    connect(questionBtn, &BarBtn::clicked, this, [this] {
+        QRect r = QRect(placesDock->mapToGlobal(QPoint(0, 0)), placesDock->size());
+        new HtmlWindow("Winnow - Map and Places", ":/Docs/maphelp.html",
+                       QSize(720, 680), r, window());
+    });
+    titleLayout->addWidget(questionBtn);
     titleLayout->addSpacing(10);
 
     if (G::useDWCollapse) {
