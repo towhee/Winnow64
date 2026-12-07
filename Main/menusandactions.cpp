@@ -2395,13 +2395,15 @@ void MW::createWindowActions()
     addActions(workspaceActions);
 
     /*  THE DEFAULT WORKSPACES (see MW::invokeWorkflowLayout and MW::workflowLayoutOrder).
-        One Modify and one Reset item per layout, indexed by WorkflowLayout, so a layout
-        other than the one on screen can be saved over or reset.
+        One Modify, one Reset and one Save as Winnow Default (G::isRory only) item per
+        layout, indexed by WorkflowLayout, so a layout other than the one on screen can
+        be saved over or reset.
         MW::syncWorkflowWorkspaceMenus sets their enabled state and tooltips when the
         Workspace menu is about to show. */
     const QStringList layNames = workflowNames();
     saveDefaultActions.resize(WsCount);
     resetDefaultActions.resize(WsCount);
+    saveWinnowDefaultActions.resize(WsCount);
     for (int lay : workflowLayoutOrder()) {
         QAction *save = new QAction(layNames.at(lay), this);
         save->setObjectName("saveDefault" + workflowKeys().at(lay));
@@ -2412,6 +2414,12 @@ void MW::createWindowActions()
         reset->setObjectName("resetDefault" + workflowKeys().at(lay));
         connect(reset, &QAction::triggered, this, [this, lay] { resetDefaultLayout(lay); });
         resetDefaultActions[lay] = reset;
+
+        QAction *ship = new QAction(layNames.at(lay), this);
+        ship->setObjectName("saveWinnowDefault" + workflowKeys().at(lay));
+        connect(ship, &QAction::triggered, this,
+                [this, lay] { saveLayoutAsWinnowDefault(lay); });
+        saveWinnowDefaultActions[lay] = ship;
     }
 
     revertAllLayoutsAction = new QAction(tr("All"), this);
@@ -3446,6 +3454,12 @@ void MW::createWindowMenu()
         resetDefaultMenu->addAction(resetDefaultActions.at(lay));
     }
     resetDefaultMenu->addAction(revertAllLayoutsAction);
+    /*  Rory only: sets the layout every user gets (MW::saveLayoutAsWinnowDefault).
+        Hidden otherwise by MW::syncWorkflowWorkspaceMenus. */
+    saveWinnowDefaultMenu = workspaceMenu->addMenu(tr("Save as Winnow Default"));
+    for (int lay : workflowLayoutOrder())
+        saveWinnowDefaultMenu->addAction(saveWinnowDefaultActions.at(lay));
+    saveWinnowDefaultMenu->menuAction()->setVisible(G::isRory);
     workspaceMenu->addAction(syncBrowseDevelopAction);
     workspaceMenu->addSeparator();
     workspaceMenu->addAction(newWorkspaceAction);
@@ -3455,6 +3469,7 @@ void MW::createWindowMenu()
     workspaceMenu->setToolTipsVisible(true);
     saveDefaultMenu->setToolTipsVisible(true);
     resetDefaultMenu->setToolTipsVisible(true);
+    saveWinnowDefaultMenu->setToolTipsVisible(true);
     connect(workspaceMenu, &QMenu::aboutToShow, this, &MW::syncWorkflowWorkspaceMenus);
 
     /*  A title over the custom workspaces: a disabled item rather than addSection,

@@ -70,4 +70,8 @@ pre { padding: 8px; }
 .highlight { color: #E0C070; }
 /* "up to Contents" link heading each topic of the general help (winnowhelp.html) */
 .toclink   { text-align: right; margin: 0; }
+/* The faint rule under each "up to Contents" link, separating the chapters. Qt's
+   rich text draws an <hr> in its background-color (the text color when none is
+   set, which is far too strong); #484848 matches the shortcut tables' faint rule. */
+hr.chapterrule { background-color: #484848; margin: 2px 0 0 0; }
 .warn      { color: #E08070; }

@@ -78,9 +78,12 @@ inline QString assemble(const QString &tocHtml, const QString &docsDir)
         const QString page = QString::fromUtf8(f.readAll());
         styles += stylesOf(page);
         /* The name rides on the link: an empty <a name></a> between blocks (after a
-           </ul>, say) is dropped by Qt's HTML importer, so the jump would go nowhere. */
+           </ul>, say) is dropped by Qt's HTML importer, so the jump would go nowhere.
+           A faint rule under the link separates the chapter from the one before it
+           (help.css hr.chapterrule). */
         chapters += "\n<p class=\"toclink\"><a name=\"" + name + "\" href=\"#contents\">"
-                    "&uarr; Contents</a></p>\n" + bodyOf(page);
+                    "&uarr; Contents</a></p>\n<hr class=\"chapterrule\">\n"
+                    + bodyOf(page);
     }
     if (chapters.isEmpty()) return tocHtml;
 

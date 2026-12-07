@@ -1401,7 +1401,7 @@ void MW::recoverGeometry(const QByteArray &geometry, RecoverGeometry &r) const
     EACH SLOT RESOLVES AS  USER LAYOUT ?? WINNOW DEFAULT ?? BUILT-IN  (layoutSlots):
 
     - THE WINNOW DEFAULT, read from the resource ":/Workspaces/defaults.json".  With
-      G::isRory on, Window > Workspace > "Save as Winnow Default for <layout>" writes it
+      G::isRory on, Window > Workspace > Save as Winnow Default > <layout> writes it
       back into the SOURCE TREE, so the layout ships with the next build rather than
       living in one machine's QSettings.  A slot with no entry in the resource falls
       back to MW::builtInDefaultWorkspace, so an empty defaults.json is a working state.
@@ -2001,14 +2001,9 @@ void MW::saveLayoutAsDefault(int lay)
 {
 /*
     Window > Workspace > Modify Default with Current Layout > <layout>.  The panels on
-    screen become layout `lay`'s default, whichever layout is on screen -- so the
-    Develop panels can be saved as the Keywords default.
-
-    - G::isRory off: the USER LAYOUT for the slot, used from then on in place of the
-      Winnow default (Reset Default puts the Winnow default back).
-    - G::isRory on: the WINNOW DEFAULT for the slot.  The whole resource is written back
-      to the source tree, so the next build carries it, and any user layout for the slot
-      is deleted, so what Rory sees is what ships.
+    screen become layout `lay`'s USER LAYOUT, whichever layout is on screen -- so the
+    Develop panels can be saved as the Keywords default.  It is used from then on in
+    place of the Winnow default (Reset Default puts the Winnow default back).
 
     A custom workspace in use is not changed (Update Custom Workspace does that).
 */
@@ -2018,17 +2013,33 @@ void MW::saveLayoutAsDefault(int lay)
 
     // what is saved is what is used from now on
     if (lay == currentLayoutSlot()) winnowDefaultWf = -1;
-    if (!G::isRory) {
-        snapshotWorkspace(slot.user);
-        slot.user.name = workflowNames().at(lay);
-        slot.user.isGeometryIncluded = false;
-        saveWorkflowLayout(lay);
-        syncWorkflowWorkspaceMenus();
-        G::popup->showPopup(tr("Current layout saved as the %1 default")
-                                .arg(workflowNames().at(lay)), 1500);
-        return;
-    }
+    snapshotWorkspace(slot.user);
+    slot.user.name = workflowNames().at(lay);
+    slot.user.isGeometryIncluded = false;
+    saveWorkflowLayout(lay);
+    syncWorkflowWorkspaceMenus();
+    G::popup->showPopup(tr("Current layout saved as the %1 default")
+                            .arg(workflowNames().at(lay)), 1500);
+}
 
+void MW::saveLayoutAsWinnowDefault(int lay)
+{
+/*
+    Window > Workspace > Save as Winnow Default > <layout>, shown only with G::isRory on.
+    The panels on screen become layout `lay`'s WINNOW DEFAULT, the layout every user
+    gets.  The whole resource is written back to the source tree, so the next build
+    carries it, and any user layout for the slot is deleted, so what Rory sees is what
+    ships.
+
+    A custom workspace in use is not changed.
+*/
+    if (G::isLogger) G::log("MW::saveLayoutAsWinnowDefault", QString::number(lay));
+    if (!G::isRory) return;
+    if (lay < 0 || lay >= layoutSlots.count()) return;
+    LayoutSlot &slot = layoutSlots[lay];
+
+    // what is saved is what is used from now on
+    if (lay == currentLayoutSlot()) winnowDefaultWf = -1;
     snapshotWorkspace(slot.shipped);
     slot.shipped.name = workflowNames().at(lay);
     slot.shipped.isGeometryIncluded = false;
@@ -2158,10 +2169,11 @@ void MW::syncWorkflowWorkspaceMenus()
 {
 /*
     The Workspace menu's layout items.  Run when the menu is about to show, and by
-    MW::rory, since what Modify saves follows G::isRory.
+    MW::rory, since Save as Winnow Default follows G::isRory.
 
     - Modify Default with Current Layout > <layout>: always enabled; the tooltip says
       what is saved where.
+    - Save as Winnow Default > <layout>: shown only with G::isRory on.
     - Reset Default > <layout>: greyed, with the reason, when the layout is already the
       Winnow default -- unless it is the layout on screen and a custom workspace stands
       in for it, which Reset leaves.  All: enabled when any of them is.
@@ -2184,16 +2196,18 @@ void MW::syncWorkflowWorkspaceMenus()
         const QString name = workflowNames().at(lay);
         const bool isCur = lay == cur;
 
+        const QString onScreen =
+            isCur ? QString() : tr(" (the layout on screen now is %1)").arg(curName);
         QAction *save = saveDefaultActions.value(lay);
-        if (save) {
-            QString tip = G::isRory
-                ? tr("Write the current layout to Workspaces/defaults.json as the %1 "
-                     "layout Winnow ships with, and delete your own %1 layout").arg(name)
-                : tr("Use the current layout whenever %1 is opened").arg(name);
-            if (!isCur)
-                tip += tr(" (the layout on screen now is %1)").arg(curName);
-            save->setToolTip(tip);
-        }
+        if (save)
+            save->setToolTip(
+                tr("Use the current layout whenever %1 is opened").arg(name) + onScreen);
+        QAction *ship = saveWinnowDefaultActions.value(lay);
+        if (ship)
+            ship->setToolTip(
+                tr("Write the current layout to Workspaces/defaults.json as the %1 "
+                   "layout Winnow ships with, and delete your own %1 layout").arg(name)
+                + onScreen);
 
         QAction *reset = resetDefaultActions.value(lay);
         if (!reset) continue;
@@ -2215,6 +2229,8 @@ void MW::syncWorkflowWorkspaceMenus()
             reset->setToolTip(notReason);
         reset->setProperty("disabledReason", canReset ? QString() : notReason);
     }
+
+    if (saveWinnowDefaultMenu) saveWinnowDefaultMenu->menuAction()->setVisible(G::isRory);
 
     const QString allReason =
         tr("Every layout is already using the one Winnow ships with");

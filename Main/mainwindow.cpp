@@ -22231,7 +22231,7 @@ void MW::rory()
 {
     if (pref != nullptr) pref->rory();
     if (preferencesDlg != nullptr) preferencesDlg->syncResetButtons(isFactorySettingsTest);
-    /* Modify Default with Current Layout writes the Winnow default for Rory, and the
+    /* Window > Workspace > Save as Winnow Default is Rory only, and the
        Help > Diagnostics > Tests > Developer submenu is Rory only, so they follow the
        flag rather than only being set at startup. */
     syncWorkflowWorkspaceMenus();

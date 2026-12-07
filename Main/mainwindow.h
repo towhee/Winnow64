@@ -1084,6 +1084,7 @@ public slots:
     /*  Window > Workspace > Modify Default with Current Layout > <layout>, Reset
         Default > <layout> / All, and Update Custom Workspace "x". */
     void saveLayoutAsDefault(int lay);
+    void saveLayoutAsWinnowDefault(int lay);
     void resetDefaultLayout(int lay);
     void revertAllLayouts();
     void updateCustomWorkspace();
@@ -2388,14 +2389,16 @@ private:
     QAction *manageWorkspaceAction;
     QList<QAction *> workspaceActions;
     /*  The default workspaces (workflowLayoutOrder): Window > Workspace > Modify Default
-        with Current Layout and Reset Default, one item per layout, indexed by
-        WorkflowLayout.  Enabled state and tooltips are set by
-        MW::syncWorkflowWorkspaceMenus.  updateCustomWorkspaceAction shows only while a
-        custom workspace is in use. */
+        with Current Layout, Reset Default and (G::isRory only) Save as Winnow Default,
+        one item per layout, indexed by WorkflowLayout.  Enabled state, visibility and
+        tooltips are set by MW::syncWorkflowWorkspaceMenus.  updateCustomWorkspaceAction
+        shows only while a custom workspace is in use. */
     QMenu *saveDefaultMenu = nullptr;
     QMenu *resetDefaultMenu = nullptr;
+    QMenu *saveWinnowDefaultMenu = nullptr;
     QList<QAction *> saveDefaultActions;
     QList<QAction *> resetDefaultActions;
+    QList<QAction *> saveWinnowDefaultActions;
     QAction *revertAllLayoutsAction = nullptr;
     QAction *updateCustomWorkspaceAction = nullptr;
     QAction *customWorkspacesSeparator = nullptr;      // above the title
