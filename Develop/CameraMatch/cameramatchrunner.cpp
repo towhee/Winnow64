@@ -102,9 +102,9 @@ bool BestOrientation(const cv::Mat &jpg, const cv::Mat &ren, cv::Mat &out)
 {
     double best = -2.0;
     const double ra = double(ren.cols) / ren.rows;
-    const cv::Size small(256, std::max(1, int(256.0 * ren.rows / ren.cols)));
+    const cv::Size smallSize(256, std::max(1, int(256.0 * ren.rows / ren.cols)));
     cv::Mat rs;
-    cv::resize(Luma(ren), rs, small, 0, 0, cv::INTER_AREA);
+    cv::resize(Luma(ren), rs, smallSize, 0, 0, cv::INTER_AREA);
     for (int k = 0; k < 4; ++k) {
         cv::Mat c;
         if (k == 0) c = jpg;
@@ -112,7 +112,7 @@ bool BestOrientation(const cv::Mat &jpg, const cv::Mat &ren, cv::Mat &out)
                               : k == 2 ? cv::ROTATE_90_CLOCKWISE : cv::ROTATE_180);
         if (std::fabs(double(c.cols) / c.rows - ra) > 0.08) continue;
         cv::Mat cs;
-        cv::resize(Luma(c), cs, small, 0, 0, cv::INTER_AREA);
+        cv::resize(Luma(c), cs, smallSize, 0, 0, cv::INTER_AREA);
         const double r = Correlation(cs, rs);
         if (r > best) { best = r; out = c; }
     }
@@ -259,15 +259,15 @@ bool PrepareFrame(const QString &path, Frame &out, QString &why, const QAtomicIn
     const double s = double(L) / std::max(work->width, work->height);
     const cv::Size sz(std::max(2, int(std::lround(work->width * s))),
                       std::max(2, int(std::lround(work->height * s))));
-    WorkingImage small;
-    copyMetadata(small, *work);
-    small.width = sz.width;
-    small.height = sz.height;
-    small.rgb.resize(size_t(sz.width) * sz.height * 3);
+    WorkingImage smallImage;
+    copyMetadata(smallImage, *work);
+    smallImage.width = sz.width;
+    smallImage.height = sz.height;
+    smallImage.rgb.resize(size_t(sz.width) * sz.height * 3);
     {
         const cv::Mat src(work->height, work->width, CV_32FC3,
                           const_cast<float *>(work->rgb.data()));
-        cv::Mat dst(sz.height, sz.width, CV_32FC3, small.rgb.data());
+        cv::Mat dst(sz.height, sz.width, CV_32FC3, smallImage.rgb.data());
         AreaShrink(src, dst, sz);
     }
     work.reset();
@@ -285,23 +285,23 @@ bool PrepareFrame(const QString &path, Frame &out, QString &why, const QAtomicIn
         LensProfile::Amounts a;
         a.tca = false;
         if (r.ok() && LensProfile::active(r.coeffs, a)) {
-            std::vector<float> dst(small.rgb.size());
-            const double scale = LensProfile::autoScale(r.coeffs, a, small.width,
-                                                        small.height);
-            LensProfile::applyRegion(small.rgb.data(), small.width, small.height,
-                                     dst.data(), 0, 0, small.width, small.height,
+            std::vector<float> dst(smallImage.rgb.size());
+            const double scale = LensProfile::autoScale(r.coeffs, a, smallImage.width,
+                                                        smallImage.height);
+            LensProfile::applyRegion(smallImage.rgb.data(), smallImage.width, smallImage.height,
+                                     dst.data(), 0, 0, smallImage.width, smallImage.height,
                                      r.coeffs, a, scale);
-            small.rgb.swap(dst);
+            smallImage.rgb.swap(dst);
         }
     }
 
     /* Stage 0 under Winnow Standard as a DCP: the base the look composes onto. */
-    out.base = CameraProfileStore::winnowStandard(small.cam);
+    out.base = CameraProfileStore::winnowStandard(smallImage.cam);
     if (!out.base) { why = QStringLiteral("no camera matrix"); return false; }
-    out.cam = small.cam;
+    out.cam = smallImage.cam;
     out.cam.profile.reset();
     CameraProfile::resolveAsShot(*out.base, out.cam);
-    WorkingImage wimg = std::move(small);
+    WorkingImage wimg = std::move(smallImage);
     wimg.cam = out.cam;
     wimg.cam.profile = out.base;
     Develop::ToWorkingSpace(wimg, &identity);

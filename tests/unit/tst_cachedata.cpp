@@ -107,8 +107,10 @@ void tst_cachedata::getNeverReturnsANullHit()
     std::atomic<bool> stop{false};
     std::atomic<int> nullHits{0};
     std::atomic<int> hits{0};
+    std::atomic<bool> readerRunning{false};
 
     QThread *reader = QThread::create([&] {
+        readerRunning = true;
         while (!stop.load()) {
             for (int k = 0; k < 8; ++k) {
                 QImage got;
@@ -123,8 +125,13 @@ void tst_cachedata::getNeverReturnsANullHit()
     });
     reader->start();
 
+    /* The writer's 20000 steps take a few ms, so on a loaded machine (ctest -j4) it
+       can finish before the reader is scheduled at all, and the reader sees no hits.
+       Start writing only once the reader runs, and keep going (capped) until it has
+       seen at least one hit. */
+    while (!readerRunning.load()) QThread::yieldCurrentThread();
     const QImage a = img(16), b = img(24);
-    for (int i = 0; i < 20000; ++i) {
+    for (int i = 0; i < 20000 || (hits.load() == 0 && i < 20000000); ++i) {
         const QString k = QString::number(i % 8);
         switch (i % 5) {
         case 0: d.insert(k, a); break;
