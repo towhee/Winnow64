@@ -85,6 +85,18 @@ void InfoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->fillRect(option.rect, categoryBackground);
         QPen catPen(Qt::white);
         painter->setPen(catPen);
+        /* Expand/collapse arrow left of the category title (File:, Camera:, ...), the
+           same pixmaps the Preferences and Develop panels draw. The view has no
+           indentation, so the native branch indicator is never shown. */
+        constexpr int decoSize = 9;
+        constexpr int decoLeft = 5;
+        const bool isExpanded = option.state.testFlag(QStyle::State_Open);
+        static const QPixmap branchClosed(":/images/branch-closed-winnow.png");
+        static const QPixmap branchOpen(":/images/branch-open-winnow.png");
+        const int x = option.rect.left() + decoLeft;
+        const int y = option.rect.top() + (option.rect.height() - decoSize) / 2;
+        painter->drawPixmap(x, y, decoSize, decoSize, isExpanded ? branchOpen : branchClosed);
+        textRect.setLeft(x + decoSize + G::decorationTitleGap);
     }
     QString text = index.data().toString();
     QFont font = painter->font();

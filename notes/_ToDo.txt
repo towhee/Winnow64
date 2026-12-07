@@ -13,8 +13,6 @@ WHAT'S NEW
 
 BUGS / TO DO
 - Embellish help
-- In the buttons below the Filters panel, give all the buttons a minimum width where the
-  button text remains visible and the horizontal sizer honors.
 - Add synonyms to keywords
 - Fix refine brush
 - Check out camera looks. Profile vs tone mapping.
