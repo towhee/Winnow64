@@ -177,6 +177,12 @@ void MW::keyScrollCurrent()
     thumbView->scrollToCurrent("MW::keyScrollCurrent");
     gridView->scrollToCurrent("MW::keyScrollCurrent");
     tableView->scrollToCurrent();
+    /* IconView::scrollToCurrent scrolls under G::ScrollSignalGuard, so the *HasScrolled
+       handlers that would measure the new visible window and restart the icon loader
+       never run: the views land on rows whose icons were never loaded (blank grid).
+       Measure and dispatch here, as scrollToCurrentRowIfNotVisible does. */
+    updateIconRange("MW::keyScrollCurrent");
+    scheduleIconRangeSettle("MW::keyScrollCurrent");
 }
 
 void MW::scrollToCurrentRowIfNotVisible(bool holdThumb, bool holdGrid)
