@@ -3,6 +3,7 @@ WHAT'S NEW
 - Maintain selection index after changing a filter.
 
 BUGS / TO DO
+- gridView scrolls after tagging a selection of images to the end of the selection.
 - /Users/roryhill/Photos/2020-2029/2022 √/202202 √/2022-02-21_Linley Valley √/2022-02-21_0001_Focus Stack.tif
   thumbnail is wrong
 - Make grid scrolling from mouse wheel smoother.

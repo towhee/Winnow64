@@ -589,6 +589,40 @@ bool IconView::isCellVisible(int row)
     //*/
 }
 
+IconView::TopAnchor IconView::topAnchor()
+{
+    TopAnchor a;
+    if (!isVisible()) return a;
+    // the probe updateVisible uses for firstVisibleCell
+    const QModelIndex idx = indexAt(QPoint(viewport()->rect().x() + 1,
+                                           viewport()->rect().y() + 1));
+    if (idx.isValid()) a.key = idx.data(G::KeyRole).toString();
+    return a;
+}
+
+bool IconView::holdTopAnchor(const TopAnchor &anchor)
+{
+/*
+    After a filter change, keep the user looking at what they were looking at. Tagging a
+    selection refilters, and centring on the current image then threw the view to the
+    end of the selection. If the anchor image is still at the top-left nothing moves; if
+    rows above it came or went, it is scrolled back to the top. indexAt runs the layout
+    the invalidate posted, so the probe reads the settled view.
+*/
+    if (anchor.key.isEmpty() || !isVisible()) return false;
+    const int dmRow = dm->fPathRowValue(anchor.key);
+    if (dmRow < 0 || dmRow >= dm->rowCount()) return false;
+    const QModelIndex sfIdx = dm->sf->mapFromSource(dm->index(dmRow, 0));
+    if (!sfIdx.isValid()) return false;                     // filtered out
+    const QModelIndex now = indexAt(QPoint(viewport()->rect().x() + 1,
+                                           viewport()->rect().y() + 1));
+    if (now.row() != sfIdx.row()) {
+        G::ScrollSignalGuard scrollGuard;                   // our scroll, not the user's
+        scrollTo(sfIdx, QAbstractItemView::PositionAtTop);
+    }
+    return true;
+}
+
 QModelIndex IconView::upIndex(int fromCell)
 {
     // fromCell is datamodel sortfilter row

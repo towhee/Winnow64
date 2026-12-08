@@ -179,7 +179,7 @@ void MW::keyScrollCurrent()
     tableView->scrollToCurrent();
 }
 
-void MW::scrollToCurrentRowIfNotVisible()
+void MW::scrollToCurrentRowIfNotVisible(bool holdThumb, bool holdGrid)
 {
 /*
     Called after a sort, when thumbs shrink/enlarge, or a filter change.
@@ -219,9 +219,9 @@ void MW::scrollToCurrentRowIfNotVisible()
 
     {
         G::ScrollSignalGuard scrollGuard;   // our own scrolls, not the user's
-        if (thumbView->isVisible() && !thumbView->isCellVisible(sfRow))
+        if (!holdThumb && thumbView->isVisible() && !thumbView->isCellVisible(sfRow))
             thumbView->scrollToRow(dm->currentSfRow, "MW::scrollToCurrentRow");
-        if (gridView->isVisible() && !gridView->isCellVisible(sfRow))
+        if (!holdGrid && gridView->isVisible() && !gridView->isCellVisible(sfRow))
             gridView->scrollToRow(dm->currentSfRow, "MW::scrollToCurrentRow");
         if (tableView->isVisible() && !tableView->isRowVisible(sfRow))
             tableView->scrollTo(idx,

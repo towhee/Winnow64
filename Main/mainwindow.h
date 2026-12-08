@@ -1657,7 +1657,8 @@ private slots:
     void keyScrollHome();
     void keyScrollEnd();
     void keyScrollCurrent();
-    void scrollToCurrentRowIfNotVisible();
+    // holdThumb / holdGrid: that view was kept on its own anchor, leave it there
+    void scrollToCurrentRowIfNotVisible(bool holdThumb = false, bool holdGrid = false);
     /*  ONE RE-MEASURE OF THE VISIBLE WINDOW WHEN THE EVENT QUEUE TURNS, coalesced. See
         MW::scheduleIconRangeSettle -- it is what replaced the nested event loop that
         scrollToCurrentRowIfNotVisible used to open. */

@@ -124,6 +124,7 @@
     - [4.1.5 Selection Recovery and the Central View](#415-selection-recovery-and-the-central-view)
     - [4.1.6 A Press That Settles a Filter Must Swallow the Release](#416-a-press-that-settles-a-filter-must-swallow-the-release)
     - [4.1.7 Phase Timing](#417-phase-timing)
+    - [4.1.8 The Views Hold Their Place](#418-the-views-hold-their-place)
   - [4.2 Adding a Folder Rebuilds the Filters (Keeping the Checks)](#42-adding-a-folder-rebuilds-the-filters-keeping-the-checks)
   - [4.3 On-the-Fly Insert and Delete (One Pipeline)](#43-on-the-fly-insert-and-delete-one-pipeline)
     - [4.3.1 The Order](#431-the-order)
@@ -2687,6 +2688,10 @@ Filters::swallowNextRelease drops that release, the same device as hdrJustClicke
 #### 4.1.7 Phase Timing
 
 MW::filterChange is phase-timed under G::isPerfProbe (--perfprobe, or WINNOW_PERF_PROBE=1). The phases are sfFilter, buildFilters, sort, status, refreshIcons, snapshot, imageCache, selection and scroll; each number is the time since the previous phase, so they add up to the total beside them. The line also reports the snapshot count (snapshots = N (M ms)), because the snapshot defect above was invisible as a total.
+
+#### 4.1.8 The Views Hold Their Place
+
+A filter change does not move the thumb strip or the grid. Tagging a selection (keyword, rating, color) runs MW::filterChange, and it used to center both icon views on the current image every time. After a Shift+click range, the current image is the far end of the selection, so the grid jumped there on every tag. Now, before the invalidate, each view records the image at its top-left cell (IconView::topAnchor). Afterward IconView::holdTopAnchor leaves the view alone if that image is still in the same place, or scrolls it back to the top if rows above it came or went. Only a view whose anchor the filter hid falls back to scrollToCurrentRowIfNotVisible (its holdThumb / holdGrid arguments skip the held views). The table view is unchanged: it still scrolls only when the current row is off-screen.
 
 ### 4.2 Adding a Folder Rebuilds the Filters (Keeping the Checks)
 

@@ -13,6 +13,13 @@ class IconView : public QListView
 public:
     IconView(QWidget *parent, DataModel *dm, QString objName);
 
+    /*  The image in the top-left cell, so a filter change can keep the view where it was
+        (see MW::filterChange). holdTopAnchor scrolls only if that image moved, and
+        returns false when the filter hid it -- the caller then decides where to go. */
+    struct TopAnchor { QString key; };
+    TopAnchor topAnchor();
+    bool holdTopAnchor(const TopAnchor &anchor);
+
     // Icon (Thumbnail) parameters
     int iconWidth;
     int iconHeight;

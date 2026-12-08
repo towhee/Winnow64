@@ -347,6 +347,12 @@ void MW::filterChange(QString source)
     // save existing selection
     sel->save("MW::filterChange");
 
+    // what each icon view shows at its top-left, to hold the view there afterwards
+    const IconView::TopAnchor thumbAnchor = thumbView ? thumbView->topAnchor()
+                                                      : IconView::TopAnchor();
+    const IconView::TopAnchor gridAnchor = gridView ? gridView->topAnchor()
+                                                    : IconView::TopAnchor();
+
     /* refresh the proxy sort/filter, which updates the selectionIndex, which
     triggers a scroll event and MetaRead updates the icons and thumbnails */
 
@@ -402,14 +408,14 @@ void MW::filterChange(QString source)
         return;
     }
 
-    if (thumbView && thumbView->isVisible()) {
-        thumbView->refreshIcons(srcFun);
-        thumbView->scrollToRow(dm->currentSfRow, srcFun);
-    }
-    if (gridView && gridView->isVisible()) {
-        gridView->refreshIcons(srcFun);
-        gridView->scrollToRow(dm->currentSfRow, srcFun);
-    }
+    /*  NO UNCONDITIONAL SCROLL. This centred both icon views on the current image after
+        every filter change, and tagging a selection refilters -- so a keyword, rating or
+        color applied to a range threw the grid to the current image, which after a
+        Shift+click range is the far end of the selection. Each view is held on the
+        image it showed at its top-left (IconView::holdTopAnchor); only a view whose
+        anchor the filter hid falls back to scrollToCurrentRowIfNotVisible below. */
+    if (thumbView && thumbView->isVisible()) thumbView->refreshIcons(srcFun);
+    if (gridView && gridView->isVisible()) gridView->refreshIcons(srcFun);
     phase("refreshIcons");
     /*  THE WORKERS ARE ABOUT TO BE TOLD, so the snapshot they read has to be current
         before it is queued rather than on the next turn of the event loop. The rebuild is
@@ -492,8 +498,11 @@ void MW::filterChange(QString source)
     }
     phase("select");
 
-    // only scroll if filtration has changed visible cells in thumbView
-    scrollToCurrentRowIfNotVisible();
+    /*  Hold each view on its anchor; scroll to the current image only in a view whose
+        anchor is gone. After the selection recovery, so a layout it causes is settled. */
+    const bool holdThumb = thumbView && thumbView->holdTopAnchor(thumbAnchor);
+    const bool holdGrid = gridView && gridView->holdTopAnchor(gridAnchor);
+    scrollToCurrentRowIfNotVisible(holdThumb, holdGrid);
     phase("scroll");
 
     /*  TELL THE LOADER, UNCONDITIONALLY. After a filter change the rows under the visible
