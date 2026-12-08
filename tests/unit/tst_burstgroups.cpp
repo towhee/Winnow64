@@ -17,6 +17,9 @@ private slots:
     void camerasNeverMix();
     void unsortedInputIsSorted();
     void burstsAreNumberedInTimeOrder();
+    void sameNameIsOnePicture();
+    void nameKey_data();
+    void nameKey();
     void parseCreated_data();
     void parseCreated();
     void parseAcrossMonthAndYearEnds();
@@ -95,6 +98,47 @@ void tst_burstgroups::burstsAreNumberedInTimeOrder()
     QVector<BurstGroups::Frame> f{{10000, "A"}, {10100, "A"}, {0, "Z"}, {100, "Z"}};
     const auto r = BurstGroups::group(f);
     QCOMPARE(r.id, QVector<int>({2, 2, 1, 1}));
+}
+
+void tst_burstgroups::sameNameIsOnePicture()
+{
+    /*  2010-07-16.jpg and 2010-07-16.tif (any folders) are one picture: alone they are
+        no burst, and beside a third frame they make a burst of two that both join. */
+    QVector<BurstGroups::Frame> f{{0, "A", "2010-07-16"}, {0, "A", "2010-07-16"}};
+    QCOMPARE(BurstGroups::group(f).bursts, 0);
+    f.append({800, "A", "2010-07-17"});
+    const auto r = BurstGroups::group(f);
+    QCOMPARE(r.bursts, 1);
+    QCOMPARE(r.id, QVector<int>({1, 1, 1}));
+    QCOMPARE(r.size, QVector<int>({2, 2, 2}));
+
+    // a repeated name does not cut the run: the gap still chains through it
+    QVector<BurstGroups::Frame> g{{0, "A", "a"}, {1500, "A", "a"}, {3000, "A", "b"}};
+    QCOMPARE(BurstGroups::group(g).size, QVector<int>({2, 2, 2}));
+
+    // the same name in different runs is no link between them
+    QVector<BurstGroups::Frame> h{{0, "A", "x"}, {100, "A", "y"},
+                                  {9000, "A", "x"}, {9100, "A", "z"}};
+    QCOMPARE(BurstGroups::group(h).id, QVector<int>({1, 1, 2, 2}));
+}
+
+void tst_burstgroups::nameKey_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<QString>("key");
+    QTest::newRow("jpg")        << "/a/b/2010-07-16.jpg" << "2010-07-16";
+    QTest::newRow("tif")        << "/c/2010-07-16.TIF" << "2010-07-16";
+    QTest::newRow("case")       << "/c/IMG_0001.CR3" << "img_0001";
+    QTest::newRow("windows")    << "C:\\x\\IMG_2.nef" << "img_2";
+    QTest::newRow("no ext")     << "/a.b/name" << "name";
+    QTest::newRow("two dots")   << "/a/x.y.jpg" << "x.y";
+}
+
+void tst_burstgroups::nameKey()
+{
+    QFETCH(QString, path);
+    QFETCH(QString, key);
+    QCOMPARE(BurstGroups::nameKey(path), key);
 }
 
 void tst_burstgroups::parseCreated_data()

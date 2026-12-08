@@ -179,7 +179,8 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
         QVector<BurstGroups::Frame> frames;
         frames.reserve(items.size());
         for (const Item &it : std::as_const(items))
-            frames.append({it.created.toMSecsSinceEpoch(), it.camera});
+            frames.append({it.created.toMSecsSinceEpoch(), it.camera,
+                           BurstGroups::nameKey(it.path)});
         const BurstGroups::Result r = BurstGroups::group(frames);
         // each group in capture order, groups in burst-number (time) order
         QVector<QVector<int>> members(r.bursts);

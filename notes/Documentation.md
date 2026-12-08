@@ -12004,7 +12004,8 @@ The question is "which images were taken in quick succession", which no single c
 The rule (Utilities/burstgroups.h, BurstGroups::group) is the one the Focus Stack command's Auto Group already used, moved there so the two cannot disagree: MW::groupFocusStacks calls it too.
 
 - Frames are sorted by capture time PER CAMERA (make|model). A burst continues while the gap to the previous frame of the same camera is under 2 s (BurstGroups::kGapMs); 2 s or more starts a new one. A chain of frames 1.9 s apart is one burst however long it runs.
-- A run of one frame is not a burst.
+- SAME FILE NAME = SAME PICTURE (2026-12-08). Two frames whose file names match without folder or extension, case ignored (BurstGroups::nameKey: 2010-07-16.jpg and 2010-07-16.tif, wherever each sits), are one picture. A frame whose name is already in its run joins that burst but adds nothing to its size, so a run is a burst only with two or more distinct names, and Burst Size counts names. A repeated name neither cuts nor links runs: the gap rule alone decides where runs end. Focus Stack Auto Group passes each path's name too, so its groups agree.
+- A run of one picture is not a burst.
 - Bursts are numbered 1..N in order of their first frame, across cameras.
 - BurstGroups::parseCreated reads the Created text ("yyyy-MM-dd hh:mm:ss.zzz") straight to milliseconds with a days-from-civil sum. QDateTime::fromString over a 250,000-row Library is far slower. Wall clock, no time zone: only differences matter.
 
@@ -12022,7 +12023,7 @@ What uses it:
 - Query fields: burst:yes / burst:no (Enum on InBurstColumn) and burstsize (Number on BurstSizeColumn). burstsize:>=5 finds focus stacks and long bursts and skips two-frame pairs.
 - Edit > Select This Burst (Main/mwbursts.cpp), and its copy in the thumbnail context menu: every frame the filters show of each selected image's burst, the current image staying current, so Focus Stack can run on it. The Edit action is greyed with its reason when no selected image is in a burst; the context copy is hidden. Frames a filter hides cannot be selected, and a popup says how many, counted as BuildFilters counts rows (a hidden raw half or a collapsed version is not "hidden").
 
-Known limits: two different files in one folder whose names differ only in extension (an IMG_0001.JPG and an unrelated IMG_0001.TIF) are folded into one frame; a slow stack (long exposures, flash recycle, manual focusing) has gaps over 2 s and breaks into pieces, as Auto Group always did.
+Known limits: two different files in one folder whose names differ only in extension (an IMG_0001.JPG and an unrelated IMG_0001.TIF) are folded into one frame, and two unrelated files of the same name in different folders count once if they fall in the same run of one camera (rare: it needs the same body and capture times under 2 s apart); a slow stack (long exposures, flash recycle, manual focusing) has gaps over 2 s and breaks into pieces, as Auto Group always did.
 
 Pinned by tst_burstgroups (the rule and the parser), tst_imagerow::burstsAreWrittenWholeAndInBurstIsDerived, tst_filters::burstItemsCompareAsTheBool and tst_queryexpr::burstFields.
 

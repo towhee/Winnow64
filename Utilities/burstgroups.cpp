@@ -1,6 +1,7 @@
 #include "Utilities/burstgroups.h"
 
 #include <QHash>
+#include <QSet>
 #include <algorithm>
 #include <numeric>
 
@@ -27,17 +28,35 @@ Result group(const QVector<Frame> &frames)
         return fa.ms < fb.ms;
     });
 
-    /*  Runs as [begin, end) into order. A run of one is not a burst. */
-    struct Run { int begin; int end; qint64 start; };
+    /*  Runs as [begin, end) into order. A frame whose name is already in its run is
+        the same picture again (2010-07-16.jpg beside 2010-07-16.tif): it stays in the
+        run but does not count, so a run is a burst only with two distinct names. An
+        empty name is always distinct. */
+    struct Run { int begin; int end; int pictures; qint64 start; };
     QVector<Run> runs;
+    QSet<QString> names;
     int begin = 0;
-    for (int i = 1; i <= n; ++i) {
+    int pictures = 0;
+    for (int i = 0; i <= n; ++i) {
         const bool cut = i == n
-            || frames.at(order.at(i)).camera != frames.at(order.at(i - 1)).camera
-            || frames.at(order.at(i)).ms - frames.at(order.at(i - 1)).ms >= kGapMs;
-        if (!cut) continue;
-        if (i - begin >= 2) runs.append({begin, i, frames.at(order.at(begin)).ms});
-        begin = i;
+            || (i > begin
+                && (frames.at(order.at(i)).camera != frames.at(order.at(i - 1)).camera
+                    || frames.at(order.at(i)).ms - frames.at(order.at(i - 1)).ms
+                           >= kGapMs));
+        if (cut) {
+            if (pictures >= 2)
+                runs.append({begin, i, pictures, frames.at(order.at(begin)).ms});
+            begin = i;
+            pictures = 0;
+            names.clear();
+        }
+        if (i == n) break;
+        const QString &name = frames.at(order.at(i)).name;
+        if (name.isEmpty()) ++pictures;
+        else if (!names.contains(name)) {
+            names.insert(name);
+            ++pictures;
+        }
     }
 
     /*  Numbered by start time across cameras, so burst 3 follows burst 2 in the
@@ -48,11 +67,19 @@ Result group(const QVector<Frame> &frames)
         const Run &r = runs.at(b);
         for (int i = r.begin; i < r.end; ++i) {
             out.id[order.at(i)] = b + 1;
-            out.size[order.at(i)] = r.end - r.begin;
+            out.size[order.at(i)] = r.pictures;
         }
     }
     out.bursts = runs.size();
     return out;
+}
+
+QString nameKey(const QString &path)
+{
+    const int slash = qMax(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    const int dot = path.lastIndexOf('.');
+    const int end = dot > slash ? dot : path.size();
+    return path.mid(slash + 1, end - slash - 1).toLower();
 }
 
 static inline bool digits(const QChar *p, int count, int &v)

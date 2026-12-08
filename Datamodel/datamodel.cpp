@@ -1238,7 +1238,9 @@ void DataModel::rebuildBursts()
     a version is its file again: counted as rows, every pair would be a "burst" of two.
     So rows are folded by FRAME -- the source file's path without its extension -- and
     the frame takes its time and camera from any row of it that knows its capture date.
-    Every row of a frame gets the frame's burst.
+    Every row of a frame gets the frame's burst. Frames in different folders with the
+    same file name (an export beside its original) are one picture too: the rule counts
+    a name once per burst (BurstGroups::Frame::name).
 
     ONLY CAPTURE DATES. A row whose Created is still the file's birth time
     (G::CaptureKnownColumn false: metadata not read yet, or an image that records no
@@ -1282,6 +1284,7 @@ void DataModel::rebuildBursts()
             f = frames.size();
             frameOf.insert(key, f);
             frames.append(BurstGroups::Frame());
+            frames.last().name = BurstGroups::nameKey(key);
             timed.append(0);
         }
         else f = it.value();
