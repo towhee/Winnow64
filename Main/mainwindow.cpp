@@ -8563,6 +8563,13 @@ QImage MW::devPreview(const QString &fPath)
     of the sidecar), so the pixels always match what the user last saw. A miss is normal
     and costs nothing -- the caller falls back to the embedded camera JPG.
 
+    AN UNEDITED RAW has one too: its DEFAULT RENDER, under the key Browse serves it by
+    (DevelopProperties::defaultRenderKeyFor, the same key ImageDecoder::loadDevPreview
+    and MW::developRecipeKey use). Returning null for it made Develop paint the camera
+    JPEG for the ~2 s sensor decode, then swap to Winnow's render -- a different look,
+    and a picture Browse had just shown correctly. Empty key (a non-raw, or Edit:
+    Embedded Preview): no devPreview, and the camera JPG / file is right.
+
     FOR THE SCREEN: every caller paints it on the loupe as the Develop placeholder, so it
     comes back display-converted, matching the render that replaces it
     (Utilities/displaycolor.h). Read DevPreviewCache directly for the sRGB pixels.
@@ -8571,10 +8578,11 @@ QImage MW::devPreview(const QString &fPath)
     if (fPath.isEmpty() || !developProperties) return QImage();
 
     const QString blob = developProperties->developBlobFor(fPath);
-    if (blob.isEmpty()) return QImage();          // no edits: the camera JPG is correct
+    const QString key = blob.isEmpty() ? DevelopProperties::defaultRenderKeyFor(fPath)
+                                       : Metadata::devPreviewKey(blob, fPath);
+    if (key.isEmpty()) return QImage();     // nothing rendered: the camera JPG is right
 
-    const QByteArray jpg = DevPreviewCache::instance().get(
-        fPath, Metadata::devPreviewKey(blob, fPath).toLatin1());
+    const QByteArray jpg = DevPreviewCache::instance().get(fPath, key.toLatin1());
     if (jpg.isEmpty()) return QImage();
 
     QImage im;
