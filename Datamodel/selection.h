@@ -104,17 +104,33 @@ private:
         sm->isSelected(shiftExtendIndex) and dereferences the dead mapping
         (Winnow-2026-09-10-105705.ips).
 
-        A row is just an int. It can go out of range when a filter shrinks the proxy,
-        which shiftIdx() clamps and reports, and that is a recoverable answer rather than
-        a dangling pointer. */
-    int shiftAnchorRow = -1;
-    int shiftExtendRow = -1;
-    /*  The proxy index for a stored row, rebuilt against the CURRENT proxy. Invalid when
-        the row is unset or no longer exists. */
+        KEYS, NOT ROWS, EITHER. A stored proxy row survived the invalidate, but it named
+        whatever image the filter moved into that row, and MW::filterChange keeps the
+        current image through Selection::recoverVisible, which does not pass through
+        updateCurrentIndex -- so nothing re-armed the anchor. Select #4196, filter down,
+        Shift+click #4144: the old anchor row was past the end of the shrunken proxy,
+        shiftIdx() returned invalid, and Shift+click silently did nothing (or, when the
+        row was still in range, extended from the wrong image).
+
+        The image key (G::KeyRole) is resolved against the proxy AS IT IS NOW by
+        shiftRow(). An anchor the filter hid falls back to the current image, which
+        MW::filterChange always leaves visible. */
+    QString shiftAnchorKey;
+    QString shiftExtendKey;
+    void setShiftAnchor(const QModelIndex &sfIdx);
+    void setShiftExtend(const QModelIndex &sfIdx);
+    // current proxy row for a key; -1 when unset, gone, or hidden by the filter
+    int shiftRow(const QString &key) const;
+    // anchor row now, else the current row
+    int shiftAnchorRow() const;
+    // extend row now, else the anchor row
+    int shiftExtendRow() const;
+    /*  The proxy index for a row, built against the CURRENT proxy. Invalid when the row
+        is unset or no longer exists. */
     QModelIndex shiftIdx(int row) const;
 
     bool ok;
-    // fPath keys, not rows or indexes, for the reason given above shiftAnchorRow
+    // fPath keys, not rows or indexes, for the reason given above shiftAnchorKey
     QSet<QString> frozenKeys;
 
     bool isDebug;

@@ -234,6 +234,13 @@ struct ImageRow
     bool isReadWrite = false;
     bool hasSidecar = false;
     bool developEdited = false;
+    bool captureKnown = false;         // G::CaptureKnownColumn
+
+    /*  G::BurstColumn and G::BurstSizeColumn (Utilities/burstgroups.h): 0 when the
+        image is in no burst. Written whole by RowStore::setBursts; G::InBurstColumn is
+        derived from burstSize. */
+    qint32 burstId = 0;
+    qint32 burstSize = 0;
 
     /*  APPROXIMATE RESIDENT BYTES for this row: the struct itself, plus the heap each of
         its owning members points at. It exists because the 573-bytes-a-row figure the
@@ -416,6 +423,13 @@ public:
 
     QVariant value(int row, int column, int role = Qt::EditRole) const;
     void setValue(int row, int column, int role, const QVariant &v);
+
+    /*  BURSTS, EVERY ROW AT ONCE (DataModel::rebuildBursts): id[row] and size[row] into
+        G::BurstColumn and G::BurstSizeColumn, under one write lock. Only rows whose
+        values differ (or were never written) are touched, and they are returned in
+        `changed`, ascending -- the model emits ONE dataChanged over their span rather
+        than one per row. Vectors shorter than the store leave the rest alone. */
+    void setBursts(const QVector<int> &id, const QVector<int> &size, QVector<int> &changed);
 
     /*  HOW MANY ROWS ARE "Picked", kept exact on every write, insert and removal rather
         than counted. The count was a walk of every row through DataModel::data -- a

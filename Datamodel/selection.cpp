@@ -128,8 +128,44 @@ void Selection::updateCurrentIndex(QModelIndex sfIdx)
 
     // update datamodel current parameters dm->setCurrentSF(sfIdx, G::dmInstance)
     emit updateCurrent(sfIdx, G::dmInstance);
-    shiftAnchorRow = sfIdx.row();
-    shiftExtendRow = sfIdx.row();
+    setShiftAnchor(sfIdx);
+    setShiftExtend(sfIdx);
+}
+
+void Selection::setShiftAnchor(const QModelIndex &sfIdx)
+{
+    shiftAnchorKey = sfIdx.isValid() ? sfIdx.data(G::KeyRole).toString() : QString();
+}
+
+void Selection::setShiftExtend(const QModelIndex &sfIdx)
+{
+    shiftExtendKey = sfIdx.isValid() ? sfIdx.data(G::KeyRole).toString() : QString();
+}
+
+int Selection::shiftRow(const QString &key) const
+{
+/*
+    See shiftAnchorKey in selection.h. The key is looked up in the datamodel and mapped
+    through the proxy as it is now, so a filter or sort since it was stored is harmless.
+*/
+    if (key.isEmpty() || dm == nullptr || dm->sf == nullptr) return -1;
+    const int dmRow = dm->fPathRowValue(key);
+    if (dmRow < 0 || dmRow >= dm->rowCount()) return -1;
+    return dm->sf->mapFromSource(dm->index(dmRow, 0)).row();     // -1 when hidden
+}
+
+int Selection::shiftAnchorRow() const
+{
+    const int row = shiftRow(shiftAnchorKey);
+    if (row >= 0) return row;
+    // the anchor was filtered out: range from the current image, which is always shown
+    return dm ? dm->currentSfRow : -1;
+}
+
+int Selection::shiftExtendRow() const
+{
+    const int row = shiftRow(shiftExtendKey);
+    return row >= 0 ? row : shiftAnchorRow();
 }
 
 QModelIndex Selection::shiftIdx(int row) const
@@ -193,17 +229,25 @@ void Selection::select(QModelIndex sfIdx, Qt::KeyboardModifiers modifiers, QStri
         toggleSelect(sfIdx);
         // if is selected set as new shiftAnchorIndex
         if (sm->isSelected(sfIdx)) {
-            shiftAnchorRow = sfIdx.row();
-            shiftExtendRow = sfIdx.row();
+            setShiftAnchor(sfIdx);
+            setShiftExtend(sfIdx);
         }
         return;
     }
 
     if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) {
         // qDebug() << "Selection::select  ShiftModifier from" << shiftAnchorIndex.row() << "to" << sfIdx.row();
-        const QModelIndex anchorIdx = shiftIdx(shiftAnchorRow);
-        if (!anchorIdx.isValid()) return;
-        shiftExtendRow = sfIdx.row();
+        const int anchorRow = shiftAnchorRow();
+        const QModelIndex anchorIdx = shiftIdx(anchorRow);
+        if (!anchorIdx.isValid()) {
+            // no anchor and no current image: say so rather than ignore the click
+            G::popup->showPopup("Shift+click range: no starting image. "
+                                "Click an image first, then Shift+click.");
+            G::issue("Warning", "Shift range has no anchor", "Selection::select",
+                     sfIdx.row());
+            return;
+        }
+        setShiftExtend(sfIdx);
         QItemSelection selection;
         selection.select(anchorIdx, sfIdx);
         sm->select(selection, QItemSelectionModel::Select | QItemSelectionModel::Rows);
@@ -213,8 +257,7 @@ void Selection::select(QModelIndex sfIdx, Qt::KeyboardModifiers modifiers, QStri
            keeps both the last selected item and the next item (the look-ahead) visible so
            the user can see where the selection is heading. EnsureVisible is a no-op when the
            look-ahead cell is already on screen, so the view only scrolls when needed. */
-        int extendRow = shiftExtendRow;
-        int anchorRow = shiftAnchorRow;
+        const int extendRow = sfIdx.row();
         if (extendRow != anchorRow) {
             int direction = (extendRow > anchorRow) ? 1 : -1;
             int lookAheadRow = extendRow + direction;
@@ -309,11 +352,12 @@ void Selection::next(Qt::KeyboardModifiers modifiers)
     G::fileSelectionChangeSource = "Key_Right";
     if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) {
         qDebug() << "Only shift key pressed";
-        while (sm->isSelected(shiftIdx(shiftExtendRow))) {
-            if (shiftExtendRow < 0 || shiftExtendRow >= dm->sf->rowCount() - 1) break;
-            ++shiftExtendRow;
+        int row = shiftExtendRow();
+        while (sm->isSelected(shiftIdx(row))) {
+            if (row < 0 || row >= dm->sf->rowCount() - 1) break;
+            ++row;
         }
-        select(shiftIdx(shiftExtendRow), modifiers);
+        select(shiftIdx(row), modifiers);
     }
     else {
         int row = dm->currentSfRow;
@@ -331,11 +375,12 @@ void Selection::prev(Qt::KeyboardModifiers modifiers)
     G::fileSelectionChangeSource = "Key_Left";
     if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) {
         // find prev unselected row
-        while (sm->isSelected(shiftIdx(shiftExtendRow))) {
-            if (shiftExtendRow <= 0) break;
-            --shiftExtendRow;
+        int row = shiftExtendRow();
+        while (sm->isSelected(shiftIdx(row))) {
+            if (row <= 0) break;
+            --row;
         }
-        select(shiftIdx(shiftExtendRow), modifiers);
+        select(shiftIdx(row), modifiers);
     }
     else {
         if (G::isLogger || isDebug) G::log("Selection::prev");
@@ -352,7 +397,7 @@ void Selection::up(Qt::KeyboardModifiers modifiers)
     if (gridView->isVisible()) {
         int row = dm->currentSfRow;
         if (Utilities::modifiers(modifiers, Qt::ShiftModifier))
-            row = startSelectionBlock(shiftExtendRow);
+            row = startSelectionBlock(shiftExtendRow());
         select(gridView->upIndex(row), modifiers);
     }
     if (tableView->isVisible()) {
@@ -367,7 +412,7 @@ void Selection::down(Qt::KeyboardModifiers modifiers)
     if (gridView->isVisible()) {
         int row = dm->currentSfRow;
         if (Utilities::modifiers(modifiers, Qt::ShiftModifier))
-            row = endSelectionBlock(shiftExtendRow);
+            row = endSelectionBlock(shiftExtendRow());
         select(gridView->downIndex(row), modifiers);
         return;
     }
@@ -397,7 +442,7 @@ void Selection::prevPage(Qt::KeyboardModifiers modifiers)
     // qDebug() << "Selection::prevPage";
     G::fileSelectionChangeSource = "Key_PageDown";
     int fromRow = dm->currentSfRow;
-    if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) fromRow = shiftExtendRow;
+    if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) fromRow = shiftExtendRow();
     if (gridView->isVisible()) {
         select(gridView->pageUpIndex(fromRow), modifiers);
         return;
@@ -418,7 +463,7 @@ void Selection::nextPage(Qt::KeyboardModifiers modifiers)
     // qDebug() << "Selection::nextPage";
     G::fileSelectionChangeSource = "Key_PageUp";
     int fromRow = dm->currentSfRow;
-    if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) fromRow = shiftExtendRow;
+    if (Utilities::modifiers(modifiers, Qt::ShiftModifier)) fromRow = shiftExtendRow();
     if (gridView->isVisible()) {
         select(gridView->pageDownIndex(fromRow), modifiers);
         return;

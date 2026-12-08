@@ -721,6 +721,11 @@ winnow_add_unit_test(tst_historystore unit/tst_historystore.cpp
 # Query is a published format), and every operator compares the way its column stores
 # the value (dates as text, blank ratings as 0, keywords with every ancestor).
 winnow_add_unit_test(tst_queryexpr unit/tst_queryexpr.cpp)
+# tst_burstgroups pins the burst rule (Utilities/burstgroups.h) the Bursts filter and the
+# Focus Stack command's Auto Group share: a 2 s gap splits, cameras never mix, one frame
+# is not a burst, and the capture-date parser is exact across month and year ends.
+winnow_add_unit_test(tst_burstgroups unit/tst_burstgroups.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/burstgroups.cpp)
 # tst_undo pins Undo/undomanager.h (the app-wide Edit > Undo stack): a recorded edit is
 # not re-applied on push, nothing records while a command is applied, macros group.
 winnow_add_unit_test(tst_undo unit/tst_undo.cpp)

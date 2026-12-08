@@ -338,6 +338,19 @@ public:
     mutable QReadWriteLock duplicateTwinLock;
     QSet<QString> duplicateTwinKeys;
 
+    /*  BURSTS, for G::BurstColumn / BurstSizeColumn / InBurstColumn: frames taken in
+        quick succession by one camera (Utilities/burstgroups.h), worked out over every
+        loaded row. COALESCED: any write to a column the answer depends on (Created,
+        CaptureKnown, camera make and model, the key) and any insert, removal or reset
+        schedules one rebuild; it waits out a load, then writes every row that changed in
+        one pass and emits burstsChanged. GUI thread. */
+    void scheduleBurstRebuild();
+    void rebuildBursts();
+    /*  Bursts found by the last rebuild, and the rows in them (Filters tooltips, the
+        status of "Select This Burst"). */
+    int burstCount() const { return mBurstCount; }
+    int burstRowCount() const { return mBurstRows; }
+
     /*  Column headers: the name and the geek flag, one entry per column. See
         setModelProperties. */
     std::vector<QString> mHeaderName;
@@ -888,6 +901,9 @@ signals:
     /*  A DATAMODEL row: MetaRead keys its in-flight sets by model row, so a
         re-sort between dispatch and decode cannot strand the marker. */
     void videoReadingCleared(int dmRow, int fromInstance);
+    /*  rebuildBursts wrote new burst values: MW::refreshBursts recounts the Filters
+        "Bursts" category and refilters when it is filtering. */
+    void burstsChanged();
 
     void stop(QString src);
     void folderChange(bool aborted);
@@ -1042,6 +1058,12 @@ public:
     /*  Set by scheduleProxySnapshotRebuild, cleared by the rebuild itself. GUI thread
         only, so a plain bool. */
     bool proxySnapshotPending = false;
+
+    /*  scheduleBurstRebuild / rebuildBursts. GUI thread only. */
+    bool burstPending = false;
+    int mBurstCount = 0;
+    int mBurstRows = 0;
+    qint64 mBurstLastMs = 0;           // the last rebuild's cost; spaces the next
 
     qint64 probeScanNs = 0;             // recountIconChunk, cumulative
     qint64 probeScanCalls = 0;

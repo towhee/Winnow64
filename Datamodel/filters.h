@@ -60,6 +60,9 @@ public:
     // QTreeWidgetItem *missingThumbs;
     QTreeWidgetItem *compare = nullptr;
     QTreeWidgetItem *duplicateTwins = nullptr;
+    /*  BURSTS (Utilities/burstgroups.h): "In a burst" / "Not in a burst", counted by
+        BuildFilters from G::InBurstColumn like any row category. */
+    QTreeWidgetItem *bursts = nullptr;
     QVariantMap stateBeforeTwins;       // persistableState; empty = none held
 
     QTreeWidgetItem *activeCategory = nullptr;   // category just filtered
@@ -89,6 +92,7 @@ public:
     // QString catMissingThumbs = "Missing embedded thumbs";
     QString catCompare = "Duplicates found";
     QString catDuplicateTwins = "Duplicates of";
+    QString catBursts = "Bursts";
     /*  What the Search category SAYS. catSearch stays the key (filterCategoryToDmColumn,
         the "Filter on..." name check); only the row's text changed. */
     QString catSearchLabel = "Adhoc search";
@@ -136,6 +140,9 @@ public:
         Availability, whose column holds a CODE and whose item shows a WORD, the item
         must carry the code or nothing would ever match. See Catalog::availabilityCode. */
     QVariant filterValueFor(const QTreeWidgetItem *category, const QString &label) const;
+    /*  The Bursts category's two words, for G::InBurstColumn's true and false. The
+        snapshot counts by them; filterValueFor maps them back to the bool. */
+    static QString burstLabel(bool inBurst);
     /*  Enable the Availability category only when a loaded row is something other than
         Present -- offline, missing or unreadable. It stays VISIBLE either way: hiding it
         answered a question the user never got to ask, and a category that comes and goes

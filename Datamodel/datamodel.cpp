@@ -15,6 +15,7 @@
 #include "Utilities/rowtrail.h"
 #include "Metadata/indexmetadata.h"
 #include "Develop/bodybaseline.h"
+#include "Utilities/burstgroups.h"
 
 /*
 The datamodel (dm thoughout app) contains information about each eligible image
@@ -208,6 +209,10 @@ DataModel::DataModel(QObject *parent,
     /*  A reset (clear, park, restore) leaves nothing for a queued repaint to name: the rows
         are new, and every view repaints the whole model on modelReset anyway. */
     connect(this, &QAbstractItemModel::modelAboutToBeReset, this, [this]{ pendingEmitRows.clear(); });
+    /*  Rows come and go: the bursts are worked out again (rebuildBursts), once. */
+    for (auto sig : { &QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved })
+        connect(this, sig, this, [this]{ scheduleBurstRebuild(); });
+    connect(this, &QAbstractItemModel::modelReset, this, [this]{ scheduleBurstRebuild(); });
     connect(sf, &QAbstractItemModel::layoutChanged, this, [this]{
         scheduleProxySnapshotRebuild();
         /*  A REORDER INVALIDATES THE EVICTION DELTA. clearIconsOutsideChunkRange walks
@@ -393,6 +398,10 @@ void DataModel::setModelProperties()
         { G::DuplicateTwinsColumn,       "Duplicates Of",            true },
         { G::PreviewTurnColumn,          "PreviewTurn",              true },
         { G::_CreatedColumn,             "_Created",                 true },
+        { G::CaptureKnownColumn,         "Capture Known",            true },
+        { G::BurstColumn,                "Burst",                    false },
+        { G::BurstSizeColumn,            "Burst Size",               false },
+        { G::InBurstColumn,              "In Burst",                 true },
     };
     mHeaderName.assign(G::TotalColumns, QString());
     mHeaderGeek.assign(G::TotalColumns, false);
@@ -1199,6 +1208,130 @@ QSet<QString> DataModel::duplicateTwinKeySet() const
     return duplicateTwinKeys;
 }
 
+void DataModel::scheduleBurstRebuild()
+{
+/*
+    See the declaration. A metadata load writes Created on every row, one at a time, so
+    this must be cheap and must not restart a running timer (a restart per write would
+    hold the rebuild off for the whole load): the first request arms it, the rest ride.
+*/
+    if (!G::isGuiThread()) {
+        QMetaObject::invokeMethod(this, [this]{ scheduleBurstRebuild(); },
+                                  Qt::QueuedConnection);
+        return;
+    }
+    if (burstPending) return;
+    burstPending = true;
+    /*  Spaced by what the last one cost: while metadata streams into a large Library
+        the requests never stop, and a rebuild every 250 ms could take most of the GUI
+        thread. Five times its own cost keeps it near a fifth at worst. */
+    const int delay = qBound(250, int(mBurstLastMs * 5), 5000);
+    QTimer::singleShot(delay, this, [this]{ rebuildBursts(); });
+}
+
+void DataModel::rebuildBursts()
+{
+/*
+    Every loaded row, grouped by the burst rule (Utilities/burstgroups.h).
+
+    ONE FRAME PER PICTURE, NOT PER ROW. A raw+JPG pair is two rows and one exposure, and
+    a version is its file again: counted as rows, every pair would be a "burst" of two.
+    So rows are folded by FRAME -- the source file's path without its extension -- and
+    the frame takes its time and camera from any row of it that knows its capture date.
+    Every row of a frame gets the frame's burst.
+
+    ONLY CAPTURE DATES. A row whose Created is still the file's birth time
+    (G::CaptureKnownColumn false: metadata not read yet, or an image that records no
+    date) is in no burst. Files copied together share a birth time to the millisecond.
+
+    NOT DURING A LOAD: the rows are still arriving and their dates are placeholders.
+    It re-arms itself until the load is over, so the last request is never lost.
+*/
+    burstPending = false;
+    if (G::isLoadRunning || G::isModifyingDatamodel || !pendingCatalogRows.isEmpty()) {
+        scheduleBurstRebuild();
+        return;
+    }
+    if (G::isLogger) G::log("DataModel::rebuildBursts");
+    QElapsedTimer t;
+    t.start();
+
+    const QVector<QPair<int, int>> cells {
+        {G::PathColumn, G::KeyRole}, {G::CreatedColumn, Qt::EditRole},
+        {G::CaptureKnownColumn, Qt::EditRole}, {G::CameraMakeColumn, Qt::EditRole},
+        {G::CameraModelColumn, Qt::EditRole}
+    };
+    const int rows = rowStore.size();
+    QVector<int> rowFrame(rows, -1);
+    QHash<QString, int> frameOf;
+    frameOf.reserve(rows);
+    QVector<BurstGroups::Frame> frames;
+    QVector<char> timed;
+    frames.reserve(rows);
+    timed.reserve(rows);
+    rowStore.forEachRow(cells, [&](int row, const QVariant *v) {
+        if (row >= rows) return;
+        const QString src = VersionKey::sourceOf(v[0].toString());
+        if (src.isEmpty()) return;
+        const int slash = src.lastIndexOf('/');
+        const int dot = src.lastIndexOf('.');
+        const QString key = dot > slash ? src.left(dot) : src;
+        auto it = frameOf.constFind(key);
+        int f;
+        if (it == frameOf.cend()) {
+            f = frames.size();
+            frameOf.insert(key, f);
+            frames.append(BurstGroups::Frame());
+            timed.append(0);
+        }
+        else f = it.value();
+        rowFrame[row] = f;
+        if (timed.at(f) || !v[2].toBool()) return;
+        qint64 ms = 0;
+        if (!BurstGroups::parseCreated(v[1].toString(), ms)) return;
+        frames[f].ms = ms;
+        frames[f].camera = v[3].toString() + '|' + v[4].toString();
+        timed[f] = 1;
+    });
+
+    // group only the frames with a capture time
+    QVector<BurstGroups::Frame> known;
+    QVector<int> knownIndex(frames.size(), -1);
+    known.reserve(frames.size());
+    for (int f = 0; f < frames.size(); ++f) {
+        if (!timed.at(f)) continue;
+        knownIndex[f] = known.size();
+        known.append(frames.at(f));
+    }
+    const BurstGroups::Result result = BurstGroups::group(known);
+
+    QVector<int> id(rows, 0), size(rows, 0);
+    int inBurst = 0;
+    for (int row = 0; row < rows; ++row) {
+        const int f = rowFrame.at(row);
+        const int k = f >= 0 ? knownIndex.at(f) : -1;
+        if (k < 0) continue;
+        id[row] = result.id.at(k);
+        size[row] = result.size.at(k);
+        if (size[row] > 0) ++inBurst;
+    }
+    QVector<int> changed;
+    rowStore.setBursts(id, size, changed);
+    mBurstCount = result.bursts;
+    mBurstRows = inBurst;
+    mBurstLastMs = t.elapsed();
+    if (G::isPerfProbe || t.elapsed() > 200)
+        qDebug().noquote() << "[PERF] DataModel::rebuildBursts" << rows << "rows"
+                           << frames.size() << "frames" << result.bursts << "bursts"
+                           << changed.size() << "changed" << t.elapsed() << "ms";
+    if (changed.isEmpty()) return;
+    /*  ONE dataChanged over the span. Per row would be a refilter and a repaint per
+        image; per contiguous run is nearly per row when the changes are scattered. */
+    emit dataChanged(index(changed.first(), G::BurstColumn),
+                     index(changed.last(), G::InBurstColumn));
+    emit burstsChanged();
+}
+
 bool DataModel::setPlaceMembership(const QHash<QString, QStringList> &byPath)
 {
     QWriteLocker lock(&placeLock);
@@ -1652,6 +1785,12 @@ bool DataModel::setData(const QModelIndex &idx, const QVariant &value, int role)
     if (RowStore::covers(col, role)) {
         rowStore.setValue(idx.row(), col, role, value);
         emit dataChanged(idx, idx, { role });
+        /*  What a burst is made of (rebuildBursts). Coalesced: a load writing every
+            row's date costs one rebuild after it. */
+        if (col == G::CreatedColumn || col == G::CaptureKnownColumn
+            || col == G::CameraMakeColumn || col == G::CameraModelColumn
+            || (col == G::PathColumn && role == G::KeyRole))
+            scheduleBurstRebuild();
     }
 
     if (isPickWrite) {
@@ -3680,6 +3819,9 @@ void DataModel::addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow 
     s = cat ? cat->captured.toString("yyyy-MM-dd hh:mm:ss.zzz")
             : fileInfo.birthTime().toString("yyyy-MM-dd hh:mm:ss.zzz");
     setData(index(row, G::CreatedColumn), s);
+    /*  A birth time is not a capture date: files copied together share one to the
+        millisecond, and would make one enormous false burst (rebuildBursts). */
+    setData(index(row, G::CaptureKnownColumn), cat != nullptr && cat->captured.isValid());
     s = cat ? QDateTime::fromSecsSinceEpoch(cat->srcMtime)
                   .toString("yyyy-MM-dd hh:mm:ss")
             : fileInfo.lastModified().toString("yyyy-MM-dd hh:mm:ss");
@@ -3737,6 +3879,7 @@ bool DataModel::updateFileData(QFileInfo fileInfo)
     // created date
     s = fileInfo.birthTime().toString("yyyy-MM-dd hh:mm:ss.zzz");
     setData(index(row, G::CreatedColumn), s);
+    setData(index(row, G::CaptureKnownColumn), false);     // until metadata says
     qDebug() << "DataModel::updateFileData" << s;
 
     return true;
@@ -4588,6 +4731,9 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
     QDateTime createdDT;
     if (m.createdDate.isValid() /*&& exifCreatedDT != sysCreatedDT*/) {
         setData(index(row, G::CreatedColumn), exifCreatedDT);
+        /*  Only ever SET here: an image that records no date keeps what the row had --
+            false for a file's birth time, true for the index's captured date. */
+        setData(index(row, G::CaptureKnownColumn), true);
         createdDT = m.createdDate;
     }
     else {
@@ -5221,6 +5367,7 @@ void DataModel::setCreatedDate(int dmRow, const QDateTime &dt)
             QMutexLocker locker(&dmMutex);
             const QSignalBlocker b(this);
             setData(index(r, G::CreatedColumn), s);
+            setData(index(r, G::CaptureKnownColumn), true);    // a date the user gave
             setCreatedParts(r, dt);
         }
         emit dataChanged(index(r, 0), index(r, columnCount() - 1));

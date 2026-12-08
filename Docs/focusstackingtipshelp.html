@@ -60,6 +60,7 @@ stacks.</p>
 <p><b>Auto Group</b> splits the images into stacks by the interval between exposures: a
 new stack starts wherever two exposures are 2 seconds or more apart.  Use this for
 stacks shot in quick succession, including several stacks selected together.</p>
+<p>Images from different cameras are never put in the same stack.</p>
 <p><b>One Stack</b> stacks all of the images together, however long between exposures.
 Use this for a slow stack, such as long exposures, waiting for a flash to recycle, or
 focusing by hand.  Select only the images for that one stack.</p>
@@ -78,6 +79,14 @@ and ignored.</li>
 </ul>
 <p>Batch processing lets you set up many stacks and leave Winnow to work through them
 unattended.</p>
+
+<h2>Finding your stacks</h2>
+<p>In the Filters panel, check <b>Status &gt; Bursts &gt; In a burst</b> to show only the
+images that Auto Group would put in a stack.</p>
+<p>Select one image of a stack and choose <b>Select This Burst</b> from the right-click
+menu to select the whole stack.</p>
+<p>Action bursts and brackets show up here too.  The query <code>burstsize:&gt;=5</code>
+shows only the longer runs.</p>
 
 <h2>Status progress bar</h2>
 <p>While a stack or batch is being processed, progress is updated in the status bar.  You

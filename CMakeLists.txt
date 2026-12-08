@@ -376,6 +376,7 @@ set(WINNOW_SOURCES
     Main/mwcollections.cpp
     Main/mwplaces.cpp
     Main/mwduplicates.cpp
+    Main/mwbursts.cpp
     Main/mwgeotag.cpp
     Main/selftestnav.cpp
     Main/pick.cpp
@@ -530,6 +531,7 @@ set(WINNOW_SOURCES
     Views/libtree.cpp
     Views/collectiontree.cpp
     Utilities/queryexpr.cpp
+    Utilities/burstgroups.cpp
     Dialogs/querybuilder.cpp
     Views/filterpanel.cpp
     Views/infoview.cpp
@@ -582,6 +584,7 @@ set(WINNOW_HEADERS
     Views/libtree.h
     Views/collectiontree.h
     Utilities/queryexpr.h
+    Utilities/burstgroups.h
     Dialogs/querybuilder.h
     Views/loadcurtain.h
     Datamodel/selection.h

@@ -44,6 +44,7 @@ private slots:
     void aNestedCategoryIsCountedAtEveryDepth();
     void keywordMatchModeTravelsAndResets();
     void flatOrderIsTheGroupOrder();
+    void burstItemsCompareAsTheBool();
     void groupsHoldTheirCategories();
     void checksSurviveRegroupingAndSaveRestore();
     void filteringLightsTheGroupAndSignals();
@@ -607,8 +608,22 @@ static const QStringList kFlatOrder {
     "Picks", "Ratings", "Color classes",
     "Camera models", "Lenses", "Focal lengths", "ISO",
     "Titles", "Creators", "GPS", "Places", "Map pin", "Keywords",
-    "Availability", "Duplicates found", "Duplicates of"
+    "Availability", "Duplicates found", "Duplicates of", "Bursts"
 };
+
+void tst_filters::burstItemsCompareAsTheBool()
+{
+/*
+    Filters > Bursts shows words and G::InBurstColumn holds a bool: the checked item must
+    carry the bool, or "In a burst" would never match a row (FilterPredicate compares the
+    item's value with the column's).
+*/
+    Filters f(nullptr);
+    QCOMPARE(f.filterValueFor(f.bursts, Filters::burstLabel(true)), QVariant(true));
+    QCOMPARE(f.filterValueFor(f.bursts, Filters::burstLabel(false)), QVariant(false));
+    QVERIFY(Filters::burstLabel(true) != Filters::burstLabel(false));
+    QCOMPARE(f.filterCategoryToDmColumn.value(f.catBursts), int(G::InBurstColumn));
+}
 
 void tst_filters::flatOrderIsTheGroupOrder()
 {

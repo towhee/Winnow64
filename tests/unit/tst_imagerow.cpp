@@ -52,6 +52,7 @@ private slots:
     void folderPathsAllIsDerivedFromThePath();
     void folderAncestryCostsARowOneId();
     void hasGpsIsDerivedFromTheCoordinate();
+    void burstsAreWrittenWholeAndInBurstIsDerived();
     void dateIsDerivedFromYearMonthDay();
     void sourcePathIsDerivedFromTheKey();
     void snapshotRoundTripsEveryCell();
@@ -755,6 +756,46 @@ void tst_imagerow::hasGpsIsDerivedFromTheCoordinate()
     QVERIFY(!s.value(2, G::HasGPSColumn).isValid());
 }
 
+void tst_imagerow::burstsAreWrittenWholeAndInBurstIsDerived()
+{
+/*
+    DataModel::rebuildBursts writes every row through RowStore::setBursts and emits ONE
+    dataChanged over the span of the rows it reports changed -- so a row reported that
+    did not change is a wasted refilter, and one changed and NOT reported is a filter
+    that never sees it. G::InBurstColumn (what Filters > Bursts counts) is derived from
+    the size: unset until the pass has reached the row, and never writable.
+*/
+    RowStore s;
+    s.resize(4);
+    s.setWatchedCells({{G::InBurstColumn, Qt::DisplayRole}});
+    s.takeWatchedChanges();
+    QVERIFY(RowStore::covers(G::InBurstColumn, Qt::EditRole));
+    QVERIFY(!s.value(0, G::InBurstColumn).isValid());
+    QVERIFY(!s.value(0, G::BurstColumn).isValid());
+
+    QVector<int> changed;
+    s.setBursts({1, 1, 0, 0}, {2, 2, 0, 0}, changed);
+    QCOMPARE(changed, (QVector<int>{0, 1, 2, 3}));          // first pass: every row
+    QCOMPARE(s.value(0, G::BurstColumn).toInt(), 1);
+    QCOMPARE(s.value(1, G::BurstSizeColumn).toInt(), 2);
+    QCOMPARE(s.value(0, G::InBurstColumn), QVariant(true));
+    QCOMPARE(s.value(2, G::InBurstColumn), QVariant(false));
+    QCOMPARE(s.takeWatchedChanges().rows, (QVector<int>{0, 1, 2, 3}));
+
+    const quint64 g = s.fieldGeneration(G::BurstColumn, Qt::EditRole);
+    s.setBursts({1, 1, 0, 0}, {2, 2, 0, 0}, changed);
+    QVERIFY(changed.isEmpty());                             // nothing new: nothing said
+    QCOMPARE(s.fieldGeneration(G::BurstColumn, Qt::EditRole), g);
+
+    s.setBursts({1, 1, 2, 2}, {2, 2, 2, 2}, changed);
+    QCOMPARE(changed, (QVector<int>{2, 3}));
+    QVERIFY(s.fieldGeneration(G::BurstColumn, Qt::EditRole) != g);
+    QCOMPARE(s.takeWatchedChanges().rows, (QVector<int>{2, 3}));
+
+    s.setValue(0, G::InBurstColumn, Qt::EditRole, false);  // derived: refused
+    QCOMPARE(s.value(0, G::InBurstColumn), QVariant(true));
+}
+
 void tst_imagerow::dateIsDerivedFromYearMonthDay()
 {
 /*
@@ -873,6 +914,9 @@ void tst_imagerow::snapshotRoundTripsEveryCell()
     s.setValue(1, G::PathColumn, G::DupOtherIdxRole, 0);
     s.setValue(1, G::PathColumn, G::DupRawTypeRole, "NEF");
     s.setValue(2, G::PathColumn, G::VersionNameRole, "B&W");
+    s.setValue(0, G::CaptureKnownColumn, Qt::EditRole, true);
+    QVector<int> changed;
+    s.setBursts({0, 4, 4}, {0, 2, 2}, changed);
     // the icon: present in the store, absent from what comes back
     s.setValue(0, G::IconLoadedColumn, Qt::EditRole, true);
     s.setValue(0, G::IconAspectRatioColumn, Qt::EditRole, 1.5);

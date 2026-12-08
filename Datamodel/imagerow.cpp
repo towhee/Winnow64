@@ -38,6 +38,7 @@ enum Field {
     F_Search, F_Ingested, F_Availability, F_FolderPath,
     F_CroppedDimensions, F_CroppedAspectRatio,
     F_ColorSpace, F_PreviewTurn,
+    F_CaptureKnown, F_Burst, F_BurstSize,
     /* column 0's custom roles -- not values */
     F_IconRect, F_DupHideRaw, F_DupIsJpg, F_DupRawType, F_DupOtherIdx,
     F_VersionCount, F_VersionName,
@@ -152,6 +153,12 @@ int fieldBit(int column, int role)
     /*  Date is DERIVED from Year, Month and Day, which are written together, so it
         shares Day's bit and is unset for a row with no capture date. */
     case G::DateColumn:                 return F_Day;
+    case G::CaptureKnownColumn:         return F_CaptureKnown;
+    case G::BurstColumn:                return F_Burst;
+    case G::BurstSizeColumn:            return F_BurstSize;
+    /*  InBurst is DERIVED from BurstSize, so it shares that bit: unset until
+        DataModel::rebuildBursts has run over the row. */
+    case G::InBurstColumn:              return F_BurstSize;
 
     /*  SETTLED, AND NOW HELD. Both columns used to carry a different TYPE
         depending on which path wrote them last -- "false" (QString) at row
@@ -320,6 +327,10 @@ QVariant RowStore::valueLocked(const ImageRow &r, int column, int role) const
     case G::FolderPathsAllColumn:  return mFolderAncestry.value(r.folderPathId);
     case G::HasGPSColumn:
         return QString(mStrings.value(r.gpsId).trimmed().isEmpty() ? "False" : "True");
+    case G::CaptureKnownColumn:    return r.captureKnown;
+    case G::BurstColumn:           return r.burstId;
+    case G::BurstSizeColumn:       return r.burstSize;
+    case G::InBurstColumn:         return r.burstSize > 0;
     case G::DateColumn: {
         // "yyyy-MM-dd": Month and Day are held unpadded ("6", "15")
         const QString y = mStrings.value(r.yearId);
@@ -356,6 +367,8 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     if (column == G::HasGPSColumn) return;
     // Derived from G::YearColumn, G::MonthColumn and G::DayColumn, likewise.
     if (column == G::DateColumn) return;
+    // Derived from G::BurstSizeColumn, likewise.
+    if (column == G::InBurstColumn) return;
     // Derived from G::KeyRole, likewise.
     if (column == G::PathColumn
         && (role == G::SourcePathRole || role == G::VersionIdRole)) return;
@@ -462,6 +475,9 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     case G::DevelopColumn:         r.developEdited = v.toBool(); break;
     case G::DevPreviewKeyColumn:   r.devPreviewKeyId = mStrings.id(v.toString()); break;
     case G::AvailabilityColumn:    r.availability = quint8(v.toInt()); break;
+    case G::CaptureKnownColumn:    r.captureKnown = v.toBool(); break;
+    case G::BurstColumn:           r.burstId = v.toInt(); break;
+    case G::BurstSizeColumn:       r.burstSize = v.toInt(); break;
     case G::FolderPathColumn: {
         const QString path = FolderTree::normalize(v.toString());
         r.folderPathId = mStrings.id(path);
@@ -520,21 +536,57 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     X(dupRawTypeId) X(dupOtherIdx) X(dupHideRaw) X(dupIsJpg) \
     X(versionCount) X(versionNameId) X(availability) \
     X(isSearch) X(isIngested) X(metadataReading) X(isReadWrite) X(hasSidecar) \
-    X(developEdited) \
+    X(developEdited) X(captureKnown) X(burstId) X(burstSize) \
     X(setLo) X(setHi)
 
 namespace {
 constexpr quint32 kRowMagic = 0x57524f57;      // "WROW"
-constexpr quint32 kRowFormat = 4;      // 2: colorSpace (2026-10-26); 3: previewTurn; 4: _created
+/*  2: colorSpace (2026-10-26); 3: previewTurn; 4: _created; 5: captureKnown, burstId,
+    burstSize (2026-12-08) */
+constexpr quint32 kRowFormat = 5;
 }
 /*  macOS only, where Winnow is developed: the guard is for the developer adding a field,
     and another compiler's layout need not match this number. Every platform still
     refuses a snapshot whose recorded sizeof differs (RowStore::load). */
 #ifdef Q_OS_MAC
-static_assert(sizeof(ImageRow) == 504,
+static_assert(sizeof(ImageRow) == 512,
               "ImageRow changed: add the field to WINNOW_IMAGEROW_FIELDS, bump "
               "kRowFormat, then update this size");
 #endif
+
+void RowStore::setBursts(const QVector<int> &id, const QVector<int> &size,
+                         QVector<int> &changed)
+{
+/*
+    See the declaration. Both fields are written together, so a row is "written" for
+    both or neither, and InBurst (derived from BurstSize's bit) is set with them. A
+    changed row moves both field generations and, when the Bursts category is watched,
+    is recorded for BuildFilters' patch like any other watched write.
+*/
+    changed.clear();
+    QWriteLocker l(&mLock);
+    const int n = qMin(mRows.size(), qMin(id.size(), size.size()));
+    auto isWatched = [this](int bit) {
+        return bit < 64 ? (mWatchLo & (quint64(1) << bit)) != 0
+                        : (mWatchHi & (quint64(1) << (bit - 64))) != 0;
+    };
+    const bool watched = isWatched(F_Burst) || isWatched(F_BurstSize);
+    for (int row = 0; row < n; ++row) {
+        ImageRow &r = mRows[row];
+        const bool written = bitIsSet(r, F_Burst) && bitIsSet(r, F_BurstSize);
+        if (written && r.burstId == id.at(row) && r.burstSize == size.at(row)) continue;
+        r.burstId = id.at(row);
+        r.burstSize = size.at(row);
+        setBit(r, F_Burst);
+        setBit(r, F_BurstSize);
+        changed.append(row);
+        if (watched) noteWatchedRowLocked(row);
+    }
+    if (changed.isEmpty()) return;
+    ++mFieldGen[F_Burst];
+    ++mFieldGen[F_BurstSize];
+    if (watched) ++mWatchGen;
+}
 
 void RowStore::save(QDataStream &out) const
 {

@@ -1,6 +1,7 @@
 #include "Main/mainwindow.h"
 #include "FocusStack/fs.h"
 #include "Utilities/versionkey.h"
+#include "Utilities/burstgroups.h"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -101,7 +102,8 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
 
     Rules:
     - Sort by created time (images without a valid created time are skipped)
-    - autoGroup: build time-contiguous groups (gap >= 2000ms starts a new group)
+    - autoGroup: the BURST rule (Utilities/burstgroups.h), the same one the Filters
+      "Bursts" category uses: per camera, a gap of 2 s or more starts a new group
     - !autoGroup: one group of every image, whatever the gaps (a slow stack)
     - Only keep groups with 2+ items
 */
@@ -112,6 +114,7 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
     struct Item {
         QString   path;
         QDateTime created;
+        QString   camera;       // make|model: two bodies are never one stack
     };
 
     // --- Collect (path, created) and drop anything we can't resolve ----------
@@ -121,10 +124,13 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
     for (const QString &path : paths)
     {
         QDateTime t;
+        QString camera;
 
         const int r = dm->rowFromKey(path);
         if (r >= 0) {
             t = dm->index(r, G::CreatedColumn).data().toDateTime();
+            camera = dm->index(r, G::CameraMakeColumn).data().toString() + '|'
+                     + dm->index(r, G::CameraModelColumn).data().toString();
         } else {
             /*
                 External launch (e.g. from Lightroom): the files are not in the
@@ -137,6 +143,7 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
             metadata->loadImageMetadata(fileInfo, r, dm->instance,
                                         true, false, false, false, srcFun, true);
             t = metadata->m.createdDate;
+            camera = metadata->m.make + '|' + metadata->m.model;
         }
 
         if (!t.isValid()) {
@@ -146,7 +153,7 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
             continue;
         }
 
-        items.push_back({path, t});
+        items.push_back({path, t, camera});
     }
 
     if (items.isEmpty()) {
@@ -156,46 +163,39 @@ void MW::groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
         return;
     }
 
-    // --- Sort by creation time so stacks become contiguous -------------------
-    std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
-        if (a.created == b.created) return a.path < b.path;
-        return a.created < b.created;
-    });
-
-    // --- Group into stacks: new stack if gap >= 2000 ms ----------------------
-    static constexpr qint64 groupGapMs = 2000;  // >= 2 seconds => new group
-
-    auto finalizeCurrent = [&](QStringList &current)
-    {
-        if (current.size() >= 2) {
-            groups.push_back(current);
+    // --- Group: the burst rule, or every image as one slow stack ---------------
+    if (!autoGroup) {
+        if (items.size() >= 2) {
+            std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+                if (a.created == b.created) return a.path < b.path;
+                return a.created < b.created;
+            });
+            QStringList all;
+            for (const Item &it : std::as_const(items)) all << it.path;
+            groups.push_back(all);
         }
-        current.clear();
-    };
-
-    QStringList current;
-    current.reserve(items.size());
-
-    QDateTime prevT;
-    for (const Item &it : items)
-    {
-        if (!prevT.isValid()) {
-            current << it.path;
-            prevT = it.created;
-            continue;
-        }
-
-        const qint64 gapMs = prevT.msecsTo(it.created);
-        if (autoGroup && gapMs >= groupGapMs) {
-            finalizeCurrent(current);
-        }
-
-        current << it.path;
-        prevT = it.created;
     }
-
-    // finalize last group
-    finalizeCurrent(current);
+    else {
+        QVector<BurstGroups::Frame> frames;
+        frames.reserve(items.size());
+        for (const Item &it : std::as_const(items))
+            frames.append({it.created.toMSecsSinceEpoch(), it.camera});
+        const BurstGroups::Result r = BurstGroups::group(frames);
+        // each group in capture order, groups in burst-number (time) order
+        QVector<QVector<int>> members(r.bursts);
+        for (int i = 0; i < items.size(); ++i)
+            if (r.id.at(i) > 0) members[r.id.at(i) - 1].append(i);
+        for (QVector<int> &m : members) {
+            std::sort(m.begin(), m.end(), [&items](int a, int b) {
+                if (items.at(a).created == items.at(b).created)
+                    return items.at(a).path < items.at(b).path;
+                return items.at(a).created < items.at(b).created;
+            });
+            QStringList g;
+            for (int i : std::as_const(m)) g << items.at(i).path;
+            groups.push_back(g);
+        }
+    }
 
     if (false) return;
 

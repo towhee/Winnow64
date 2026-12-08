@@ -744,6 +744,17 @@ void MW::createEditActions()
     addAction(showDuplicateTwinsAction);
     connect(showDuplicateTwinsAction, &QAction::triggered, this, &MW::showDuplicateTwins);
 
+    /* Bursts: every frame of the selected images' bursts (Main/mwbursts.cpp). Enabled
+       and its reason from updateSelectBurstAction. */
+    selectBurstAction = new QAction(tr("Select This Burst"), this);
+    selectBurstAction->setObjectName("selectBurst");
+    selectBurstAction->setShortcutVisibleInContextMenu(true);
+    addAction(selectBurstAction);
+    connect(selectBurstAction, &QAction::triggered, this, &MW::selectBurst);
+    selectBurstContextAction = new QAction(selectBurstAction->text(), this);
+    selectBurstContextAction->setVisible(false);
+    connect(selectBurstContextAction, &QAction::triggered, this, &MW::selectBurst);
+
     /* Not addAction'd and given no shortcut: the Edit menu's actions own those. */
     duplicateOkContextAction = new QAction(duplicateOkAction->text(), this);
     duplicateOkContextAction->setCheckable(true);
@@ -3036,6 +3047,7 @@ void MW::createEditMenu()
     editMenu->addSeparator();
     editMenu->addAction(duplicateOkAction);
     editMenu->addAction(showDuplicateTwinsAction);
+    editMenu->addAction(selectBurstAction);
     editMenu->addSeparator();
     /*  Versions: in Edit, its own section (was Develop > Versions until 2026-11-19).
         Shared with the thumbnail context menu (the same QMenu), enabled per the current
@@ -3841,6 +3853,8 @@ void MW::createThumbViewContextMenu()
     /* Shown only when a selected image is a Library duplicate (updateDuplicateOkAction). */
     thumbViewActions->append(duplicateOkContextAction);
     thumbViewActions->append(showDuplicateTwinsContextAction);
+    /* Shown only when a selected image is in a burst (updateSelectBurstAction). */
+    thumbViewActions->append(selectBurstContextAction);
 
     /* COLLECTIONS, a section of their own. Lightroom's B is disabled with the reason in
        Folders; Remove shows only while a collection is checked
@@ -4316,6 +4330,7 @@ void MW::enableSelectionDependentMenus()
 
     /* Depends on WHICH images are selected, not just how many (mwduplicates.cpp). */
     updateDuplicateOkAction();
+    updateSelectBurstAction();          // the same (mwbursts.cpp)
 
     /* Mode switches and image changes land here; in Develop, Undo follows the current
        image's History. */

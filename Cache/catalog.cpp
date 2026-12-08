@@ -239,7 +239,8 @@ QStringList tidyOf(const CatalogRow &r, const QSet<QString> &vocabFold)
     is the digit as text with "" for unrated.
 
     A COLUMN NOT LISTED HERE CANNOT BE ANSWERED by the index -- duplicates (CompareColumn)
-    is a comparison of what is loaded, and SearchColumn is the search box's own flag -- so
+    and bursts (InBurstColumn) are comparisons of what is loaded, and SearchColumn is the
+    search box's own flag -- so
     categoryItems() returns nothing and the panel hides that category rather than showing
     an empty one that looks broken.
 */

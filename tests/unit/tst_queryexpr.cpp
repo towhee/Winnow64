@@ -36,6 +36,7 @@ private slots:
     void monthIsANumber();
     void filterValuesSurviveText();
     void colorSpaceIsAnIndexedEnum();
+    void burstFields();
 
 private:
     using Row = QHash<int, QVariant>;
@@ -249,6 +250,23 @@ void tst_queryexpr::enumsAndLists()
     QVERIFY(hit("collection:\"trip 2024\"", r));
     QVERIFY(!hit("collection:Other", r));
     QVERIFY(hit("-collection:Other", r));
+}
+
+void tst_queryexpr::burstFields()
+{
+    /*  burst:yes reads the bool G::InBurstColumn; burstsize the frame count, 0 when the
+        image is in no burst -- so burstsize:>=5 finds focus stacks and skips pairs. */
+    const Row stack{{G::InBurstColumn, true}, {G::BurstSizeColumn, 8}};
+    const Row pair{{G::InBurstColumn, true}, {G::BurstSizeColumn, 2}};
+    const Row single{{G::InBurstColumn, false}, {G::BurstSizeColumn, 0}};
+    QVERIFY(hit("burst:yes", stack));
+    QVERIFY(hit("burst:yes", pair));
+    QVERIFY(!hit("burst:yes", single));
+    QVERIFY(hit("burst:no", single));
+    QVERIFY(hit("burstsize:>=5", stack));
+    QVERIFY(!hit("burstsize:>=5", pair));
+    QVERIFY(!hit("burstsize:>=5", single));
+    QVERIFY(Query::field("burstsize") && !Query::field("burstsize")->extra);
 }
 
 void tst_queryexpr::textOperators()

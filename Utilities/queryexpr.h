@@ -42,6 +42,7 @@
         captured:2024-05               a date or a prefix of one (year, month, day)
         captured:<2024-05-01           before / after (> ) / a..b between
         collection:"Trip 2024"         in this collection
+        burst:yes   burstsize:>=5      in a burst; one of at least five frames
 
     OR and NOT are operators in UPPER CASE only, as before. A quoted value is literal:
     no wildcard, no comparison prefix. A word whose "field" is not a field name is an

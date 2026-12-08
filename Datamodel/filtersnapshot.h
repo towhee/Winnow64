@@ -56,9 +56,12 @@ namespace FilterCat {
         taken, the way FocalLength is, so it counts and sorts as a number. */
     /*  Gps is G::HasGPSColumn, "True" or "False", derived from the coordinate by the
         row store -- so it is the column's own string like the rest. */
+    /*  Burst is G::InBurstColumn, a bool, held as the item's LABEL (Filters::burstLabel)
+        the way Availability is; Filters::filterValueFor puts it back to the bool. */
     enum Slot {
         Search, Pick, Rating, Label, Type, FolderPath, Year, Month, Day,
         CameraModel, Lens, FocalLength, Iso, Title, Creator, Gps, Availability, Compare,
+        Burst,
         SlotCount
     };
 }

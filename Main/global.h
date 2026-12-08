@@ -325,6 +325,22 @@ Q_NAMESPACE
            an edited capture date: the red '*' on Created* in the Metadata panel. Same
            text form as CreatedColumn. Appended for the same reason as DevelopColumn. */
         _CreatedColumn,
+        /* True when CreatedColumn holds a CAPTURE date (from the image, the index or a
+           Created* edit) rather than the file's birth time, which stands in for it until
+           the metadata is read and stays for an image that records no date. Bursts are
+           found only among these (DataModel::rebuildBursts). Appended for the same
+           reason as DevelopColumn. */
+        CaptureKnownColumn,
+        /* BURSTS (Utilities/burstgroups.h): the burst an image is in, numbered 1..N in
+           time order over what is loaded, 0 for none; and how many frames that burst
+           has, 0 for none. A raw+JPG pair or a version is one frame with its file.
+           Written whole by DataModel::rebuildBursts, never by anything else. */
+        BurstColumn,
+        BurstSizeColumn,
+        /* True when BurstSizeColumn is not 0 -- what the Filters "Bursts" category and
+           the query field burst:yes filter on. READ-ONLY, derived by the row store
+           from BurstSizeColumn, like HasGPSColumn. */
+        InBurstColumn,
         TotalColumns    // insert additional columns before this
     };
 

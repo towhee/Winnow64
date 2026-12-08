@@ -511,6 +511,7 @@ QVector<BuildFilters::Sink> BuildFilters::sinks(const FilterSnapshot &snap) cons
         {FilterCat::Gps,         filters->gps,          "GPS"},
         {FilterCat::Availability, filters->availability, "availability"},
         {FilterCat::Compare,     filters->compare,      "compare"},
+        {FilterCat::Burst,       filters->bursts,       "bursts"},
     };
     /*  SESSION CATEGORIES ("Filter on...") come from the SNAPSHOT, not from Filters:
         this runs on the worker, and the GUI thread adds and removes them. */
@@ -558,7 +559,8 @@ std::shared_ptr<const FilterSnapshot> BuildFilters::makeSnapshot() const
         G::YearColumn,        G::MonthColumn,       G::DayColumn,
         G::CameraModelColumn, G::LensColumn,        G::FocalLengthColumn,
         G::ISOColumn,         G::TitleColumn,       G::CreatorColumn,
-        G::HasGPSColumn,      G::AvailabilityColumn, G::CompareColumn
+        G::HasGPSColumn,      G::AvailabilityColumn, G::CompareColumn,
+        G::InBurstColumn
     };
 
     auto out = std::make_shared<FilterSnapshot>();
@@ -655,6 +657,10 @@ std::shared_ptr<const FilterSnapshot> BuildFilters::makeSnapshot() const
             Present rather than blank. The category shows the word. */
         r.v[FilterCat::Availability] =
             Catalog::availabilityLabel(r.v[FilterCat::Availability].toInt());
+
+        /*  A bool, shown as words. A row the burst pass has not reached yet is unset,
+            and counts as not in a burst -- which is what it is, so far. */
+        r.v[FilterCat::Burst] = Filters::burstLabel(val[FilterCat::Burst].toBool());
 
         const QStringList kw = val[kKeywords].toStringList();
         r.keywords.reserve(kw.size());
@@ -1057,6 +1063,7 @@ void BuildFilters::updateCategoryItems(const FilterSnapshot &snap, FilterOps &op
     case Category::TitleEdit:   slot = FilterCat::Title;   cat = filters->titles;   break;
     case Category::CreatorEdit: slot = FilterCat::Creator; cat = filters->creators; break;
     case Category::CompareEdit: slot = FilterCat::Compare; cat = filters->compare;  break;
+    case Category::BurstEdit:   slot = FilterCat::Burst;   cat = filters->bursts;   break;
     case Category::AvailabilityEdit:
         slot = FilterCat::Availability; cat = filters->availability; break;
     case Category::KeywordEdit: {

@@ -335,6 +335,8 @@ Filters::Filters(QWidget *parent) : QTreeWidget(parent)
     filterCategoryToDmColumn[catCompare] = G::CompareColumn;
     /* true for the duplicates "Show Duplicates of This Image" chose. */
     filterCategoryToDmColumn[catDuplicateTwins] = G::DuplicateTwinsColumn;
+    /* true for an image in a burst -- see DataModel::rebuildBursts. */
+    filterCategoryToDmColumn[catBursts] = G::InBurstColumn;
 
     createPredefinedFilters();
     createDynamicFilters();
@@ -510,6 +512,7 @@ void Filters::createDynamicFilters()
     // missingThumbs = new QTreeWidgetItem();
     compare = new QTreeWidgetItem();
     duplicateTwins = new QTreeWidgetItem();
+    bursts = new QTreeWidgetItem();
 
     createFilter(picks, catPick);
     createFilter(ratings, catRating);
@@ -549,6 +552,13 @@ void Filters::createDynamicFilters()
     duplicateTwins->setToolTip(0, tr("A duplicate and its twins, from right-click > "
                                      "Show Duplicates of This Image.\nUncheck to show "
                                      "all images again."));
+    createFilter(bursts, catBursts);
+    bursts->setToolTip(0, tr("Images taken in quick succession by one camera: a focus "
+                             "stack, a bracket or an action burst. A new burst starts "
+                             "when the next frame comes 2 seconds or more later. Only "
+                             "images with a capture date count, and a raw+JPG pair or "
+                             "a version is one frame.\nRight-click a thumbnail > Select "
+                             "This Burst selects the rest of its burst."));
 }
 
 Filters::~Filters()
@@ -587,7 +597,7 @@ void Filters::createGroups()
     add(tr("Selection"),         {picks, ratings, labels});
     add(tr("Camera"),            {models, lenses, focalLengths, isos});
     add(tr("Metadata"),          {titles, creators, gps, places, mapPins, keywords});
-    add(tr("Status"),            {availability, compare, duplicateTwins});
+    add(tr("Status"),            {availability, compare, duplicateTwins, bursts});
 
     for (QTreeWidgetItem *cat : categoryOrder()) addTopLevelItem(cat);
 }
@@ -894,6 +904,7 @@ void Filters::setCategoryBackground()
     // setCategoryBackground(missingThumbs);
     setCategoryBackground(compare);
     setCategoryBackground(duplicateTwins);
+    setCategoryBackground(bursts);
     for (QTreeWidgetItem *cat : std::as_const(sessionCats)) setCategoryBackground(cat);
     for (const Group &g : std::as_const(groups)) setCategoryBackground(g.item);
 }
@@ -928,6 +939,7 @@ void Filters::removeChildrenDynamicFilters()
     availability->takeChildren();
     // missingThumbs->takeChildren();
     compare->takeChildren();
+    bursts->takeChildren();
     /*  Session categories KEEP THEIR HEADERS across a folder change -- they last the
         session -- and are refilled by the build like the rest. */
     for (QTreeWidgetItem *cat : std::as_const(sessionCats)) cat->takeChildren();
@@ -3034,6 +3046,8 @@ bool Filters::loadCatalogCategories()
        something the index holds -- BuildFilters counts it from the datamodel like any
        other category, and it shows itself when a row is not Present. */
     compare->setHidden(true);
+    /*  Bursts are worked out over what is loaded, as Duplicates are. */
+    bursts->setHidden(true);
     search->setHidden(true);
     /*  Session categories read an arbitrary datamodel column, which the index cannot
         answer. showAllCategories brings them back with the Folders scope. */
@@ -3785,7 +3799,8 @@ QTreeWidgetItem *Filters::emptyItemFor(const ItemState &state)
     if (!category || state.value.isEmpty()) return nullptr;
     const QList<QTreeWidgetItem *> rowCats {
         picks, ratings, labels, types, folders, years, months, days, models, lenses,
-        focalLengths, isos, titles, keywords, creators, gps, availability, compare
+        focalLengths, isos, titles, keywords, creators, gps, availability, compare,
+        bursts
     };
     if (!rowCats.contains(category) && !sessionCats.contains(category)) return nullptr;
 
@@ -3961,6 +3976,7 @@ void Filters::collapseAllFiltersExceptSearch()
     collapse(indexFromItem(availability));
     // collapse(indexFromItem(missingThumbs));
     collapse(indexFromItem(compare));
+    collapse(indexFromItem(bursts));
     for (QTreeWidgetItem *cat : std::as_const(sessionCats)) collapse(indexFromItem(cat));
     syncHeaderIcons();
 }
@@ -5078,6 +5094,7 @@ QVariant Filters::filterValueFor(const QTreeWidgetItem *category, const QString 
     two sites that build items.
 */
     if (category == availability) return Catalog::availabilityCode(label);
+    if (category == bursts) return label == burstLabel(true);
     /*  A "Filter on..." category over the color space shows names and the column holds
         IDs (Metadata/colorspaces.h); blank is 0. Text, because a session category
         compares as text (FilterCategory::compareAsText). */
@@ -5086,6 +5103,11 @@ QVariant Filters::filterValueFor(const QTreeWidgetItem *category, const QString 
         return QString::number(label.isEmpty() ? 0
                                                : int(ColorSpaces::names().indexOf(label)) + 1);
     return label;
+}
+
+QString Filters::burstLabel(bool inBurst)
+{
+    return inBurst ? tr("In a burst") : tr("Not in a burst");
 }
 
 void Filters::updateAvailabilityVisibility()

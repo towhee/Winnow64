@@ -81,6 +81,8 @@ public:
         KeywordEdit,
         MissingThumbEdit,
         CompareEdit,
+        /*  DataModel::rebuildBursts rewrote G::InBurstColumn (MW::refreshBursts). */
+        BurstEdit,
         /*  A session category ("Filter on..."), named by sessionTarget. See
             updateSessionCategory. */
         SessionEdit

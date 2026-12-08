@@ -945,6 +945,7 @@
     - [18.5.1 Availability as a Filter (One Spelling, Two Places)](#1851-availability-as-a-filter-one-spelling-two-places)
     - [18.5.2 GPS as a Filter (a Derived Column)](#1852-gps-as-a-filter-a-derived-column)
     - [18.5.3 Filter On... (Session Categories From Any Column)](#1853-filter-on-session-categories-from-any-column)
+    - [18.5.4 Bursts (Focus Stacks, Brackets, Action Bursts)](#1854-bursts-focus-stacks-brackets-action-bursts)
   - [18.6 Grouped Filter Categories (and the Lit Title)](#186-grouped-filter-categories-and-the-lit-title)
     - [18.6.1 Expansion and the Arrows](#1861-expansion-and-the-arrows)
     - [18.6.2 The Lit Title](#1862-the-lit-title)
@@ -2056,6 +2057,8 @@ Selection held shiftAnchorIndex and shiftExtendIndex as QModelIndex members acro
 Setting a color or a rating calls MW::filterChange, so an ordinary cull sequence crashed: press 1, then Shift+Left, and Selection::prev asks sm->isSelected(shiftExtendIndex) on the dead mapping (EXC_BAD_ACCESS at 0x20). It needed Shift, because that is the only branch that reads the stored index, which is why it survived so long.
 
 Fix: they are ints now (shiftAnchorRow / shiftExtendRow), and Selection::shiftIdx(row) rebuilds an index against the proxy as it currently is, returning an invalid one when the row no longer exists. A row that has gone out of range is a recoverable answer; a dangling pointer is not.
+
+Second fix (2026-12-08): a stored ROW was not right either. It did not crash, but after a filter change it named whatever image the filter had moved into that row. MW::filterChange keeps the current image through Selection::recoverVisible, which does not go through updateCurrentIndex, so nothing reset the anchor. With #4196 selected, changing the filters and then Shift+clicking #4144 did nothing: the old anchor row was past the end of the smaller proxy, so shiftIdx() returned invalid and select() returned without a word. When the row was still in range, the range started from the wrong image. Now Selection stores image KEYS (shiftAnchorKey / shiftExtendKey, G::KeyRole), and shiftRow() looks each one up against the proxy as it is now (fPathRowValue, then mapFromSource). If the filter hid the anchor, the range starts from the current image, which filterChange always leaves visible. If there is no anchor at all, the user gets a popup rather than a silent no-op.
 
 ##### 2.16.1.2 An Invalid QVariant Is Not Equal to 0
 
@@ -9773,7 +9776,7 @@ Since 2026-10-06 it renders through Develop too. EmbelExport::loadImage used the
 
 #### 14.2.4 The Focus Stacker
 
-Grouping (2026-11-24). MW::generateFocusStack first asks, through MW::askFocusStackGrouping, how to split the images into stacks: Auto Group (a new stack wherever the gap between exposures is 2 s or more) or One Stack (all the images, whatever the gaps, for a slow stack that must be selected on its own). Asked for both the menu and the external (Lightroom) launch; Cancel stacks nothing. The choice is saved as setting focusStackAutoGroup and becomes the default button. MW::groupFocusStacks(groups, paths, autoGroup) sorts by created time either way and keeps only groups of 2+. Grouping now runs before the FS worker and its QThread are created, so "no stacks found" no longer leaks them or shows the "Focus stacking initiated" popup first.
+Grouping (2026-11-24). MW::generateFocusStack first asks, through MW::askFocusStackGrouping, how to split the images into stacks: Auto Group (a new stack wherever the gap between exposures is 2 s or more) or One Stack (all the images, whatever the gaps, for a slow stack that must be selected on its own). Asked for both the menu and the external (Lightroom) launch; Cancel stacks nothing. The choice is saved as setting focusStackAutoGroup and becomes the default button. MW::groupFocusStacks(groups, paths, autoGroup) sorts by created time either way and keeps only groups of 2+. Since 2026-12-08 Auto Group is the burst rule in Utilities/burstgroups.h, shared with the Filters Bursts category, so it also keeps two cameras' frames apart (see [18.5.4 Bursts (Focus Stacks, Brackets, Action Bursts)](#1854-bursts-focus-stacks-brackets-action-bursts)). Grouping now runs before the FS worker and its QThread are created, so "no stacks found" no longer leaks them or shows the "Focus stacking initiated" popup first.
 
 The third caller (2026-09-27). A focus stack is built from each slice's develop rendering, not from the browse decode or the file on disk: the stack should look like what the user sees in Develop.
 
@@ -11937,7 +11940,7 @@ History: a catalog scope used to load a 5,000-row slice of the library, so the l
 
 ### 18.5 Special Filter Categories
 
-How an ordinary category is declared is in [4.4.4.1 Adding a Filter Category](#4441-adding-a-filter-category). These three differ from "the column's text is the item".
+How an ordinary category is declared is in [4.4.4.1 Adding a Filter Category](#4441-adding-a-filter-category). These four differ from "the column's text is the item".
 
 #### 18.5.1 Availability as a Filter (One Spelling, Two Places)
 
@@ -11988,6 +11991,35 @@ Scope and persistence:
 - Filter on... is disabled ("Filter on... - Folders scope only") only when the tree is filled from the index (categoriesFrom != FromDatamodel, i.e. Filters::loadCatalogCategories, which only the separate Catalog panel uses). The Filters panel fills from the DataModel in both scopes, where it is enabled.
 - Folder changes keep the headers and refill the items (removeChildrenDynamicFilters clears only children).
 - persistableState skips their checks, so nothing written to settings names a category the next launch will not have.
+
+#### 18.5.4 Bursts (Focus Stacks, Brackets, Action Bursts)
+
+The question is "which images were taken in quick succession", which no single column answers: it compares each image with the others. Winnow reads neither the focus distance nor the drive mode, so it cannot tell a focus stack from a bracket or an action burst. It finds the run and leaves the purpose to the person. Built 2026-12-08; untested in-app.
+
+The rule (Utilities/burstgroups.h, BurstGroups::group) is the one the Focus Stack command's Auto Group already used, moved there so the two cannot disagree: MW::groupFocusStacks calls it too.
+
+- Frames are sorted by capture time PER CAMERA (make|model). A burst continues while the gap to the previous frame of the same camera is under 2 s (BurstGroups::kGapMs); 2 s or more starts a new one. A chain of frames 1.9 s apart is one burst however long it runs.
+- A run of one frame is not a burst.
+- Bursts are numbered 1..N in order of their first frame, across cameras.
+- BurstGroups::parseCreated reads the Created text ("yyyy-MM-dd hh:mm:ss.zzz") straight to milliseconds with a days-from-civil sum. QDateTime::fromString over a 250,000-row Library is far slower. Wall clock, no time zone: only differences matter.
+
+DataModel::rebuildBursts applies it to every loaded row:
+
+- ONE FRAME PER PICTURE. Rows are folded by the source file's path without its extension (VersionKey::sourceOf, then strip the suffix), so a raw+JPG pair and a version are one frame with their file. Counted as rows, every pair would be a burst of two. The frame takes its time and camera from any row of it that knows its capture date; every row of the frame gets the frame's burst.
+- ONLY CAPTURE DATES. Until metadata is read, Created holds the file's birth time, and files copied together share one to the millisecond: one enormous false burst. G::CaptureKnownColumn (RowStore, geek) says which: false at a folder row's fill, true at an indexed row's fill when the index has a captured date, set true when metadata brings a valid date (never cleared there: an image that records no date keeps what the row had), and true after a Created* edit. Rows without it are in no burst.
+- Results go to G::BurstColumn (the burst number, 0 for none) and G::BurstSizeColumn (its frame count, 0 for none), both RowStore fields. G::InBurstColumn is DERIVED from BurstSize and shares its field bit, like HasGPS ([18.5.2 GPS as a Filter (a Derived Column)](#1852-gps-as-a-filter-a-derived-column)): unset until the pass reaches the row, never writable. Burst and Burst Size are ordinary table columns; Capture Known and In Burst are geek columns.
+- RowStore::setBursts writes every row under one lock, touches only rows whose values changed, moves both field generations and records watched rows for BuildFilters' patch. The model then emits ONE dataChanged over the span of the changed rows, not one per row (the cost of per-row signals is [4.14.1 What a Filter Change Costs (9.5 s to 261 ms)](#4141-what-a-filter-change-costs-95-s-to-261-ms)).
+- COALESCED. DataModel::setData schedules a rebuild on any write to Created, CaptureKnown, camera make or model, or the key; rowsInserted, rowsRemoved and modelReset do too. The first request arms a single-shot timer and the rest ride on it (restarting it per write would hold the rebuild off for a whole metadata load). The delay is five times the last rebuild's cost, between 250 ms and 5 s, so a large Library streaming metadata cannot spend more than about a fifth of the GUI thread on it. While a load or a catalog fill is running, the rebuild re-arms itself instead of running. A rebuild over 200 ms, or any with --perfprobe, prints a [PERF] DataModel::rebuildBursts line.
+
+What uses it:
+
+- Filters > Status > Bursts: "In a burst" / "Not in a burst". FilterCat::Burst reads G::InBurstColumn; the snapshot holds the WORD (Filters::burstLabel) and Filters::filterValueFor puts the bool back on the item, Availability's pattern ([18.5.1 Availability as a Filter (One Spelling, Two Places)](#1851-availability-as-a-filter-one-spelling-two-places)). A row the pass has not reached counts as not in a burst. DataModel::burstsChanged -> MW::refreshBursts recounts it (BuildFilters::updateCategory(BurstEdit), runSync) and refilters only when the category is filtering; not while a load or a filter build runs, which counts it with the rest. Hidden when the panel is filled from the index (Filters::loadCatalogCategories), as Duplicates found is: the index cannot answer it.
+- Query fields: burst:yes / burst:no (Enum on InBurstColumn) and burstsize (Number on BurstSizeColumn). burstsize:>=5 finds focus stacks and long bursts and skips two-frame pairs.
+- Edit > Select This Burst (Main/mwbursts.cpp), and its copy in the thumbnail context menu: every frame the filters show of each selected image's burst, the current image staying current, so Focus Stack can run on it. The Edit action is greyed with its reason when no selected image is in a burst; the context copy is hidden. Frames a filter hides cannot be selected, and a popup says how many, counted as BuildFilters counts rows (a hidden raw half or a collapsed version is not "hidden").
+
+Known limits: two different files in one folder whose names differ only in extension (an IMG_0001.JPG and an unrelated IMG_0001.TIF) are folded into one frame; a slow stack (long exposures, flash recycle, manual focusing) has gaps over 2 s and breaks into pieces, as Auto Group always did.
+
+Pinned by tst_burstgroups (the rule and the parser), tst_imagerow::burstsAreWrittenWholeAndInBurstIsDerived, tst_filters::burstItemsCompareAsTheBool and tst_queryexpr::burstFields.
 
 ### 18.6 Grouped Filter Categories (and the Lit Title)
 

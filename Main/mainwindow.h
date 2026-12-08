@@ -2427,6 +2427,11 @@ private:
     QAction *showDuplicateTwinsContextAction = nullptr;
     /* The current image's group, as the delegates have it (updateDuplicateTwins). */
     int duplicateTwinGroup = 0;
+    /* Bursts (Main/mwbursts.cpp): select every frame of the selected images' bursts.
+       The context copy is hidden unless a selected image is in one. */
+    QAction *selectBurstAction = nullptr;
+    QAction *selectBurstContextAction = nullptr;
+    bool burstRefreshQueued = false;    // refreshBursts waiting out a filter build
     QMenu *targetCollectionMenu = nullptr;
     QAction *thumbsEnlargeAction;
     QAction *thumbsShrinkAction;
@@ -3257,6 +3262,10 @@ private:
     void toggleDuplicateOk();
     void updateDuplicateTwins();
     void showDuplicateTwins();
+    /*  BURSTS (Main/mwbursts.cpp, rule Utilities/burstgroups.h). */
+    void refreshBursts();
+    void updateSelectBurstAction();
+    void selectBurst();
     void applyPlaceFilter(const QVector<qint64> &ids);
     void cancelPlaceFilter();
     void syncPlaceListFromFilters();

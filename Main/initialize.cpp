@@ -368,6 +368,8 @@ void MW::createDataModel()
     connect(dm, &DataModel::updateClassification, this, &MW::updateClassification);
     // versions (virtual copies): a master re-read after the load -- see Main/mwversions.cpp
     connect(dm, &DataModel::versionsChanged, this, &MW::scheduleVersionReconcile);
+    /* The bursts were worked out again: recount Filters > Bursts (Main/mwbursts.cpp). */
+    connect(dm, &DataModel::burstsChanged, this, &MW::refreshBursts);
     connect(dm, &DataModel::versionValuesEdited, this, &MW::writeVersionValues);
     connect(dm, &DataModel::centralMsg, this, &MW::setCentralMessage);
     connect(dm, &DataModel::updateStatus, this, &MW::updateStatus);

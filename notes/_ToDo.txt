@@ -1,20 +1,11 @@
 WHAT'S NEW
-- Thumb size slider on status bar.
-- Add sort to status bar.
-- Match camera looks.
-- Waveforms.
-- toggle Clipping indicator.
-- toggle Focus peaking indicator.
-- toggle Soft proofing.
-- Scene types, people parts and custom masks.
-- The keyword list panel is upgraded.
-- Edit corrupted or missing created date.
-- Find added to Winnow documents.
-- Help updated.
-- Workspace history and navigation.
+- Filter on bursts (images taken in rapid succession).
+- Maintain selection index after changing a filter.
 
 BUGS / TO DO
-- Add prev/next workspace to Workspace menu in their own section above 'New custom workspace'.
+- /Users/roryhill/Photos/2020-2029/2022 √/202202 √/2022-02-21_Linley Valley √/2022-02-21_0001_Focus Stack.tif
+  thumbnail is wrong
+- Make grid scrolling from mouse wheel smoother.
 - Add a thumb badge for geotagged.
 - Add synonyms to keywords
 - Fix refine brush

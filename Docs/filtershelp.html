@@ -250,6 +250,41 @@ before. Trashing one of the copies from it goes back to them too.</p>
 <p><span class="highlight">Duplicates found</span> describes the loaded images, so it
 does not appear in <span class="highlight">Filters (Catalog)</span>.</p>
 
+<h1>Bursts</h1>
+
+<p>The <span class="highlight">Bursts</span> category in the
+<span class="highlight">Status</span> group finds images taken in quick succession by one
+camera: a focus stack, an exposure bracket or an action burst. Check
+<span class="highlight">In a burst</span> to see them all.</p>
+
+<p>A burst is two or more images from the same camera, each taken less than 2 seconds
+after the one before. A gap of 2 seconds or more starts a new burst. This is the same
+rule that <span class="highlight">Focus Stack</span> uses for
+<span class="highlight">Auto Group</span>, so what this category shows is what Focus Stack
+will stack.</p>
+
+<p>Only images with a capture date count. An image is checked once its metadata has been
+read, so the counts can grow for a moment after a folder opens.</p>
+
+<p>A raw file and its JPEG, and the versions of an image, count as one frame.</p>
+
+<p>Winnow cannot tell a focus stack from an action burst, because cameras do not record
+which one you meant. To find the longer runs, use the query
+<code>burstsize:&gt;=5</code>.</p>
+
+<p>To select one burst, select any image in it and choose
+<span class="highlight">Select This Burst</span> from the thumbnail right-click menu or
+the Edit menu. Then choose Focus Stack.</p>
+
+<p>The <span class="highlight">Burst</span> and <span class="highlight">Burst Size</span>
+columns in the table view show which burst each image is in and how many frames the
+burst has.</p>
+
+<!-- SCREENSHOT: grid filtered by Bursts > In a burst, the Status group open. -->
+
+<p>Bursts are worked out from the loaded images, so the category does not appear in
+<span class="highlight">Filters (Catalog)</span>.</p>
+
 <h1>Searching</h1>
 
 <p>The <span class="highlight">Adhoc search</span> category at the top of the panel is a
