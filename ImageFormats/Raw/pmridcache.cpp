@@ -121,6 +121,19 @@ void PmridCache::evictLocked()
     }
 }
 
+void PmridCache::markCannotDenoise(const QString &fPath, int iso, const QString &variant)
+{
+    std::lock_guard<std::mutex> lock(mtx);
+    noDenoise.insert(keyOf(fPath, iso, variant));
+}
+
+bool PmridCache::cannotDenoise(const QString &fPath, int iso, const QString &variant) const
+{
+    const QString key = keyOf(fPath, iso, variant);
+    std::lock_guard<std::mutex> lock(mtx);
+    return noDenoise.count(key) > 0;
+}
+
 void PmridCache::remove(const QString &fPath)
 {
     const QString prefix = VersionKey::sourceOf(fPath) + "|iso=";
@@ -129,12 +142,17 @@ void PmridCache::remove(const QString &fPath)
         if (it->key.startsWith(prefix)) { bytes -= it->bytes; it = lru.erase(it); }
         else ++it;
     }
+    for (auto it = noDenoise.begin(); it != noDenoise.end();) {
+        if (it->startsWith(prefix)) it = noDenoise.erase(it);
+        else ++it;
+    }
 }
 
 void PmridCache::clear()
 {
     std::lock_guard<std::mutex> lock(mtx);
     lru.clear();
+    noDenoise.clear();
     bytes = 0;
 }
 

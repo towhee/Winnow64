@@ -2688,13 +2688,10 @@ void DevelopProperties::resetAllEdits()
     image here, every other selected image after it (videos are skipped -- they have no
     develop recipe).
 
-    UNDOABLE: it is a History step ("Reset all edits"), not a wipe of the history. The
-    current image's step goes through noteScopeEdit; every other image that had edits
-    gets its own step, seeded with its state before the reset, and all of them share one
-    syncId (as pasteSpots and propagatePreset do). So Cmd+Z, Edit > Undo or a click on
-    an earlier History step brings the edits back on the whole selection
-    (revertSelectionToMatch). Still confirmed first, with the image count spelled out:
-    one click can reach many images.
+    A FRESH START, NOT A STEP: each image's History is cleared too (forget, which drops
+    the saved timeline from index.db, then seed with the identity stack), so only the
+    "Original" step is left. Not undoable, so it is confirmed first, saying so, with the
+    image count spelled out: one click can reach many images.
 */
     if (G::isLogger) G::log("DevelopProperties::resetAllEdits");
     if (currentImagePath.isEmpty()) return;
@@ -2709,11 +2706,10 @@ void DevelopProperties::resetAllEdits()
     box.setText(nImages > 1
                 ? tr("Remove every develop edit on the %1 selected images?").arg(nImages)
                 : tr("Remove every develop edit on \"%1\"?").arg(file));
-    const QString undoKey = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText);
-    box.setInformativeText(tr("All masks, adjustments, crop and spot repairs are removed "
-                              "and the saved settings are cleared from the sidecar.\n"
-                              "Undo (%1) or an earlier step in History brings them "
-                              "back.").arg(undoKey));
+    box.setInformativeText(tr("All masks, adjustments, crop and spot repairs are removed, "
+                              "the saved settings are cleared from the sidecar and the "
+                              "History is cleared back to Original.\n"
+                              "This cannot be undone."));
     QPushButton *resetBtn = box.addButton(tr("Reset"), QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);
     box.setDefaultButton(QMessageBox::Cancel);
@@ -2747,42 +2743,27 @@ void DevelopProperties::resetAllEdits()
     comboHoverActive = false;
     if (comboHoverTimer) comboHoverTimer->stop();
 
-    const QString label = "Reset all edits";
-
-    /* The current image: its step records the identity stack, the state before being
-       the step already on top of its history. An image with nothing to reset records
-       nothing, so a second Reset does not stack empty steps. */
-    const bool currentChanged = !stackCache.value(currentImagePath).isIdentity();
-    stackCache[currentImagePath] = identityStack();
-    if (currentChanged) {
-        propagateSuspended = true;            // the others get their own steps below
-        noteScopeEdit(QString(), label);      // whole-image, belongs to no scope
-        propagateSuspended = false;
-    }
-    flushImage(currentImagePath);             // sidecar cleared NOW (see below)
-
-    /* The rest of the selection: no panel work -- they are not on screen. */
-    quint64 syncId = 0;
-    for (const QString &p : others) {
+    /* Every target, the current image last so a large selection can never evict ITS
+       fresh history: the recipe goes to identity and the History back to just Original.
+       forget drops the saved timeline from index.db as well, so seed cannot restore it.
+       An image already at identity still has its History cleared (it may hold steps the
+       user stepped back from). The sidecar is written NOW rather than left to the
+       debounce: an identity stack makes flushImage write an empty blob, which clears
+       winnow:Develop (see Metadata::writeDevelopSidecar), and saves the one-step History
+       beside it, so the reset holds even without a clean shutdown. */
+    QStringList targets = others;
+    targets.append(currentImagePath);
+    for (const QString &p : targets) {
         EditStack &t = stackFor(p);
-        if (t.isIdentity()) continue;
-        if (!syncId) {
-            syncId = ++nextSyncId;
-            if (currentChanged && history) history->stampTop(currentImagePath, syncId);
-        }
-        if (history) history->seed(p, t);     // the state before, to revert to
+        const bool changed = !t.isIdentity();
         t = identityStack();
-        if (history) history->record(p, QString(), label, QString(), QString(), t, syncId);
-        /* Written NOW rather than left to the debounce: an identity stack makes
-           flushImage write an empty blob, which clears winnow:Develop (see
-           Metadata::writeDevelopSidecar), so the settings are gone even if the app
-           never gets a clean shutdown. Undo re-dirties the image and writes them back. */
-        dirty.insert(p);
+        if (history) {
+            history->forget(p);
+            history->seed(p, t);
+        }
+        if (changed) dirty.insert(p);
         flushImage(p);
     }
-    /* Seeding and recording touched every target; touch the image on screen last so a
-       large selection can never evict ITS history. */
-    if (syncId && history) history->seed(currentImagePath, stackCache.value(currentImagePath));
 
     /* Repopulate the panel for the identity stack without recording anything more. */
     isRestoringHistory = true;

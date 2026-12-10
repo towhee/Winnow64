@@ -7,6 +7,7 @@
 #include "Image/decodereason.h"
 #include "Metadata/previewturn.h"
 #include "ImageFormats/Raw/rawformat.h"
+#include "ImageFormats/Raw/pmridcache.h"
 #include "ImageFormats/Dng/dng.h"
 #include "Develop/develop.h"
 #include "Develop/inputtransform.h"
@@ -689,9 +690,45 @@ bool ImageDecoder::load()
                transform, on a copy, leaving the cached base camera-native for the
                interactive develop path's own stage 0. */
             const RawRender::Choice choice = renderChoice();
+            /* THE CACHED BASE IS CLEAN (RawFormat::Decode never caches a denoised one),
+               so when this image wants the raw denoise -- Auto run, or the recipe opted
+               in -- the shortcut may only be taken with PMRID's full-strength base also
+               cached, blended by the recipe's amounts exactly as Decode does. Without
+               it, fall through to Decode, which reuses or makes that base. Taking the
+               shortcut regardless put a CLEAN picture in the ImageCache for any raw
+               whose base an earlier decode had cached (a revisit, the devPreview
+               builder), and an unedited image in Develop has no develop render to
+               denoise it afterwards (MW::applyDevelopPreviewIfEdited): Auto run was on
+               and the image showed un-denoised.
+               A raw a decode already found it CANNOT denoise (PmridCache::cannotDenoise:
+               its sensor, under this quality) takes the shortcut clean: a full Decode
+               would demosaic again only to come back just as clean. */
+            const int iso = isIndependent ? indMeta.ISONum : dmVal(G::ISOColumn).toInt();
+            const QString pmridVariant = RawRender::qualityKey(RawRender::quality());
+            const bool wantsPmrid = !choice.apple &&
+                                    editParams.wantsDenoiseRaw(G::autoRunDenoise) &&
+                                    (editParams.denoiseLumaOr(G::denoiseLumaDefault) > 0.0f ||
+                                     editParams.denoiseChromaOr(G::denoiseChromaDefault) > 0.0f) &&
+                                    !PmridCache::instance().cannotDenoise(fPath, iso,
+                                                                          pmridVariant);
             if (auto cached = WorkingImageCache::instance().get(fPath, choice.tag());
                 cached && cached->sceneReferred && !abort.loadAcquire()) {
-                if (WorkingImageCache::render(*cached, editParams, image)) {
+                std::shared_ptr<const WorkingImage> base = cached;
+                if (wantsPmrid) {
+                    const auto den = PmridCache::instance().get(fPath, iso, pmridVariant);
+                    if (den && den->width == cached->width
+                            && den->height == cached->height) {
+                        auto blended = std::make_shared<WorkingImage>();
+                        Develop::BlendRawDenoise(*cached, *den,
+                                    editParams.denoiseLumaOr(G::denoiseLumaDefault),
+                                    editParams.denoiseChromaOr(G::denoiseChromaDefault),
+                                    *blended);
+                        blended->rawRenderTag = cached->rawRenderTag;
+                        base = blended;
+                    }
+                    else base.reset();           // no denoised base: full Decode below
+                }
+                if (base && WorkingImageCache::render(*base, editParams, image)) {
                     decoderToUse = Raw;
                     developApplied = true;
                     imFile.close();

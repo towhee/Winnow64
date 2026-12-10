@@ -559,7 +559,14 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             const bool applied = PMRID::Apply(mosaic, m.ISONum, m.model, pmridProg,
                                               &dt.pmrid);
             dt.pmridMs = lap();
-            if (!applied || aborted()) return nullptr;
+            if (aborted()) return nullptr;
+            if (!applied) {
+                /* Untouched, not aborted: this sensor (or this build) cannot be denoised,
+                   so callers stop waiting on a base that never comes (PmridCache). */
+                PmridCache::instance().markCannotDenoise(file.fileName(), m.ISONum,
+                                                         pmridVariant);
+                return nullptr;
+            }
             prepareDemosaic(mosaic);                                       // Better: Dual
             lap();
             HighlightOpposed::Stats hlStats;
@@ -743,8 +750,14 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
        so passing them straight through renders sensor data -- the green cast of an
        unbalanced raw. Convert a COPY: *work is the shared cache base and must stay
        camera-native for the develop path's own stage 0. */
-    if (resultBase->space == ColorSpaceMath::ColorSpace::CameraNative) {
-        WorkingImage converted = *resultBase;
+    /* AN UNEDITED RAW IS DENOISED TOO. With Auto run on, an identity recipe still wants
+       the raw denoise (EditParams::wantsDenoiseRaw), and denoisedBase holds it. Rendering
+       resultBase here threw it away: the ImageCache picture of every unedited raw came
+       out clean, and Develop has no render of its own for an identity image to put the
+       denoise back (MW::applyDevelopPreviewIfEdited), so Auto run showed un-denoised. */
+    const WorkingImage &shown = denoisedBase ? *denoisedBase : *resultBase;
+    if (shown.space == ColorSpaceMath::ColorSpace::CameraNative) {
+        WorkingImage converted = shown;
         Develop::ToWorkingSpace(converted);
         if (!output.ToImage(converted, out, OutputTransform::Space::sRGB, view)) {
             errMsg = "Output transform failed.";
@@ -753,7 +766,7 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
         return true;
     }
 
-    if (!output.ToImage(*resultBase, out, OutputTransform::Space::sRGB, view)) {
+    if (!output.ToImage(shown, out, OutputTransform::Space::sRGB, view)) {
         errMsg = "Output transform failed.";
         return false;
     }

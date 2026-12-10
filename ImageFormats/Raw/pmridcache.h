@@ -99,6 +99,15 @@ public:
         bool held = false;
     };
 
+    /* KNOWN NOT TO DENOISE. A decode whose denoiser left the mosaic untouched (a sensor
+       it cannot handle, e.g. X-Trans under Faster) marks the key, so a caller that would
+       otherwise insist on a denoised base -- ImageDecoder::load's cached-base shortcut --
+       can tell "not made yet" from "never coming" and not re-decode for nothing. Same
+       key as an entry (the variant matters: Better handles what Faster cannot). An
+       aborted run does not mark. remove() and clear() drop the marks with the entries. */
+    void markCannotDenoise(const QString &fPath, int iso, const QString &variant = QString());
+    bool cannotDenoise(const QString &fPath, int iso, const QString &variant = QString()) const;
+
     void remove(const QString &fPath);   // every ISO of one file (file changed on disk)
     void clear();                        // new folder; in-flight claims are unaffected
     int count() const;
@@ -120,6 +129,7 @@ private:
     std::condition_variable cv;
     std::list<Entry> lru;                // front = most recently used
     std::set<QString> inFlight;
+    std::set<QString> noDenoise;         // markCannotDenoise
     qint64 bytes = 0;
 };
 

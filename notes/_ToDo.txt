@@ -1,8 +1,10 @@
 WHAT'S NEW
 - Filter on bursts (images taken in rapid succession).
 - Maintain selection index after changing a filter.
+- Audio not always playing on the current sound device.
 
 BUGS / TO DO
+- Check for updates not working in Windows platform.
 - Selet pbase folder, grid only shows 1st 513 images when scroll
 - After clear filters scroll to selected
 - Disable multiselect in bookmarks

@@ -22128,7 +22128,20 @@ void MW::helpShortcuts()
     helpShortcuts->addAction(findAction);
     connect(findAction, &QAction::triggered, findBar, &FindBar::focusFind);
 
-    styleShortcutsWindow(helpShortcuts);                // font scaling + fit columns to text
+    /*  Parentless, so without a position it opens at the origin of the primary
+        screen. Put it on Winnow's screen first (styleShortcutsWindow caps its size to
+        that screen), then center it over Winnow, kept inside the screen like the
+        HtmlWindow help pages. */
+    helpShortcuts->setScreen(screen());
+    styleShortcutsWindow(helpShortcuts);        // font scaling + fit columns to text
+    {
+        const QRect avail = screen()->availableGeometry();
+        const QSize sz = helpShortcuts->size();
+        QPoint p = geometry().center() - QPoint(sz.width() / 2, sz.height() / 2);
+        p.setX(qBound(avail.left(), p.x(), qMax(avail.left(), avail.right() - sz.width())));
+        p.setY(qBound(avail.top(), p.y(), qMax(avail.top(), avail.bottom() - sz.height())));
+        helpShortcuts->move(p);
+    }
     #ifdef Q_OS_WIN
     Win::setTitleBarColor(helpShortcuts->winId(), G::backgroundColor);
     #endif

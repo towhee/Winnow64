@@ -3737,10 +3737,14 @@ void MW::createDevelopDock()
     viewLayout->addWidget(developProofBtn);
     syncDevelopViewToggleBtns();
     /* Keep the tool group centered: whichever side group is narrower is padded to the
-       wider one's width. */
+       wider one's width. Reset all's padding goes on its LEFT (between the closing
+       stretch and the button), never after it: appended at the end it pushed the button
+       in from the right edge, out from under the title bar's X. */
     const int viewGroupW = developViewGroup->sizeHint().width();
     developActionLayout->insertWidget(0, developViewGroup);
-    if (viewGroupW > resetAllW) developActionLayout->addSpacing(viewGroupW - resetAllW);
+    if (viewGroupW > resetAllW)
+        developActionLayout->insertSpacing(developActionLayout->indexOf(developResetAllBtn),
+                                           viewGroupW - resetAllW);
     else developActionLayout->insertSpacing(1, resetAllW - viewGroupW);
 
     // preferences button
