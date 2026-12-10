@@ -1,4 +1,6 @@
 #include "videowidget.h"
+#include <QMediaDevices>
+#include <QAudioDevice>
 
 #ifdef Q_OS_WIN
 //=============================================================================
@@ -178,12 +180,27 @@ void VideoWidget::attachAudioWhilePlaying()
             [this](QMediaPlayer::PlaybackState state) {
         if (state == QMediaPlayer::PlayingState) {
             if (mediaPlayer->audioOutput() != audioOutput)
-                mediaPlayer->setAudioOutput(audioOutput);
+                attachAudio();
         }
         else if (mediaPlayer->audioOutput()) {
             mediaPlayer->setAudioOutput(nullptr);
         }
     });
+}
+
+void VideoWidget::attachAudio()
+{
+/*
+    A QAudioOutput binds to the system default output device as it was when the
+    QAudioOutput was constructed, and does not follow later default changes.  The
+    output is built with the widget at startup, so headphones connected afterwards
+    (Bluetooth earphones) were ignored and sound kept going to the internal speaker.
+    Re-read the current default each time audio is attached, i.e. on every play.
+*/
+    const QAudioDevice def = QMediaDevices::defaultAudioOutput();
+    if (!def.isNull() && audioOutput->device() != def)
+        audioOutput->setDevice(def);
+    mediaPlayer->setAudioOutput(audioOutput);
 }
 
 void VideoWidget::play()
@@ -196,7 +213,7 @@ void VideoWidget::play()
        Measured on a 24 fps MJPEG MOV: first motion 4.2 s without the seek, 45 ms
        with it. */
     if (mediaPlayer->audioOutput() != audioOutput) {
-        mediaPlayer->setAudioOutput(audioOutput);
+        attachAudio();
         mediaPlayer->setPosition(mediaPlayer->position());
     }
     mediaPlayer->play();

@@ -353,6 +353,12 @@ void MW::filterChange(QString source)
     const IconView::TopAnchor gridAnchor = gridView ? gridView->topAnchor()
                                                     : IconView::TopAnchor();
 
+    /*  The rows shown before the change, to tell a real filtration change from a refilter
+        that showed the same rows (tagging a selection). Flushed so it is the proxy as it
+        stands, not one a coalesced rebuild has yet to catch up with. */
+    dm->flushProxySnapshot();
+    const ProxySnapshotPtr rowsBefore = dm->proxySnapshot();
+
     /* refresh the proxy sort/filter, which updates the selectionIndex, which
     triggers a scroll event and MetaRead updates the icons and thumbnails */
 
@@ -412,8 +418,8 @@ void MW::filterChange(QString source)
         every filter change, and tagging a selection refilters -- so a keyword, rating or
         color applied to a range threw the grid to the current image, which after a
         Shift+click range is the far end of the selection. Each view is held on the
-        image it showed at its top-left (IconView::holdTopAnchor); only a view whose
-        anchor the filter hid falls back to scrollToCurrentRowIfNotVisible below. */
+        image it showed at its top-left (IconView::holdTopAnchor), and scrolled to the
+        current image below only if it is then off screen -- see the "scroll" phase. */
     if (thumbView && thumbView->isVisible()) thumbView->refreshIcons(srcFun);
     if (gridView && gridView->isVisible()) gridView->refreshIcons(srcFun);
     phase("refreshIcons");
@@ -498,11 +504,23 @@ void MW::filterChange(QString source)
     }
     phase("select");
 
-    /*  Hold each view on its anchor; scroll to the current image only in a view whose
-        anchor is gone. After the selection recovery, so a layout it causes is settled. */
+    /*  Hold each view on its anchor first, so nothing moves that does not have to. Then:
+
+        - THE ROWS CHANGED (a filter checked or unchecked, or a tag that moved images in
+          or out of an active filter): the current image must be on screen in every view.
+          Holding the anchor alone left it off screen whenever rows came in above it, or
+          the filter hid the old current and selection recovery picked another.
+        - THE SAME ROWS (tagging with no filter on the tagged property): leave a held
+          view where the user put it, even if they scrolled away from the current image
+          -- centring on it is the jump to the end of a Shift+click range (4.1.8).
+
+        After the selection recovery, so a layout it causes is settled. */
     const bool holdThumb = thumbView && thumbView->holdTopAnchor(thumbAnchor);
     const bool holdGrid = gridView && gridView->holdTopAnchor(gridAnchor);
-    scrollToCurrentRowIfNotVisible(holdThumb, holdGrid);
+    const ProxySnapshotPtr rowsAfter = dm->proxySnapshot();  // flushed above
+    const bool sameRows = rowsBefore && rowsAfter && rowsBefore->dmRowOf == rowsAfter->dmRowOf;
+    if (sameRows) scrollToCurrentRowIfNotVisible(holdThumb, holdGrid);
+    else scrollToCurrentRowIfNotVisible();
     phase("scroll");
 
     /*  TELL THE LOADER, UNCONDITIONALLY. After a filter change the rows under the visible

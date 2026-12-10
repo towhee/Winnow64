@@ -54,6 +54,7 @@ public:
 private:
     QAudioOutput *audioOutput = nullptr;
     void attachAudioWhilePlaying();
+    void attachAudio();
 #ifndef Q_OS_WIN
     QVideoFrame currentFrame;
 #endif
