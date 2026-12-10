@@ -14,6 +14,7 @@ private slots:
     void contentsTargetsExistAndAreInQrc();
     void assemblesChaptersInOrder();
     void pageWithoutLinksIsUnchanged();
+    void contentsSectionsMatchContents();
 private:
     QString docs;
     QString toc;
@@ -93,6 +94,28 @@ void TstHelpDocs::pageWithoutLinksIsUnchanged()
     QVERIFY(f.open(QIODevice::ReadOnly));
     const QString page = QString::fromUtf8(f.readAll());
     QCOMPARE(HelpAssembler::assemble(page, docs), page);
+}
+
+/* Help > Topics is built from contentsSections: every Contents link is in exactly one
+   group, in order, with its text, and none of the Overview's own links leak in. */
+void TstHelpDocs::contentsSectionsMatchContents()
+{
+    const QList<HelpAssembler::ContentsSection> secs = HelpAssembler::contentsSections(toc);
+    QVERIFY(secs.size() >= 5);
+    QCOMPARE(secs.first().title, QString("Getting started"));
+    QStringList names;
+    for (const auto &sec : secs) {
+        QVERIFY2(!sec.title.isEmpty() && !sec.topics.isEmpty(), qPrintable(sec.title));
+        for (const auto &t : sec.topics) {
+            QVERIFY2(!t.label.isEmpty(), qPrintable(t.name));
+            names << t.name;
+        }
+    }
+    QCOMPARE(names.first(), QString("overview"));
+    QStringList filePages;
+    for (const QString &n : names) if (pages.contains(n)) filePages << n;
+    QCOMPARE(filePages, pages);                         // every page, once, in order
+    QCOMPARE(names.size(), QSet<QString>(names.begin(), names.end()).size());
 }
 
 QTEST_GUILESS_MAIN(TstHelpDocs)

@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/helpassembler.h"
 #include "Cache/devpreviewcache.h"
 #include "Utilities/panelbuttonbar.h"
 #include "Undo/undomanager.h"
@@ -3573,11 +3574,35 @@ void MW::createHelpMenu()
     helpMenu->addAction(helpAction);         // "?" -- had a shortcut and no menu item
     helpMenu->addAction(helpWelcomeAction);
     helpMenu->addAction(helpShortcutsAction);
-    helpMenu->addAction(helpPerformanceTipsAction);
-    helpMenu->addAction(helpFocusStackingTipsAction);
-    helpMenu->addAction(helpPicturesAction);
-    helpMenu->addAction(helpCachingAction);
-    helpMenu->addAction(helpThumbnailSchematicAction);
+    /*  Topics: every page of the general help, one submenu per Contents group, read
+        from the Contents of Docs/winnowhelp.html so a new help page appears here as
+        soon as it is in the Contents. Entries with no page of their own (the Overview,
+        part of the general help itself) are left out. Each opens on its own
+        (MW::helpTopic). */
+    helpTopicsMenu = helpMenu->addMenu(tr("&Topics"));
+    {
+        QFile f(":/Docs/winnowhelp.html");
+        const QString toc = f.open(QIODevice::ReadOnly)
+                                ? QString::fromUtf8(f.readAll()) : QString();
+        for (const HelpAssembler::ContentsSection &sec : HelpAssembler::contentsSections(toc)) {
+            QMenu *secMenu = nullptr;
+            for (const HelpAssembler::ContentsTopic &t : sec.topics) {
+                if (!QFile::exists(":/Docs/" + t.name + ".html")) continue;
+                if (!secMenu) {
+                    secMenu = helpTopicsMenu->addMenu(QString(sec.title).replace("&", "&&"));
+                }
+                QAction *a = secMenu->addAction(QString(t.label).replace("&", "&&"));
+                const QString name = t.name, label = t.label;
+                connect(a, &QAction::triggered, this, [this, name, label]() {
+                    helpTopic(name, label);
+                });
+            }
+        }
+        if (helpTopicsMenu->isEmpty()) {
+            QAction *none = helpTopicsMenu->addAction(tr("Help contents not found"));
+            none->setEnabled(false);
+        }
+    }
     helpMenu->addSeparator();
     helpMenu->addAction(reportIssueAction);
     logMenu = helpMenu->addMenu(tr("&Logs"));

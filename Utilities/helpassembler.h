@@ -2,6 +2,7 @@
 #define HELPASSEMBLER_H
 
 #include <QFile>
+#include <QList>
 #include <QRegularExpression>
 #include <QSet>
 #include <QString>
@@ -66,6 +67,52 @@ inline QString stylesOf(const QString &html)
     auto it = re.globalMatch(html);
     while (it.hasNext()) styles += it.next().captured(0) + "\n";
     return styles;
+}
+
+/* One group of the Contents (an <h3> heading) and its links, in document order. A link
+   is the page base name (or in-page anchor, e.g. "overview") and its visible text.
+   Help > Topics is built from this (MW::createHelpMenu). */
+struct ContentsTopic { QString name; QString label; };
+struct ContentsSection { QString title; QList<ContentsTopic> topics; };
+
+// Visible text of HTML: tags dropped, common entities decoded, spaces squeezed.
+inline QString plainText(QString s)
+{
+    static const QRegularExpression tag("<[^>]*>");
+    s.remove(tag);
+    s.replace("&ldquo;", "\"").replace("&rdquo;", "\"").replace("&rsquo;", "'")
+     .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+     .replace("&amp;", "&");
+    return s.simplified();
+}
+
+/* The Contents of the general help: every <h3> group and its "#name" links, from the
+   Contents heading up to the first chapter link (class="toclink"), so links in the
+   Overview text below it are not counted. Links before the first <h3> are ignored. */
+inline QList<ContentsSection> contentsSections(const QString &html)
+{
+    qsizetype start = html.indexOf(">Contents<", 0, Qt::CaseInsensitive);
+    if (start < 0) start = 0;
+    qsizetype end = html.indexOf("class=\"toclink\"", start);
+    if (end < 0) end = html.size();
+    const QString toc = html.mid(start, end - start);
+
+    // not a raw string: moc misparses R"(...)" holding quotes and loses the namespace
+    static const QRegularExpression re(
+        "<h3[^>]*>(.*?)</h3>|<a\\s+href\\s*=\\s*\"#([A-Za-z0-9_]+)\"[^>]*>(.*?)</a>",
+        QRegularExpression::CaseInsensitiveOption |
+        QRegularExpression::DotMatchesEverythingOption);
+    QList<ContentsSection> sections;
+    auto it = re.globalMatch(toc);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        if (!m.captured(1).isNull()) {
+            sections.append({plainText(m.captured(1)), {}});
+        } else if (!sections.isEmpty()) {
+            sections.last().topics.append({m.captured(2), plainText(m.captured(3))});
+        }
+    }
+    return sections;
 }
 
 inline QString assemble(const QString &tocHtml, const QString &docsDir)

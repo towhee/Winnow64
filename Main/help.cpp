@@ -55,3 +55,29 @@ void MW::helpCaching()
     new HtmlWindow("Winnow - Caching", ":/Docs/cachinghelp.html",
                    QSize(640, 700), r, window());
 }
+
+void MW::helpTopic(const QString &name, const QString &label)
+{
+/*
+    Help > Topics: opens one page of the general help on its own. name is the page's
+    base name in Docs/ (the Contents link target), label its Contents text. Pages that
+    already had their own command open through it, so they keep its window size and
+    title; any other page opens in a help window titled from its Contents line.
+*/
+    if (G::isLogger) G::log("MW::helpTopic", name);
+    static const QHash<QString, void (MW::*)()> dedicated = {
+        {"performancetipshelp",   &MW::helpPerformanceTips},
+        {"focusstackingtipshelp", &MW::helpFocusStackingTips},
+        {"pictureshelp",          &MW::helpPictures},
+        {"cachinghelp",           &MW::helpCaching},
+        {"keywordlisthelp",       &MW::helpKeywordList},
+        {"thumbNailSchematic",    &MW::helpThumbnailSchematic},
+    };
+    if (auto it = dedicated.constFind(name); it != dedicated.constEnd()) {
+        (this->*it.value())();
+        return;
+    }
+    HtmlWindow *w = new HtmlWindow("Winnow - " + label, ":/Docs/" + name + ".html",
+                                   QSize(760, 720), geometry(), this);
+    openWindows.append(w);
+}

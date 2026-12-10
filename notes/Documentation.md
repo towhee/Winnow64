@@ -12350,10 +12350,13 @@ Embellish panel "?"                    EmbelProperties::howThisWorks            
 Find Duplicates "?"                    FindDuplicatesDlg::on_helpBtn_clicked    findduplicateshelp.html
 Find Duplicates delta info             FindDuplicatesDlg::on_deltaThresholdToolBtn_clicked   pixeldeltahelp.html
 Ingest dialog "?"                      IngestDlg::on_helpBtn_clicked            ingestautopath.html
-Help > About Caching...               MW::helpCaching                          cachinghelp.html
+Help > Topics > <group> > <topic>      MW::helpTopic                            that page on its own
+Help > Topics > ... > Caching          MW::helpCaching                          cachinghelp.html
 Develop Raw panel "?"                  RawPanel::tipsRequested -> DevelopProperties::howThisWorks   develophelp.html
 Develop band [:] menus                 see [[Develop Panel Help Pages]]
 ```
+
+Help > Topics (added 2026-12-10) lists every page of the general help, one submenu per Contents group, built in MW::createHelpMenu from HelpAssembler::contentsSections (the h3 groups and "#name" links between the Contents heading and the first chapter link). Only links whose :/Docs/&lt;name>.html exists are listed, so the Overview (part of winnowhelp.html itself) is not. A new page in the Contents appears in the menu with no code change; tst_helpdocs checks the parse. MW::helpTopic opens the page: Performance Tips, Focus Stacking Tips, Pictures, Caching, Keyword List and Thumbnail Anatomy go through their existing MW::help* commands (own window size and title); any other page opens in an HtmlWindow titled "Winnow - " + its Contents text. The old top-level Help items for those five pages were moved into Topics; their actions remain for the View menu, status-bar chip and thumbnail context menu.
 
 Not converted to HtmlWindow, intentionally: MW::helpShortcuts (Help/shortcutsform.ui), an interactive QTreeWidget, filtered by its Find row (20.4.2). A shortcut change also edits that form; the real bindings are in Main/menusandactions.cpp.
 

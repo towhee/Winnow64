@@ -2118,6 +2118,7 @@ private:
     QMenu *windowMenu;
         QMenu *workspaceMenu;
     QMenu *helpMenu;
+        QMenu *helpTopicsMenu = nullptr;   // one submenu per general-help Contents group
         QMenu *logMenu;
         QMenu *helpDiagnosticsMenu;
             QMenu *testMenu;
@@ -4565,6 +4566,7 @@ private:
     void helpPictures();          // Developed / Original / Camera, Show Edits, Compare
     void helpCaching();           // thumbnails, devPreviews, the image cache, the limits
     void helpKeywordList();       // the Keyword list, for someone new to keywords
+    void helpTopic(const QString &name, const QString &label);  // Help > Topics entry
 
     void mediaReadSpeed();
     void findDuplicates();
