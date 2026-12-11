@@ -2436,10 +2436,9 @@ void MW::syncWorkflowWorkspaceMenus()
     Three settings, each with one home and its own keys, none changing another:
 
     SOURCE    Library | Folders.  The left end of the Module dock, Ctrl+Shift+L /
-              Ctrl+Shift+F, View > Library / Folders.  Every workflow works on the
-              current source and selection, so Library never changes the workflow;
-              Folders goes to Browse.  In Browse it switches the layout, since Browse
-              has one per source (MW::chooseSource).
+              Ctrl+Shift+F, View > Library / Folders.  Either one goes to Browse
+              (Library in the Grid view), and switches the Browse layout, since
+              Browse has one per source (MW::chooseSource).
     WORKFLOW  Browse, Develop, Keywords, Embellish, Slide Show, Map.  The Module dock's
               centred modes, D and K.  Owns the workspace (panel layout).
     VIEW      Loupe, Grid, Table, Compare.  E / G / T / C.  These are the BROWSE views:
@@ -2505,7 +2504,7 @@ void MW::invokeBrowseWorkflow()
     requestView(browseView);
 }
 
-void MW::chooseSource(bool library, const QString &src)
+void MW::chooseSource(bool library, const QString &src, bool restore)
 {
 /*
     Library | Folders at the left of the Module dock, and View > Library / Folders
@@ -2517,10 +2516,19 @@ void MW::chooseSource(bool library, const QString &src)
     started; a refused change (unsaved picks, an empty catalog opening Manage Catalog)
     puts the old layout back.  Any other workflow keeps its layout.
 
-    FOLDERS ALSO MEANS BROWSE: a running slide show is stopped, then from any other
-    workflow (or Develop mode) Folders leaves it for Browse with the Folders layout, applied the same way before the scope
-    changes.  A refused change stays in Browse, with the layout for the source that is
-    still loaded.  Library keeps the workflow.
+    EITHER SOURCE MEANS BROWSE: a running slide show is stopped, then from any other
+    workflow (or Develop mode) the click leaves it for Browse with the new source's
+    layout, applied the same way before the scope changes.  Left in another workflow,
+    the Library's Browse panels (Filters) opened beside that workflow's own, under the
+    Develop Editor for one.  A refused change stays in Browse, with the layout for the
+    source that is still loaded.
+
+    LIBRARY LANDS IN GRID: the Library is a collection to survey, not a folder to step
+    through, so it always shows the Grid view.  Folders keeps the last Browse view.
+
+    restore: the session reopening the Library at start (MW::startLibraryWhenExposed).
+    That is not a choice the user made now, so the workflow and view the session left
+    are kept: Library behaves as it did before it meant Browse.
 
     Other routes that change the scope -- a folder or bookmark clicked out of the
     Library, File > Open Library -- leave the layout alone; the Browse button re-syncs
@@ -2529,7 +2537,7 @@ void MW::chooseSource(bool library, const QString &src)
     if (G::isLogger) G::log("MW::chooseSource", src);
     /*  A running show stops first.  Its return workflow is dropped so stopping applies
         no layout of its own: the Browse layout below is the only switch. */
-    if (!library && G::isSlideShow) {
+    if (G::isSlideShow) {
         slideShowReturnWorkflow = kNoSlideShowReturn;
         slideShow();
     }
@@ -2538,7 +2546,9 @@ void MW::chooseSource(bool library, const QString &src)
     const int lay = library ? int(WsLibrary) : int(WfSource);
     const bool inBrowse = currentWorkflow == WfSource
                           && G::operationMode != G::OperationMode::Develop;
-    const bool toBrowse = !library && !inBrowse;
+    const bool toBrowse = !inBrowse && !(library && restore);
+    const bool toGrid = library && !restore;
+    const int view = toGrid ? int(CvGrid) : browseView;
     /*  A custom Browse workspace serves both sources, so it stays put. */
     const bool isCustomBrowse = inBrowse && activeCustomWs >= 0;
     const bool follow = toBrowse
@@ -2563,8 +2573,8 @@ void MW::chooseSource(bool library, const QString &src)
         keepCustomWs = true;
         invokeWorkflowLayout(WfSource, lay);
         keepCustomWs = false;
-        requestView(browseView);
     }
+    if (follow || toGrid) requestView(view);
 
     if (library) setCatalogScopeWhole(src);
     else showFoldersSource();

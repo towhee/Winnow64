@@ -328,7 +328,7 @@ void MW::startLibraryWhenExposed(int attempt)
         timelineMark("start Library (window exposed)");
         if (centralCurtain && loadCurtainUp) centralCurtain->repaint();
         if (restoreLibraryState) queueLibraryStateRestore();
-        chooseSource(true, "MW::showEvent reopen Library");
+        chooseSource(true, "MW::showEvent reopen Library", true);
         /* chooseSource applied Browse's Library layout, collapse state included; the
            sides the session left collapsed are the ones the user expects back. */
         applySessionAreaCollapse();

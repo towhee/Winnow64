@@ -4,6 +4,7 @@ WHAT'S NEW
 - Audio not always playing on the current sound device.
 
 BUGS / TO DO
+- Compare, Z for zoom, 200%, then try to pan.
 - Check for updates not working in Windows platform.
 - Selet pbase folder, grid only shows 1st 513 images when scroll
 - After clear filters scroll to selected

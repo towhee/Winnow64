@@ -1141,7 +1141,7 @@ public slots:
     void updateCustomWorkspace();
     /*  Library | Folders: the Module dock's source buttons and View > Library / Folders.
         In Browse the layout follows the source. */
-    void chooseSource(bool library, const QString &src);
+    void chooseSource(bool library, const QString &src, bool restore = false);
     void loadWorkflowDefaults();
     void loadWorkflowLayouts();
     void migrateWorkflowKey(const QString &from, const QString &to);
