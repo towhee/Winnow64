@@ -36,7 +36,11 @@ GPS::GPS()
     hash[31] = "GPSHPositioningError";
 }
 
-QString GPS::decode(QFile &file,
+static QString ioName(const QFile &file) { return file.fileName(); }
+static QString ioName(const QBuffer &) { return QString(); }
+
+template<typename T>
+QString GPS::decode(T &file,
                     QHash<uint, IFDData> &ifdDataHash,
                     bool isBigEnd,
                     int offset)
@@ -64,7 +68,7 @@ QString GPS::decode(QFile &file,
        the literal "Error", which the GPS column showed. */
     if (v >= 65536) {
         G::issueDedup("Info", "GPS latitude reference is not valid, location left blank",
-                      "GPS::decode", -1, file.fileName());
+                      "GPS::decode", -1, ioName(file));
         return QString();
     }
     QString gpsLatRef = QChar(v);
@@ -85,7 +89,7 @@ QString GPS::decode(QFile &file,
     v = ifdDataHash.value(3).tagValue;
     if (v >= 65536) {
         G::issueDedup("Info", "GPS longitude reference is not valid, location left blank",
-                      "GPS::decode", -1, file.fileName());
+                      "GPS::decode", -1, ioName(file));
         return QString();
     }
     QString gpsLongRef = QChar(v);
@@ -93,3 +97,5 @@ QString GPS::decode(QFile &file,
 
     return gpsCoord;
 }
+template QString GPS::decode<QFile>(QFile &, QHash<uint, IFDData> &, bool, int);
+template QString GPS::decode<QBuffer>(QBuffer &, QHash<uint, IFDData> &, bool, int);

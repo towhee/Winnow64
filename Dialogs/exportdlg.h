@@ -103,6 +103,7 @@ private:
     /* Show only what the chosen format (and mode) can actually do, and grey what the
        current destination / sizing choice makes irrelevant. */
     void updateEnabledStates();
+    void placeDepth(int row);
     void updateExample();            // the live "Example:" line
     void reloadPresetCombo(const QString &select = QString());
     /* Editing a control makes the settings differ from the selected preset. The selection
@@ -174,8 +175,10 @@ private:
     QLabel       *exampleLab = nullptr;
 
     /* Format. The caption labels are kept because a setting the chosen format does not
-       have is HIDDEN, caption and all -- see updateEnabledStates. Quality and Depth share
-       the same cells (no format has both), so hiding either never empties a row. */
+       have is HIDDEN, caption and all -- see updateEnabledStates. Depth sits beside Type,
+       or beside Space when the format has a quality too (JPEG XL), in Compression's
+       cells; no format has both depth-with-quality and compression, so hiding one never
+       empties a row. */
     QComboBox    *typeCombo = nullptr;
     QComboBox    *depthCombo = nullptr;
     QComboBox    *spaceCombo = nullptr;
@@ -185,6 +188,9 @@ private:
     QLabel       *depthCapLab = nullptr;
     QLabel       *compressionCapLab = nullptr;
     QLabel       *qualityCapLab = nullptr;
+    QCheckBox    *losslessChk = nullptr;        // formats with hasLossless (JPEG XL)
+    QGridLayout  *formatGrid = nullptr;         // for placeDepth
+    int           depthRow = 0;                 // the grid row Depth is in now
     QCheckBox    *copyMetadataChk = nullptr;
     QCheckBox    *embedThumbChk = nullptr;
 

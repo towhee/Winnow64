@@ -1,6 +1,7 @@
 #include "Cache/duplicates.h"
 #include "Cache/catalog.h"
 #include "Datamodel/duplicateok.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "ImageFormats/Video/mov.h"
 #include "Main/global.h"
 #include "Metadata/metadata.h"
@@ -94,6 +95,12 @@ QImage decodeForHash(const DuplicateRow &r)
                 }
             }
         }
+    }
+    /* no Qt reader for JPEG XL on Mac or Windows; one file per pool thread already */
+    if (r.ext == "jxl") {
+        QImage im;
+        Jxl::Decode(r.path, im, false, /*threaded*/ false);
+        return im;
     }
     QImageReader reader(r.path);
     reader.setAutoTransform(false);         // orientation is NOT part of the pixels

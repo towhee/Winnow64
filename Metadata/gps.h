@@ -8,7 +8,10 @@ class GPS
 {
 public:
     GPS();
-    QString decode(QFile &file,
+    /* T is QFile or QBuffer (explicitly instantiated in gps.cpp): a QBuffer for Exif
+       that was unpacked into memory, such as a JPEG XL brob box. */
+    template<typename T>
+    QString decode(T &file,
                    QHash<uint, IFDData> &ifdDataHash,
                    bool isBigEnd,
                    int offset = 0);

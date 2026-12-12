@@ -8,6 +8,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include "ImageFormats/Jxl/jxl.h"
+
 /*
     Everything the export engine needs to turn a rendered QImage into a file on disk:
     where it goes, what it is called, what format it is written in and how big it is.
@@ -50,6 +52,7 @@ struct ExportFormat {
     bool    depth16;      // can be written at 16 bits per channel
     bool    hasQuality;   // lossy: a 0..100 quality applies
     bool    hasTiffComp;  // offers the none/LZW compression choice
+    bool    hasLossless;  // lossy with a lossless mode (ExportSettings::lossless)
 };
 
 namespace ExportFormats {
@@ -58,11 +61,13 @@ namespace ExportFormats {
 inline QVector<ExportFormat> all()
 {
     return {
-        { "jpg",  "JPEG",       false, true,  false },
-        { "png",  "PNG",        true,  false, false },
-        { "tif",  "TIFF",       true,  false, true  },
-        { "heic", "HEIC",       false, true,  false },
-        { "bmp",  "BMP",        false, false, false },
+        { "jpg",  "JPEG",       false, true,  false, false },
+        // written by libjxl, not a Qt plugin (ImageExporter::save)
+        { "jxl",  "JPEG XL",    true,  true,  false, true  },
+        { "png",  "PNG",        true,  false, false, false },
+        { "tif",  "TIFF",       true,  false, true,  false },
+        { "heic", "HEIC",       false, true,  false, false },
+        { "bmp",  "BMP",        false, false, false, false },
     };
 }
 
@@ -79,7 +84,8 @@ inline QVector<ExportFormat> available()
            names, so accept either spelling as proof the plugin is present. */
         const bool ok = supported.contains(f.key)
                      || (f.key == "tif"  && supported.contains("tiff"))
-                     || (f.key == "heic" && supported.contains("heif"));
+                     || (f.key == "heic" && supported.contains("heif"))
+                     || (f.key == "jxl"  && Jxl::Available());
         if (ok) out.append(f);
     }
     return out;
@@ -90,7 +96,7 @@ inline ExportFormat find(const QString &key)
 {
     for (const ExportFormat &f : all())
         if (f.key == key) return f;
-    return { "jpg", "JPEG", false, true, false };
+    return { "jpg", "JPEG", false, true, false, false };
 }
 
 /*
@@ -148,6 +154,9 @@ struct ExportSettings {
     QString format = "jpg";                // ExportFormat::key
     int     bitDepth = 8;                  // 8 or 16; honoured only if the format allows
     int     quality = 92;                  // 0..100, lossy formats only
+    /* A format with a lossless mode (hasLossless: JPEG XL) writes every pixel exactly
+       and ignores quality, which keeps its value for when this is turned off. */
+    bool    lossless = false;
     int     tiffCompression = 1;           // QImageWriter::setCompression: 0 none, 1 LZW
     OutputSpace space = OutputSpace::sRGB;
     bool    copyMetadata = true;           // ExifTool: copy tags + ICC from the source
@@ -172,6 +181,12 @@ struct ExportSettings {
     bool    embellishUseTemplateOutput = true;
 
     /* True when the chosen format can actually deliver the chosen depth. */
+    /* True when the file will be written lossless. */
+    bool wantsLossless() const
+    {
+        return lossless && ExportFormats::find(format).hasLossless;
+    }
+
     bool wants16Bit() const
     {
         return bitDepth == 16 && ExportFormats::find(format).depth16;

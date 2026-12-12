@@ -9,6 +9,7 @@
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Raw/pmridcache.h"
 #include "ImageFormats/Dng/dng.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "Develop/develop.h"
 #include "Develop/inputtransform.h"
 #include "Develop/outputtransform.h"
@@ -1003,6 +1004,25 @@ bool ImageDecoder::load()
             ;
         }
         #endif
+    }
+
+    /**************************************************************************/
+    /*  JPEG XL: libjxl, on every platform (ImageFormats/Jxl/jxl.h), in stored
+        orientation -- rotate() applies the codestream's.
+        EIGHT BITS, EVEN FOR A 16-BIT FILE: InputTransform::FromImage reduces every
+        non-raw image to RGB888 before Develop sees it, and colorManage to ARGB32 for
+        display (a 16-bit TIFF loses its depth at the same two places), so a deep decode
+        would only double the memory. Jxl::Decode's keepDepth is there for when the
+        non-raw Develop input takes 16 bits. */
+    else if (ext == "jxl") {
+        imFile.close();
+        QString why;
+        if (!Jxl::Decode(fPath, image, /*keepDepth*/ false, /*threaded*/ true, &why)) {
+            errMsg = "Could not read the JPEG XL image: " + why;
+            G::issue("Warning", errMsg, "ImageDecoder::load", sfRow, fPath);
+            status = Status::Invalid;
+            return false;
+        }
     }
 
     /**************************************************************************/

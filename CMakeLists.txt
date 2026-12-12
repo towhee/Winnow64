@@ -278,6 +278,8 @@ set(WINNOW_SOURCES
     ImageFormats/Fuji/fujicompressed.cpp
     ImageFormats/Heic/heic.cpp
     ImageFormats/Jpeg/jpeg.cpp
+    ImageFormats/Jxl/jxl.cpp
+    ImageFormats/Jxl/jxlmetadata.cpp
     ImageFormats/Nikon/nikon.cpp
     ImageFormats/Olympus/olympus.cpp
     ImageFormats/Panasonic/panasonic.cpp
@@ -742,6 +744,8 @@ set(WINNOW_HEADERS
     ImageFormats/Heic/heic.h
     ImageFormats/Heic/heif.h
     ImageFormats/Jpeg/jpeg.h
+    ImageFormats/Jxl/jxl.h
+    ImageFormats/Jxl/jxlboxes.h
     ImageFormats/Nikon/nikon.h
     ImageFormats/Olympus/olympus.h
     ImageFormats/Panasonic/panasonic.h
@@ -1235,7 +1239,7 @@ if(APPLE)
     # while its variable is set -- the static prefix would be silently ignored.
     if(WINNOW_MAC_DEPS_PREFIX)
         foreach(_v JXL_INCLUDE_DIR JXL_LIB _jxl_dep_jxl_cms _jxl_dep_hwy
-                   _jxl_dep_brotlidec _jxl_dep_brotlicommon ORT_INCLUDE_DIR ORT_LIB)
+                   _jxl_dep_brotlienc _jxl_dep_brotlidec _jxl_dep_brotlicommon ORT_INCLUDE_DIR ORT_LIB)
             unset(${_v} CACHE)
         endforeach()
         find_path(JXL_INCLUDE_DIR jxl/decode.h
@@ -1243,7 +1247,8 @@ if(APPLE)
         find_library(JXL_LIB NAMES libjxl.a
             PATHS ${WINNOW_MAC_DEPS_PREFIX}/lib NO_DEFAULT_PATH)
         set(_jxl_extra_libs)
-        foreach(_l jxl_cms hwy brotlidec brotlicommon)
+        # brotlienc: the JPEG XL export encoder (Jxl::Encode) pulls it in
+        foreach(_l jxl_cms hwy brotlienc brotlidec brotlicommon)
             find_library(_jxl_dep_${_l} NAMES lib${_l}.a
                 PATHS ${WINNOW_MAC_DEPS_PREFIX}/lib NO_DEFAULT_PATH)
             if(_jxl_dep_${_l})

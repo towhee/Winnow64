@@ -1,5 +1,6 @@
 #include "Image/pixmap.h"
 #include "Image/decodereason.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "Metadata/previewturn.h"
 #include "Main/global.h"
 #include "Utilities/versionkey.h"
@@ -179,6 +180,20 @@ bool Pixmap::load(QString &fPath, QImage &image, QString src)
         if (imFile.isOpen()) imFile.close();
         //qDebug() << "Pixmap::load" << "HEIC image" << image.width() << image.height();
         #endif
+    }
+
+    // JPEG XL (libjxl on every platform), stored orientation: rotated below
+    else if (ext == "jxl") {
+        imFile.close();
+        QString why;
+        if (!Jxl::Decode(srcPath, image, false, true, &why)) {
+            G::issue("Error", "Could not read the JPEG XL image: " + why, "Pixmap::load",
+                     dmRow, fPath);
+            return false;
+        }
+        /* ICC::transform below assumes BGRA bytes; libjxl delivers RGBA */
+        image.convertTo(image.hasAlphaChannel() ? QImage::Format_ARGB32
+                                                : QImage::Format_RGB32);
     }
 
     // TIFF format
@@ -460,8 +475,19 @@ bool Pixmap::loadIndependent(QString &fPath, QImage &image, int longSide, QStrin
 
     bool success = false;
 
+    /* JPEG XL first: its offsetThumb is the small Exif thumbnail, not the image. A
+       thumbnail request takes the cheapest source big enough (Jxl::DecodeThumb). */
+    if (ext == "jxl") {
+        QString why;
+        Jxl::ThumbSource source;
+        success = longSide > 0 ? Jxl::DecodeThumb(fPath, longSide, image, source, nullptr, &why)
+                               : Jxl::Decode(fPath, image, false, true, &why);
+        if (!success)
+            G::issue("Warning", "Could not read the JPEG XL image: " + why, fun, m->row,
+                     fPath);
+    }
     // raw image file or tiff with embedded jpg
-    if (isEmbeddedJpg) {
+    else if (isEmbeddedJpg) {
         success = loadFromJpgData(fPath, image, offsetThumb, lengthThumb);
     }
     // the image type might not have metadata we can read, so load entire image

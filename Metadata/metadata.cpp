@@ -7,6 +7,8 @@
 #include <QStorageInfo>
 #include <QMutexLocker>
 #include "ImageFormats/Heic/heic.h"
+#include "ImageFormats/Jxl/jxl.h"
+#include "ImageFormats/Jxl/jxlboxes.h"
 #include "Main/global.h"
 #include "Metadata/metareport.h"
 #include "Metadata/metatext.h"
@@ -341,6 +343,19 @@ void Metadata::initSupportedFiles()
                         << "wmv"
                         << "yuv"
                            ;
+
+    /*  STANDALONE JPEG XL, only when this build has libjxl (ImageFormats/Jxl/jxl.h):
+        nothing else in Qt reads it on Mac or Windows, and a build that lists files it
+        cannot show fills the grid with error icons. The codestream carries its own
+        orientation and color profile; ratings, labels and keywords go to the XMP
+        sidecar (writing XMP into the .jxl is not supported). */
+    if (Jxl::Available()) {
+        supportedFormats   << "jxl";
+        hasMetadataFormats << "jxl";
+        rotateFormats      << "jxl";
+        iccFormats         << "jxl";
+        sidecarFormats     << "jxl";
+    }
 
         /* The early nikons used a different raw file format, where the metadata is arranged
            differently.  NOT BEING USED */
@@ -1762,6 +1777,14 @@ bool Metadata::parsePNG()
     return ok;
 }
 
+bool Metadata::parseJXL()
+{
+    if (G::isLogger) G::log("Metadata::parseJXL");
+    const bool ok = Jxl::ParseMetadata(p, m, ifd, exif, gps);
+    if (p.report) reportMetadata();
+    return parseOutcome("JPEG XL", ok);
+}
+
 bool Metadata::parsePanasonic()
 {
     if (G::isLogger) G::log("Metadata::parsePanasonic");
@@ -2200,6 +2223,12 @@ Metadata::SniffResult Metadata::sniffFamily(QFile &file)
     // BMP: "BM".
     if (b[0] == 'B' && b[1] == 'M') { r.family = FileFamily::BMP; return r; }
 
+    /* JPEG XL: a bare codestream (FF 0A) or the container's signature box
+       (ImageFormats/Jxl/jxlboxes.h). */
+    if (JxlBoxes::sniff(head) != JxlBoxes::Kind::NotJxl) {
+        r.family = FileFamily::JXL; return r;
+    }
+
     // WEBP: "RIFF" .... "WEBP".
     if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
         b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') {
@@ -2225,6 +2254,7 @@ Metadata::FileFamily Metadata::extensionFamily(const QString &ext) const
     if (ext == "gif") return FileFamily::GIF;
     if (ext == "bmp") return FileFamily::BMP;
     if (ext == "webp") return FileFamily::WEBP;
+    if (ext == "jxl") return FileFamily::JXL;
     return FileFamily::Unknown;
 }
 
@@ -2263,6 +2293,7 @@ QString Metadata::reconcileExt(const QString &ext, const SniffResult &sniff) con
         case FileFamily::GIF:  return "gif";
         case FileFamily::BMP:  return "bmp";
         case FileFamily::WEBP: return "webp";
+        case FileFamily::JXL:  return "jxl";
         default:               return ext;
     }
 }
@@ -2345,6 +2376,7 @@ bool Metadata::readMetadata(bool isReport, const QString &path, QString source)
         if (ext == "rw2")  parsed = parsePanasonic();
         if (ext == "tif")  parsed = parseTIF();
         if (ext == "png")  parsed = parsePNG();
+        if (ext == "jxl")  parsed = parseJXL();
         /*  THE COLOR SPACE. A parser that found an embedded profile (or a HEIC nclx
             box) has already set it; otherwise the EXIF ColorSpace tag, which IFD
             records whichever parser walked the EXIF directory -- 13 formats, one place.

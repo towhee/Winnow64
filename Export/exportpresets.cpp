@@ -71,6 +71,7 @@ static ExportSettings readGroup(QSettings *setting, const QString &group)
     s.format          = setting->value("format", s.format).toString();
     s.bitDepth        = setting->value("bitDepth", s.bitDepth).toInt();
     s.quality         = setting->value("quality", s.quality).toInt();
+    s.lossless        = setting->value("lossless", s.lossless).toBool();
     s.tiffCompression = setting->value("tiffCompression", s.tiffCompression).toInt();
     s.space           = OutputSpace(setting->value("space", int(s.space)).toInt());
     s.copyMetadata    = setting->value("copyMetadata", s.copyMetadata).toBool();
@@ -121,6 +122,7 @@ static void writeGroup(QSettings *setting, const QString &group, const ExportSet
     setting->setValue("format", s.format);
     setting->setValue("bitDepth", s.bitDepth);
     setting->setValue("quality", s.quality);
+    setting->setValue("lossless", s.lossless);
     setting->setValue("tiffCompression", s.tiffCompression);
     setting->setValue("space", int(s.space));
     setting->setValue("copyMetadata", s.copyMetadata);

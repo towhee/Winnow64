@@ -399,6 +399,21 @@ bool ImageExporter::save(const QImage &img, const QString &dstPath,
     if (!out.colorSpace().isValid()) out.setColorSpace(QColorSpace::SRgb);
     if (out.colorSpace() != target) out.convertToColorSpace(target);
 
+    /* JPEG XL: Qt has no writer on Mac or Windows; libjxl writes it, in the space the
+       pixels are already in (the conversion above). */
+    if (s.format == "jxl") {
+        const Jxl::Space js = s.space == OutputSpace::DisplayP3 ? Jxl::Space::DisplayP3
+                            : s.space == OutputSpace::AdobeRGB  ? Jxl::Space::AdobeRGB
+                                                                : Jxl::Space::sRGB;
+        QString why;
+        if (!Jxl::Encode(out, dstPath, s.quality, s.wantsLossless(), js, &why)) {
+            G::issue("Warning", "JPEG XL export failed: " + why, "ImageExporter::save",
+                     -1, dstPath);
+            return false;
+        }
+        return true;
+    }
+
     QImageWriter writer(dstPath, ExportFormats::writerFormat(s.format));
     if (fmt.hasQuality) writer.setQuality(s.quality);
     /* Qt's TIFF handler reads compression as 0 = none, 1 = LZW. */
@@ -463,20 +478,28 @@ void ImageExporter::copySourceMetadata(const QString &srcPath, const QString &ds
         extra << "-ExifIFD:ColorSpace#=65535" << "-InteropIndex=";
         break;
     }
-    if (s.copyMetadata)
-        et.copyAllTags(srcPath, dstPath, /*excludeIcc*/ true, /*upright*/ true, extra);
+    /*
+        The thumbnail goes in the SAME write as the copy: one ExifTool rewrite per export.
+        ExifTool 12.40 appends a second Exif box when it edits a JPEG XL file that already
+        has one (each later edit adds another), and a separate write can be refused
+        outright after a copied MakerNote it cannot parse (copyAllTags). The thumbnail
+        needs a FILE; it is written beside the export and removed after ExifTool is done.
+    */
+    QString thumbPath;
     if (s.embedThumbnail && !img.isNull()) {
-        /* addThumb needs a thumbnail FILE; write one beside the export and remove it
-           again, as EmbelExport does. */
         const QFileInfo info(dstPath);
-        const QString thumbPath =
-            info.dir().path() + "/" + info.completeBaseName() + "_thumb.jpg";
+        thumbPath = info.dir().path() + "/" + info.completeBaseName() + "_thumb.jpg";
         const QImage thumb = img.scaled(160, 160, Qt::KeepAspectRatio,
                                         Qt::SmoothTransformation);
-        if (thumb.save(thumbPath, "JPG", 60)) {
-            et.addThumb(thumbPath, dstPath);
-            QFile::remove(thumbPath);
-        }
+        if (!thumb.save(thumbPath, "JPG", 60)) thumbPath.clear();
+    }
+    if (s.copyMetadata) {
+        if (!thumbPath.isEmpty()) extra << "-ThumbnailImage<=" + thumbPath;
+        et.copyAllTags(srcPath, dstPath, /*excludeIcc*/ true, /*upright*/ true, extra);
+    }
+    else if (!thumbPath.isEmpty()) {
+        et.addThumb(thumbPath, dstPath);
     }
     et.close();
+    if (!thumbPath.isEmpty()) QFile::remove(thumbPath);
 }

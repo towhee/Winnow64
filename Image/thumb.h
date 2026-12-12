@@ -77,6 +77,8 @@ private:
     Status loadFromJpgData(QString &fPath, QImage &image);
     Status loadFromTiff(QString &fPath, QImage &image, int row, const ImageMetadata &m);
     Status loadFromHeic(QString &fPath, QImage &image);
+    /* .jxl: preview frame, Exif thumbnail, 1:8 DC or full decode (see the .cpp) */
+    Status loadFromJxl(QString &fPath, QImage &image, const ImageMetadata &m);
     Status loadFromImageIO(QString &fPath, QImage &image);
     /* knownFull: the metadata read's dimensions, which win over anything
        QImageReader reports. See the .cpp. */

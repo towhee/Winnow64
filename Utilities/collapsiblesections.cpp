@@ -3,6 +3,14 @@
 
 #include <QtWidgets>
 
+/* The chevrons as code points, not literals: a non-ASCII narrow literal depends on the
+   compiler's execution charset. U+23F7 open, U+23F5 closed (the media-control
+   triangles), chosen by eye on 2026-12-12 over the small U+25BE / U+25B8 they replaced,
+   which read as a speck beside the title, and the full-size U+25BC / U+25B6, which were
+   too heavy. Neither has an emoji form, so no presentation selector is needed. */
+static QString openChevron()   { return QString(QChar(0x23F7)); }
+static QString closedChevron() { return QString(QChar(0x23F5)); }
+
 CollapsibleSections::CollapsibleSections(QWidget *owner, const QString &settingsGroup)
     : QObject(owner), owner(owner), settingsGroup(settingsGroup)
 {
@@ -35,7 +43,7 @@ int CollapsibleSections::add(QGroupBox *box, QBoxLayout *lay, const QString &key
     s.closedBtn->setStyleSheet("QToolButton { border: none; padding: 0px; }");
     s.closedBtn->setCursor(Qt::PointingHandCursor);
     s.closedBtn->setToolTip(tr("Click to expand.\nRight click to expand all / collapse all."));
-    s.closedBtn->setText(QString(QChar(0x25B8)) + " " + s.title);
+    s.closedBtn->setText(closedChevron() + " " + s.title);
     /* The button keeps its own width (a QToolButton centres its text, whatever the
        sheet says) at the left of a cell restore() widens to the longest title. */
     s.titleCell = new QWidget(s.closedRow);
@@ -107,10 +115,8 @@ bool CollapsibleSections::anyClosed() const
 
 void CollapsibleSections::apply(int i)
 {
-    /* The chevrons as code points (U+25BE open, U+25B8 closed), not literals: a
-       non-ASCII narrow literal depends on the compiler's execution charset. */
     Section &s = sections[i];
-    s.box->setTitle(QString(QChar(0x25BE)) + " " + s.title);
+    s.box->setTitle(openChevron() + " " + s.title);
     s.box->setVisible(s.open);
     s.closedRow->setVisible(!s.open);
 }

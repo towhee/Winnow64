@@ -110,8 +110,9 @@ static QImage decodeFull(const Job &j, bool *fromDevPreview)
         const QByteArray buf = f.read(j.lengthFull);
         if (!image.loadFromData(buf, "JPEG")) return QImage();
     }
-    // TIFF / HEIC: Pixmap::load has the decoders (the caller falls back to it)
-    else if (j.ext == "tif" || j.ext == "tiff" || j.ext == "heic" || j.ext == "heif") {
+    // TIFF / HEIC / JPEG XL: Pixmap::load has the decoders (the caller falls back to it)
+    else if (j.ext == "tif" || j.ext == "tiff" || j.ext == "heic" || j.ext == "heif"
+             || j.ext == "jxl") {
         return QImage();
     }
     // 3. anything QImage reads

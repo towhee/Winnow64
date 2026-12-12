@@ -2,13 +2,21 @@ WHAT'S NEW
 - Filter on bursts (images taken in rapid succession).
 - Maintain selection index after changing a filter.
 - Audio not always playing on the current sound device.
+- JPEG XL support.
 
 BUGS / TO DO
+- Horizontal scroll keyword list
+- on Windows, heic.cpp reads the GPS block from the file using offsets that belong to its
+  in-memory Exif buffer, so Windows HEIC GPS is likely wrong.
+- When delete folder in Filters, not removed from Filters,
+- Scan folder context menu in Filters
+- Add an isCurated flag, and badges and preference
 - Compare, Z for zoom, 200%, then try to pan.
 - Check for updates not working in Windows platform.
-- Selet pbase folder, grid only shows 1st 513 images when scroll
+- Select pbase folder, grid only shows 1st 513 images when scroll
 - After clear filters scroll to selected
 - Disable multiselect in bookmarks
+- Content credentials
 - /Users/roryhill/Photos/2020-2029/2022 √/202202 √/2022-02-21_Linley Valley √/2022-02-21_0001_Focus Stack.tif
   thumbnail is wrong
 - Make grid scrolling from mouse wheel smoother.

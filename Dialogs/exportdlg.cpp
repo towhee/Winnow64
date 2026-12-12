@@ -36,10 +36,11 @@ constexpr int kSuffixWidth   = 165;
    ("Display P3", "Adobe RGB"); column 2's are short ("8-bit", "LZW"). */
 constexpr int kTypeWidth     = 130;   // Type, Space
 constexpr int kFormatWidth   = 100;   // Depth, Compression
-/* Extra gap before the Format group's second pair, on top of the caption column both
-   grids share. The Format fields are the narrower ones, so without it Depth and
-   Compression crowd up behind Type and Space. */
-constexpr int kFormatPairGap = 50;
+/* Space between the Format group's two sets (Type/Space, then Depth/Compression/Quality),
+   added to the LEFT of the second caption column. The captions are right-aligned in it,
+   so the gap moves the whole set right and every caption still ends on one x, every
+   control still starts on one x, whatever the chosen type shows. */
+constexpr int kFormatPairGap = 30;
 /* Buttons. kButtonWidth is the dialog's standard; the preset row's four are narrower so
    New/Update/Rename/Delete and the combo they act on share one line. Both are FRAME
    widths -- what you measure on screen -- and kButtonChrome converts to the content box a
@@ -375,7 +376,8 @@ QString ExportDlg::summaryOf(const QString &key) const
     if (key == "Format") {
         const ExportFormat f = ExportFormats::find(v.format);
         QStringList parts{f.label};
-        if (f.hasQuality) parts << tr("quality %1").arg(v.quality);
+        if (v.wantsLossless()) parts << tr("lossless");
+        else if (f.hasQuality) parts << tr("quality %1").arg(v.quality);
         if (f.depth16 && mode == Mode::Develop) parts << tr("%1-bit").arg(v.bitDepth);
         if (spaceCombo) {
             const int idx = spaceCombo->findData(int(v.space));
@@ -686,16 +688,19 @@ void ExportDlg::buildUi()
         c->setStyleSheet("QComboBox { min-width: 0px; }");
         c->setFixedWidth(kFormatWidth);
     }
-    /* Quality shares the Type row with Depth, in the same cells, because no format has
-       both: quality is the lossy formats' setting (JPEG, HEIC) and depth is the lossless
-       ones' (PNG, TIFF) -- see the table in Export/exportsettings.h. Only one of the two
-       is ever visible, so the group is two rows for every format instead of three with a
-       hole in it, and the slider gets the width that Depth's 100px combo would waste.
+    /* Quality shares the Type row with Depth, in the same cells: quality is the lossy
+       formats' setting (JPEG, HEIC) and depth the lossless ones' (PNG, TIFF) -- see the
+       table in Export/exportsettings.h -- so the group is two rows for every format
+       instead of three with a hole in it, and the slider gets the width Depth's 100px
+       combo would waste. A format with BOTH (JPEG XL: 16-bit and lossy) keeps Quality
+       there and moves Depth down beside Space, into Compression's cells (TIFF's alone),
+       with Lossless after it (placeDepth, from updateEnabledStates):
 
-       IF A FORMAT EVER HAS BOTH (a 16-bit lossy format would), they would draw on top of
-       each other: give quality its own row again rather than trying to fit both here. */
+           Type:  [JPEG XL ]   Quality: slider-------------
+           Space: [sRGB    ]     Depth: [16-bit]  [] Lossless */
+    losslessChk = new QCheckBox(tr("Lossless"), this);
+    fmt->addWidget(losslessChk, 1, 4);
     qualityCapLab = cap(tr("Quality:"), capCol2);
-    fmt->addWidget(qualityCapLab, 0, 2);
     qualitySlider = new QSlider(Qt::Horizontal, this);
     qualitySlider->setRange(1, 100);
     qualityLab = new QLabel(this);
@@ -705,7 +710,10 @@ void ExportDlg::buildUi()
     QHBoxLayout *qualityBox = new QHBoxLayout;
     qualityBox->addWidget(qualitySlider, 1);
     qualityBox->addWidget(qualityLab);
+    fmt->addWidget(qualityCapLab, 0, 2);
     fmt->addLayout(qualityBox, 0, 3, 1, 2);
+    formatGrid = fmt;
+    depthRow = 0;
     fmtLay->addLayout(fmt);
 
     /* ---- Align the File naming and Format grids --------------------------------------
@@ -757,7 +765,7 @@ void ExportDlg::buildUi()
     /* Fixing the width means the label no longer fills its cell, and a layout item that
        cannot fill its cell sits at the LEFT of it unless told otherwise -- parking the
        caption at the far side of any column wider than the caption (the Format group's
-       column 2, widened by kFormatPairGap) instead of against the field it names.
+       column wider than the caption) instead of against the field it names.
        Aligning the ITEM right puts the label back on the field; the label's own
        right-aligned text then has nowhere left to go. setAlignment ignores a widget that
        is not in that layout, so both grids can be offered every caption. */
@@ -782,9 +790,9 @@ void ExportDlg::buildUi()
     name->setColumnMinimumWidth(3, kSuffixWidth);
     fmt->setColumnMinimumWidth(1, kTypeWidth);
     fmt->setColumnMinimumWidth(3, kFormatWidth);
-    /* Widening the caption column is what carries the gap: the caption is right-aligned
-       in it, so Depth and Compression move right WITH their fields and stay hard against
-       them. */
+    /* The gap between the sets widens column 2; its captions are right-aligned in it
+       (the alignment pass above, and placeDepth), so it lands before "Compression:", not
+       between a caption and its control. */
     fmt->setColumnMinimumWidth(2, capW2 + kFormatPairGap);
 
     /* ---- One vertical rhythm across all three settings grids -------------------------
@@ -986,7 +994,8 @@ void ExportDlg::buildUi()
             connect(r, &QRadioButton::toggled, this, onEdited);
     for (QLineEdit *e : {subfolderEdit, folderEdit, suffixEdit})
         connect(e, &QLineEdit::textChanged, this, onEdited);
-    for (QCheckBox *c : {addToViewChk, copyMetadataChk, embedThumbChk, dontEnlargeChk})
+    for (QCheckBox *c : {addToViewChk, copyMetadataChk, embedThumbChk, dontEnlargeChk,
+                         losslessChk})
         connect(c, &QCheckBox::toggled, this, onEdited);
     for (QComboBox *c : {templateCombo, typeCombo, depthCombo, spaceCombo, compressionCombo})
         connect(c, &QComboBox::currentIndexChanged, this, onEdited);
@@ -1076,6 +1085,7 @@ void ExportDlg::settingsToUi()
     compressionCombo->setCurrentIndex(v.tiffCompression == 0 ? 1 : 0);
     qualitySlider->setValue(v.quality);
     qualityLab->setText(QString::number(v.quality));
+    losslessChk->setChecked(v.lossless);
     copyMetadataChk->setChecked(v.copyMetadata);
     embedThumbChk->setChecked(v.embedThumbnail);
 
@@ -1123,6 +1133,7 @@ void ExportDlg::uiToSettings()
 
         current.format = typeCombo->currentData().toString();
         current.quality = qualitySlider->value();
+        current.lossless = losslessChk->isChecked();
         current.copyMetadata = copyMetadataChk->isChecked();
         current.embedThumbnail = embedThumbChk->isChecked();
     }
@@ -1140,6 +1151,18 @@ void ExportDlg::uiToSettings()
 
     current.embellish = embelCombo->currentData().toString();
     current.embellishUseTemplateOutput = embelUseOutputChk->isChecked();
+}
+
+void ExportDlg::placeDepth(int row)
+{
+    if (!formatGrid || row == depthRow) return;
+    formatGrid->removeWidget(depthCapLab);
+    formatGrid->removeWidget(depthCombo);
+    /* re-adding drops the alignment the alignment pass gave the caption: without it
+       the caption sits at the left of its cell and stretches to the row's height */
+    formatGrid->addWidget(depthCapLab, row, 2, Qt::AlignRight | Qt::AlignVCenter);
+    formatGrid->addWidget(depthCombo, row, 3);
+    depthRow = row;
 }
 
 void ExportDlg::updateEnabledStates()
@@ -1162,11 +1185,13 @@ void ExportDlg::updateEnabledStates()
     depthCombo->setVisible(showDepth);
     compressionCapLab->setVisible(showComp);
     compressionCombo->setVisible(showComp);
+    if (showDepth) placeDepth(showQuality ? 1 : 0);
+    losslessChk->setVisible(f.hasLossless);
     qualityCapLab->setVisible(showQuality);
     qualitySlider->setVisible(showQuality);
     qualityLab->setVisible(showQuality);
     /* No re-measure needed: every one of these shares a row with Type or Space, which
-       never hide, so hiding them cannot change the form's height. */
+       never hide, so hiding or moving them cannot change the form's height. */
     spaceCombo->setEnabled(spaceCombo->count() > 1);
 
     /* Camera preview means something only for a raw. With none in the export it is
@@ -1237,11 +1262,29 @@ void ExportDlg::updateEnabledStates()
              sourceFolderRadio, subfolderRadio, folderRadio, subfolderEdit, folderEdit,
              selectFolderBtn, templateCombo, templateEditorBtn, suffixEdit,
              overwriteRadio, uniqueRadio, skipRadio, typeCombo, qualitySlider,
-             copyMetadataChk, embedThumbChk})
+             copyMetadataChk, embedThumbChk, losslessChk})
         w->setEnabled(!tmplOut && (w != subfolderEdit || subfolderRadio->isChecked())
                       && (w != folderEdit || folderRadio->isChecked())
                       && (w != selectFolderBtn || folderRadio->isChecked()));
     const QString byTemplate = tr("Set by the embellish template's Export settings");
+    /* Lossless keeps every pixel, so there is no quality to choose: the slider is greyed
+       (keeping its value for when Lossless is turned off) and says why. */
+    const bool lossless = shown().wantsLossless();
+    if (lossless) {
+        qualitySlider->setEnabled(false);
+        qualityLab->setEnabled(false);
+    }
+    else {
+        qualityLab->setEnabled(qualitySlider->isEnabled());
+    }
+    qualitySlider->setToolTip(lossless ? tr("Lossless keeps every pixel exactly, so "
+                                            "quality does not apply. Untick Lossless to "
+                                            "set a quality.")
+                                       : QString());
+    losslessChk->setToolTip(tmplOut ? byTemplate
+                                    : tr("Keep every pixel exactly, in a larger file. "
+                                         "Unticked, JPEG XL is lossy, like JPEG but "
+                                         "smaller at the same quality."));
     selectFolderBtn->setToolTip(
         tmplOut ? byTemplate
         : folderRadio->isChecked() ? tr("Choose the folder to export to")

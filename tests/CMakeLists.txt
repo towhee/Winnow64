@@ -632,6 +632,33 @@ if(WIN32)
             ${LIB_DIR}/libheif/debug/libheif.lib,
             ${LIB_DIR}/libheif/release/libheif.lib>)
 endif()
+# tst_jxl: standalone JPEG XL (ImageFormats/Jxl). The box walk and the Exif block are
+# pinned byte by byte without libjxl; the decodes, the thumbnail sources, Brotli (brob)
+# boxes and Jxl::ParseMetadata read the tiny encoder-written files in fixtures/jxl
+# (makefixtures.cpp there), linking the libjxl the app found (CMakeLists.txt). Without
+# one the libjxl cases QSKIP and the stubs are checked to fail.
+winnow_add_unit_test(tst_jxl unit/tst_jxl.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Jxl/jxl.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Jxl/jxlmetadata.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/colorspaces.cpp
+    ${WINNOW_LCMS_SOURCES}
+    ${CMAKE_SOURCE_DIR}/Metadata/xmp.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/ifd.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/exif.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/gps.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/metareport.cpp)
+if(APPLE AND JXL_INCLUDE_DIR AND JXL_LIB)
+    target_link_libraries(tst_jxl PRIVATE ${JXL_LIB} ${_jxl_extra_libs})
+    target_include_directories(tst_jxl PRIVATE ${JXL_INCLUDE_DIR})
+    target_compile_definitions(tst_jxl PRIVATE WINNOW_HAVE_JXL)
+elseif(WIN32 AND EXISTS ${LIB_DIR}/libjxl/lib/jxl.lib)
+    target_link_libraries(tst_jxl PRIVATE ${LIB_DIR}/libjxl/lib/jxl.lib)
+    target_include_directories(tst_jxl PRIVATE ${LIB_DIR}/libjxl/include)
+    target_compile_definitions(tst_jxl PRIVATE WINNOW_HAVE_JXL)
+elseif(UNIX AND NOT APPLE AND TARGET PkgConfig::JXL)
+    target_link_libraries(tst_jxl PRIVATE PkgConfig::JXL)
+    target_compile_definitions(tst_jxl PRIVATE WINNOW_HAVE_JXL)
+endif()
 # tst_ifd compiles Metadata/ifd.cpp + metareport.cpp (ifd's link closure).
 winnow_add_unit_test(tst_ifd       unit/tst_ifd.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/ifd.cpp

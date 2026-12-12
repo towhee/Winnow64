@@ -17,11 +17,11 @@ class QWidget;
     Collapsible QGroupBox sections for a dialog that is too tall for a small screen
     (ExportDlg, IngestDlg).
 
-    OPEN, a section is its group box with a chevron (U+25BE) in the title, and the title
+    OPEN, a section is its group box with a chevron (U+23F7) in the title, and the title
     is clickable: hovering it shows a pointing hand and "Click to collapse", with the
     right-click hint below it (the closed title says "Click to expand"). CLOSED, the
     box is hidden and a one-line row stands in for it, inserted just after it in the
-    same layout: the chevron (U+25B8) + title as a button, then a grey summary of the
+    same layout: the chevron (U+23F5) + title as a button, then a grey summary of the
     section's settings from the caller's Summary function. A short screen loses the box,
     not the information. Right-click a title, open or closed, for Expand all / Collapse
     all.

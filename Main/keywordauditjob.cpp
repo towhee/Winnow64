@@ -5,6 +5,7 @@
 #include "Cache/embeddingstore.h"
 #include "Cache/pathkey.h"
 #include "Cache/thumbcache.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
 #include "Metadata/metadata.h"
@@ -123,6 +124,13 @@ QImage KeywordAuditJob::loadPicture(const QString &path, qint64 srcSize, qint64 
     }
 
     const QSize target(512, 512);
+    /* JPEG XL: libjxl's cheapest source at that size (preview, DC or full), unrotated
+       like an embedded preview; its offsetThumb is only the small Exif thumbnail */
+    if (fi.suffix().compare("jxl", Qt::CaseInsensitive) == 0) {
+        Jxl::ThumbSource source;
+        if (!Jxl::DecodeThumb(path, target.width(), img, source)) return QImage();
+        length = 0;
+    }
     if (length > 0) {
         QFile f(path);
         if (f.open(QIODevice::ReadOnly) && f.seek(offset)) {

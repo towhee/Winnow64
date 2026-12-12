@@ -213,15 +213,18 @@ quint32 IFD::readIFD_B(MetadataParameters &p, bool isBigEnd)
         tagCount = Utilities::get32(p.buf.read(4), isBigEnd);
         // check for orientation and save offset for subsequent writing
 //        if (p.hdr == "IFD0" && tagId == 274) m.orientationOffset = static_cast<uint>(p.buf.pos());
-        if (tagType == 3) {
-            if (isBigEnd && tagCount > 1){
-                p.buf.read(2);
-                tagValue = Utilities::get16(p.buf.read(2), isBigEnd);
-            }
-            else {
-                tagValue = Utilities::get16(p.buf.read(2), isBigEnd);
-                p.buf.read(2);
-            }
+        /*  THE SAME VALUE DECODE AS readIFD (see the notes there): one SHORT is the
+            first 2 bytes in either byte order, and a big-endian 2-byte ASCII (the GPS
+            N/S/E/W references) is its first byte. This copy had neither, so Exif read
+            from memory (a JPEG XL brob box, libheif's HEIC Exif) lost a big-endian
+            file's GPS, and a little-endian SHORT with junk padding read as garbage. */
+        if ((tagType == 3 || tagType == 8) && tagCount == 1) {
+            tagValue = Utilities::get16(p.buf.read(2), isBigEnd);
+            p.buf.read(2);
+        }
+        else if (tagType == 2 && tagCount == 2 && isBigEnd) {
+            tagValue = Utilities::get8(p.buf.read(1));
+            p.buf.read(3);
         }
         else tagValue = Utilities::get32(p.buf.read(4), isBigEnd);
 

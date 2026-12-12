@@ -55,7 +55,9 @@ const QStringList &FileOps::sidecarSuffixes()
 
 const QStringList &FileOps::fullNameSidecarFormats()
 {
-    static const QStringList formats = {"jpg", "jpeg", "tif", "tiff", "png", "dng"};
+    /* jxl: a rendered format like JPEG, often exported beside the raw it came from;
+       a base-name sidecar would be that raw's (FileOps.h, SIDECAR NAMING) */
+    static const QStringList formats = {"jpg", "jpeg", "tif", "tiff", "png", "dng", "jxl"};
     return formats;
 }
 

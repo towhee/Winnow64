@@ -65,6 +65,8 @@ public:
 
        Raw and HEIC:            IMG_1.NEF  -> IMG_1.xmp      (Lightroom's name)
        JPEG, TIFF, PNG, DNG:    IMG_1.JPG  -> IMG_1.JPG.xmp  (full-name sidecar)
+       JPEG XL:                 IMG_1.JXL  -> IMG_1.JXL.xmp  (full-name; Winnow never
+                                writes into a .jxl, so the sidecar always holds edits)
 
        Lightroom writes XMP INTO the full-name formats and ignores any sidecar beside
        them, so there IMG_1.xmp is always another file's -- a raw+JPEG pair shares that

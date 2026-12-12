@@ -60,6 +60,8 @@ type:</p>
     <td><code>x.arw</code></td><td><code>x.xmp</code></td></tr>
 <tr><td>JPEG, TIFF, PNG and DNG</td>
     <td><code>x.tif</code></td><td><code>x.tif.xmp</code></td></tr>
+<tr><td>JPEG XL</td>
+    <td><code>x.jxl</code></td><td><code>x.jxl.xmp</code></td></tr>
 </table>
 
 <p>Why there are two styles: Lightroom writes metadata <i>inside</i> JPEG, TIFF,
@@ -68,6 +70,10 @@ files get a sidecar, named <code>x.xmp</code>. So when a raw and a JPEG share a
 base name, <code>x.xmp</code> is the raw's. Winnow gives the JPEG its own
 <code>x.jpg.xmp</code>, so the two never mix: an edit to the JPEG cannot change
 the raw's Lightroom metadata, and the reverse is also true.</p>
+
+<p>A JPEG XL file gets its own sidecar for the same reason: it is often exported
+beside the raw it was made from. Winnow keeps all of a JPEG XL file's edits in its
+<code>x.jxl.xmp</code>, because it does not write into JPEG XL files.</p>
 
 <p>The same rules apply to <code>.txt</code> sidecars.</p>
 

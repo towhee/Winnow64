@@ -234,7 +234,7 @@ public:
 
 private:
     // Magic-byte sniffing — route by content, not just by extension.
-    enum class FileFamily { Unknown, JPEG, TIFF, PNG, ISOBMFF, RAF, GIF, BMP, WEBP };
+    enum class FileFamily { Unknown, JPEG, TIFF, PNG, ISOBMFF, RAF, GIF, BMP, WEBP, JXL };
     struct SniffResult {
         FileFamily family = FileFamily::Unknown;
         QByteArray isobmffBrand;   // 4 bytes when family == ISOBMFF
@@ -317,6 +317,7 @@ private:
     bool parseSony();
     bool parseTIF();
     bool parsePNG();
+    bool parseJXL();
 //    bool parseSidecar();
 
 signals:

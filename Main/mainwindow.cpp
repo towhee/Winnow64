@@ -19884,7 +19884,8 @@ bool MW::exportFromDevPreview(const QString &fPath, const ExportSettings &es,
     const int sensorLong = qMax(m.width, m.height);
     const bool fullPref = G::devPreviewMaxEdge == 0;
     const ExportFormat fmt = ExportFormats::find(es.format);
-    const bool qualityOk = fmt.hasQuality && es.quality <= G::devPreviewQuality;
+    const bool qualityOk = fmt.hasQuality && !es.wantsLossless()
+                           && es.quality <= G::devPreviewQuality;
 
     QPointer<MW> self(this);
     QThreadPool::globalInstance()->start(guardedJob(qApp, "Export from the develop preview",

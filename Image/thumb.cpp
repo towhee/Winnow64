@@ -1,6 +1,7 @@
 #include "Image/thumb.h"
 #include "Image/decodereason.h"
 #include "Image/stalethumb.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "Metadata/previewturn.h"
 #include "Utilities/fileops.h"
 #include "Utilities/versionkey.h"
@@ -474,6 +475,64 @@ Thumb::Status Thumb::loadFromHeic(QString &fPath, QImage &image)
     #endif
 }
 
+Thumb::Status Thumb::loadFromJxl(QString &fPath, QImage &image, const ImageMetadata &m)
+{
+/*
+    A JPEG XL thumbnail, cheapest source first (Jxl::DecodeThumb): the codestream's
+    preview frame; the Exif IFD1 JPEG, if parseJXL found one in a plain Exif box (the
+    offsetThumb/lengthThumb members); the 1:8 DC image of a lossy file; a full decode.
+    Each must reach the thumbnail size (or the image's own) to be used.
+
+    The Exif JPEG is checked against the codestream size like any embedded thumb
+    (Image/stalethumb.h), and like a TIFF's it is taken to be sRGB (embeddedThumbSrgb):
+    the file's profile describes the codestream, not the thumbnail.
+
+    Measured on a 24 MP lossy file: the DC image 58 ms, a full decode 90 ms (both on the
+    pool); a lossless file has no DC step and decodes in full. With G::isPerfProbe each
+    thumbnail logs [JxlThumb] with its source and time, to confirm the order on a real
+    folder.
+*/
+    QString fun = "Thumb::loadFromJxl";
+    if (G::isLogger) G::log(fun, fPath);
+    if (isDebug) qDebug().noquote() << fun.leftJustified(col0Width) << fPath;
+    if (abort) return Status::Fail;
+
+    const int longSide = G::maxIconSize;
+    const bool haveExifThumb = offsetThumb && lengthThumb;
+    auto tryExif = [&]() -> bool {
+        if (!haveExifThumb || abort) return false;
+        QImage exifThumb;
+        if (loadFromJpgData(fPath, exifThumb) != Status::Success) return false;
+        const int need = qMin(longSide, qMax(m.width, m.height));
+        if (qMax(exifThumb.width(), exifThumb.height()) < need) return false;
+        if (m.width > 0 && m.height > 0
+            && StaleThumb::embeddedIsStale(exifThumb.size(), m.width, m.height)) {
+            G::issueDedup("Comment", "Exif thumbnail does not match the JPEG XL image; "
+                          "decoding the image instead", fun, dmRow, fPath);
+            return false;
+        }
+        image = exifThumb;
+        return true;
+    };
+
+    QElapsedTimer t;
+    t.start();
+    Jxl::ThumbSource source = Jxl::ThumbSource::None;
+    QString err;
+    if (!Jxl::DecodeThumb(fPath, longSide, image, source, tryExif, &err)) {
+        if (!abort)
+            G::issue("Warning", "Could not read the JPEG XL thumbnail: " + err, fun,
+                     dmRow, fPath);
+        image = QImage();
+        return Status::Fail;
+    }
+    if (source == Jxl::ThumbSource::Other) embeddedThumbSrgb = true;
+    if (G::isPerfProbe)
+        qDebug().noquote() << "[JxlThumb]" << Jxl::ThumbSourceName(source)
+                           << t.elapsed() << "ms" << image.size() << fPath;
+    return Status::Success;
+}
+
 Thumb::Status Thumb::loadFromImageIO(QString &fPath, QImage &image)
 {
 /*
@@ -804,6 +863,16 @@ bool Thumb::loadThumb(QString &fPath, int dmRow , QImage &image, int instance,
            TIFF-format thumbs in tif IFDs, which leave lengthThumb == 0 (so
            isEmbeddedThumb is false) and are handled by loadFromTiff below.
            loadFromJpgData also content-sniffs as a fallback for safety. */
+        /*  JPEG XL: its own order of sources, the Exif thumbnail among them
+            (loadFromJxl). Never the full size: an invalid QSize says so, as for HEIC. */
+        if (ext == "jxl" && !abort) {
+            status = loadFromJxl(fPath, image, m);
+            if (status == Status::Success) {
+                setImageDimensions(fPath, QSize(), image.size(), dmRow);
+                break;
+            }
+        }
+
         if (isEmbeddedThumb) {
             status = loadFromJpgData(fPath, image);
             /*  A STALE EMBEDDED THUMB (Image/stalethumb.h): the image was rotated by a

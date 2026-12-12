@@ -1,6 +1,6 @@
 # Standalone JPEG XL (.jxl) Support — Plan
 
-Status: planned 2026-12-10, not built.
+Status: planned 2026-12-10; BUILT 2026-12-12 (tst_jxl passes; untested in-app, no Win/Linux check). See Documentation.md 3.6.3.2 for what was built and where it departs from this plan.
 
 ## Context
 Winnow decodes JPEG XL only inside DNG 1.7 files (`ImageFormats/Dng/dngjxl.cpp`, libjxl
