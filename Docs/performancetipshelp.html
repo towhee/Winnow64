@@ -10,18 +10,32 @@
 <p>If there is a delay between selecting an image and seeing it, try the
 following.</p>
 
-<h2>Turn off Combine Raw+JPG</h2>
-<p>When your camera saves both a raw file and a JPEG of each shot, <b>Combine Raw+JPG</b>
-shows the pair as one thumbnail.  Unless you need that, turn it off with the button at
-the left of the status bar, or <b>Opt/Alt + J</b>.</p>
+<h2>Browse outside Develop mode</h2>
+<p>While you look through your photos, Winnow shows the preview JPEG built into each raw
+file and reads the next images into memory ahead of you, so each one appears at
+once.</p>
 
-<p>Better still, unless you use the camera's JPEGs for something else, set the camera to
-save raw files only.  Every raw file holds a preview JPEG of its own, which is what
-Winnow shows while browsing.</p>
+<p>Develop mode works differently.  It decodes the full raw data of each image for the
+best quality, and it stops reading ahead, so every new selection takes longer.</p>
 
-<h2>Hide caching progress</h2>
-<p>In <b>Preferences &gt; Caching</b>, tick <b>Hide caching progress</b>.  Drawing the
-progress bar takes a little time, so hiding it helps a little.</p>
+<p>Leave Develop mode with <b>E</b>, <b>G</b> or <b>T</b> (Loupe, Grid or Table) while
+you are culling, and press <b>D</b> only when you want to edit an image.</p>
+
+<h2>Give the image cache more memory</h2>
+<p>In <b>Preferences &gt; Caching</b>, <b>Image cache size</b> sets how much memory
+Winnow uses to hold images it has read ahead.  A larger cache lets it read further
+ahead, which helps when you move quickly through a folder.</p>
+
+<p>If your computer has memory to spare, choose <b>Auto Greedy</b> or a larger fixed
+size.  Choose a smaller size if other apps need the memory.</p>
+
+<h2>Save raw files only</h2>
+<p>If your camera saves both a raw file and a JPEG of each shot, Winnow has twice as
+many files to read.  Unless you use the camera's JPEGs for something else, set the
+camera to save raw files only.</p>
+
+<p>Every raw file holds a preview JPEG of its own, which is what Winnow shows while
+browsing, so you lose nothing.</p>
 
 </body>
 </html>
