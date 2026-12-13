@@ -1443,14 +1443,12 @@ void Preferences::addCaching()
     i.name = "imageCacheSize";
     i.parentName = "CachingHeader";
     i.captionText = "Image cache size";
-    i.tooltip = "The maximum memory for the image cache in GB.  Auto allows\n"
-                "Winnow to optimise the cache size dynamically.\n\n"
-                "Note the cache size will be reduced if the operating system does\n"
-                "not have enough memory available.\n\n"
-                "Maximise performance:\n"
-                "  • turn color management off\n"
-                "  • set number of thumbnails to cache to greater than folder count\n"
-                "  • hide caching progess\n"
+    i.tooltip = "The maximum memory for the image cache in GB.  Auto lets Winnow "
+                "adjust the cache size as it goes.\n\n"
+                "The cache shrinks if the operating system does not have enough "
+                "memory available.\n\n"
+                "For more ways to speed up browsing, see Performance Tips in "
+                "Help > Winnow Help."
         ;
     i.hasValue = true;
     i.captionIsEditable = false;
