@@ -17,6 +17,7 @@
 #include "Main/catalogenumerate.h"
 #include "Utilities/panelprobe.h"
 #include "Utilities/editprogress.h"
+#include "ImageFormats/Tiff/tiffthumbembedder.h"
 #include "Utilities/displaycolor.h"
 #include "Utilities/titlebar.h"
 #include "Metadata/keywordpaths.h"
@@ -1628,6 +1629,57 @@ void MW::createStatusBar()
                                        Progress::Fill::FromStart);
     progress->setRowText(progressEditRow, "Saving metadata");
     EditProgress::install(progress, progressEditRow, statusBar());
+
+    /*  EMBEDDED TIFF THUMBNAILS (ImageFormats/Tiff/tiffthumbembedder.h, Documentation
+        3.6.3.3). A .tif without a thumbnail of its own is given one, on a pool thread,
+        when its icon lands with "Permit image file modification" on. The row shows while
+        thumbnails are being written; the rose of "Saving metadata", the other writer
+        into the user's files (one fewer G:: color, Main/global.h). */
+    {
+        TiffThumbEmbedder *embedder = TiffThumbEmbedder::instance();   // GUI thread
+        const int row = progress->addRow("TiffThumbs", 2, G::progressEditColor,
+                                         Progress::Fill::FromStart);
+        progress->setRowText(row, "Adding thumbnails");
+        connect(embedder, &TiffThumbEmbedder::writing, this,
+                [this, row](int written, int pending) {
+            if (!progress) return;
+            const int total = written + pending + 1;
+            progress->updateProgress(row, written, total);
+            progress->setRowToolTip(row, QString("Adding thumbnails to TIFF files that "
+                                                 "have none: %1 of %2. \"Permit image file "
+                                                 "modification\" is on.")
+                                             .arg(written + 1).arg(total));
+        });
+        // only the file's thumbnail changed: the catalog row is not out of date
+        connect(embedder, &TiffThumbEmbedder::embedded, this,
+                [this](QString fPath) { restampCatalogAfterOwnWrite(fPath); });
+
+        /*  Failures are told, once the bursts settle: icons land a chunk at a time, so
+            one burst rarely holds them all. */
+        auto failed = std::make_shared<QStringList>();
+        auto failTimer = new QTimer(this);
+        failTimer->setSingleShot(true);
+        failTimer->setInterval(1500);
+        connect(failTimer, &QTimer::timeout, this, [failed] {
+            if (failed->isEmpty() || !G::popup) return;
+            const int n = int(failed->size());
+            QStringList shown;
+            for (const QString &line : failed->mid(0, 5)) shown << line.toHtmlEscaped();
+            if (n > 5) shown << QString("... and %1 more (see the issue log)").arg(n - 5);
+            G::popup->showPopup(QString("Could not add a thumbnail to %1 TIFF file%2:<p>%3")
+                                    .arg(n).arg(n == 1 ? "" : "s").arg(shown.join("<br>")),
+                                6000, true, 0.75, Qt::AlignLeft);
+            failed->clear();
+        });
+        connect(embedder, &TiffThumbEmbedder::burstDone, this,
+                [this, row, failed, failTimer](int, QStringList paths, QStringList reasons) {
+            if (progress) progress->clearProgress(row);
+            for (int i = 0; i < paths.size(); ++i)
+                failed->append(QFileInfo(paths.at(i)).fileName() + ": "
+                               + reasons.value(i));
+            if (!failed->isEmpty()) failTimer->start();
+        });
+    }
     connect(dm, &DataModel::catalogFillProgress, this, [this](int done, int total) {
         if (!progress) return;
         if (total <= 0) {

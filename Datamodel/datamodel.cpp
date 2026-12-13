@@ -16,6 +16,7 @@
 #include "Metadata/indexmetadata.h"
 #include "Develop/bodybaseline.h"
 #include "Utilities/burstgroups.h"
+#include "ImageFormats/Tiff/tiffthumbembedder.h"
 
 /*
 The datamodel (dm thoughout app) contains information about each eligible image
@@ -6238,6 +6239,16 @@ void DataModel::setIcon1(int dmRow, const QImage &im, int fromInstance, QString 
         scheduleVisibleEmit(dmRow);
     if (G::isPerfProbe) probeIconsSet++;
     noteIconLanded(dmRow);
+
+    /*  A TIF BROWSED TO WITH "Permit image file modification" ON is asked about here,
+        where every icon lands whatever made it (Reader, thumbnail cache, index prefetch).
+        Only the path is passed: the embedder makes the thumbnail from that file, so this
+        row lookup cannot put one image's picture into another. Once a session per path;
+        the worker skips a file that has one. ImageFormats/Tiff/tiffthumbembedder.h. */
+    if (G::modifySourceFiles) {
+        const QString fPath = rowStore.value(dmRow, G::PathColumn, G::KeyRole).toString();
+        if (TiffThumbEmbedder::wanted(fPath)) TiffThumbEmbedder::instance()->request(fPath);
+    }
 
     /* Layer 2 (measured refinement): accumulate the real per-icon footprint. Still
        measured -- avgIconMB and the diagnostics report both read it -- but no longer

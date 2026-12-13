@@ -1,4 +1,5 @@
 #include "tiff.h"
+#include "ImageFormats/Tiff/tiffthumbembed.h"
 #include "Metadata/colorspaces.h"
 #include "Metadata/xmpapply.h"
 #include "Metadata/metareport.h"
@@ -164,27 +165,6 @@ Tiff::Tiff(QString src)
     isDebug = false;
 }
 
-bool Tiff::parse(ImageMetadata &m, QString fPath)
-{
-/*
-    Called from MW::embedThumbnails
-*/
-    MetadataParameters p;
-    p.file.setFileName(fPath);
-    if (p.file.open(QIODevice::ReadOnly)) {
-        IFD *ifd = new IFD;
-        IRB *irb = new IRB;
-        IPTC *iptc = new IPTC;
-        Exif *exif = new Exif;
-        GPS *gps = new GPS;
-        if (parse(p, m, ifd, irb, iptc, exif, gps)) {
-            p.file.close();
-            return true;
-        }
-    }
-    return false;
-}
-
 bool Tiff::parse(MetadataParameters &p,
            ImageMetadata &m,
            IFD *ifd,
@@ -196,9 +176,9 @@ bool Tiff::parse(MetadataParameters &p,
 /*
     Called from Metadata::readMetadata.
 
-    This function reads the metadata from a tiff file. If the tiff file does not contain
-    a thumbnail, either in an IRB or IFB, and G::autoAddMissingThumbnails == true, then a
-    thumbnail will be added at the end of file.
+    This function reads the metadata from a tiff file. A tiff with no thumbnail, in an
+    IRB or an IFD, is sampled for its icon (m.isEmbeddedThumbMissing); with "Permit image
+    file modification" on, TiffThumbEmbedder gives it one (tiffthumbembedder.h).
 */
     if (G::isLogger || isDebug) G::log("Tiff::parse", p.fPath);
     //file.open happens in readMetadata
@@ -233,9 +213,6 @@ bool Tiff::parse(MetadataParameters &p,
     p.offset = ifdOffset;
     p.hash = &exif->hash;
     quint32 nextIFDOffset = ifd->readIFD(p, isBigEnd);
-    // position of the final nextIFDOffset in the chain
-    lastIFDOffsetPosition = 0;
-    if (!nextIFDOffset) lastIFDOffsetPosition = p.file.pos() - 4;
 
     m.lengthFull = 0;   // not relevent for tif files
     m.lengthThumb = 0;  // reset to length if jpg embedded in IRB for the tiff
@@ -379,10 +356,9 @@ bool Tiff::parse(MetadataParameters &p,
     }
 
     // Chained IFDs ************************************************************
-    // search for lastIFDOffset and existing thumbnail
+    // search for an existing thumbnail
     if (!m.lengthThumb) {
         parseIFDs(p, m, ifd, nextIFDOffset, thumbLongside, "IFD");
-        if (!lastIFDOffsetPosition) lastIFDOffsetPosition = p.file.pos() - 4;
     }
     // if (!m.lengthThumb) {
 
@@ -560,7 +536,10 @@ quint32 Tiff::parseIFDs(MetadataParameters &p, ImageMetadata &m, IFD *ifd,
         if (thumbLong < thumbLongside) {
             thumbLongside = thumbLong;
             m.offsetThumb = p.offset;
-            if (thumbLongside < (G::maxIconSize * 1.5)) m.isEmbeddedThumbMissing = false;
+            /* the rule TiffThumbEmbed writes by, so a file given a thumbnail is read as
+               having one and is never given a second */
+            if (TiffThumbEmbed::isThumbnailSize(w, h, G::maxIconSize))
+                m.isEmbeddedThumbMissing = false;
         }
         /*
         if (isDebug)
@@ -1181,430 +1160,6 @@ bool Tiff::decodeJpg(MetadataParameters &p)
     }
     //    future = QtConcurrent::map(tiffStrips, lzwDecompress);
     //    future.waitForFinished();
-    return true;
-}
-
-bool Tiff::encodeThumbnail(QString fPath, QImage &thumb)
-{
-/*
-    Append existing datamodel thumb basic tif image to the EOF in an additional IFD.
-    The QImage thumb is the existing thumbnail created during the folder loading
-    phase when sent from MW::embedThumbnails(). See other Tiff::encodeThumbnail to
-    create the thumb by subsampling another IFD image in the tiff.
-
-    Steps:
-        - replace last nextIFDOffset with offset to current EOF, where the thumbnail
-          IFD will be appended.
-        - add new IFD at end of chain, starting with the number of IFD items (15).
-        - add IFD items:
-            Num  tagId tagType  tagCount    tagValue   tagDescription
-              0    254       4         1           1   SubfileType
-              1    256       3         1               ImageWidth (thumbnail)
-              2    257       3         1               ImageHeight (thumbnail)
-              3    258       3         3      offset   BitsPerSample
-              4    259       3         1           1   Compression
-              5    262       3         1           2   PhotometricInterpretation
-              6    273       4         1       value   StripOffsets
-              7    274       3         1           1   Orientation
-              8    277       3         1           3   SamplesPerPixel
-              9    278       3         1      height   RowsPerStrip
-             10    279       4         1       value   StripByteCounts
-             11    282       5         1      offset   XResolution
-             12    283       5         1      offset   YResolution
-             13    284       3         1           1   PlanarConfiguration
-             14    296       3         1           2   ResolutionUnit
-        - write strip pixels rgb at offset StripOffsets
-
-*/
-    if (!G::modifySourceFiles) return false;
-
-    ImageMetadata m;
-
-    // get lastIFDOffsetPosition
-    parse(m, fPath);
-
-    // change p.file (opened in parse()) from QIODevice::ReadOnly to QIODevice::ReadWrite
-    MetadataParameters p;
-    p.file.setFileName(fPath);
-    if (!p.file.open(QIODevice::ReadWrite)) {
-        QString errMsg = "Open file failed.";
-        G::issue("Error", errMsg, "Tiff::encodeThumbnail", -1, fPath);
-        return false;
-    }
-
-    if (G::backupBeforeModifying && !Utilities::backup(m.fPath, "backup")) {
-        G::issue("Warning", "Backup failed; aborting modification.", "Tiff::encodeThumbnail", -1, m.fPath);
-        return false;
-    }
-
-    IFD *ifd = new IFD;
-
-    // before the first write: sample() gives no thumbnail size for a 0 x 0 image
-    if (width <= 0 || height <= 0) {
-        G::issue("Warning", "Thumbnail not embedded: the TIFF reports no image size",
-                 "Tiff::encodeThumbnail", -1, m.fPath);
-        return false;
-    }
-
-    // go to last main IFD offset and replace with offset to new IFD at end of file
-    m.offsetThumb = p.file.size();
-    p.file.seek(lastIFDOffsetPosition);
-    p.file.write(u.put32(m.offsetThumb, m.isBigEnd));
-
-    // Go to new thumbIFDOffset and write the count of IFD entries (15)
-    p.offset = m.offsetThumb;
-    ifd->writeIFDCount(p, m, 15);
-
-    // thumbnail size and sample increment (nth)
-    int w, h, nth;
-    sample(m, G::maxIconSize, nth, w, h);
-
-    /* First offset in IFD is BitsPerSample (bpsOffset) located at end of IFD.
-       Length of IFD = 15 entries * 12 bytes per entry + 4 bytes nextIFDOffset.
-       Since StripOffsets count = 1, value is in the IFD, not an offset from the IFD,
-       and same thing for StripByteCounts. */
-    quint32 bpsOffset = p.file.pos() + 15 * 12 + 4;     // write 2 bytes * 3
-    quint32 xresOffset = bpsOffset + 6;                 // write 8 bytes
-    quint32 yresOffset = xresOffset + 8;                // write 8 bytes
-    quint32 pixelsOffset = yresOffset + 8;
-
-    // write IFD items (15)
-    ifd->writeIFDItem(p, m, 254, 4, 1, 1);              // SubfileType
-    ifd->writeIFDItem(p, m, 256, 3, 1, w);              // ImageWidth
-    ifd->writeIFDItem(p, m, 257, 3, 1, h);              // ImageHeight
-    ifd->writeIFDItem(p, m, 258, 3, 3, bpsOffset);      // BitsPerSample
-    ifd->writeIFDItem(p, m, 259, 3, 1, 1);              // Compression
-    ifd->writeIFDItem(p, m, 262, 3, 1, 2);              // PhotometricInterpretation
-    ifd->writeIFDItem(p, m, 273, 4, 1, pixelsOffset);   // StripOffsets
-    ifd->writeIFDItem(p, m, 274, 3, 1, 1);              // Orientation
-    ifd->writeIFDItem(p, m, 277, 3, 1, 3);              // SamplesPerPixel
-    ifd->writeIFDItem(p, m, 278, 4, 1, h);              // RowsPerStrip
-    ifd->writeIFDItem(p, m, 279, 4, 1, w*h*3);          // StripByteCounts
-    ifd->writeIFDItem(p, m, 282, 5, 1, xresOffset);     // XResolution
-    ifd->writeIFDItem(p, m, 283, 5, 1, yresOffset);     // YResolution
-    ifd->writeIFDItem(p, m, 284, 3, 1, 1);              // PlanarConfiguration
-    ifd->writeIFDItem(p, m, 296, 3, 1, 2);              // ResolutionUnit
-    p.file.write(u.put32(0, m.isBigEnd));               // Next IFD = zero
-
-    // write values at offset locations
-    p.file.write(u.put16(8, m.isBigEnd));               // BitsPerSample R
-    p.file.write(u.put16(8, m.isBigEnd));               // BitsPerSample G
-    p.file.write(u.put16(8, m.isBigEnd));               // BitsPerSample B
-    p.file.write(u.put32(1200000, m.isBigEnd));         // XResolution Numerator
-    p.file.write(u.put32(10000, m.isBigEnd));           // XResolution Denominator
-    p.file.write(u.put32(1200000, m.isBigEnd));         // YResolution Numerator
-    p.file.write(u.put32(10000, m.isBigEnd));           // YResolution Denominator
-
-    // byte array for thumb
-    QByteArray bat;
-    bat.resize(thumb.width() * thumb.height() * 3);
-    int scanWidth = thumb.width() * 3;
-    int batPos = 0;
-
-    // copy thumb (scanline 32-bit aligned) to bat line by line
-    thumb.convertTo(QImage::Format_RGB888);
-    for (int y = 0; y < thumb.height(); ++y) {
-        std::memcpy(bat.data() + batPos, thumb.scanLine(y), (size_t)scanWidth);
-        batPos += scanWidth;
-    }
-
-    // write thumb at EOF
-    p.file.seek(p.file.size());
-    p.file.write(bat);
-
-    p.file.close();
-
-    return true;
-}
-
-// bool Tiff::encodeThumbnail(MetadataParameters &p, ImageMetadata &m, IFD *ifd)
-bool Tiff::encodeThumbnail(MetadataParameters &p, ImageMetadata &m, IFD *ifd)
-{
-/*  NOT BEING USED
-
-    If an image preview (thumbnail) with a longside <= 512px does not exist, then
-    add a thumbnail with a longside of G::maxIconSize to the tiff file. This
-    involves appending an IFD to the end of the IFD chain and sampling the smallest
-    existing IFD preview (source) to the new thumbnail.
-
-    Steps:
-        - replace last nextIFDOffset with offset to current EOF, where the thumbnail
-          IFD will be appended.
-        - add new IFD at end of chain, starting with the number of IFD items (15).
-        - add IFD items:
-            Num  tagId tagType  tagCount    tagValue   tagDescription
-              0    254       4         1           1   SubfileType
-              1    256       3         1               ImageWidth (thumbnail)
-              2    257       3         1               ImageHeight (thumbnail)
-              3    258       3         3      offset   BitsPerSample
-              4    259       3         1           1   Compression
-              5    262       3         1           2   PhotometricInterpretation
-              6    273       4         1       value   StripOffsets
-              7    274       3         1           1   Orientation
-              8    277       3         1           3   SamplesPerPixel
-              9    278       3         1      height   RowsPerStrip
-             10    279       4         1       value   StripByteCounts
-             11    282       5         1      offset   XResolution
-             12    283       5         1      offset   YResolution
-             13    284       3         1           1   PlanarConfiguration
-             14    296       3         1           2   ResolutionUnit
-        - subsample image down to thumbnail resolution
-        - write strip pixels rgb at offset StripOffsets
-
-    p.offset must be set to ifdOffset that describes the source image to be sampled to
-    create the thumbnail before calling this function.
-*/
-    if (G::isLogger || isDebug) G::log("Tiff::encodeThumbnail", p.fPath + " Source = " + source);
-    if (!G::modifySourceFiles) return false;
-
-   // change p.file from QIODevice::ReadOnly to QIODevice::ReadWrite
-    p.file.close();
-    if (G::backupBeforeModifying && !Utilities::backup(m.fPath, "backup")) {
-        G::issue("Warning", "Backup failed; aborting modification.", "Tiff::encodeThumbnail", -1, m.fPath);
-        return false;
-    }
-    p.file.open(QIODevice::ReadWrite);
-
-    // before the first write: sample() gives no thumbnail size for a 0 x 0 image
-    if (width <= 0 || height <= 0) {
-        G::issue("Warning", "Thumbnail not embedded: the TIFF reports no image size",
-                 "Tiff::encodeThumbnail", -1, m.fPath);
-        return false;
-    }
-
-    // go to last main IFD offset and replace with offset to new IFD at end of file
-    m.offsetThumb = p.file.size();
-    p.file.seek(lastIFDOffsetPosition);
-    p.file.write(u.put32(m.offsetThumb, m.isBigEnd));
-
-    // Go to new thumbIFDOffset and write the count of IFD entries (15)
-    p.offset = m.offsetThumb;
-    ifd->writeIFDCount(p, m, 15);
-
-    // thumbnail size and sample increment (nth)
-    int w, h, nth;
-    sample(m, G::maxIconSize, nth, w, h);
-
-    /* First offset in IFD is BitsPerSample (bpsOffset) located at end of IFD.
-       Length of IFD = 15 entries * 12 bytes per entry + 4 bytes nextIFDOffset.
-       Since StripOffsets count = 1, value is in the IFD, not an offset from the IFD, and same
-       thing for StripByteCounts. */
-    quint32 bpsOffset = p.file.pos() + 15 * 12 + 4;             // write 2 bytes * 3
-    quint32 xresOffset = bpsOffset + 6;                         // write 8 bytes
-    quint32 yresOffset = xresOffset + 8;                        // write 8 bytes
-    quint32 pixelsOffset = yresOffset + 8;
-
-    // write IFD items (15)
-    ifd->writeIFDItem(p, m, 254, 4, 1, 1);                      // SubfileType
-    ifd->writeIFDItem(p, m, 256, 3, 1, w);                      // ImageWidth
-    ifd->writeIFDItem(p, m, 257, 3, 1, h);                      // ImageHeight
-    ifd->writeIFDItem(p, m, 258, 3, 3, bpsOffset);              // BitsPerSample
-    ifd->writeIFDItem(p, m, 259, 3, 1, 1);                      // Compression
-    ifd->writeIFDItem(p, m, 262, 3, 1, 2);                      // PhotometricInterpretation
-    ifd->writeIFDItem(p, m, 273, 4, 1, pixelsOffset);           // StripOffsets
-    ifd->writeIFDItem(p, m, 274, 3, 1, 1);                      // Orientation
-    ifd->writeIFDItem(p, m, 277, 3, 1, 3);                      // SamplesPerPixel
-    ifd->writeIFDItem(p, m, 278, 4, 1, h);                      // RowsPerStrip
-    ifd->writeIFDItem(p, m, 279, 4, 1, w*h*3);                  // StripByteCounts
-    ifd->writeIFDItem(p, m, 282, 5, 1, xresOffset);             // XResolution
-    ifd->writeIFDItem(p, m, 283, 5, 1, yresOffset);             // YResolution
-    ifd->writeIFDItem(p, m, 284, 3, 1, 1);                      // PlanarConfiguration
-    ifd->writeIFDItem(p, m, 296, 3, 1, 2);                      // ResolutionUnit
-    p.file.write(u.put32(0, m.isBigEnd));              // Next IFD = zero
-
-    // write values at offset locations
-    p.file.write(u.put16(8, m.isBigEnd));              // BitsPerSample R
-    p.file.write(u.put16(8, m.isBigEnd));              // BitsPerSample G
-    p.file.write(u.put16(8, m.isBigEnd));              // BitsPerSample B
-    p.file.write(u.put32(1200000, m.isBigEnd));        // XResolution Numerator
-    p.file.write(u.put32(10000, m.isBigEnd));          // XResolution Denominator
-    p.file.write(u.put32(1200000, m.isBigEnd));        // YResolution Numerator
-    p.file.write(u.put32(10000, m.isBigEnd));          // YResolution Denominator
-
-    // read existing smallest IFD into a QImage
-
-    // bool decoded = false;
-    // qDebug() << "Tiff::encodeThumbnail" << p.fPath;
-    // if (compression == 1) decoded = decodeBase(p);
-    // if (compression == 5) decoded = decodeLZW(p);
-    // if (!decoded) return false;
-
-    // if (bitsPerSample == 16) {
-    //     if (m.isBigEnd) invertEndian16(im);
-    //     toRRGGBBAA(im);
-    //     im->convertTo(QImage::Format_RGB888);
-    // }
-
-    // QImage image = im->scaled(G::maxIconSize, G::maxIconSize, Qt::KeepAspectRatio, Qt::FastTransformation);
-
-    QImage image;
-    // bool decoded = read();
-
-    // byte array thumb
-    QByteArray bat;
-    bat.resize(image.width() * image.height() * 3);
-    int scanWidth = image.width() * 3;
-    int batPos = 0;
-    // copy QImage (scanline 32-bit aligned) to bat line by line
-    for (int y = 0; y < image.height(); ++y) {
-        std::memcpy(bat.data() + batPos, image.scanLine(y), (size_t)scanWidth);
-        batPos += scanWidth;
-    }
-
-    delete im;
-
-    // write thumb at EOF
-    p.file.seek(p.file.size());
-    p.file.write(bat);
-
-    return true;
-}
-
-bool Tiff::encodeThumbnailOld(MetadataParameters &p, ImageMetadata &m, IFD *ifd)
-{
-    /* NOT BEING USED
-
-    If an image preview (thumbnail) with a longside <= 512px does not exist, then
-    add a thumbnail with a longside of G::maxIconSize to the tiff file. This
-    involves appending an IFD to the end of the IFD chain and sampling the smallest
-    existing IFD preview (source) to the new thumbnail.
-
-    Steps:
-        - replace last nextIFDOffset with offset to current EOF, where the thumbnail
-          IFD will be appended.
-        - add new IFD at end of chain, starting with the number of IFD items (15).
-        - add IFD items:
-            Num  tagId tagType  tagCount    tagValue   tagDescription
-              0    254       4         1           1   SubfileType
-              1    256       3         1               ImageWidth (thumbnail)
-              2    257       3         1               ImageHeight (thumbnail)
-              3    258       3         3      offset   BitsPerSample
-              4    259       3         1           1   Compression
-              5    262       3         1           2   PhotometricInterpretation
-              6    273       4         1       value   StripOffsets
-              7    274       3         1           1   Orientation
-              8    277       3         1           3   SamplesPerPixel
-              9    278       3         1      height   RowsPerStrip
-             10    279       4         1       value   StripByteCounts
-             11    282       5         1      offset   XResolution
-             12    283       5         1      offset   YResolution
-             13    284       3         1           1   PlanarConfiguration
-             14    296       3         1           2   ResolutionUnit
-        - subsample image down to thumbnail resolution
-        - write strip pixels rgb at offset StripOffsets
-
-    p.offset must be set to ifdOffset that describes the source image to be sampled
-    to create the thumbnail before calling this function.
-*/
-    if (G::isLogger || isDebug) G::log("Tiff::encodeThumbnail", p.fPath + " Source = " + source);
-    if (!G::modifySourceFiles) return false;
-    // get decoding parameters from source IFD (p.offset must be preset)
-    if (!parseForDecoding(p, ifd)) {
-        return false;
-    }
-
-    // change p.file from QIODevice::ReadOnly to QIODevice::ReadWrite
-    p.file.close();
-    if (G::backupBeforeModifying && !Utilities::backup(m.fPath, "backup")) {
-        G::issue("Warning", "Backup failed; aborting modification.", "Tiff::encodeThumbnail", -1, m.fPath);
-        return false;
-    }
-    p.file.open(QIODevice::ReadWrite);
-
-    // before the first write: sample() gives no thumbnail size for a 0 x 0 image
-    if (width <= 0 || height <= 0) {
-        G::issue("Warning", "Thumbnail not embedded: the TIFF reports no image size",
-                 "Tiff::encodeThumbnail", -1, m.fPath);
-        return false;
-    }
-
-    // go to last main IFD offset and replace with offset to new IFD at end of file
-    m.offsetThumb = p.file.size();
-    p.file.seek(lastIFDOffsetPosition);
-    p.file.write(u.put32(m.offsetThumb, m.isBigEnd));
-
-    // Go to new thumbIFDOffset and write the count of IFD entries (15)
-    p.offset = m.offsetThumb;
-    ifd->writeIFDCount(p, m, 15);
-
-    // thumbnail size and sample increment (nth)
-    int w, h, nth;
-    sample(m, G::maxIconSize, nth, w, h);
-
-    /* First offset in IFD is BitsPerSample (bpsOffset) located at end of IFD.
-       Length of IFD = 15 entries * 12 bytes per entry + 4 bytes nextIFDOffset.
-       Since StripOffsets count = 1, value is in the IFD, not an offset from the IFD, and same
-       thing for StripByteCounts. */
-    quint32 bpsOffset = p.file.pos() + 15 * 12 + 4;             // write 2 bytes * 3
-    quint32 xresOffset = bpsOffset + 6;                         // write 8 bytes
-    quint32 yresOffset = xresOffset + 8;                        // write 8 bytes
-    quint32 pixelsOffset = yresOffset + 8;
-
-    // write IFD items (15)
-    ifd->writeIFDItem(p, m, 254, 4, 1, 1);                      // SubfileType
-    ifd->writeIFDItem(p, m, 256, 3, 1, w);                      // ImageWidth
-    ifd->writeIFDItem(p, m, 257, 3, 1, h);                      // ImageHeight
-    ifd->writeIFDItem(p, m, 258, 3, 3, bpsOffset);              // BitsPerSample
-    ifd->writeIFDItem(p, m, 259, 3, 1, 1);                      // Compression
-    ifd->writeIFDItem(p, m, 262, 3, 1, 2);                      // PhotometricInterpretation
-    ifd->writeIFDItem(p, m, 273, 4, 1, pixelsOffset);           // StripOffsets
-    ifd->writeIFDItem(p, m, 274, 3, 1, 1);                      // Orientation
-    ifd->writeIFDItem(p, m, 277, 3, 1, 3);                      // SamplesPerPixel
-    ifd->writeIFDItem(p, m, 278, 4, 1, h);                      // RowsPerStrip
-    ifd->writeIFDItem(p, m, 279, 4, 1, w*h*3);                  // StripByteCounts
-    ifd->writeIFDItem(p, m, 282, 5, 1, xresOffset);             // XResolution
-    ifd->writeIFDItem(p, m, 283, 5, 1, yresOffset);             // YResolution
-    ifd->writeIFDItem(p, m, 284, 3, 1, 1);                      // PlanarConfiguration
-    ifd->writeIFDItem(p, m, 296, 3, 1, 2);                      // ResolutionUnit
-    p.file.write(u.put32(0, m.isBigEnd));              // Next IFD = zero
-
-    // write values at offset locations
-    p.file.write(u.put16(8, m.isBigEnd));              // BitsPerSample R
-    p.file.write(u.put16(8, m.isBigEnd));              // BitsPerSample G
-    p.file.write(u.put16(8, m.isBigEnd));              // BitsPerSample B
-    p.file.write(u.put32(1200000, m.isBigEnd));        // XResolution Numerator
-    p.file.write(u.put32(10000, m.isBigEnd));          // XResolution Denominator
-    p.file.write(u.put32(1200000, m.isBigEnd));        // YResolution Numerator
-    p.file.write(u.put32(10000, m.isBigEnd));          // YResolution Denominator
-
-    bytesPerPixel = bitsPerSample / 8 * samplesPerPixel;
-    bytesPerRow = (uint)(bytesPerPixel * width);
-    scanBytesAvail = (uint)(width * height * bytesPerPixel);
-
-    if (bitsPerSample == 16) im = new QImage(width, height, QImage::Format_RGBX64);
-    if (bitsPerSample == 8)  im = new QImage(width, height, QImage::Format_RGB888);
-
-    bool decoded = false;
-    if (isDebug) qDebug() << "Tiff::encodeThumbnail" << p.fPath;
-    if (compression == 1) decoded = decodeBase(p);
-    if (compression == 5) decoded = decodeLZW(p);
-    if (!decoded) return false;
-
-    if (bitsPerSample == 16) {
-        if (m.isBigEnd) invertEndian16(im);
-        toRRGGBBAA(im);
-        im->convertTo(QImage::Format_RGB888);
-    }
-
-    QImage image = im->scaled(G::maxIconSize, G::maxIconSize, Qt::KeepAspectRatio, Qt::FastTransformation);
-
-    // byte array thumb
-    QByteArray bat;
-    bat.resize(image.width() * image.height() * 3);
-    int scanWidth = image.width() * 3;
-    int batPos = 0;
-    // copy QImage (scanline 32-bit aligned) to bat line by line
-    for (int y = 0; y < image.height(); ++y) {
-        std::memcpy(bat.data() + batPos, image.scanLine(y), (size_t)scanWidth);
-        batPos += scanWidth;
-    }
-
-    delete im;
-
-    // write thumb at EOF
-    p.file.seek(p.file.size());
-    p.file.write(bat);
-
     return true;
 }
 
@@ -2770,10 +2325,10 @@ bool Tiff::readSample(QString fPath, QImage *image, int longSide, quint32 ifdOff
 {
 /*
     Like read(), but allocates the QImage at thumbnail size and copies only every
-    nth source pixel into it (nearest-neighbor). libtiff's lazy strip/tile
-    decompression means most of the source pixels are never decoded for
-    compression types where libtiff can skip strips/tiles; for uncompressed
-    strip TIFFs, libtiff seeks directly to the requested scanline.
+    nth source pixel into it (nearest-neighbor). Tiles and strips holding no
+    sampled row are never decoded. Uncompressed strips seek straight to the
+    sampled row; a compressed strip is decoded forward up to it (libtiff cannot
+    seek inside one).
 */
     QString fun = "Tiff::readSample";
     if (G::isLogger) G::log(fun, fPath);
@@ -2878,8 +2433,17 @@ bool Tiff::readSample(QString fPath, QImage *image, int longSide, quint32 ifdOff
     // packed-RGB scanline layout from TIFFReadScanline; YCbCr etc. must go
     // through the RGBA fallback for photometric conversion.
     bool formatRGB24 = (format == QImage::Format_RGB32 && photometric == PHOTOMETRIC_RGB);
+    /* The scanline and tile copies below read interleaved pixels (sample 0). Color
+       stored as separate planes (PlanarConfiguration 2, which Photoshop writes for
+       some ZIP files) would read as one gray channel, so it takes the RGBA path. */
+    uint16_t planar = PLANARCONFIG_CONTIG;
+    uint16_t samplesPerPixel = 1;
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_PLANARCONFIG, &planar);
+    TIFFGetFieldDefaulted(tiff, TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
+    const bool interleaved = !(planar == PLANARCONFIG_SEPARATE && samplesPerPixel > 1);
 
-    if (format8bit || format16bit || format64bit || format64fp || format128fp || formatRGB24) {
+    if (interleaved && (format8bit || format16bit || format64bit || format64fp
+                        || format128fp || formatRGB24)) {
         int bytesPerPixel = image->depth() / 8;
         if (format == QImage::Format_RGBX64 || format == QImage::Format_RGBX16FPx4)
             bytesPerPixel = photometric == PHOTOMETRIC_RGB ? 6 : 2;
@@ -2954,18 +2518,38 @@ bool Tiff::readSample(QString fPath, QImage *image, int longSide, quint32 ifdOff
             }
             _TIFFfree(buf);
         } else {
+            /* A compressed strip (LZW, ZIP, ...) decodes only forward from its first
+               row: libtiff cannot seek inside one ("Compression algorithm does not
+               support random access"). So every row from the strip's start, or from
+               the last row read in it, up to the wanted row is read and the skipped
+               ones dropped. Strips holding no wanted row are never decoded.
+               Uncompressed strips seek, so only the wanted rows are read there. */
             const tmsize_t srcScanBytes = TIFFScanlineSize(tiff);
             QByteArray rowBuf(srcScanBytes, Qt::Uninitialized);
             uchar *src = reinterpret_cast<uchar *>(rowBuf.data());
+            uint16_t compression = COMPRESSION_NONE;
+            TIFFGetFieldDefaulted(tiff, TIFFTAG_COMPRESSION, &compression);
+            const bool canSeek = compression == COMPRESSION_NONE;
+            uint32_t rowsPerStrip = 0;
+            TIFFGetFieldDefaulted(tiff, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
+            if (rowsPerStrip == 0 || rowsPerStrip > srcH) rowsPerStrip = srcH;
+            qint64 lastRead = -1;
 
             for (quint32 outY = 0; outY < outH; ++outY) {
                 const quint32 srcY = outY * nth;
                 if (srcY >= srcH) break;
-                if (TIFFReadScanline(tiff, src, srcY, 0) < 0) {
-                    TIFFClose(tiff); tiff = nullptr;
-                    if (isDebug) qDebug() << "Tiff::readSample TIFFReadScanline failed" << fPath;
-                    return false;
+                const quint32 stripStart = srcY - srcY % rowsPerStrip;
+                quint32 y = srcY;
+                if (!canSeek)
+                    y = (lastRead >= qint64(stripStart)) ? quint32(lastRead + 1) : stripStart;
+                for (; y <= srcY; ++y) {
+                    if (TIFFReadScanline(tiff, src, y, 0) < 0) {
+                        TIFFClose(tiff); tiff = nullptr;
+                        if (isDebug) qDebug() << "Tiff::readSample TIFFReadScanline failed" << fPath;
+                        return false;
+                    }
                 }
+                lastRead = srcY;
                 uchar *dst = image->scanLine(outY);
                 if (format == QImage::Format_Mono) {
                     for (quint32 outX = 0; outX < outW; ++outX) {
@@ -3018,6 +2602,14 @@ bool Tiff::readSample(QString fPath, QImage *image, int longSide, quint32 ifdOff
         }
         for (quint32 y = 0; y < srcH; ++y)
             convert32BitOrder(full.scanLine(y), srcW);
+        // the copy writes 32-bit pixels; a planar file may have been allocated otherwise
+        if (image->depth() != 32) {
+            *image = QImage(int(outW), int(outH), QImage::Format_RGB32);
+            if (image->isNull()) {
+                TIFFClose(tiff); tiff = nullptr;
+                return false;
+            }
+        }
         for (quint32 outY = 0; outY < outH; ++outY) {
             const quint32 *s = reinterpret_cast<const quint32 *>(full.constScanLine(outY * nth));
             quint32 *d = reinterpret_cast<quint32 *>(image->scanLine(outY));

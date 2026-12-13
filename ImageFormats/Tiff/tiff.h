@@ -49,7 +49,6 @@ public:
                IPTC *iptc,
                Exif *exif,
                GPS *gps);
-    bool parse(ImageMetadata &m, QString fPath);
     bool parseForDecoding(MetadataParameters &p, /*ImageMetadata &m, */IFD *ifd);
 
     // decode from cache decoder
@@ -62,13 +61,8 @@ public:
     // decode using QFile mapped to memory
     bool decode(MetadataParameters &p, QImage &image, int newSize = 0);
 
-    // add a thumbnail to the tiff for faster thumbnail generation
-    // old version
-    bool encodeThumbnailOld(MetadataParameters &p, ImageMetadata &m, IFD *ifd);
-    // new call from thumb.cpp to ßembed thumbnail in tiff
-    bool encodeThumbnail(MetadataParameters &p, ImageMetadata &m, IFD *ifd);
-    // new call after image loaded using menu (thumb already exists in datamodel)
-    bool encodeThumbnail(QString fPath, QImage &thumb);
+    /* A TIFF with no thumbnail is given one by TiffThumbEmbed (tiffthumbembed.h),
+       driven by TiffThumbEmbedder; the encoders that were here are gone. */
 
     // add a thumbnail jpg in IRB block
     bool embedIRBThumbnail(const QString tiffPath, const QImage &thumbnail);
@@ -88,9 +82,6 @@ public:
 private:
     Utilities u;
     QImage *im;
-
-    quint32 lastIFDOffsetPosition = 0;      // used to add thumbnail IFD to IFD chain
-    quint32 thumbIFDOffset = 0;
 
     // from tiff ifd
     int width;

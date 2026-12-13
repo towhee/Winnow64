@@ -3,6 +3,8 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSaveFile>
 #include <QVector>
 
@@ -269,6 +271,12 @@ bool syncFile(QFile &f)
    Public
    --------------------------------------------------------------------------------- */
 
+QMutex &tiffWriteMutex()
+{
+    static QMutex m;
+    return m;
+}
+
 QString describe(Result r)
 {
     switch (r) {
@@ -431,6 +439,7 @@ Result readTiff(const QString &fPath, QByteArray &xmpmeta)
 
 Result appendTiff(const QString &fPath, const QByteArray &xmpmeta)
 {
+    QMutexLocker lock(&tiffWriteMutex());
     QFile f(fPath);
     if (!f.open(QIODevice::ReadWrite)) return Result::IoError;
     TiffLayout t;
@@ -568,6 +577,10 @@ Result writeOrientation(const QString &fPath, int orientation)
     if (orientation < 1 || orientation > 8) return Result::Malformed;
     qint64 pos = 0;
     bool big = false;
+    /* Located under the lock too: appendTiff can move IFD0 (a copy at the end of the
+       file, the header repointed), and a position found before that would patch the
+       abandoned copy. */
+    QMutexLocker lock(&tiffWriteMutex());
     const Result r = locateOrientation(fPath, pos, big);
     if (r != Result::Ok) return r;
     QFile f(fPath);

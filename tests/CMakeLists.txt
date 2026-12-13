@@ -702,6 +702,14 @@ winnow_test_link_opencv(tst_lensblur PRIVATE opencv_core opencv_imgproc)
 winnow_add_unit_test(tst_xmpembed unit/tst_xmpembed.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/xmpembed.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/xmp.cpp)
+# tst_tiffthumbembed pins the other writer into TIFFs: the thumbnail a .tif without one
+# is given while "Permit image file modification" is on (ImageFormats/Tiff/
+# tiffthumbembed.h). Every old byte kept but the chain's last link, read back the way
+# Tiff::parse reads one, never a second, and a thumbnail of the wrong shape refused.
+winnow_add_unit_test(tst_tiffthumbembed unit/tst_tiffthumbembed.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Tiff/tiffthumbembed.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/tiffwalk.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/xmpembed.cpp)
 # tst_searchterms is header-only (Utilities/searchterms.h, Qt Core). It pins the ONE
 # grammar behind both search scopes: Folders over the datamodel and Catalog over the index are
 # paired as "Folders"/"Catalog", and used to disagree -- "heron OR eagle" was a literal

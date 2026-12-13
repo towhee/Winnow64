@@ -307,6 +307,8 @@ set(WINNOW_SOURCES
     ImageFormats/Sony/sony.cpp
     ImageFormats/Tiff/rorytiff.cpp
     ImageFormats/Tiff/tiff.cpp
+    ImageFormats/Tiff/tiffthumbembed.cpp
+    ImageFormats/Tiff/tiffthumbembedder.cpp
     ImageFormats/Video/mov.cpp
     ImageFormats/Video/mp4.cpp
 
@@ -773,6 +775,8 @@ set(WINNOW_HEADERS
     ImageFormats/Sony/sony.h
     ImageFormats/Tiff/rorytiff.h
     ImageFormats/Tiff/tiff.h
+    ImageFormats/Tiff/tiffthumbembed.h
+    ImageFormats/Tiff/tiffthumbembedder.h
     ImageFormats/Video/mov.h
     ImageFormats/Video/mp4.h
 

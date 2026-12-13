@@ -730,10 +730,12 @@ void Preferences::addGeneral()
     i.name = "modifySourceFiles";
     i.parentName = "GeneralHeader";
     i.captionText = "Permit image file modification";
-    i.tooltip = "Write ratings, labels, keywords and other metadata into JPEG,\n"
-                "TIFF, PNG and DNG files, so Lightroom can see them.\n"
+    i.tooltip = "Write ratings, labels, keywords and other metadata into JPEG, "
+                "TIFF, PNG and DNG files, so Lightroom can see them.\n\n"
+                "A TIF file with no thumbnail of its own is given one when you "
+                "browse to it, so it loads quickly from then on.\n\n"
                 "Off: files are never changed and edits go to a sidecar.\n\n"
-                "There is a small risk of damaging a file. Consider \"Backup\n"
+                "There is a small risk of damaging a file. Consider \"Backup "
                 "before modify files\".";
     i.hasValue = true;
     i.captionIsEditable = false;

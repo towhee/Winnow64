@@ -4,6 +4,8 @@
 #include <QByteArray>
 #include <QString>
 
+class QMutex;
+
 /*
     Reading and writing the XMP packet INSIDE an image file -- what Lightroom Classic does
     for JPEG, TIFF, PNG and DNG, where it ignores any sidecar. See "Writing Metadata Into
@@ -67,6 +69,13 @@ Result write(const QString &fPath, const QByteArray &xmpmeta);
    rewriting the IFD, and the caller keeps the orientation in the sidecar instead. */
 Result readOrientation(const QString &fPath, int &orientation);
 Result writeOrientation(const QString &fPath, int orientation);
+
+/* HELD BY EVERY WINNOW WRITER INTO A TIFF/DNG STRUCTURE -- appendTiff, writeOrientation
+   and TiffThumbEmbed::embed (the missing-thumbnail embed) -- for its whole read, append
+   and repoint sequence. Two appenders interleaved would write at the same end-of-file
+   offset, and an orientation patch made while appendTiff copies IFD0 would be lost with
+   the old copy. One lock for all files: each write takes milliseconds. */
+QMutex &tiffWriteMutex();
 
 /* The pieces, exposed for tst_xmpembed. The in-memory ones never touch disk. */
 QByteArray packet(const QByteArray &xmpmeta, int padding);

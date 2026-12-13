@@ -106,6 +106,7 @@
 #include "Utilities/appupdate.h"
 #include "Dialogs/whatsnewdlg.h"
 #include "Utilities/appinstaller.h"
+#include "ImageFormats/Tiff/tiffthumbembedder.h"
 #include <QProcess>
 
 /*
@@ -1766,6 +1767,9 @@ void MW::closeEvent(QCloseEvent *event)
     /* And a Segmenter object search: its decoder threads run OpenCV, which exit() tears
        down under them. */
     if (segmenterJob) segmenterJob->shutdown();
+    /* A TIFF thumbnail being embedded is finished (milliseconds); the queue is dropped,
+       and those files are asked about again next session. */
+    TiffThumbEmbedder::instance()->shutdown();
 
     if (filterDock->isVisible()) {
         folderDock->raise();
