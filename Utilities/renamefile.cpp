@@ -190,7 +190,10 @@ RenameFileDlg::RenameFileDlg(QWidget *parent,
         setFixedHeight(fullHeight - shift);
     }
 
-    ui->helpBtn->setStyleSheet("background-color: " + G::helpColor.name() + ";");
+    /* The app-wide QPushButton min-width (~112px) on Help starves the fixed-width
+       button row, clipping "Rename images". Help only needs a short floor. */
+    ui->helpBtn->setStyleSheet("QPushButton { background-color: " + G::helpColor.name()
+                               + "; min-width: 60px; }");
 
     // initialize templates and tokens
     initTokenList();

@@ -20019,6 +20019,7 @@ void MW::onExportFinished(const ImageExporter::Result &result)
 
     if (result.written.isEmpty()) { endExportProgress(); return; }
 
+
     const int images = result.written.count() + result.skipped.count() +
                        result.failed.count();
     if (progress) {
@@ -20055,13 +20056,20 @@ void MW::onExportFinished(const ImageExporter::Result &result)
         reported through FileOps::onCreated; adding them here as well only means this
         flush need not wait for those queued reports to arrive.
     */
+    /* "Open export folder when finished": after the run's LAST batch (an Embellish
+       export queues several), once the catalog / folder update below is done. */
+    const bool showFolder = result.settings.openFolderWhenDone && !result.aborted
+                            && imageExporter && !imageExporter->isRunning()
+                            && imageExporter->queuedBatches() == 0;
+
     if (G::scope == G::Scope::Catalog) {
         catalogCreatedPending << result.written;
-        catalogCreatedFilesThen([this, report]() {
+        catalogCreatedFilesThen([this, report, showFolder, result]() {
             fsTree->updateCount();
             bookmarks->updateCount();
             report("catalog update");
             endExportProgress();
+            if (showFolder) showExportFolder(result);
         });
         return;
     }
@@ -20078,6 +20086,65 @@ void MW::onExportFinished(const ImageExporter::Result &result)
     bookmarks->updateCount();
     report("folder update");
     endExportProgress();
+    if (showFolder) showExportFolder(result);
+}
+
+void MW::showExportFolder(const ImageExporter::Result &result)
+{
+/*
+    The Export dialog's "Open export folder when finished": Winnow itself goes to the
+    folder the export wrote -- Folders source, Browse workflow, that folder loaded -- the
+    way a click on Folders and then on the folder would.
+
+    chooseSource(false) is the Folders button: it stops a slide show, leaves any other
+    workflow or Develop mode for Browse with the Folders layout, and leaves the Library
+    through showFoldersSource, which loads lastFolderPath. So from the Library that is
+    pointed at the export folder first (and put back if the change is refused: unsaved
+    picks keep the Library). Already in Folders, the folder is selected in the tree --
+    the ordinary folder load -- unless it is the one loaded, which onExportFinished has
+    just refreshed or inserted into.
+
+    "Source subfolder" over images from several folders writes several folders; the
+    first one written to is shown and the popup says so.
+*/
+    if (G::isLogger) G::log("MW::showExportFolder");
+    QString folder;
+    int withFiles = 0;
+    for (const QString &f : result.folders) {
+        const QString dir = QDir::cleanPath(QFileInfo(f).absoluteFilePath());
+        bool wrote = false;
+        for (const QString &w : result.written)
+            if (QDir::cleanPath(QFileInfo(w).absolutePath()) == dir) { wrote = true; break; }
+        if (!wrote) continue;
+        if (folder.isEmpty()) folder = dir;
+        ++withFiles;
+    }
+    if (folder.isEmpty() || !QFileInfo(folder).isDir()) return;
+
+    if (G::scope == G::Scope::Catalog) {
+        const QString oldPath = lastFolderPath;
+        const bool oldRecurse = lastFolderRecurse;
+        lastFolderPath = folder;
+        lastFolderRecurse = false;
+        chooseSource(false, "MW::showExportFolder");
+        if (G::scope != G::Scope::Folders) {           // refused: the Library stays
+            lastFolderPath = oldPath;
+            lastFolderRecurse = oldRecurse;
+            return;
+        }
+    }
+    else {
+        chooseSource(false, "MW::showExportFolder");   // to Browse; the scope is kept
+    }
+
+    const bool loaded = dm && dm->scopeRequest().scope == G::Scope::Folders
+                        && !dm->scopeRequest().recurse
+                        && QDir::cleanPath(dm->scopeRequest().query.folder) == folder;
+    if (!loaded) fsTree->select(folder, "None", "MW::showExportFolder");
+
+    if (withFiles > 1 && G::popup)
+        G::popup->showPopup(QString("Exported to %1 folders: showing %2.")
+                                .arg(withFiles).arg(QFileInfo(folder).fileName()), 3000);
 }
 
 void MW::developExport()
@@ -20119,7 +20186,10 @@ void MW::developExportWithPreset(const QString &presetName)
         return;
     }
 
-    const ExportSettings s = exportPresets->read(presetName);
+    ExportSettings s = exportPresets->read(presetName);
+    /* the Export dialog's "Open export folder when finished" applies to every export */
+    s.openFolderWhenDone = G::settings &&
+        G::settings->value(ExportSettings::kOpenFolderKey, false).toBool();
     /* An Embellish template's own folder is runExport's to report. */
     const bool tmplOut = !s.embellish.isEmpty() && s.embellishUseTemplateOutput;
     if (!tmplOut && s.dest == ExportSettings::ChosenFolder && s.folderPath.isEmpty()) {

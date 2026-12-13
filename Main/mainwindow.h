@@ -2084,6 +2084,7 @@ private:
                        const QString &fPath);
     void endExportProgress();
     void onExportFinished(const ImageExporter::Result &result);
+    void showExportFolder(const ImageExporter::Result &result);
     /* catalogCreatedFilesThenRefreshLibrary with a completion, run on the GUI thread
        after the Library re-query (a plain method: the slot cannot take a std::function). */
     void catalogCreatedFilesThen(std::function<void()> after);

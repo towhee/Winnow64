@@ -53,7 +53,8 @@ public:
 
     /* The settings as last shown. The dialog itself persists them as the "last used"
        slot when it closes (done), so the caller does not have to. */
-    ExportSettings settings() const { return current; }
+    /* current, plus the run-only openFolderWhenDone (not a preset field) */
+    ExportSettings settings() const;
     /* The paths to export: the whole selection, or just the current image. */
     QStringList targetPaths() const;
 
@@ -153,6 +154,7 @@ private:
 
     /* Scope */
     QLabel       *countLab = nullptr;
+    QCheckBox    *openFolderChk = nullptr;      // G::settings, not the preset
     QRadioButton *allSelectedRadio = nullptr;
     QRadioButton *currentOnlyRadio = nullptr;
 

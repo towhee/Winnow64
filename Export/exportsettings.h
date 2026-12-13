@@ -181,6 +181,15 @@ struct ExportSettings {
     bool    embellishUseTemplateOutput = true;
 
     /* True when the chosen format can actually deliver the chosen depth. */
+    /* ---- After the run ----
+       Go to the folder written to (Folders, Browse, loaded) when the run finishes:
+       MW::showExportFolder. NOT a preset field and
+       never written by ExportPresets: it is the dialog's standing choice, kept in
+       G::settings under kOpenFolderKey, and stamped onto each run by ExportDlg::settings
+       and MW::developExportWithPreset. */
+    static constexpr const char *kOpenFolderKey = "ExportDlg/openFolderWhenDone";
+    bool    openFolderWhenDone = false;
+
     /* True when the file will be written lossless. */
     bool wantsLossless() const
     {

@@ -911,6 +911,20 @@ void ExportDlg::buildUi()
     allSelectedRadio->setChecked(true);
     scopeRow->addWidget(allSelectedRadio);
     scopeRow->addWidget(currentOnlyRadio);
+    /* After the export: a standing choice of the dialog's, not part of a preset, so it
+       sits outside the sections and toggling it never marks a preset modified. Saved at
+       once in G::settings; MW::onExportFinished acts on it. */
+    openFolderChk = new QCheckBox(tr("Open export folder when finished"), this);
+    openFolderChk->setToolTip(tr("When the export finishes, Winnow goes to the export "
+                                 "folder: Folders, Browse, that folder loaded. Not saved "
+                                 "with presets: it applies to every export."));
+    openFolderChk->setChecked(G::settings &&
+        G::settings->value(ExportSettings::kOpenFolderKey, false).toBool());
+    connect(openFolderChk, &QCheckBox::toggled, this, [](bool on) {
+        if (G::settings) G::settings->setValue(ExportSettings::kOpenFolderKey, on);
+    });
+    scopeRow->addSpacing(20);
+    scopeRow->addWidget(openFolderChk);
     outerLay->addSpacing(6);          // detach the row from the Image sizing box above
     outerLay->addLayout(scopeRow);
     /* One image selected: the choice is meaningless, so do not offer it. */
@@ -1382,6 +1396,13 @@ void ExportDlg::onSelectFolder()
     if (dir.isEmpty()) return;
     folderEdit->setText(dir);
     folderRadio->setChecked(true);
+}
+
+ExportSettings ExportDlg::settings() const
+{
+    ExportSettings s = current;
+    s.openFolderWhenDone = openFolderChk && openFolderChk->isChecked();
+    return s;
 }
 
 void ExportDlg::onExportClicked()
