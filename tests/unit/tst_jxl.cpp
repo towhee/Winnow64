@@ -494,11 +494,11 @@ void tst_jxl::parseMetadataPlainBoxes()
     QVERIFY(codestream.startsWith("\xFF\x0A"));
     QByteArray jpeg;
     {
-        QImage small(160, 120, QImage::Format_RGB32);
-        small.fill(Qt::darkCyan);
+        QImage thumbImage(160, 120, QImage::Format_RGB32);
+        thumbImage.fill(Qt::darkCyan);
         QBuffer b(&jpeg);
         QVERIFY(b.open(QIODevice::WriteOnly));
-        QVERIFY(small.save(&b, "JPG"));
+        QVERIFY(thumbImage.save(&b, "JPG"));
     }
     quint32 jpegInTiff = 0;
     const QByteArray tiff = bigEndianExifTiff(jpeg, &jpegInTiff);
