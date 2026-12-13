@@ -7,6 +7,10 @@
 #include <QJsonObject>
 #include <QString>
 #include <QVersionNumber>
+#include <QList>
+#include <QPair>
+#include <QStringList>
+#include <algorithm>
 
 /*
     AppUpdate -- the pure half of "Check for updates" (no network, no widgets), so it is
@@ -27,6 +31,13 @@ inline const char *GITHUB_REPO = "towhee/Winnow64";
 inline QString latestReleaseApiUrl()
 {
     return QString("https://api.github.com/repos/%1/releases/latest").arg(GITHUB_REPO);
+}
+
+/* The newest releases, for the notes of every version an update skips
+   (releaseNotesSince). 30 is GitHub's default page and years of releases. */
+inline QString releasesListApiUrl()
+{
+    return QString("https://api.github.com/repos/%1/releases?per_page=30").arg(GITHUB_REPO);
 }
 
 /* One release by tag -- unlike /releases/latest this also returns a pre-release, which
@@ -86,6 +97,25 @@ inline int compareVersions(const QString &a, const QString &b)
     return va.stageNumber - vb.stageNumber;
 }
 
+/* Whether this launch is the first of a newer version than the last one run -- the cue
+   for the "Winnow has been updated" notice (MW::checkVersionChange).  lastRun is the
+   lastRunVersion setting; it is absent in settings written before 3.02, so a missing
+   value counts as an update only when the user already had settings (an upgrade from
+   3.01 or older), never on a brand-new install. */
+inline bool isFirstRunAfterUpdate(const QString &lastRun, const QString &current,
+                                  bool hadSettings)
+{
+    if (!hadSettings) return false;
+    if (lastRun.trimmed().isEmpty()) return true;
+    return compareVersions(current, lastRun) > 0;
+}
+
+/* The GitHub page of the release tagged "v<version>". */
+inline QString releasePageUrl(const QString &version)
+{
+    return QString("https://github.com/%1/releases/tag/v%2").arg(GITHUB_REPO, version);
+}
+
 /* The asset this platform installs, chosen by file name.  macOS ships two DMGs per
    release: Winnow<ver>.dmg (Apple Silicon) and Winnow<ver>_Intel.dmg (x86_64, built by
    `WINNOW_ARCH=x86_64 deploy.command`).  Each build takes only its own architecture's,
@@ -132,7 +162,28 @@ struct Release {
     QString assetUrl;       // browser_download_url (redirects to GitHub's CDN)
     qint64 assetSize = 0;
     QByteArray sha256;      // lower-case hex from the asset's "digest", empty if absent
+    QString notes;          // the "## Release Notes" section of the body (markdown)
 };
+
+/* The "## Release Notes" section of a release body, without its heading: release.sh
+   writes packaging/changes/<label>.md there, between an intro line and "## What to
+   Download". Empty when the body has no such section. */
+inline QString releaseNotesSection(const QString &body)
+{
+    const QStringList lines = QString(body).replace("\r\n", "\n").split('\n');
+    QStringList out;
+    bool in = false;
+    for (const QString &line : lines) {
+        const QString t = line.trimmed();
+        if (t.startsWith("## ")) {
+            if (in) break;
+            in = t.mid(3).trimmed().compare("Release Notes", Qt::CaseInsensitive) == 0;
+            continue;
+        }
+        if (in) out << line;
+    }
+    return out.join('\n').trimmed();
+}
 
 /*
     Parses a /releases/latest (or /releases/tags/<tag>) response.  A pre-release is
@@ -162,6 +213,7 @@ inline bool parseLatestRelease(const QByteArray &json, Release &r, QString *erro
     r = Release();
     r.version = tag;
     r.notesUrl = obj.value("html_url").toString();
+    r.notes = releaseNotesSection(obj.value("body").toString());
 
     const QJsonArray assets = obj.value("assets").toArray();
     for (const QJsonValue &av : assets) {
@@ -178,6 +230,39 @@ inline bool parseLatestRelease(const QByteArray &json, Release &r, QString *erro
         break;
     }
     return true;
+}
+
+/* The releases list (api.github.com/repos/<repo>/releases): the notes of every release
+   newer than `current` up to and including `latest` -- the versions an update skips as
+   well as the one it installs -- newest first, each under a "#### Winnow <version>"
+   heading, as markdown for UpdateAppDlg. Drafts are left out, and pre-releases unless
+   allowPrerelease (the WINNOW_UPDATE_TAG test path). A release with no notes section
+   is listed with a line saying so. Empty when the JSON is unreadable or nothing
+   qualifies; the caller then falls back to the latest release's own notes. */
+inline QString releaseNotesSince(const QByteArray &releasesJson, const QString &current,
+                                 const QString &latest, bool allowPrerelease = false)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(releasesJson);
+    if (!doc.isArray()) return QString();
+    QList<QPair<QString, QString>> found;         // version, notes
+    for (const QJsonValue &v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        if (o.value("draft").toBool()) continue;
+        if (o.value("prerelease").toBool() && !allowPrerelease) continue;
+        QString tag = o.value("tag_name").toString().trimmed();
+        if (tag.startsWith('v') || tag.startsWith('V')) tag.remove(0, 1);
+        if (tag.isEmpty() || parseVersion(tag).number.isNull()) continue;
+        if (compareVersions(tag, current) <= 0 || compareVersions(tag, latest) > 0) continue;
+        found.append({tag, releaseNotesSection(o.value("body").toString())});
+    }
+    std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+        return compareVersions(a.first, b.first) > 0;
+    });
+    QStringList parts;
+    for (const auto &f : found)
+        parts << "#### Winnow " + f.first + "\n\n" +
+                 (f.second.isEmpty() ? QString("No release notes.") : f.second);
+    return parts.join("\n\n");
 }
 
 } // namespace AppUpdate

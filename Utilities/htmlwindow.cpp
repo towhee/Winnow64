@@ -161,7 +161,7 @@ void HtmlWindow::refreshOpenWindows()
 void HtmlWindow::applyStyle()
 {
     // setHtml() resets the scroll position, so remember it and restore below —
-    // a live font change (refreshOpenWindows) shouldn't fling the reader to the
+    // a live font change (refreshOpenWindows) shouldn't fling the reader    to the
     // top. The mapping isn't exact across a font resize, but it stays close.
     const int scrollPos = text->verticalScrollBar()->value();
 

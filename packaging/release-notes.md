@@ -21,6 +21,8 @@
 
 2. **Running the installer.** If a blue *"Windows protected your PC"* window appears, click **More info**, then **Run anyway**.
 
-On a work or school PC an administrator may have turned off **Keep**; download Winnow on another PC or with another browser.
+On a work or school PC an administrator may have turned off **Keep**; download Winnow on another PC or with another browser. No administrator rights? Choose **Install for me only** when the installer asks.
+
+**Updating from Winnow 2.x on Windows:** if Winnow 3.0 or 3.01 says *"TLS initialization failed"* when it checks for updates, download this installer and run it once; it repairs the install and updates work again from then on.
 
 **Linux:** this build needs **Ubuntu 26.04 or later**, or another distribution with glibc 2.43 or newer (check with `ldd --version`). It will not start on Ubuntu 24.04, 22.04, Debian 12 or other older releases. Make the AppImage executable and run it (`chmod +x Winnow-*.AppImage`, then double-click it or run `./Winnow-*.AppImage`). Nothing is installed; keep the file wherever you like. Writing metadata into files needs Perl, which most distributions include.

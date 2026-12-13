@@ -4,9 +4,9 @@
 #include <QTreeView>
 #include <QWidget>
 #include <QSet>
+#include <QTimer>
 
 class KeywordVocab;
-class QTimer;
 class QLineEdit;
 class QStyledItemDelegate;
 
@@ -127,8 +127,24 @@ protected:
     /*  Clears the drop highlight when the drag goes elsewhere. Without it the grey row
         outlives the drag that put it there. */
     void dragLeaveEvent(QDragLeaveEvent *event) override;
+    /*  Horizontal scroll with the count column pinned to the right edge, as in Folders
+        and Filters: see resizeColumns and Utilities/pinnedcolumns.h. */
+    QRect visualRect(const QModelIndex &index) const override;
+    QModelIndex indexAt(const QPoint &point) const override;
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &option,
+                 const QModelIndex &index) const override;
+    void scrollContentsBy(int dx, int dy) override;
+    bool viewportEvent(QEvent *event) override;
 
 private:
+    /*  The name column is never narrower than its widest shown row, so a long or deeply
+        nested keyword widens it past the viewport and the horizontal scroll bar appears
+        rather than the name being elided. */
+    void resizeColumns();
+    void scheduleContentWidth();
+    void updateContentWidth();
+    QTimer contentWidthTimer;           // debounce re-measure after expand/model changes
+    int contentWidth0 = 0;              // cached sizeHintForColumn(NameColumn)
     void renameSelected();
     void addChildOfSelected();
     void insertParentAboveSelected();

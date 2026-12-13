@@ -104,6 +104,7 @@
 #include <QSaveFile>
 #include <QCryptographicHash>
 #include "Utilities/appupdate.h"
+#include "Dialogs/whatsnewdlg.h"
 #include "Utilities/appinstaller.h"
 #include <QProcess>
 
@@ -480,6 +481,9 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     // test if new user
     if (settings->contains("slideShowDelay") && !simulateJustInstalled) isSettings = true;
     else isSettings = false;
+    /* Both edit or read session keys, so both precede loadSettings. */
+    applyInstallRecovery();
+    checkVersionChange();
     /* The shipped per-workflow layouts size the layout slots, so they are read before
        loadSettings -> loadWorkspaces -> loadWorkflowLayouts fills in the user's
        layouts.  Unconditional: there is a resource to read even with no QSettings. */
@@ -1440,6 +1444,10 @@ void MW::showEvent(QShowEvent *event)
             PanelProbe::Instance().Mark("after WfSource (no settings)");
     }
 
+    /* A repaired install starts in Folders / Browse (MW::applyInstallRecovery removed the
+       saved layout, so the Source workspace was applied above) with Folders in front. */
+    if (isRecoveryLaunch && folderDock) folderDock->raise();
+
     // Apply persisted per-dock collapsed flag. Deferred so the just-restored
     // dock geometries have settled before setCollapsed() snapshots them.
     QTimer::singleShot(0, this, [this]() {
@@ -1557,9 +1565,20 @@ void MW::showEvent(QShowEvent *event)
         // the issue log's session marker is written in the constructor, after newIssueLog
         // an update that failed after the last quit only said so in install.log
         const QString installFailure = AppInstaller::takeLastInstallFailure();
-        if (!installFailure.isEmpty())
+        if (!installFailure.isEmpty()) {
             G::issue("Error", "The last update did not install: " + installFailure,
                      "AppInstaller", -1, AppInstaller::updateDir() + "/install.log");
+            /* TOLD, NOT ONLY LOGGED: the finisher reopened the previous version, so
+               without this the user sees the old Winnow come back and no reason. After
+               the startup popups, and long enough to read. */
+            QTimer::singleShot(2500, this, [installFailure]() {
+                G::popup->showPopup("The Winnow update did not install:<br>" +
+                                    installFailure.toHtmlEscaped() +
+                                    "<p>This version is still installed. Help &gt; Check "
+                                    "for updates tries again.", 9000, true, 0.75,
+                                    Qt::AlignLeft);
+            });
+        }
         Utilities::trimLog(14);
         G::log("Session", sessionInfo);
     }
@@ -1592,6 +1611,17 @@ void MW::showEvent(QShowEvent *event)
             (void)QSslConfiguration::defaultConfiguration();
         });
         QTimer::singleShot(4000, this, [this]{ checkForUpdate(/*silent*/true); });
+    }
+
+    /* The version this launch is, recorded once the window is up (a crash before then
+       leaves the notice for the next launch), and on the first launch after an update the
+       What's new notice: non-modal, so the window comes up exactly as the user left it
+       (see checkVersionChange). */
+    if (!G::isAutomatedRun && !G::isTest && !G::isStressTest) {
+        QTimer::singleShot(1500, this, [this]{
+            if (isFirstRunAfterUpdate) showWhatsNew(/*updated*/true);
+            settings->setValue("lastRunVersion", versionNumber);
+        });
     }
 
     /*  The size the user actually SEES is not the size at the end of showEvent: the dock
@@ -3652,7 +3682,83 @@ void MW::checkForUpdate(bool silent)
     request.setTransferTimeout(20000);
     /* carry the silent flag through to the reply handler */
     request.setAttribute(QNetworkRequest::User, silent);
+    /* A loud check is announced; every outcome in onUpdateCheckReply replaces or resets
+       this popup. */
+    if (!silent) G::popup->showPopupNow("Checking for updates…", 0);
     updateNetManager->get(request);
+}
+
+void MW::checkVersionChange()
+{
+/*
+    Is this the first launch of a newer Winnow than the last one run? lastRunVersion is
+    written in showEvent once the window is up; settings from before 3.02 do not have it,
+    so there an existing settings file means an upgrade. A brand-new install is not an
+    update. The rule is AppUpdate::isFirstRunAfterUpdate (tst_appupdate).
+*/
+    if (G::isLogger || G::isFlowLogger) G::log("MW::checkVersionChange");
+    const QString lastRun = settings->value("lastRunVersion").toString();
+    isFirstRunAfterUpdate = AppUpdate::isFirstRunAfterUpdate(lastRun, versionNumber,
+                                                             isSettings);
+    if (isFirstRunAfterUpdate)
+        G::issue("Info", "First launch after an update from " +
+                 (lastRun.isEmpty() ? QString("3.01 or older") : lastRun) + " to " +
+                 versionNumber, "MW::checkVersionChange");
+}
+
+void MW::applyInstallRecovery()
+{
+/*
+    RECOVERY FROM A BROKEN WINDOWS INSTALL. Installers before 3.02 installed over the
+    previous folder without removing what the new version no longer ships; a Qt plugin
+    left by 2.05 broke every HTTPS request (Documentation "Check for Updates", 21.3.2).
+    The 3.02+ installer cleans that up and, when it found such a mess, writes
+    recovery.ini beside Winnow.exe with a fresh id. The first launch of each Windows user
+    after that starts clean -- Folders, the Browse workflow, every side open, Folders in
+    front -- because the layout the broken version left is not one the user chose.
+
+    Winnow cannot delete the marker (Program Files is not writable), so the id handled is
+    recorded in recoveryHandledId and the reset happens once per id. A normal update
+    writes no marker, so it opens exactly as the user left it.
+
+    Only session keys are touched, before loadSettings reads them: no WindowState makes
+    showEvent apply the Source workspace; preferences and user data are untouched.
+*/
+    if (G::isLogger || G::isFlowLogger) G::log("MW::applyInstallRecovery");
+    const QString path =
+        QDir(QCoreApplication::applicationDirPath()).filePath("recovery.ini");
+    if (!QFileInfo::exists(path)) return;
+    const QString id =
+        QSettings(path, QSettings::IniFormat).value("Recovery/id").toString();
+    if (id.isEmpty() || settings->value("recoveryHandledId").toString() == id) return;
+    settings->setValue("recoveryHandledId", id);
+    if (!isSettings) return;    // a new user starts in Folders / Browse anyway
+
+    isRecoveryLaunch = true;
+    settings->remove("WindowState");
+    settings->setValue("currentWorkflow", int(WfSource));
+    settings->setValue("lastScopeWasLibrary", false);
+    settings->setValue("isFullScreen", false);
+    for (const char *side : {"Left", "Right", "Top", "Bottom"})
+        settings->setValue(QString("is%1AreaCollapsed").arg(side), false);
+    settings->remove("DockCollapsed");
+    settings->remove("DockSoloMode");
+    settings->setValue("hasCrashed", false);
+    G::issue("Info", "The installer repaired this Winnow install (recovery " + id +
+             "): starting in Folders / Browse with every panel side open",
+             "MW::applyInstallRecovery", -1, path);
+}
+
+void MW::showWhatsNew(bool updated)
+{
+/*
+    Help > What's new, and the notice on the first launch after an update. Non-modal
+    and deleted on close (WhatsNewDlg).
+*/
+    if (G::isLogger || G::isFlowLogger) G::log("MW::showWhatsNew");
+    auto *dlg = new WhatsNewDlg(versionNumber, updated, G::css, this);
+    dlg->show();
+    dlg->raise();
 }
 
 void MW::onUpdateCheckReply(QNetworkReply *reply)
@@ -3722,24 +3828,66 @@ void MW::onUpdateCheckReply(QNetworkReply *reply)
 
     if (silent && release.version == updateSkipVersion) return;   // user chose to skip it
 
+    /*  WHAT THE UPDATE BRINGS, BEFORE IT IS INSTALLED: the notes of every version from
+        this one up to the offered one -- a user on 3.0 offered 3.02 also sees 3.01's.
+        /releases/latest holds only the latest's, so the release list is read first
+        (one more request, a few hundred ms). If it fails, the latest's own notes are
+        shown; the offer is never lost to it. */
+    auto *notesNet = new QNetworkAccessManager(this);
+    QNetworkRequest notesRequest{QUrl(AppUpdate::releasesListApiUrl())};
+    notesRequest.setRawHeader("Accept", "application/vnd.github+json");
+    notesRequest.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
+    notesRequest.setHeader(QNetworkRequest::UserAgentHeader, "Winnow/" + versionNumber);
+    notesRequest.setTransferTimeout(8000);
+    QNetworkReply *notesReply = notesNet->get(notesRequest);
+    connect(notesReply, &QNetworkReply::finished, this,
+            [this, notesReply, notesNet, release, current, allowPrerelease, silent]() {
+        notesReply->deleteLater();
+        notesNet->deleteLater();
+        QString notes;
+        if (notesReply->error() == QNetworkReply::NoError)
+            notes = AppUpdate::releaseNotesSince(notesReply->readAll(), current,
+                                                 release.version, allowPrerelease);
+        else
+            G::issueDedup("Info", "Update check: the release notes list could not be "
+                          "read: " + notesReply->errorString(), "MW::onUpdateCheckReply");
+        if (notes.isEmpty() && !release.notes.isEmpty())
+            notes = "#### Winnow " + release.version + "\n\n" + release.notes;
+        if (!silent) G::popup->reset();
+        if (isUpdatingApp) return;      // an install started meanwhile
+        offerUpdate(release.version, release.notesUrl, release.assetUrl,
+                    release.assetSize, release.sha256, notes);
+    });
+}
+
+void MW::offerUpdate(const QString &version, const QString &notesUrl,
+                     const QString &assetUrl, qint64 assetSize, const QByteArray &sha256,
+                     const QString &notes)
+{
+/*
+    The update dialog: the offered version, what it and any skipped versions bring
+    (notes, markdown), Install / Download and "Don't ask again for this version".
+    Called from onUpdateCheckReply once the notes are read.
+*/
+    if (G::isLogger || G::isFlowLogger) G::log("MW::offerUpdate");
     QString notInPlaceReason;
     const bool inPlace = AppInstaller::canInstallInPlace(&notInPlaceReason);
 
-    updateAppDlg = new UpdateAppDlg(release.version, versionNumber, release.notesUrl,
-                                    G::css, this);
+    updateAppDlg = new UpdateAppDlg(version, versionNumber, notesUrl, G::css, this);
     updateAppDlg->setInstallMode(inPlace, notInPlaceReason);
+    updateAppDlg->setReleaseNotes(notes);
     int ret = updateAppDlg->exec();
 
     /* "Don't ask again for this version" is independent of the button pressed: record the
        skip if ticked, and still install if Install was clicked. */
     if (updateAppDlg->skipRequested()) {
-        updateSkipVersion = release.version;
+        updateSkipVersion = version;
         if (settings != nullptr) settings->setValue("updateSkipVersion", updateSkipVersion);
     }
     updateAppDlg->deleteLater();
 
     if (ret == QDialog::Accepted)
-        downloadUpdate(release.assetUrl, release.assetSize, release.sha256, inPlace);
+        downloadUpdate(assetUrl, assetSize, sha256, inPlace);
 }
 
 void MW::downloadUpdate(const QString &assetUrl, qint64 size, const QByteArray &sha256,
@@ -4617,6 +4765,9 @@ void MW::promptForCatalogScope()
     the text says so. File > Manage Catalog is Library only (updateLibraryOnlyActions).
 */
     if (skipCatalogScopePrompt || catalogScopePrompted) return;
+    /* NOT ON THE FIRST LAUNCH AFTER AN UPDATE (or a repaired install): an updated Winnow
+       opens as the user left it, with nothing to answer. The next session asks. */
+    if (isFirstRunAfterUpdate || isRecoveryLaunch) return;
     /* A harness run has isolated settings, so the scope is always empty and the modal
        would wait forever for a click nobody makes (the --soaktest stall). */
     if (G::isAutomatedRun) return;

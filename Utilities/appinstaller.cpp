@@ -281,8 +281,23 @@ bool launchFinisher(const QString &installerPath, QString &error)
     /* ShellExecute rather than QProcess::startDetached (CreateProcess): the installer
        must elevate to write Program Files, and only ShellExecute raises the UAC prompt
        for an executable that asks for it. */
-    const QString params = "/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 /WAITPID="
-                         + QString::number(QCoreApplication::applicationPid());
+    /* /STATUSFILE: the installer writes "=== install", then "installed" or "FAILED:" to
+       the same install.log the macOS and Linux finishers use, so takeLastInstallFailure
+       reports a failed install at the next start; if it stops early it also reopens the
+       previous Winnow (winnow.iss DeinitializeSetup). /LOG: its own detailed log beside
+       it. /ALLUSERS or /CURRENTUSER: the scope this copy was installed with -- a copy
+       under %LOCALAPPDATA% was installed "only for me" and must not ask for admin. */
+    const QString dir = QDir::toNativeSeparators(updateDir());
+    const QString appDir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+    const QString localAppData = QDir::toNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
+    const bool perUser = !localAppData.isEmpty()
+                         && appDir.startsWith(localAppData, Qt::CaseInsensitive);
+    const QString params =
+        QString("/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 /WAITPID=%1 %2 "
+                "/LOG=\"%3\\install-win.log\" /STATUSFILE=\"%3\\install.log\"")
+            .arg(QCoreApplication::applicationPid())
+            .arg(perUser ? "/CURRENTUSER" : "/ALLUSERS")
+            .arg(dir);
     const QString file = QDir::toNativeSeparators(installerPath);
     const auto rc = reinterpret_cast<INT_PTR>(
         ShellExecuteW(nullptr, L"open", reinterpret_cast<LPCWSTR>(file.utf16()),

@@ -2476,6 +2476,12 @@ void MW::createHelpActions()
        the silent parameter — a manual check is always loud. */
     connect(checkForUpdateAction, &QAction::triggered, this, [this]{ checkForUpdate(false); });
 
+    whatsNewAction = new QAction(tr("What's new"), this);
+    whatsNewAction->setObjectName("WhatsNew");
+    whatsNewAction->setShortcutVisibleInContextMenu(true);
+    addAction(whatsNewAction);
+    connect(whatsNewAction, &QAction::triggered, this, [this]{ showWhatsNew(false); });
+
     /* Audit Keywords: find images whose keywords do not match how they look. In the
        Edit menu and the Keywords panel's context menu. */
     auditKeywordsAction = new QAction(tr("Audit Keywords..."), this);
@@ -3567,6 +3573,7 @@ void MW::createHelpMenu()
     helpGroupAct->setMenu(helpMenu);
 
     helpMenu->addAction(checkForUpdateAction);
+    helpMenu->addAction(whatsNewAction);
     helpMenu->addAction(manageModelsAction);
     helpMenu->addSeparator();
 

@@ -9,7 +9,7 @@
 /*
     PINNED COLUMNS -- a tree whose column 0 (the name) may be wider than the viewport,
     so it scrolls horizontally, while every other visible column (the counts) stays at
-    the viewport's right edge. Used by FSTree (Folders) and Filters.
+    the viewport's right edge. Used by FSTree (Folders), Filters and KeywordTree.
 
     Qt has no frozen columns, so the tree paints each row twice (its drawRow override):
     the row as laid out, clipped to the left of the strip, then the row translated by

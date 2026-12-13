@@ -28,6 +28,11 @@ public:
        the installer is downloaded and opened, and `reason` says why. */
     void setInstallMode(bool inPlace, const QString &reason = QString());
 
+    /* What the update brings: the release notes of every version from the running one
+       up to the offered one (AppUpdate::releaseNotesSince), as markdown, shown in a
+       scrolling box under the version line. Empty: no box. */
+    void setReleaseNotes(const QString &markdown);
+
 protected:
     void showEvent(QShowEvent *event) override;
 

@@ -3,16 +3,11 @@ WHAT'S NEW
 - Maintain selection index after changing a filter.
 - Audio not always playing on the current sound device.
 - JPEG XL support.
+- Windows installer cleans up prior version 3 installations.
 
 BUGS / TO DO
-- Rename file does not change in Winnow right away, just on the disk
-- Horizontal scroll keyword list
-- on Windows, heic.cpp reads the GPS block from the file using offsets that belong to its
-  in-memory Exif buffer, so Windows HEIC GPS is likely wrong.
-- When delete folder in Filters, not removed from Filters,
 - Scan folder context menu in Filters
 - Add an isCurated flag, and badges and preference
-- Compare, Z for zoom, 200%, then try to pan.
 - Check for updates not working in Windows platform.
 - Select pbase folder, grid only shows 1st 513 images when scroll
 - After clear filters scroll to selected

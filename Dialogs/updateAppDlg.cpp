@@ -17,7 +17,7 @@ UpdateAppDlg::UpdateAppDlg(const QString &newVersion, const QString &currentVers
     ui->viewVersionLabel->setOpenExternalLinks(true);
     if (!notesUrl.isEmpty()) {
         ui->viewVersionLabel->setText(
-            "<html><head/><body><p>You can view the release notes "
+            "<html><head/><body><p>The full release page is "
             "<a href=\"" + notesUrl + "\"><span style=\" text-decoration: underline; "
             "color:#ffffff;\">here</span></a>.</p></body></html>");
     }
@@ -73,4 +73,17 @@ void UpdateAppDlg::setInstallMode(bool inPlace, const QString &reason)
 bool UpdateAppDlg::skipRequested() const
 {
     return ui->dontAskChk->isChecked();
+}
+
+void UpdateAppDlg::setReleaseNotes(const QString &markdown)
+{
+    if (markdown.trimmed().isEmpty()) return;
+    auto *notes = new QTextBrowser(this);
+    notes->setOpenExternalLinks(true);
+    notes->setMarkdown("### What's new\n\n" + markdown);
+    notes->setFixedHeight(240);
+    // under the version line, above the link to the release page
+    const int at = ui->mainLayout->indexOf(ui->viewVersionLabel);
+    ui->mainLayout->insertWidget(at < 0 ? 2 : at, notes);
+    setFixedHeight(qBound(300, sizeHint().height(), 720));
 }

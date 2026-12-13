@@ -4,6 +4,7 @@
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
 #include "Utilities/inputdlg.h"
+#include "Utilities/pinnedcolumns.h"
 #include "Utilities/popup.h"
 #include "Undo/undomanager.h"
 
@@ -69,6 +70,17 @@ public:
         because the fills already mean "selected" and "drop here". */
     void setMatches(const QSet<QString> &folds) { matchFolds = folds; }
 
+    /*  Measured bold where it is drawn bold, so the name column (KeywordTree::
+        resizeColumns) is wide enough for a match and the scroll bar reaches its end. */
+    QSize sizeHint(const QStyleOptionViewItem &option,
+                   const QModelIndex &index) const override
+    {
+        if (!isMatch(index)) return QStyledItemDelegate::sizeHint(option, index);
+        QStyleOptionViewItem opt = option;
+        opt.font.setBold(true);
+        return QStyledItemDelegate::sizeHint(opt, index);
+    }
+
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
     {
@@ -89,14 +101,18 @@ public:
             opt.palette.setColor(QPalette::Text, G::appliedKeywordColor);
             opt.palette.setColor(QPalette::HighlightedText, G::appliedKeywordColor);
         }
-        if (!matchFolds.isEmpty() && index.column() == KeywordVocab::NameColumn
-            && matchFolds.contains(
-                   keywordFold(index.data(KeywordVocab::PathRole).toString())))
-            opt.font.setBold(true);
+        if (isMatch(index)) opt.font.setBold(true);
         QStyledItemDelegate::paint(painter, opt, index);
     }
 
 private:
+    bool isMatch(const QModelIndex &index) const
+    {
+        return !matchFolds.isEmpty() && index.column() == KeywordVocab::NameColumn
+            && matchFolds.contains(
+                   keywordFold(index.data(KeywordVocab::PathRole).toString()));
+    }
+
     QModelIndex dropRow;
     QSet<QString> matchFolds;
 };
@@ -120,11 +136,17 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
     appliedDelegate = new AppliedKeywordDelegate(this);
     setItemDelegate(appliedDelegate);
 
+    /*  The name column is sized by resizeColumns, never narrower than its widest shown
+        row, so a long or deeply nested keyword gets a horizontal scroll bar rather than
+        an elided name; the count column stays pinned at the right edge, as in Folders
+        and Filters (Utilities/pinnedcolumns.h). */
     header()->setStretchLastSection(false);
-    header()->setSectionResizeMode(KeywordVocab::NameColumn, QHeaderView::Stretch);
+    header()->setSectionResizeMode(KeywordVocab::NameColumn, QHeaderView::Fixed);
     header()->setSectionResizeMode(KeywordVocab::CountColumn,
                                    QHeaderView::ResizeToContents);
     header()->setVisible(false);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
 
     /*  Qt::ActionsContextMenu would make contextMenuEvent NEVER fire -- a trap this
         codebase has been caught by before -- so the policy is left at the default and
@@ -154,6 +176,26 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
             this, &KeywordTree::reportMatches);
 
     connect(vocab, &KeywordVocab::pathChanged, this, &KeywordTree::pathChanged);
+
+    /*  Re-measure the name column whenever the set of shown names may have changed. */
+    contentWidthTimer.setSingleShot(true);
+    connect(&contentWidthTimer, &QTimer::timeout, this, &KeywordTree::updateContentWidth);
+    connect(this, &QTreeView::expanded, this, &KeywordTree::scheduleContentWidth);
+    connect(this, &QTreeView::collapsed, this, &KeywordTree::scheduleContentWidth);
+    connect(vocab, &QAbstractItemModel::rowsInserted, this, &KeywordTree::scheduleContentWidth);
+    connect(vocab, &QAbstractItemModel::rowsRemoved, this, &KeywordTree::scheduleContentWidth);
+    connect(vocab, &QAbstractItemModel::layoutChanged, this, &KeywordTree::scheduleContentWidth);
+    connect(vocab, &QAbstractItemModel::modelReset, this, &KeywordTree::scheduleContentWidth);
+    connect(vocab, &QAbstractItemModel::dataChanged, this,
+            [this](const QModelIndex &tl, const QModelIndex &br) {
+        if (tl.column() <= KeywordVocab::NameColumn
+            && br.column() >= KeywordVocab::NameColumn) scheduleContentWidth();
+    });
+    // the count column follows its contents; the name column takes what is left
+    connect(header(), &QHeaderView::sectionResized, this, [this](int col) {
+        if (col == KeywordVocab::CountColumn) resizeColumns();
+    });
+    scheduleContentWidth();
 
     /*  THE TREE MUST NOT COLLAPSE EVERY TIME THE VOCABULARY CHANGES. See
         rememberOpenBranches. Connected to the model's own reset signals rather than
@@ -304,6 +346,7 @@ void KeywordTree::setSearch(const QString &text, bool wholeWords)
     searchText = text.trimmed();
     searchWholeWords = wholeWords;
     collectMatches();
+    scheduleContentWidth();             // matches are drawn (and measured) bold
     matchPos = -1;
     if (!matches.isEmpty()) {
         matchPos = 0;
@@ -402,6 +445,7 @@ void KeywordTree::setFilterMatches(bool on)
     if (filterMatches == on) return;
     filterMatches = on;
     applyFilter(QModelIndex());
+    scheduleContentWidth();             // hidden rows are not measured
     const QModelIndex idx = currentNode();
     if (idx.isValid() && !isRowHidden(idx.row(), idx.parent()))
         scrollTo(idx, QAbstractItemView::PositionAtCenter);
@@ -460,9 +504,129 @@ bool KeywordTree::revealPath(const QString &path)
     return true;
 }
 
+void KeywordTree::resizeColumns()
+{
+/*
+    The name column fills the viewport left of the count column, and is never narrower
+    than its widest shown row (contentWidth0), so a long or deeply nested keyword widens
+    it past the viewport and the horizontal scroll bar appears (ScrollBarAsNeeded)
+    rather than the name being elided. The count column stays at the right edge
+    (drawRow, Utilities/pinnedcolumns.h).
+*/
+    const int countWidth = isColumnHidden(KeywordVocab::CountColumn)
+        ? 0 : columnWidth(KeywordVocab::CountColumn);
+    const int fitWidth = viewport()->width() - countWidth;
+    const int w = qMax(fitWidth, contentWidth0);
+    if (columnWidth(KeywordVocab::NameColumn) != w)
+        setColumnWidth(KeywordVocab::NameColumn, w);
+}
+
+void KeywordTree::scheduleContentWidth()
+{
+/*
+    Debounced: a reset or an expand inserts rows in bursts.
+*/
+    contentWidthTimer.start(50);
+}
+
+void KeywordTree::updateContentWidth()
+{
+/*
+    sizeHintForColumn includes the indentation and the delegate's text width (bold for
+    a Find match); hidden rows are skipped. It samples header()->resizeContentsPrecision()
+    rows around the viewport, so the cost is bounded however large the vocabulary.
+    Cached here because resizeColumns runs on every viewport resize while the dock is
+    dragged.
+*/
+    const int w = sizeHintForColumn(KeywordVocab::NameColumn);
+    if (w == contentWidth0) return;
+    contentWidth0 = w;
+    resizeColumns();
+}
+
+bool KeywordTree::viewportEvent(QEvent *event)
+{
+/*
+    The viewport, not the view: it also narrows when the vertical scroll bar appears.
+*/
+    if (event->type() == QEvent::Resize) resizeColumns();
+    return QTreeView::viewportEvent(event);
+}
+
+QRect KeywordTree::visualRect(const QModelIndex &index) const
+{
+/*
+    A pinned column's cell is where drawRow paints it (Utilities/pinnedcolumns.h).
+*/
+    QRect r = QTreeView::visualRect(index);
+    const PinnedColumns::Geometry g = PinnedColumns::geometry(header(), viewport()->width());
+    if (r.isValid() && g.isPinned(index.column())) r.translate(g.delta, 0);
+    return r;
+}
+
+QModelIndex KeywordTree::indexAt(const QPoint &point) const
+{
+/*
+    A point in the pinned strip is in the pinned cell drawn there, not in the name
+    scrolled beneath it.
+*/
+    const PinnedColumns::Geometry g = PinnedColumns::geometry(header(), viewport()->width());
+    if (g.isActive() && point.x() >= g.left)
+        return QTreeView::indexAt(QPoint(point.x() - g.delta, point.y()));
+    return QTreeView::indexAt(point);
+}
+
+void KeywordTree::drawRow(QPainter *painter, const QStyleOptionViewItem &option,
+                          const QModelIndex &index) const
+{
+/*
+    When the name column overruns the viewport, the row is painted twice: as laid out,
+    clipped to the left of the pinned strip, then shifted so its count cell lands in the
+    strip, clipped to the strip. See Utilities/pinnedcolumns.h.
+*/
+    const PinnedColumns::Geometry g = PinnedColumns::geometry(header(), viewport()->width());
+    if (!g.isActive()) {
+        QTreeView::drawRow(painter, option, index);
+        return;
+    }
+    const QRect r = option.rect;
+    painter->save();
+    painter->setClipRect(QRect(0, r.top(), g.left, r.height()), Qt::IntersectClip);
+    QTreeView::drawRow(painter, option, index);
+    painter->restore();
+
+    painter->save();
+    painter->setClipRect(QRect(g.left, r.top(), viewport()->width() - g.left, r.height()),
+                         Qt::IntersectClip);
+    painter->translate(g.delta, 0);     // after the clip, which stays in viewport coords
+    QTreeView::drawRow(painter, option, index);
+    painter->restore();
+}
+
+void KeywordTree::scrollContentsBy(int dx, int dy)
+{
+/*
+    Qt blits the viewport on a horizontal scroll, which would carry the pinned strip
+    with the text. Repaint it whole instead.
+*/
+    QTreeView::scrollContentsBy(dx, dy);
+    if (dx) viewport()->update();
+}
+
 void KeywordTree::paintEvent(QPaintEvent *event)
 {
-    QTreeView::paintEvent(event);
+    /*  drawTree picks the columns to draw from the paint region (laid-out coords)
+        before any drawRow, so a count column laid out past the viewport would never
+        reach drawRow's shifted pass. Widen the region by the shift; the system clip
+        still limits what is painted. See Utilities/pinnedcolumns.h. */
+    const PinnedColumns::Geometry g = PinnedColumns::geometry(header(), viewport()->width());
+    if (g.isActive()) {
+        QRect r = event->region().boundingRect();
+        r.setRight(r.right() - g.delta);
+        QPaintEvent widened(r);
+        QTreeView::paintEvent(&widened);
+    }
+    else QTreeView::paintEvent(event);
     if (!vocab || vocab->rowCount() > 0) return;
 
     /*  A NEW USER'S EMPTY LIST EXPLAINS ITSELF. A blank tree gives no hint that this is
@@ -630,6 +794,7 @@ bool KeywordTree::eventFilter(QObject *obj, QEvent *event)
 
 bool KeywordTree::event(QEvent *event)
 {
+    if (event->type() == QEvent::FontChange) scheduleContentWidth();
     /*  Claimed so no global action takes the key; keyPressEvent steps. */
     if (event->type() == QEvent::ShortcutOverride
         && findStepDir(static_cast<QKeyEvent *>(event))) {

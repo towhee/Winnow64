@@ -218,6 +218,7 @@ set(WINNOW_SOURCES
     Dialogs/testaligndlg.cpp
     Dialogs/tokendlg.cpp
     Dialogs/updateAppDlg.cpp
+    Dialogs/whatsnewdlg.cpp
     Dialogs/workspacedlg.cpp
     Dialogs/zoomdlg.cpp
 
@@ -683,6 +684,7 @@ set(WINNOW_HEADERS
     Dialogs/testaligndlg.h
     Dialogs/tokendlg.h
     Dialogs/updateAppDlg.h
+    Dialogs/whatsnewdlg.h
     Dialogs/workspacedlg.h
     Dialogs/zoomdlg.h
 
@@ -1035,6 +1037,22 @@ qt_add_executable(Winnow
     ${WINNOW_NOTES}
     Main/help.cpp
 
+)
+
+# "What's new" (Dialogs/whatsnewdlg.*): this version's release notes, compiled in so they
+# read offline. release.sh prepare requires packaging/changes/<label>.md, so a release
+# build always has them; a dev build with no file for its label gets an empty one.
+set(_winnow_whatsnew_src "${CMAKE_CURRENT_SOURCE_DIR}/packaging/changes/${WINNOW_VERSION_LABEL}.md")
+set(_winnow_whatsnew "${CMAKE_CURRENT_BINARY_DIR}/whatsnew/whatsnew.md")
+if(EXISTS "${_winnow_whatsnew_src}")
+    configure_file("${_winnow_whatsnew_src}" "${_winnow_whatsnew}" COPYONLY)
+else()
+    file(WRITE "${_winnow_whatsnew}" "")
+endif()
+qt_add_resources(Winnow "whatsnew"
+    PREFIX "/whatsnew"
+    BASE "${CMAKE_CURRENT_BINARY_DIR}/whatsnew"
+    FILES "${_winnow_whatsnew}"
 )
 
 target_compile_definitions(Winnow PRIVATE

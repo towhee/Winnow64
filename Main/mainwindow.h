@@ -1199,10 +1199,14 @@ private slots:
     void onSpotEditBegin();
     void manageModels();
     void checkForUpdate(bool silent = false);
+    void showWhatsNew(bool updated = false);
     void onUpdateCheckReply(QNetworkReply *reply);
     void downloadUpdate(const QString &assetUrl, qint64 size, const QByteArray &sha256,
                         bool inPlace);
     void installUpdate(const QString &installerPath);
+    void offerUpdate(const QString &version, const QString &notesUrl,
+                     const QString &assetUrl, qint64 assetSize, const QByteArray &sha256,
+                     const QString &notes);
     void setShowImageCount();
     void about();
     void helpThumbnailSchematic();
@@ -2517,6 +2521,7 @@ private:
 
     // Help Menu
     QAction *checkForUpdateAction;
+    QAction *whatsNewAction;
     QAction *manageModelsAction;
     QAction *auditKeywordsAction;
     QAction *aboutAction;
@@ -3969,6 +3974,16 @@ private:
 
     bool simulateJustInstalled;
     bool isSettings = false;
+    /* First launch of a newer version than lastRunVersion (MW::checkVersionChange):
+       the What's new notice is shown and the catalog prompt waits for a later session,
+       so an updated Winnow opens exactly as the user left it. */
+    bool isFirstRunAfterUpdate = false;
+    /* The Windows installer repaired a broken install (recovery.ini, see
+       MW::applyInstallRecovery): this launch starts in Folders / Browse with every side
+       open instead of the saved layout. */
+    bool isRecoveryLaunch = false;
+    void checkVersionChange();
+    void applyInstallRecovery();
     /* Preferences "Test factory settings" is running: settings.ini is a
        fresh one and the user's own waits in the test backup for "Restore my settings"
        (MW::applyPendingSettingsReset). */

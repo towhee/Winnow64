@@ -126,9 +126,10 @@ function resolve_version() {
     fi
     # Two names. WINNOW_VERSION_NAME (no space) names FILES: the zip, the DMG and the
     # release assets that release.sh and older updaters match by name. WINNOW_APP_NAME
-    # ("Winnow 3.0") is what the user sees: the bundle in the DMG and in /Applications,
-    # and the DMG volume. Settings, permissions and the updater's signature check are
-    # keyed on the app name "Winnow" and the bundle id, never on the bundle's file name.
+    # ("Winnow 3.0") is the DMG volume name and the staging copies' name; the bundle the
+    # user installs is plain Winnow.app (see disk_image). Settings, permissions and the
+    # updater's signature check are keyed on the app name "Winnow" and the bundle id,
+    # never on the bundle's file name.
     WINNOW_VERSION_NAME="Winnow${WINNOW_VERSION}${NAME_SUFFIX}"
     WINNOW_APP_NAME="Winnow ${WINNOW_VERSION}${NAME_SUFFIX}"
     NOTARIZED_APP_PATH="${NOTARIZED_DIR}/${WINNOW_APP_NAME}.app"
@@ -424,10 +425,15 @@ function disk_image() {
 
     local tmp="${OUT_DIR}/dmg_tmp"
     rm -rf "$tmp"; mkdir -p "$tmp"
-    # Place the app in the DMG under its version-stamped name (e.g. "Winnow 3.0.app")
-    # rather than the generic Winnow.app, so the bundle the user drags out is
-    # version-identifiable. NOTARIZED_APP_PATH is already named ${WINNOW_APP_NAME}.app.
-    cp -R "$NOTARIZED_APP_PATH" "$tmp/${WINNOW_APP_NAME}.app"
+    # The bundle in the DMG is plain "Winnow.app" (since 3.02), so every version lands on
+    # the same /Applications path: a Dock icon, a Finder alias, Login Items and "Open
+    # With" keep working across updates. The version-stamped names 2.05-3.01 used
+    # ("Winnow 3.01.app") made each update a different app, and the Dock icon pointed at
+    # the old one in the Trash. The version still shows in the DMG volume name, the
+    # title bar, What's new and Get Info. Renaming the folder keeps the signature and the
+    # stapled ticket valid. NOTARIZED_APP_PATH keeps its versioned name: it is a staging
+    # copy, and the arm64 and Intel ones must not collide.
+    cp -R "$NOTARIZED_APP_PATH" "$tmp/Winnow.app"
     ln -s /Applications "$tmp/Applications"
 
     echo "📦 Creating DMG: $DMG_PATH"

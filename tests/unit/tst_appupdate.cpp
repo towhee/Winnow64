@@ -16,6 +16,9 @@ private slots:
     void prereleaseOnlyWhenAllowed();
     void rejectsBadReleases_data();
     void rejectsBadReleases();
+    void firstRunAfterUpdate();
+    void notesSection();
+    void notesOfSkippedVersions();
 };
 
 void TstAppUpdate::compare_data()
@@ -155,6 +158,60 @@ void TstAppUpdate::rejectsBadReleases()
     QString err;
     QVERIFY(!AppUpdate::parseLatestRelease(json, r, &err));
     QVERIFY(!err.isEmpty());
+}
+
+void TstAppUpdate::firstRunAfterUpdate()
+{
+    using AppUpdate::isFirstRunAfterUpdate;
+    QVERIFY(!isFirstRunAfterUpdate("", "3.02", false));      // brand-new install
+    QVERIFY(isFirstRunAfterUpdate("", "3.02", true));        // settings from <= 3.01
+    QVERIFY(isFirstRunAfterUpdate("3.01", "3.02", true));
+    QVERIFY(isFirstRunAfterUpdate("3_beta6", "3.0", true));
+    QVERIFY(!isFirstRunAfterUpdate("3.02", "3.02", true));   // same version again
+    QVERIFY(!isFirstRunAfterUpdate("3.03", "3.02", true));   // downgrade
+    QCOMPARE(AppUpdate::releasePageUrl("3.02"),
+             QString("https://github.com/towhee/Winnow64/releases/tag/v3.02"));
+}
+
+void TstAppUpdate::notesSection()
+{
+    const QString body = "Winnow 3.01 for macOS, Windows and Linux.\r\n\r\n"
+                         "## Release Notes\r\n\r\n- One.\r\n- Two.\r\n\r\n"
+                         "## What to Download\r\n\r\n| OS |";
+    QCOMPARE(AppUpdate::releaseNotesSection(body), QString("- One.\n- Two."));
+    QCOMPARE(AppUpdate::releaseNotesSection("No sections at all."), QString());
+}
+
+void TstAppUpdate::notesOfSkippedVersions()
+{
+    auto rel = [](const char *tag, bool pre, bool draft, const char *notes) {
+        return QString(R"({"tag_name":"%1","prerelease":%2,"draft":%3,"body":"%4"})")
+            .arg(tag, pre ? "true" : "false", draft ? "true" : "false",
+                 notes ? QString("Intro\n\n## Release Notes\n\n%1\n\n## What to Download")
+                             .arg(notes).replace("\n", "\\n")
+                       : QString("no notes section"));
+    };
+    const QByteArray json = ("[" + QStringList{
+        rel("v3.03", false, true,  "- draft, never shown"),
+        rel("v3.02", false, false, "- three oh two"),
+        rel("v3.02_beta", true, false, "- a pre-release"),
+        rel("v3.01", false, false, "- three oh one"),
+        rel("v3.0",  false, false, nullptr),
+        rel("v2.05", false, false, "- older than the running copy"),
+    }.join(",") + "]").toUtf8();
+
+    // 2.05 -> 3.02 skips 3.01 and 3.0: newest first, a missing section is said so
+    QCOMPARE(AppUpdate::releaseNotesSince(json, "2.05", "3.02"),
+             QString("#### Winnow 3.02\n\n- three oh two\n\n"
+                     "#### Winnow 3.01\n\n- three oh one\n\n"
+                     "#### Winnow 3.0\n\nNo release notes."));
+    // 3.01 -> 3.02: only the one being installed
+    QCOMPARE(AppUpdate::releaseNotesSince(json, "3.01", "3.02"),
+             QString("#### Winnow 3.02\n\n- three oh two"));
+    // the pre-release only on the WINNOW_UPDATE_TAG path
+    QVERIFY(AppUpdate::releaseNotesSince(json, "3.01", "3.02", true)
+                .contains("#### Winnow 3.02_beta"));
+    QCOMPARE(AppUpdate::releaseNotesSince("not json", "3.01", "3.02"), QString());
 }
 
 QTEST_GUILESS_MAIN(TstAppUpdate)

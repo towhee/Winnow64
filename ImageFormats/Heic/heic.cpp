@@ -112,8 +112,14 @@ bool Heic::parseLibHeif(MetadataParameters &p, ImageMetadata &m, IFD *ifd, Exif 
     quint32 nextIFDOffset = ifd->readIFD_B(p, isBigEnd);
     if (nextIFDOffset) nextIFDOffset += startOffset;
 
-    quint32 offsetEXIF = ifd->ifdDataHash.value(34665).tagValue + startOffset;
-    quint32 offsetGPS = ifd->ifdDataHash.value(34853).tagValue + startOffset;
+    /* An absent tag must leave its offset 0: tagValue (0) + startOffset is not 0, so
+       without the guard an image with no GPS would parse the TIFF header as an IFD. */
+    quint32 offsetEXIF = 0;
+    if (ifd->ifdDataHash.contains(34665))
+        offsetEXIF = ifd->ifdDataHash.value(34665).tagValue + startOffset;
+    quint32 offsetGPS = 0;
+    if (ifd->ifdDataHash.contains(34853))
+        offsetGPS = ifd->ifdDataHash.value(34853).tagValue + startOffset;
 
     m.orientation = static_cast<int>(ifd->ifdDataHash.value(274).tagValue);
     m.make = Utilities::getString(p.buf, ifd->ifdDataHash.value(271).tagValue + startOffset,
@@ -137,9 +143,11 @@ bool Heic::parseLibHeif(MetadataParameters &p, ImageMetadata &m, IFD *ifd, Exif 
 //    m.lengthThumb = ifd->ifdDataHash.value(514).tagValue;
 
     // read EXIF
-    p.hdr = "IFD Exif";
-    p.offset = offsetEXIF;
-    ifd->readIFD_B(p, isBigEnd);
+    if (offsetEXIF) {
+        p.hdr = "IFD Exif";
+        p.offset = offsetEXIF;
+        ifd->readIFD_B(p, isBigEnd);
+    }
 
     m.width = static_cast<int>(ifd->ifdDataHash.value(40962).tagValue);
     m.height = static_cast<int>(ifd->ifdDataHash.value(40963).tagValue);
@@ -253,17 +261,17 @@ bool Heic::parseLibHeif(MetadataParameters &p, ImageMetadata &m, IFD *ifd, Exif 
 //        }
 //    }
 
-    // read GPS
+    /* read GPS: from p.buf, the libheif Exif block. offsetGPS and startOffset are offsets
+       into that buffer, not into the file, so reading p.file here got garbage. */
     if (offsetGPS) {
-        p.file.seek(offsetGPS);
         p.hdr = "IFD GPS";
         p.hash = &gps->hash;
         p.offset = offsetGPS;
-        ifd->readIFD(p, isBigEnd);
+        ifd->readIFD_B(p, isBigEnd);
 
         if (ifd->ifdDataHash.contains(1)) {  // 1 = GPSLatitudeRef
             // process GPS info
-            QString gpsCoord = gps->decode(p.file, ifd->ifdDataHash, isBigEnd, startOffset);
+            QString gpsCoord = gps->decode(p.buf, ifd->ifdDataHash, isBigEnd, startOffset);
             m.gpsCoord = gpsCoord;
         }
     }

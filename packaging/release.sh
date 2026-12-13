@@ -425,6 +425,7 @@ function publish() {
     echo "  release: $($exists && echo "existing DRAFT (files replaced)" || echo "NEW draft, then public")"
     for name in $files; do echo "  upload : ${name:t}"; done
     echo "  then   : make public + latest; check every link and digest"
+    echo "  then   : winnow.ca winnow_mac + winnow_win version.json -> $LABEL (pre-3.0 updaters)"
     local failures=""
     [[ -f "$RDIR/RESULTS" ]] && failures=$(grep -v " PASS$" "$RDIR/RESULTS")
     if [[ -n "$failures" ]]; then
@@ -462,6 +463,38 @@ function publish() {
     done
     gh release edit "$tag" --repo "$GITHUB_REPO" --draft=false --latest || die "could not make $tag public"
     check_published "$tag" "${files[@]}"
+    legacy_version_json "$LABEL"
+}
+
+# Copies of Winnow OLDER THAN 3.0 never read GitHub: their "Check for updates" reads
+# winnow.ca/winnow_mac/version.json and winnow_win/version.json, compares "version" with
+# QVersionNumber and opens "url" in the browser. Point both at the GitHub Releases page,
+# where each user picks their own download (an Intel Mac must not get the arm64 DMG),
+# or those users are told 2.05 is the latest forever (found 2026-12-13). Outward-facing:
+# runs only from `publish --yes`, after the release is public.
+function legacy_version_json() {
+    local label="$1" vtmp json dir
+    for v in SERVER_USER SERVER_HOST SERVER_SSH_KEY; do
+        [[ -n "${(P)v}" ]] || { echo "⚠️  $v not set (packaging/macos/config.sh): winnow.ca version.json NOT updated"; return 1; }
+    done
+    : ${SERVER_WEB_ROOT:=/var/www/html}
+    : ${WEB_BASE_URL:=https://winnow.ca}
+    json="{ \"version\": \"$label\", \"url\": \"https://github.com/$GITHUB_REPO/releases/latest\", \"notes\": \"https://github.com/$GITHUB_REPO/releases/latest\" }"
+    vtmp=$(mktemp -d) || return 1
+    printf '%s\n' "$json" > "$vtmp/version.json"
+    for dir in winnow_mac winnow_win; do
+        if scp -i "$SERVER_SSH_KEY" -o BatchMode=yes -o ConnectTimeout=15 "$vtmp/version.json" \
+               "${SERVER_USER}@${SERVER_HOST}:${SERVER_WEB_ROOT}/$dir/version.json"; then
+            if curl -sf -m 15 "${WEB_BASE_URL}/$dir/version.json" | grep -q "\"$label\""; then
+                echo "   OK  pre-3.0 updaters: ${WEB_BASE_URL}/$dir/version.json -> $label"
+            else
+                echo "   X  ${WEB_BASE_URL}/$dir/version.json does not say $label after upload"
+            fi
+        else
+            echo "   X  could not upload $dir/version.json (pre-3.0 copies still see the old version)"
+        fi
+    done
+    rm -rf "$vtmp"
 }
 
 # /releases/latest is this tag, each download answers, each digest matches.
