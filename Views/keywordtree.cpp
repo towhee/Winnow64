@@ -771,18 +771,40 @@ static int findStepDir(const QKeyEvent *e)
 
 void KeywordTree::watchFindField(QWidget *field)
 {
-    if (field) field->installEventFilter(this);
+    findField = field;
+    /*  Application-wide, not the field's own filter: the click that should release the
+        focus lands on some OTHER widget, often one that never takes the focus itself
+        (a dock band, a label, an empty panel), so the field would otherwise keep it. */
+    if (field && qApp) qApp->installEventFilter(this);
 }
 
 bool KeywordTree::eventFilter(QObject *obj, QEvent *event)
 {
 /*
+    CLICK OUTSIDE FIND RELEASES IT. While the Find field has the focus it eats every
+    plain key, so the single-key shortcuts (E, G, T...) stop working. A press anywhere
+    else -- the list, another panel, the thumbnails -- clears its focus. A widget that
+    takes click focus has already been given it by the time an application filter sees
+    the press (QApplication::notify does that first), so this only acts when the click
+    landed on something that does not take the focus. Popups (the field's own context
+    menu, a combo's list) are left alone. Cheap test first: this is a qApp filter.
+*/
+    if (event->type() == QEvent::MouseButtonPress && findField && findField->hasFocus()) {
+        QWidget *w = qobject_cast<QWidget *>(obj);
+        if (w && w != findField && !findField->isAncestorOf(w)
+            && !(w->window()->windowType() == Qt::Popup)) {
+            findField->clearFocus();
+        }
+        return false;
+    }
+
+/*
     The Find field steps the matches too. Its ShortcutOverride is claimed so the global
     Go to Folder action does not take Cmd+Shift+G from it; the step is done on the
     KeyPress.
 */
-    if (obj != this && (event->type() == QEvent::ShortcutOverride
-                        || event->type() == QEvent::KeyPress)) {
+    if (obj == findField && (event->type() == QEvent::ShortcutOverride
+                             || event->type() == QEvent::KeyPress)) {
         if (const int dir = findStepDir(static_cast<QKeyEvent *>(event))) {
             if (event->type() == QEvent::KeyPress) stepMatch(dir);
             event->accept();

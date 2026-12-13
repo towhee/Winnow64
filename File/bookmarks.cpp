@@ -68,6 +68,8 @@ BookMarks::BookMarks(QWidget *parent, DataModel *dm,
 	setDragDropMode(QAbstractItemView::DropOnly);
 
     setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // one bookmark at a time, whatever the modifiers (see selectionCommand)
+    setSelectionMode(QAbstractItemView::SingleSelection);
     setRootIsDecorated(false);
     setColumnCount(2);
     setHeaderHidden(true);
@@ -398,6 +400,20 @@ void BookMarks::mouseDoubleClickEvent(QMouseEvent *)
     if (G::isLogger) G::log("BookMarks::mouseDoubleClickEvent");
     // ignore double mouse clicks (edit/expand)
     return;
+}
+
+QItemSelectionModel::SelectionFlags BookMarks::selectionCommand(const QModelIndex &index,
+                                                                const QEvent *) const
+{
+/*
+    No multiselect: a bookmark click loads (or, in the Library, filters to) ONE folder,
+    so the highlight is always exactly the bookmark pressed. Qt's SingleSelection still
+    lets Cmd/Ctrl-click (release, or Ctrl+Space) DESELECT the selected row, which left a
+    loaded folder with no highlight; modifiers are ignored here instead.
+*/
+    if (!index.isValid() || !(index.flags() & Qt::ItemIsEnabled))
+        return QItemSelectionModel::NoUpdate;
+    return QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows;
 }
 
 void BookMarks::mousePressEvent(QMouseEvent *event)

@@ -1,6 +1,7 @@
 #ifndef KEYWORDTREE_H
 #define KEYWORDTREE_H
 
+#include <QPointer>
 #include <QTreeView>
 #include <QWidget>
 #include <QSet>
@@ -53,7 +54,9 @@ public:
         text, the whole list shows. */
     void setFilterMatches(bool on);
 
-    /*  The Find field: Cmd+G / Cmd+Shift+G step the matches from there as well. */
+    /*  The Find field: Cmd+G / Cmd+Shift+G step the matches from there as well, and a
+        click anywhere outside it takes the focus away from it, so single-key shortcuts
+        (E, G, T...) work again without the user having to Tab out. */
     void watchFindField(QWidget *field);
 
     /*  Expand to, select and centre the node at path. False when it is not in the list
@@ -137,6 +140,7 @@ protected:
     bool viewportEvent(QEvent *event) override;
 
 private:
+    QPointer<QWidget> findField;        // see watchFindField
     /*  The name column is never narrower than its widest shown row, so a long or deeply
         nested keyword widens it past the viewport and the horizontal scroll bar appears
         rather than the name being elided. */
