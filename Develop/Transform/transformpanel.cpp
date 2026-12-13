@@ -1,4 +1,8 @@
 #include "Develop/Transform/transformpanel.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include "Utilities/msgbox.h"
 #include "Main/dockwidget.h"        // BarBtn
 #include "Main/global.h"
 
@@ -459,7 +463,7 @@ void TransformPanel::applyAspect(int index, bool refit)
 void TransformPanel::promptAddCustomAspect()
 {
     bool ok = false;
-    const QString text = QInputDialog::getText(
+    const QString text = InputBox::getText(
         this, tr("Add custom aspect"),
         tr("Enter an aspect ratio (e.g. 21 x 9):"),
         QLineEdit::Normal, QString(), &ok);
@@ -553,6 +557,9 @@ void TransformPanel::manageCustomAspects()
         else fill();
     });
 
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     dlg.exec();
 }
 
@@ -562,7 +569,7 @@ bool TransformPanel::renameCustomAspect(int i, QWidget *parent)
     const QString was = customAspects.at(i).first;
 
     bool ok = false;
-    const QString name = QInputDialog::getText(
+    const QString name = InputBox::getText(
         parent, tr("Rename custom aspect"), tr("Name for this aspect ratio:"),
         QLineEdit::Normal, was, &ok).trimmed();
     if (!ok || name.isEmpty() || name == was) return false;
@@ -571,7 +578,7 @@ bool TransformPanel::renameCustomAspect(int i, QWidget *parent)
        key is what the selection is persisted as -- so two entries may not share one. */
     for (int k = 0; k < customAspects.size(); ++k) {
         if (k != i && customAspects.at(k).first == name) {
-            QMessageBox::warning(parent, tr("Rename custom aspect"),
+            MsgBox::warning(parent, tr("Rename custom aspect"),
                                  tr("There is already a custom aspect named \"%1\".").arg(name));
             return false;
         }
@@ -599,7 +606,7 @@ bool TransformPanel::deleteCustomAspect(int i, QWidget *parent)
     if (i < 0 || i >= customAspects.size()) return false;
     const QString caption = customAspects.at(i).first;
 
-    if (QMessageBox::question(parent, tr("Delete custom aspect"),
+    if (MsgBox::question(parent, tr("Delete custom aspect"),
                               tr("Delete the custom aspect \"%1\"?").arg(caption),
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
         != QMessageBox::Yes) return false;

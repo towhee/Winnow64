@@ -1,4 +1,7 @@
 #include "Dialogs/placedlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Main/global.h"
 
 #include <QButtonGroup>
@@ -84,6 +87,9 @@ PlaceDlg::PlaceDlg(QWidget *parent) : QDialog(parent)
     });
 
     updateCaption();
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void PlaceDlg::start(qint64 placeId, const QString &placeName, Geo::Place::Shape s)

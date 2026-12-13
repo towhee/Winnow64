@@ -1,4 +1,7 @@
 #include "Dialogs/catalogrootsdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Main/catalogenumerate.h"
 #include "Main/catalogscanner.h"
 #include "Cache/duplicates.h"
@@ -290,6 +293,9 @@ CatalogRootsDlg::CatalogRootsDlg(QWidget *parent)
     });
 
     updateNote();
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 QGroupBox *CatalogRootsDlg::makeSection(const QString &title, QVBoxLayout *&inner)

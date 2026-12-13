@@ -1,4 +1,8 @@
 #include "ingestdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include "Utilities/msgbox.h"
 #include "Utilities/versionkey.h"
 #include "Utilities/fileops.h"
 #include "ui_ingestdlg.h"
@@ -520,6 +524,9 @@ void IngestDlg::quitIfNotEnoughSpace()
         QSpacerItem* horizontalSpacer = new QSpacerItem(msgBoxWidth, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
         QGridLayout* layout = static_cast<QGridLayout*>(msgBox.layout());
         layout->addItem(horizontalSpacer, layout->rowCount(), 0, 1, layout->columnCount());
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
         msgBox.exec();
         // quit ingest dialog
         reject();
@@ -827,7 +834,7 @@ bool IngestDlg::parametersOk()
     }
 
     if (err) {
-        QMessageBox::warning(this, tr("Error"), errStr);
+        MsgBox::warning(this, tr("Error"), errStr);
         return false;
     }
 
@@ -1647,7 +1654,7 @@ void IngestDlg::on_okBtn_clicked()
         if(!dir.mkpath(folderPath)) {
             G::issue("Warning", "Ingest: the destination folder could not be created",
                      "IngestDlg::on_okBtn_clicked", -1, folderPath);
-            QMessageBox::critical(nullptr, tr("Error"),
+            MsgBox::critical(nullptr, tr("Error"),
                  "The folder \"" + folderPath + "\" was not created.");
             return;
         }
@@ -1659,7 +1666,7 @@ void IngestDlg::on_okBtn_clicked()
         if (!dir2.mkpath(folderPath2)) {
             G::issue("Warning", "Ingest: the backup folder could not be created",
                      "IngestDlg::on_okBtn_clicked", -1, folderPath2);
-            QMessageBox::warning(nullptr, tr("Error"),
+            MsgBox::warning(nullptr, tr("Error"),
                  "The folder \"" + folderPath2 + "\" was not created.");
             return;
         }
@@ -1668,7 +1675,7 @@ void IngestDlg::on_okBtn_clicked()
     // make sure there is a file name template selected
     QString key = ui->filenameTemplatesCB->currentText();
     if (!filenameTemplatesMap.contains(key)) {
-        QMessageBox::warning(nullptr, tr("Error"),
+        MsgBox::warning(nullptr, tr("Error"),
              "A file name template must be selected.");
         return;
     }

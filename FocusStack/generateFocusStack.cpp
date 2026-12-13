@@ -84,6 +84,9 @@ bool MW::askFocusStackGrouping(bool &autoGroup)
     QPushButton *autoBtn = box.addButton(tr("Auto Group"), QMessageBox::AcceptRole);
     QPushButton *oneBtn = box.addButton(tr("One Stack"), QMessageBox::AcceptRole);
     box.setDefaultButton(autoGroup ? autoBtn : oneBtn);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
 
     if (box.clickedButton() == autoBtn) autoGroup = true;

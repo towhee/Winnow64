@@ -1,4 +1,7 @@
 #include "loupeinfodlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "ui_loupeinfodlg.h"
 
 LoupeInfoDlg::LoupeInfoDlg(QStringList &tokens,
@@ -30,6 +33,9 @@ LoupeInfoDlg::LoupeInfoDlg(QStringList &tokens,
     isInitializing = false;
     ui->templatesCB->setCurrentIndex(index);
     ui->templatesCB->setCurrentText(currentKey);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 LoupeInfoDlg::~LoupeInfoDlg()

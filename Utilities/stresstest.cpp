@@ -1,4 +1,5 @@
 #include "stresstest.h"
+#include "Utilities/msgbox.h"
 #include "Main/global.h"
 
 StressTest::StressTest(QObject *parent, DataModel *dm, BookMarks *bookmarks, FSTree *fsTree)
@@ -18,11 +19,11 @@ void StressTest::stop()
 
 void StressTest::begin()
 {
-    int msDelay = QInputDialog::getInt(nullptr,
+    int msDelay = InputBox::getInt(nullptr,
                        "Enter ms delay between images",
                        "Delay (1-1000 ms) ",
                        100, 1, 1000);
-    double secPerFolder = QInputDialog::getDouble(nullptr,
+    double secPerFolder = InputBox::getDouble(nullptr,
                        "Enter seconds per folder tested",
                        "Duration (0 - 1000 sec)  -1 sec = random 1 - 300 sec",
                        -1, -1, 1000);
@@ -30,11 +31,11 @@ void StressTest::begin()
         isRandomFolderTime = true;
         double lower = 0.1;
         double upper = 300;
-        lower = QInputDialog::getDouble(nullptr,
+        lower = InputBox::getDouble(nullptr,
                        "Random lower bound",
                        "0.1 - 300 sec",
                        1, 0.1, 300);
-        upper = QInputDialog::getDouble(nullptr,
+        upper = InputBox::getDouble(nullptr,
                        "Random uper bound",
                        QString::number(lower) + " - 300 sec",
                        100, lower, 300);

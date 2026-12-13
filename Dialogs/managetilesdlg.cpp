@@ -1,4 +1,5 @@
 #include "managetilesdlg.h"
+#include "Utilities/msgbox.h"
 #include "ui_managetilesdlg.h"
 #include "Main/global.h"
 
@@ -164,7 +165,7 @@ void ManageTilesDlg::on_deleteBtn_clicked()
 */
     int index = ui->tileBox->currentIndex();
     QString tileName = tiles.at(index);
-    int ret = (QMessageBox::warning(this, "Delete Tile", "Confirm delete tile " + tileName + "                     ",
+    int ret = (MsgBox::warning(this, "Delete Tile", "Confirm delete tile " + tileName + "                     ",
                              QMessageBox::Cancel | QMessageBox::Ok));
     if (ret == QMessageBox::Cancel) return;
     QString sKey = "Embel/Tiles/" + tileName;

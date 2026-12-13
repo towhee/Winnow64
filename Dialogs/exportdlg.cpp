@@ -1,4 +1,5 @@
 #include "Dialogs/exportdlg.h"
+#include "Utilities/msgbox.h"
 
 #include "Export/imageexporter.h"
 #include "Main/global.h"
@@ -1416,7 +1417,7 @@ void ExportDlg::onExportClicked()
                               : tmplOut && v.dest == ExportSettings::SubfolderOfSource
                                     && v.subfolderName.isEmpty();
     if (noFolder) {
-        QMessageBox::warning(this, tr("Export"),
+        MsgBox::warning(this, tr("Export"),
             tmplOut
                 ? tr("The Embellish template \"%1\" has no export folder. Set one in "
                      "the Embellish editor, or turn off \"Use the template's export "
@@ -1426,7 +1427,7 @@ void ExportDlg::onExportClicked()
     }
     const QStringList targets = targetPaths();
     if (targets.isEmpty()) {
-        QMessageBox::warning(this, tr("Export"), tr("There is nothing to export."));
+        MsgBox::warning(this, tr("Export"), tr("There is nothing to export."));
         return;
     }
     if (!exporter) return;
@@ -1445,7 +1446,7 @@ void ExportDlg::onExportClicked()
                 ++clashes;
         }
         if (clashes > 0) {
-            const auto answer = QMessageBox::warning(
+            const auto answer = MsgBox::warning(
                 this, tr("Export"),
                 tr("%1 of the %2 images would be written back over the original file, "
                    "replacing it.\n\n"
@@ -1538,12 +1539,12 @@ void ExportDlg::onPresetNew()
 {
     if (!presets) return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, tr("New Export Preset"),
+    const QString name = InputBox::getText(this, tr("New Export Preset"),
                                                tr("Preset name:"), QLineEdit::Normal,
                                                QString(), &ok).trimmed();
     if (!ok || name.isEmpty()) return;
     if (presets->contains(name)) {
-        if (QMessageBox::question(this, tr("New Export Preset"),
+        if (MsgBox::question(this, tr("New Export Preset"),
                 tr("\"%1\" already exists. Replace it?").arg(name))
             != QMessageBox::Yes) return;
     }
@@ -1568,12 +1569,12 @@ void ExportDlg::onPresetRename()
     if (!presets || selectedPreset().isEmpty()) return;
     const QString from = presetCombo->currentText();
     bool ok = false;
-    const QString to = QInputDialog::getText(this, tr("Rename Export Preset"),
+    const QString to = InputBox::getText(this, tr("Rename Export Preset"),
                                              tr("New name:"), QLineEdit::Normal,
                                              from, &ok).trimmed();
     if (!ok || to.isEmpty() || to == from) return;
     if (!presets->rename(from, to)) {
-        QMessageBox::warning(this, tr("Rename Export Preset"),
+        MsgBox::warning(this, tr("Rename Export Preset"),
                              tr("\"%1\" already exists.").arg(to));
         return;
     }
@@ -1584,7 +1585,7 @@ void ExportDlg::onPresetDelete()
 {
     const QString name = selectedPreset();
     if (!presets || name.isEmpty()) return;
-    if (QMessageBox::question(this, tr("Delete Export Preset"),
+    if (MsgBox::question(this, tr("Delete Export Preset"),
                               tr("Delete the preset \"%1\"?").arg(name))
         != QMessageBox::Yes) return;
     presets->remove(name);

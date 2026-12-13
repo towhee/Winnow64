@@ -124,6 +124,9 @@ struct StaleThumbDialog {
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
         layout->addWidget(buttons);
         dlg.resize(680, listText.isEmpty() ? 220 : 480);
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     }
 };
 

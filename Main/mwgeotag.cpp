@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 
 #include <QMessageBox>
 
@@ -79,6 +80,9 @@ void MW::geotagRows(const QList<int> &dmRows, double lat, double lon)
                         QMessageBox::Cancel, this);
         QPushButton *replace = box.addButton(tr("Replace"), QMessageBox::AcceptRole);
         box.setDefaultButton(replace);
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
         box.exec();
         if (box.clickedButton() != replace) return;
     }
@@ -123,7 +127,7 @@ void MW::geotagRows(const QList<int> &dmRows, double lat, double lon)
     }
 
     if (!failed.isEmpty()) {
-        QMessageBox::warning(this, tr("Set Location"),
+        MsgBox::warning(this, tr("Set Location"),
             tr("The location could not be written to the sidecar of %1 image(s), so "
                "they were left unchanged:\n\n%2")
                 .arg(failed.size()).arg(failed.mid(0, 12).join("\n")

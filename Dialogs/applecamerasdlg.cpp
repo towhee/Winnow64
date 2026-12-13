@@ -1,4 +1,7 @@
 #include "Dialogs/applecamerasdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Utilities/waitcursor.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Main/global.h"
@@ -73,6 +76,9 @@ AppleCamerasDlg::AppleCamerasDlg(int initialVersion, QWidget *parent)
             this, [this](int){ loadVersion(); });
     connect(filterEdit, &QLineEdit::textChanged, this, [this]{ applyFilter(); });
     loadVersion();
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void AppleCamerasDlg::loadVersion()

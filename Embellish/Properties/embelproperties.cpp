@@ -1,4 +1,5 @@
 #include "embelproperties.h"
+#include "Utilities/msgbox.h"
 #include "Main/global.h"
 #include "Utilities/winnets.h"
 
@@ -4898,7 +4899,7 @@ void EmbelProperties::deleteTemplate()
         return;
     }
 
-    int ret = (QMessageBox::warning(this, "Delete Template", "Confirm delete template " + templateName + "                     ",
+    int ret = (MsgBox::warning(this, "Delete Template", "Confirm delete template " + templateName + "                     ",
                              QMessageBox::Cancel | QMessageBox::Ok));
     if (ret == QMessageBox::Cancel) return;
 
@@ -4959,7 +4960,7 @@ stylelist for a text or graphic, or an anchorObject, then the lists need to be u
              << "parName =" << parName
              << "path =" << path;
 //    */
-    int ret = (QMessageBox::warning(this, "Delete", "Confirm delete " + name + "                     ",
+    int ret = (MsgBox::warning(this, "Delete", "Confirm delete " + name + "                     ",
                              QMessageBox::Cancel | QMessageBox::Ok));
     if (ret == QMessageBox::Cancel) return;
 

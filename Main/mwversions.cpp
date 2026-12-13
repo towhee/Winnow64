@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/versionkey.h"
 #include "Utilities/fileops.h"
 #include "Metadata/versions.h"
@@ -453,7 +454,7 @@ void MW::renameVersion()
     const QString old = dm->index(dmRow, G::PathColumn).data(G::VersionNameRole).toString();
 
     bool ok = false;
-    const QString name = QInputDialog::getText(
+    const QString name = InputBox::getText(
         this, tr("Rename Version"),
         tr("Name for this version of %1:").arg(QFileInfo(master).fileName()),
         QLineEdit::Normal, old, &ok).trimmed();
@@ -539,6 +540,9 @@ void MW::deleteVersionRecords(const QStringList &keys, bool confirm)
                                          QMessageBox::DestructiveRole);
         box.addButton(QMessageBox::Cancel);
         box.setDefaultButton(QMessageBox::Cancel);
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
         box.exec();
         resetFocus();
         if (box.clickedButton() != del) return;

@@ -252,6 +252,9 @@ void MW::warnHiddenPicks(int hiddenPicks)
     // gap between the informative text and the buttons
     if (QDialogButtonBox *buttonBox = msgBox.findChild<QDialogButtonBox*>())
         buttonBox->setContentsMargins(0, 16, 0, 0);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     msgBox.exec();
     resetFocus();
 }
@@ -305,6 +308,9 @@ bool MW::okToRejectUnpicked(int toReject, int toUnpick)
     // gap between the informative text and the buttons
     if (QDialogButtonBox *buttonBox = msgBox.findChild<QDialogButtonBox*>())
         buttonBox->setContentsMargins(0, 16, 0, 0);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     msgBox.exec();
     resetFocus();
     return msgBox.clickedButton() == rejectBtn;

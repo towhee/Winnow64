@@ -2371,6 +2371,9 @@ void MW::reportIssue()
     msgBox.setDefaultButton(githubBtn);
     msgBox.setIcon(QMessageBox::Question);
     msgBox.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     msgBox.exec();
     resetFocus();
 

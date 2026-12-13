@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 
 // DRAG AND DROP ONTO MAIN WINDOW
 
@@ -119,7 +120,6 @@ void MW::dropOp(Qt::KeyboardModifiers keyMods, bool dirOp, QString cpMvDirPath)
     if (G::isLogger) G::log("MW::dropOp");
     QApplication::restoreOverrideCursor();
     copyOp = (keyMods == Qt::ControlModifier);
-    QMessageBox msgBox;
     QString destDir;
 
     if (QObject::sender() == fsTree) {
@@ -137,7 +137,7 @@ void MW::dropOp(Qt::KeyboardModifiers keyMods, bool dirOp, QString cpMvDirPath)
     }
 
     if (!isValidPath(destDir)) {
-        msgBox.critical(this, tr("Error"), tr("Can not move or copy images to this folder."));
+        MsgBox::critical(this, tr("Error"), tr("Can not move or copy images to this folder."));
         return;
     }
 
@@ -146,15 +146,14 @@ void MW::dropOp(Qt::KeyboardModifiers keyMods, bool dirOp, QString cpMvDirPath)
             cpMvDirPath.right(cpMvDirPath.size() - cpMvDirPath.lastIndexOf(QDir::separator()) - 1);
 
         QString question = tr("Move \"%1\" to \"%2\"?").arg(dirOnly).arg(destDir);
-        int ret = QMessageBox::question(this, tr("Move folder"), question,
+        int ret = MsgBox::question(this, tr("Move folder"), question,
                             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
 
         if (ret == QMessageBox::Yes) {
             QFile dir(cpMvDirPath);
             bool ok = dir.rename(destDir + QDir::separator() + dirOnly);
             if (!ok) {
-                QMessageBox msgBox;
-                msgBox.critical(this, tr("Error"), tr("Failed to move folder."));
+                MsgBox::critical(this, tr("Error"), tr("Failed to move folder."));
             }
             setStatus(tr("Folder moved"));
         }

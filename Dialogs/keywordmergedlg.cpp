@@ -1,4 +1,7 @@
 #include "Dialogs/keywordmergedlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -181,6 +184,9 @@ KeywordMergeDlg::KeywordMergeDlg(const QString &unfiledPath, int observedCount,
     });
 
     layout->addWidget(buttons);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void KeywordMergeDlg::showCreatesFor(int row)

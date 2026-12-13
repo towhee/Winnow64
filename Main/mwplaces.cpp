@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Datamodel/collectionstore.h"
 #include "Dialogs/placedlg.h"
 #include "Views/Map/placelist.h"
@@ -503,7 +504,7 @@ void MW::finishPlaceDlg(bool accepted)
         store.setDefinition(id, json);
     }
     if (!id) {
-        QMessageBox::warning(this, tr("Places"),
+        MsgBox::warning(this, tr("Places"),
                              tr("The place could not be saved.\n\n%1")
                                  .arg(store.unavailableReason()));
         return;
@@ -519,7 +520,7 @@ void MW::renamePlace(qint64 id)
     if (n.id == 0) return;
     bool ok = false;
     const QString name =
-        QInputDialog::getText(this, tr("Rename Place"), tr("Name:"), QLineEdit::Normal,
+        InputBox::getText(this, tr("Rename Place"), tr("Name:"), QLineEdit::Normal,
                               n.name, &ok).simplified();
     if (ok && !name.isEmpty()) store.rename(id, name);
 }
@@ -535,6 +536,9 @@ void MW::deletePlace(qint64 id)
                     QMessageBox::Cancel, this);
     QPushButton *del = box.addButton(tr("Delete"), QMessageBox::DestructiveRole);
     box.setDefaultButton(QMessageBox::Cancel);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
     if (box.clickedButton() != del) return;
     if (mapView && mapView->isEditingPlace() && mapView->editingPlaceId() == id

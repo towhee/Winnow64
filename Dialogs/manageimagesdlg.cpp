@@ -1,4 +1,5 @@
 #include "manageimagesdlg.h"
+#include "Utilities/msgbox.h"
 #include "ui_manageimagesdlg.h"
 #include "Main/global.h"
 
@@ -267,7 +268,7 @@ void ManageImagesDlg::on_deleteBtn_clicked()
         }
     }
 
-    int ret = (QMessageBox::warning(this, "Delete these item(s)?", deleteMsg,
+    int ret = (MsgBox::warning(this, "Delete these item(s)?", deleteMsg,
                              QMessageBox::Cancel | QMessageBox::Ok));
     if (ret == QMessageBox::Cancel) return;
 

@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Cache/devpreviewcache.h"
 #include "Cache/thumbcache.h"
 #include "ImageFormats/Raw/applerawdecode.h"
@@ -1113,13 +1114,16 @@ void MW::requestSettingsReset(const QString &step)
         QPushButton *okBtn = box.addButton(okText, QMessageBox::AcceptRole);
         box.addButton(QMessageBox::Cancel);
         box.setDefaultButton(QMessageBox::Cancel);
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
         box.exec();
         if (box.clickedButton() != okBtn) return;
     }
 
     QFile request(settingsFile(kResetRequest));
     if (!request.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        QMessageBox::warning(parent, title, "Could not write\n"
+        MsgBox::warning(parent, title, "Could not write\n"
                              + QDir::toNativeSeparators(request.fileName()));
         return;
     }
@@ -1128,7 +1132,7 @@ void MW::requestSettingsReset(const QString &step)
 
     QString error;
     if (!AppInstaller::relaunchAfterExit(error)) {
-        QMessageBox::information(parent, title, error + "\n\nWinnow will close.  "
+        MsgBox::information(parent, title, error + "\n\nWinnow will close.  "
                                  "Open it again to finish.");
     }
     if (!close()) {
@@ -1261,6 +1265,9 @@ int MW::confirmRestoreAndFactory(QWidget *parent)
     QObject::connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     layout->addWidget(btns);
     dlg.resize(560, 360);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     if (dlg.exec() != QDialog::Accepted) return 0;
 
     QStringList keys;
@@ -1272,7 +1279,7 @@ int MW::confirmRestoreAndFactory(QWidget *parent)
 
     QString err;
     if (!saveFactoryOverrides(keys, path, err)) {
-        QMessageBox::warning(parent, "Restore My Settings",
+        MsgBox::warning(parent, "Restore My Settings",
                              err + "\n\nNothing was restored.");
         return 0;
     }

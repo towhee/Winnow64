@@ -1,4 +1,7 @@
 #include "Dialogs/versioncollectionsdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Datamodel/collectionstore.h"
 #include "Main/global.h"
 
@@ -78,6 +81,9 @@ VersionCollectionsDlg::VersionCollectionsDlg(const QVector<qint64> &offered,
     l->addWidget(list, 1);
     l->addLayout(pick);
     l->addWidget(buttons);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 QVector<qint64> VersionCollectionsDlg::checkedIds() const

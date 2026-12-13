@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "ImageFormats/Video/mov.h"
 
 #include <cstdlib>          // std::_Exit (soak fast-exit path)
@@ -56,7 +57,7 @@ void MW::traverseFolderStressTest(int msPerImage, int secPerFolder, bool uturn)
 
     int msPerFolder = secPerFolder * 1000;
     if (!msPerImage) {
-        msPerImage = QInputDialog::getInt(this,
+        msPerImage = InputBox::getInt(this,
                                           "Enter ms delay between images",
                                           "Delay (1-1000 ms) ",
                                           50, 1, 1000);
@@ -183,7 +184,7 @@ void MW::traverseFolderStressTest(int msPerImage, double secPerFolder, bool utur
     //qDebug() << "MW::traverseFolderStressTest" << msPerImage << msPerFolder;
 
     if (!msPerImage) {
-        msPerImage = QInputDialog::getInt(this,
+        msPerImage = InputBox::getInt(this,
                                   "Enter ms delay between images",
                                   "Delay (1-1000 ms) ",
                                   50, 1, 1000);
@@ -196,7 +197,7 @@ void MW::traverseFolderStressTest(int msPerImage, double secPerFolder, bool utur
 
         // Show the input dialog
         bool ok;
-        QString choice = QInputDialog::getItem(
+        QString choice = InputBox::getItem(
             nullptr,                                // Parent widget
             "Folder Stress Test",            // Dialog title
             "Randomly Change Direction:", // Label text
@@ -303,14 +304,14 @@ void MW::bounceFoldersStressTest(int msPerImage, double secPerFolder)
     G::popup->reset();
 
     if (!msPerImage) {
-        msPerImage = QInputDialog::getInt(this,
+        msPerImage = InputBox::getInt(this,
               "Enter ms delay between images",
               "Delay (1-1000 ms) ",
               100, 1, 1000);
     }
 
     if (secPerFolder < 0) {
-        secPerFolder = QInputDialog::getDouble(this,
+        secPerFolder = InputBox::getDouble(this,
                             "Enter seconds per folder tested",
                             "Duration (0 - 1000 sec)  -1 sec = random 1 - 300 sec",
                             -1, -1, 1000);
@@ -320,11 +321,11 @@ void MW::bounceFoldersStressTest(int msPerImage, double secPerFolder)
     double lower = 0.1;
     double upper = 300;
     if (isRandomSecPerFolder) {
-        lower = QInputDialog::getDouble(this,
+        lower = InputBox::getDouble(this,
                                 "Random lower bound",
                                 "0.1 - 300 sec",
                                 0.1, 0.1, 300);
-        upper = QInputDialog::getDouble(this,
+        upper = InputBox::getDouble(this,
                                 "Random uper bound",
                                 QString::number(lower) + " - 300 sec",
                                 5, lower, 300);

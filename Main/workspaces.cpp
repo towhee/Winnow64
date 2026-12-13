@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/panelprobe.h"
 #include "Utilities/titlebar.h"
 #include "Utilities/screenfit.h"
@@ -49,15 +50,14 @@ void MW::newWorkspace()
     if (n > 9) {
         QString msg = "Only ten custom workspaces allowed.  Use Manage Custom Workspaces\n"
                       "to delete workspaces.";
-        QMessageBox::information(this, "Oops", msg, QMessageBox::Ok);
+        MsgBox::information(this, "Oops", msg, QMessageBox::Ok);
         return;
     }
 
     bool ok;
-    QInputDialog *wsNew = new QInputDialog;
-    QString workspaceName = wsNew->getText(this, tr("New Workspace"),
-                                           tr("Name:                                                            "),
-                                           QLineEdit::Normal, "", &ok);
+    QString workspaceName = InputBox::getText(this, tr("New Workspace"),
+                                              tr("Name:                                                            "),
+                                              QLineEdit::Normal, "", &ok);
 
     // duplicate names illegal
     workspaceName = fixDupWorkspaceName(workspaceName);
@@ -2211,12 +2211,12 @@ void MW::saveLayoutAsWinnowDefault(int lay)
     QString path;
     QString err;
     if (writeWorkflowDefaultsJson(path, err)) {
-        QMessageBox::information(this, tr("Winnow Default Saved"),
+        MsgBox::information(this, tr("Winnow Default Saved"),
             tr("The %1 layout was written to\n\n%2\n\nRebuild to ship it.")
                 .arg(workflowNames().at(lay), path));
     }
     else {
-        QMessageBox::warning(this, tr("Winnow Default Not Saved"),
+        MsgBox::warning(this, tr("Winnow Default Not Saved"),
             tr("Could not write the workflow defaults:\n\n%1").arg(err));
     }
     syncWorkflowWorkspaceMenus();
@@ -3099,6 +3099,9 @@ void MW::resizeWindowToExact()
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
     dlg.setMinimumWidth(360);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     if (dlg.exec() != QDialog::Accepted) return;
 
     const QSize want(wSpin->value(), hSpin->value());

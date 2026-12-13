@@ -1,4 +1,7 @@
 #include "Develop/CameraMatch/cameramatchsheet.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 
 #include "Develop/cameraprofilestore.h"
 #include "ImageFormats/Raw/rawformat.h"
@@ -107,6 +110,9 @@ CameraMatchSheet::CameraMatchSheet(QWidget *parent) : QDialog(parent)
     });
     connect(closeButton, &QPushButton::clicked, this, [this] { close(); });
     setBusy(false);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void CameraMatchSheet::closeEvent(QCloseEvent *e)

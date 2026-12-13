@@ -210,6 +210,9 @@ void ManageModelsDlg::onDeleteClicked()
                     QMessageBox::Yes | QMessageBox::No, this);
     box.setTextFormat(Qt::RichText);
     box.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     if (box.exec() != QMessageBox::Yes) return;
 
     ModelStore::remove(m);
@@ -241,6 +244,9 @@ void ManageModelsDlg::onDeleteOrphansClicked()
                         .arg(ModelDownloadDlg::formatBytes(ModelStore::orphanBytes())),
                     QMessageBox::Yes | QMessageBox::No, this);
     box.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     if (box.exec() != QMessageBox::Yes) return;
 
     const QDir d(ModelStore::dir());

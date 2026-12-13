@@ -1,4 +1,8 @@
 #include "Dialogs/findduplicatesdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include "Utilities/msgbox.h"
 #include "ui_findduplicatesdlg.h"
 #include "Main/global.h"
 #include "Utilities/htmlwindow.h"
@@ -966,6 +970,9 @@ QStringList FindDuplicatesDlg::chooseFolders(const QString &title)
     }
 
     QStringList folders;
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     if (dlg.exec() == QDialog::Accepted) {
         folders = dlg.selectedFiles();
     }
@@ -1666,7 +1673,7 @@ void FindDuplicatesDlg::on_compareBtn_clicked()
         QString msg = "There are no images in the target folder(s).<br>"
                       "Include subfolders or use another folder."
             ;
-        QMessageBox::warning(this, tr("Empty Folder(s)"), msg);
+        MsgBox::warning(this, tr("Empty Folder(s)"), msg);
         isRunning = false;
         ui->compareBtn->setEnabled(true);
         updateApplyState();

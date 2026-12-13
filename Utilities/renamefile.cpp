@@ -1,4 +1,5 @@
 #include "renamefile.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/fileops.h"
 #include "ui_renamefiledlg.h"
 #include "Main/global.h"
@@ -490,7 +491,7 @@ void RenameFileDlg::rename()
     if (!sidecars.isEmpty()) {
         ui->progressMsg->setVisible(false);
         ui->progressBar->setVisible(false);
-        QMessageBox::information(this, "Sidecar files renamed",
+        MsgBox::information(this, "Sidecar files renamed",
             "In addition to the selected file(s), the following file(s) sharing "
             "the same base name were also renamed:<br><br><b>" +
             formatNameList(sidecars) + "</b>");
@@ -980,7 +981,7 @@ bool RenameFileDlg::renameSingleManual(const QString &newBase)
             QString msg = "A file named <b>" + fi.fileName() +
                           "</b> already exists.<br><br>"
                           "Choose a different name.";
-            QMessageBox::warning(this, "Name conflict", msg);
+            MsgBox::warning(this, "Name conflict", msg);
             return false;
         }
     }
@@ -996,7 +997,7 @@ bool RenameFileDlg::renameSingleManual(const QString &newBase)
         QString newPath = fi.dir().path() + "/" + newName;
         errno = 0;
         if (std::rename(oldPath.toUtf8().constData(), newPath.toUtf8().constData()) != 0) {
-            QMessageBox::warning(this, "Rename failed",
+            MsgBox::warning(this, "Rename failed",
                 "Could not rename <b>" + fi.fileName() + "</b>:<br><br>" +
                 QString::fromLocal8Bit(std::strerror(errno)));
             return false;
@@ -1012,7 +1013,7 @@ bool RenameFileDlg::renameSingleManual(const QString &newBase)
     dm->currentKey = dm->currentSfIdx.data(G::KeyRole).toString();
 
     if (!sidecars.isEmpty()) {
-        QMessageBox::information(this, "Sidecar files renamed",
+        MsgBox::information(this, "Sidecar files renamed",
             "In addition to the selected file, the following file(s) sharing "
             "the same base name were also renamed:<br><br><b>" +
             formatNameList(sidecars) + "</b>");
@@ -1062,7 +1063,7 @@ bool RenameFileDlg::renameOnlySelected(const QString &newBase)
         if (clash(c, d)) clashes << QFileInfo(d).fileName();
     }
     if (!clashes.isEmpty()) {
-        QMessageBox::warning(this, "Name conflict",
+        MsgBox::warning(this, "Name conflict",
             "These files already exist:<br><br><b>" + formatNameList(clashes) +
             "</b><br><br>Choose a different name.");
         return false;
@@ -1070,7 +1071,7 @@ bool RenameFileDlg::renameOnlySelected(const QString &newBase)
 
     errno = 0;
     if (std::rename(src.toUtf8().constData(), dst.toUtf8().constData()) != 0) {
-        QMessageBox::warning(this, "Rename failed",
+        MsgBox::warning(this, "Rename failed",
             "Could not rename <b>" + si.fileName() + "</b>:<br><br>" +
             QString::fromLocal8Bit(std::strerror(errno)));
         return false;
@@ -1088,7 +1089,7 @@ bool RenameFileDlg::renameOnlySelected(const QString &newBase)
     dm->currentKey = dm->currentSfIdx.data(G::KeyRole).toString();
 
     if (!failed.isEmpty()) {
-        QMessageBox::warning(this, "Sidecar not renamed",
+        MsgBox::warning(this, "Sidecar not renamed",
             "The image was renamed, but these sidecar file(s) could not be:<br><br><b>" +
             formatNameList(failed) + "</b><br><br>They still have the old name, so the "
             "renamed image will not see the settings they hold.");
@@ -1111,7 +1112,7 @@ void RenameFileDlg::on_okBtn_clicked()
     if (selection.count() == 1 && ui->simpleRenameChk->isChecked()) {
         QString typed = ui->manualRenameEdit->text().trimmed();
         if (typed.isEmpty()) {
-            QMessageBox::warning(this, "Empty name",
+            MsgBox::warning(this, "Empty name",
                                  "Please enter a new file name.");
             return;  // stay open so the user can fix it
         }
@@ -1135,7 +1136,7 @@ void RenameFileDlg::on_okBtn_clicked()
             "All %1 selected file(s) already follow the selected template's pattern.<br><br>"
             "Renaming will assign new sequence numbers, which may not be what you want.<br><br>"
             "Continue?").arg(selection.count());
-        auto choice = QMessageBox::question(this, "Files already match template", msg,
+        auto choice = MsgBox::question(this, "Files already match template", msg,
                                             QMessageBox::Yes | QMessageBox::No,
                                             QMessageBox::No);
         if (choice != QMessageBox::Yes) return;  // stay open

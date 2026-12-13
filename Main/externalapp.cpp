@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 
 void MW::externalAppManager()
 {
@@ -95,9 +96,8 @@ void MW::externalAppError(QProcess::ProcessError err)
     G::issue("Warning", "External app failed to start: " + why, "MW::externalAppError",
              -1, program);
     if (process) process->deleteLater();
-    QMessageBox msgBox;
-    msgBox.critical(this, tr("Error"), tr("Failed to start external application.") +
-                    "\n\n" + why);
+    MsgBox::critical(this, tr("Error"), tr("Failed to start external application.") +
+                     "\n\n" + why);
 }
 
 void MW::runExternalApp()
@@ -153,6 +153,9 @@ void MW::runExternalApp()
         QSpacerItem* horizontalSpacer = new QSpacerItem(msgBoxWidth, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
         QGridLayout* layout = static_cast<QGridLayout*>(msgBox.layout());
         layout->addItem(horizontalSpacer, layout->rowCount(), 0, 1, layout->columnCount());
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
         int ret = msgBox.exec();
         resetFocus();
         if (ret == QMessageBox::Cancel) return;

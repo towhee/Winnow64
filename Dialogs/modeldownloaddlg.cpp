@@ -254,6 +254,9 @@ void ModelDownloadDlg::failWith(const QString &message)
                     QMessageBox::Ok, this);
     box.setTextFormat(Qt::RichText);
     box.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
     reject();
 }
@@ -266,5 +269,8 @@ void ModelDownloadDlg::reportNoSpace(qint64 needed, qint64 available, QWidget *p
                     QMessageBox::Ok, parent);
     box.setTextFormat(Qt::RichText);
     box.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
 }

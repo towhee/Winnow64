@@ -523,6 +523,9 @@ bool MW::adviseDevPreviewCacheFull()
         QPushButton *settings = box.addButton("Settings...", QMessageBox::ActionRole);
         QPushButton *notNow = box.addButton("Not now", QMessageBox::RejectRole);
         box.setDefaultButton(increase ? increase : notNow);
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
         box.exec();
 
         if (increase && box.clickedButton() == increase) {

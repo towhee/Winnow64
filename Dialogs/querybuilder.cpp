@@ -1,4 +1,7 @@
 #include "Dialogs/querybuilder.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Utilities/waitcursor.h"
 #include "Main/global.h"
 
@@ -631,6 +634,9 @@ QueryBuilderDialog::QueryBuilderDialog(Mode mode, QWidget *parent)
         sync();
     }
     resize(760, 460);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void QueryBuilderDialog::setCounter(Counter c)

@@ -1,4 +1,5 @@
 #include "Views/collectiontree.h"
+#include "Utilities/msgbox.h"
 #include "File/hoverdelegate.h"
 #include "Main/global.h"
 #include "Utilities/queryexpr.h"
@@ -562,7 +563,7 @@ void CollectionTree::deleteNode(qint64 id)
                              .arg(kindWord(inside != 1));
     if (nodeKind == CollectionStore::Kind::Collection)
         text += "\n\n" + tr("No images are deleted: only the %1 is.").arg(kindWord());
-    if (QMessageBox::question(this, tr("Delete"), text,
+    if (MsgBox::question(this, tr("Delete"), text,
                               QMessageBox::Yes | QMessageBox::Cancel,
                               QMessageBox::Cancel) != QMessageBox::Yes)
         return;

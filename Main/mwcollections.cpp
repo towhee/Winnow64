@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Datamodel/collectionstore.h"
 #include "Dialogs/querybuilder.h"
 #include "Utilities/fileops.h"
@@ -748,7 +749,7 @@ void MW::saveQueryAs(const Query::Expr &e, const QStringList &notSaved)
         label = tr("Not included -- a query has no field for: %1\n\nName:")
                     .arg(notSaved.join(", "));
     bool ok = false;
-    const QString name = QInputDialog::getText(this, tr("Save as Query"), label,
+    const QString name = InputBox::getText(this, tr("Save as Query"), label,
                                                QLineEdit::Normal, e.toText().left(60), &ok)
                              .trimmed();
     if (!ok || name.isEmpty()) return;

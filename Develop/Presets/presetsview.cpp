@@ -1,4 +1,5 @@
 #include "Develop/Presets/presetsview.h"
+#include "Utilities/msgbox.h"
 #include "Develop/Presets/developpresets.h"
 #include "Main/global.h"
 
@@ -516,12 +517,12 @@ QString PresetsView::askCategoryName(const QString &title, const QString &curren
     when cancelled or refused (the refusal is explained).
 */
     bool ok = false;
-    const QString name = QInputDialog::getText(this, title, tr("Category name:"),
+    const QString name = InputBox::getText(this, title, tr("Category name:"),
                                                QLineEdit::Normal, current, &ok).trimmed();
     if (!ok || name.isEmpty() || name == current) return QString();
     if (presets && presets->hasCategory(name) &&
         name.compare(current, Qt::CaseInsensitive) != 0) {
-        QMessageBox::information(this, title,
+        MsgBox::information(this, title,
             tr("A category named \"%1\" already exists.").arg(name));
         return QString();
     }
@@ -628,7 +629,7 @@ void PresetsView::runMenu(const QPoint &globalPos, int row, bool includeHelp)
     else if (chosen == aDelCat) {
         const int n = item(row) ? item(row)->data(PresetDelegate::CountRole).toInt() : 0;
         if (n > 0) {
-            const auto ret = QMessageBox::question(this, tr("Delete category"),
+            const auto ret = MsgBox::question(this, tr("Delete category"),
                 tr("Delete the category \"%1\"? Its %2 preset(s) move to User Presets; "
                    "no preset is deleted.").arg(category).arg(n),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
@@ -640,19 +641,19 @@ void PresetsView::runMenu(const QPoint &globalPos, int row, bool includeHelp)
         if (presets) presets->movePreset(name, chosen->data().toString(), INT_MAX);
     }
     else if (chosen == aUpdate) {
-        const auto ret = QMessageBox::question(this, tr("Update preset"),
+        const auto ret = MsgBox::question(this, tr("Update preset"),
             tr("Replace the values in \"%1\" with this image's settings?").arg(name),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (ret == QMessageBox::Yes) emit updateRequested(name);
     }
     else if (chosen == aRename) {
         bool ok = false;
-        const QString to = QInputDialog::getText(this, tr("Rename preset"),
+        const QString to = InputBox::getText(this, tr("Rename preset"),
             tr("Preset name:"), QLineEdit::Normal, name, &ok).trimmed();
         if (ok && !to.isEmpty() && to != name) emit renameRequested(name, to);
     }
     else if (chosen == aDelete) {
-        const auto ret = QMessageBox::question(this, tr("Delete preset"),
+        const auto ret = MsgBox::question(this, tr("Delete preset"),
             tr("Delete the preset \"%1\"?").arg(name),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (ret == QMessageBox::Yes) emit deleteRequested(name);

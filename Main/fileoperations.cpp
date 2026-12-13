@@ -1,4 +1,5 @@
 #include "Undo/fileundo.h"
+#include "Utilities/msgbox.h"
 #include <memory>
 #include "Main/mainwindow.h"
 #include "Utilities/versionkey.h"
@@ -241,7 +242,7 @@ void MW::renameSelectedFiles()
     for (auto it = pathsInFolder.cbegin(); it != pathsInFolder.cend(); ++it)
         lockedFiles << RenameFileDlg::lockedFilesInSelection(it.key(), it.value());
     if (!lockedFiles.isEmpty()) {
-        QMessageBox::warning(this, "File locked",
+        MsgBox::warning(this, "File locked",
                              RenameFileDlg::lockedFilesMsg(lockedFiles));
         return;
     }
@@ -588,6 +589,9 @@ void MW::deleteSelectedFiles()
         QSpacerItem* horizontalSpacer = new QSpacerItem(msgBoxWidth, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
         QGridLayout* layout = static_cast<QGridLayout*>(msgBox.layout());
         layout->addItem(horizontalSpacer, layout->rowCount(), 0, 1, layout->columnCount());
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
         msgBox.show();
         msgBox.move(geometry().center());
         int ret = msgBox.exec();
@@ -673,6 +677,9 @@ void MW::deleteFiles(QStringList paths)
                                        " images to the " + G::trash + "...",
                                        "Cancel", 0, total, this);
         progress->setWindowTitle("Delete Images");
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(progress->winId(), G::backgroundColor);
+#endif
         progress->setWindowModality(Qt::WindowModal);
         progress->setMinimumDuration(500);
         progress->setAutoClose(false);
@@ -935,6 +942,9 @@ void MW::moveImagesToFolder(const QStringList &paths, const QStringList &rowKeys
     QPushButton *cancelBtn = msgBox.addButton(QMessageBox::Cancel);
     msgBox.setEscapeButton(cancelBtn);
     msgBox.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     msgBox.exec();
     resetFocus();
     QAbstractButton *clicked = msgBox.clickedButton();
@@ -947,6 +957,9 @@ void MW::moveImagesToFolder(const QStringList &paths, const QStringList &rowKeys
     if (n > 20) {
         progress = new QProgressDialog(verbing + " " + images + "...", "Cancel", 0, n, this);
         progress->setWindowTitle(verb + " Images");
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(progress->winId(), G::backgroundColor);
+#endif
         progress->setWindowModality(Qt::WindowModal);
         progress->setMinimumDuration(500);
         progress->setAutoClose(false);
@@ -1138,7 +1151,7 @@ void MW::renameLibraryFolder(const QString &folder)
     const QString oldName = info.fileName();
 
     bool ok = false;
-    const QString name = QInputDialog::getText(
+    const QString name = InputBox::getText(
         this, tr("Rename Folder"), tr("New name for the folder \"%1\":").arg(oldName),
         QLineEdit::Normal, oldName, &ok).trimmed();
     resetFocus();
@@ -1365,6 +1378,9 @@ bool MW::relocateLibraryFolder(const QString &from, const QString &to, const QSt
             progress->setWindowModality(Qt::WindowModal);
             progress->setMinimumDuration(0);
             progress->setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+            Win::setTitleBarColor(progress->winId(), G::backgroundColor);
+#endif
             progress->show();
             qApp->processEvents(QEventLoop::ExcludeUserInputEvents);
         }
@@ -1498,6 +1514,9 @@ void MW::deleteFolderPath(const QString &dirToDelete)
         QSpacerItem* horizontalSpacer = new QSpacerItem(msgBoxWidth, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
         QGridLayout* layout = static_cast<QGridLayout*>(msgBox.layout());
         layout->addItem(horizontalSpacer, layout->rowCount(), 0, 1, layout->columnCount());
+#ifdef Q_OS_WIN
+        Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
         int ret = msgBox.exec();
         resetFocus();
         if (ret == QMessageBox::Cancel) return;
@@ -1574,7 +1593,7 @@ void MW::deleteAllImageMemCard(QString rootPath, QString name)
     if (!dcimDir.exists()) {
         QString msg = "Drive " + name +
                       " does not contain a folder called DCIM.";
-        QMessageBox::information(this, "Invalid drive", msg);
+        MsgBox::information(this, "Invalid drive", msg);
         return;
     }
 
@@ -1594,6 +1613,9 @@ void MW::deleteAllImageMemCard(QString rootPath, QString name)
     msgBox.setInformativeText("Do you want continue?");
     msgBox.setStandardButtons(QMessageBox::Cancel | QMessageBox::Yes);
     msgBox.setDefaultButton(QMessageBox::Cancel);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     int ret = msgBox.exec();
     resetFocus();
     if (ret == QMessageBox::Cancel) return;

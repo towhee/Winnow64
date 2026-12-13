@@ -1,4 +1,7 @@
 #include "coloranalysis.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Main/global.h"
 #include "Effects/effects.h"
 
@@ -62,6 +65,9 @@ void ColorAnalysis::process(QStringList &fPathList)
     tb->setText(reportString);
     tb->setFont(QFont("Courier", 10));
     tb->setWordWrapMode(QTextOption::NoWrap);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg->winId(), G::backgroundColor);
+#endif
     dlg->show();
 }
 

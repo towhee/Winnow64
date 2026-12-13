@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/editprogress.h"
 #include "Utilities/waitcursor.h"
 #include "Metadata/keywordpaths.h"
@@ -103,7 +104,7 @@ void MW::filterOnColumn()
     }
 
     bool ok = false;
-    const QString label = QInputDialog::getItem(
+    const QString label = InputBox::getItem(
         this, "Filter on",
         "Add a filter category for this column.\n"
         "It stays in the Filters panel until Winnow quits.",
@@ -125,7 +126,7 @@ void MW::filterOnColumn()
                                     "may take a while to build.\n\nAdd it anyway?")
                                 .arg(name, QLocale().toString(distinct.size()),
                                      QLocale().toString(rows));
-        if (QMessageBox::question(this, "Filter on", msg) != QMessageBox::Yes) return;
+        if (MsgBox::question(this, "Filter on", msg) != QMessageBox::Yes) return;
     }
 
     QTreeWidgetItem *cat = filters->addSessionCategory(column, name);

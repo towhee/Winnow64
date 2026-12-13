@@ -1,4 +1,7 @@
 #include "Utilities/screensampler.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 
 #include <QApplication>
 #include <QClipboard>
@@ -257,6 +260,9 @@ ScreenSampler::ScreenSampler(QWidget *parent)
         if (!loupe->isVisible()) loupe->show();
         loupe->raise();
     });
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 ScreenSampler::~ScreenSampler()

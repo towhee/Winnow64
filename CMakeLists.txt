@@ -498,6 +498,7 @@ set(WINNOW_SOURCES
     Utilities/panelprobe.cpp
     Utilities/rowtrail.cpp
     Utilities/inputdlg.cpp
+    Utilities/msgbox.cpp
     Utilities/performance.cpp
     Utilities/editprogress.cpp
     Utilities/popup.cpp
@@ -866,6 +867,7 @@ set(WINNOW_HEADERS
     Utilities/panelprobe.h
     Utilities/rowtrail.h
     Utilities/inputdlg.h
+    Utilities/msgbox.h
     Utilities/movingavg.h
     Utilities/performance.h
     Utilities/editprogress.h

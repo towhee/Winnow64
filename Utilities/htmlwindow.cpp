@@ -2,6 +2,9 @@
 #include "helpassembler.h"
 #include "findbar.h"
 #include "Main/global.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 
 HtmlWindow::HtmlWindow(const QString &title,
                        const QString &htmlPath,
@@ -122,6 +125,9 @@ HtmlWindow::HtmlWindow(const QString &title,
 
     move(x, y);
 
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
     show();
     // Bring it in front of the owning dialog and give it focus; show() alone
     // leaves it stacked behind the active (modal) dialog.

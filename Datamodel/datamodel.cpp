@@ -1,4 +1,7 @@
 #include "Datamodel/datamodel.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "Cache/pipelinecounters.h"
 #include "Metadata/colorspaces.h"
 #include "Utilities/fileops.h"
@@ -3566,6 +3569,9 @@ bool DataModel::okManyImagesWarning()
     msgBox.setStyleSheet(G::css);
     // prevent MacOS enforcing certain UI conventions
     msgBox.setWindowModality(Qt::WindowModal);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     int ret = msgBox.exec();
     // qDebug() << "ret =" << ret;
     if (ret == QMessageBox::Yes) return true;

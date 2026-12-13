@@ -1,5 +1,6 @@
 ﻿#include "Main/mainwindow.h"
 #include "Develop/bodybaselinelearner.h"
+#include "Utilities/msgbox.h"
 #include "Develop/Scopes/waveformview.h"
 #include "Main/thumbsizecontrol.h"
 #include "Utilities/waitcursor.h"
@@ -653,7 +654,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
             if (ratings) msg += "\n" + QString::number(ratings) + ratingsRecoverable;
             if (colors) msg += "\n" + QString::number(colors) + colorsRecoverable;
             msg += "\n";
-            int ret = QMessageBox::warning(this, "Recover Prior State", msg,
+            int ret = MsgBox::warning(this, "Recover Prior State", msg,
                                            QMessageBox::Yes | QMessageBox::No);
             if (ret == QMessageBox::Yes) {
                 folderAndFileSelectionChange(lastFileIfCrash, "lastFileIfCrash");
@@ -1344,6 +1345,10 @@ void MW::showEvent(QShowEvent *event)
         see Utilities/panelprobe.h. */
     if (G::isPanelProbe) PanelProbe::Instance().Mark("showEvent enter");
 
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
+
     // exit if already initialized (ie when moving window)
     if (!G::isInitializing) {
         QMainWindow::showEvent(event);
@@ -1882,6 +1887,9 @@ void MW::showReadersStuckDialog(const QStringList &files)
         "and the file was only being read, so it has not been changed.</p>"
         "<p>If this happens again with the same file, please report it.</p>");
     box.setStandardButtons(QMessageBox::Ok);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
 }
 
@@ -4063,7 +4071,7 @@ void MW::installUpdate(const QString &installerPath)
             isUpdatingApp = false;
             G::issue("Error", "The update could not be installed: " + error,
                      "MW::installUpdate", -1, installerPath);
-            QMessageBox::warning(this, "Winnow Update",
+            MsgBox::warning(this, "Winnow Update",
                                  "The update could not be installed.\n\n" + error);
             return;
         }
@@ -4801,6 +4809,9 @@ void MW::promptForCatalogScope()
     box.addButton("Not Now", QMessageBox::RejectRole);
     QCheckBox *skip = new QCheckBox("Don't show this message again", &box);
     box.setCheckBox(skip);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
     if (skip->isChecked()) skipCatalogScopePrompt = true;
     if (box.clickedButton() == manage) manageCatalogRoots();
@@ -5054,6 +5065,9 @@ bool MW::confirmCatalogForget(int images, int folders, bool whole)
     box.setDefaultButton(cancel);
     box.setEscapeButton(cancel);
     box.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
     resetFocus();
     return box.clickedButton() == forget;
@@ -7947,6 +7961,9 @@ void MW::onMemoryOverrun(quint64 footprintMB, quint64 capMB)
                     "Winnow — memory limit reached",
                     msg, QMessageBox::Ok, this);
     box.setTextFormat(Qt::RichText);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
 
     memoryDialogActive = false;
@@ -21101,7 +21118,7 @@ void MW::exportEmbelFromAction(QAction *embelExportAction)
     dm->getSelectionOrPicks(picks);
 
     if (picks.size() == 0)  {
-        QMessageBox::information(this,
+        MsgBox::information(this,
             "Oops", "There are no picks or selected images to export.    ",
             QMessageBox::Ok);
         return;
@@ -21133,7 +21150,7 @@ void MW::exportEmbel()
     dm->getSelectionOrPicks(picks);
 
     if (picks.size() == 0)  {
-        QMessageBox::information(this,
+        MsgBox::information(this,
             "Oops", "There are no picks or selected images to export.    ",
             QMessageBox::Ok);
         return;
@@ -21409,7 +21426,7 @@ void MW::ingest()
         if (autoEjectUsb && !isBackgroundIngest) ejectUsb(ingestSourcePath);
     }
     else {
-        QMessageBox::information(this,
+        MsgBox::information(this,
         "Oops", "There are no picks to ingest.    ", QMessageBox::Ok);
     }
 }
@@ -21721,6 +21738,9 @@ void MW::gotoFolder()
 
     pathEdit->setFocus();
     pathEdit->selectAll();
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     if (dlg.exec() != QDialog::Accepted) return;
 
     const QString dirPath = expand(pathEdit->text());
@@ -21821,6 +21841,9 @@ void MW::revealLogFile()
     QSpacerItem* horizontalSpacer = new QSpacerItem(msgBoxWidth, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
     QGridLayout* layout = static_cast<QGridLayout*>(msgBox.layout());
     layout->addItem(horizontalSpacer, layout->rowCount(), 0, 1, layout->columnCount());
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     int ret = msgBox.exec();
     resetFocus();
     if (ret == QMessageBox::Cancel) return;
@@ -22045,6 +22068,9 @@ bool MW::okToCloseWithPicks(bool &clearPicks)
     // gap between the informative text and the buttons
     if (QDialogButtonBox *buttonBox = msgBox.findChild<QDialogButtonBox*>())
         buttonBox->setContentsMargins(0, 16, 0, 0);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(msgBox.winId(), G::backgroundColor);
+#endif
     msgBox.exec();
 
     if (msgBox.clickedButton() == cancelBtn || msgBox.clickedButton() == nullptr)
@@ -22286,6 +22312,9 @@ void MW::mediaReadSpeed()
     box.setTextFormat(Qt::RichText);
     box.setText(html);
     box.setStyleSheet(G::css);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
 }
 

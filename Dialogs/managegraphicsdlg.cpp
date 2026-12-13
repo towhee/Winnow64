@@ -1,4 +1,5 @@
 #include "managegraphicsdlg.h"
+#include "Utilities/msgbox.h"
 #include "ui_managegraphicsdlg.h"
 #include "Main/global.h"
 
@@ -167,7 +168,7 @@ void ManageGraphicsDlg::on_deleteBtn_clicked()
 */
     int index = ui->graphicsBox->currentIndex();
     QString graphicName = graphicsList.at(index);
-    int ret = (QMessageBox::warning(this, "Delete Tile", "Confirm delete graphic " + graphicName + "                     ",
+    int ret = (MsgBox::warning(this, "Delete Tile", "Confirm delete graphic " + graphicName + "                     ",
                              QMessageBox::Cancel | QMessageBox::Ok));
     if (ret == QMessageBox::Cancel) return;
     QString sKey = "Embel/Graphics/" + graphicName;

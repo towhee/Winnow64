@@ -1,4 +1,7 @@
 #include "Dialogs/keywordtidydlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
@@ -304,6 +307,9 @@ KeywordTidyDlg::KeywordTidyDlg(const QList<CatalogKeyword> &keywords,
 
     applyFilter();
     updateSummary();
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void KeywordTidyDlg::addRow(const CatalogKeyword &k)

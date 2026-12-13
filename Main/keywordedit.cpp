@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/editprogress.h"
 #include <optional>
 #include "Utilities/versionkey.h"
@@ -1042,7 +1043,7 @@ void MW::tidyKeywords()
     }
 
     if (vocabPaths.isEmpty()) {
-        QMessageBox::information(this, "Tidy Keywords",
+        MsgBox::information(this, "Tidy Keywords",
             "Your keyword list is empty, so there is nothing to file these keywords "
             "into.\n\nImport a keyword list, or build one from the catalog, from the "
             "Keywords panel first.");
@@ -1057,7 +1058,7 @@ void MW::tidyKeywords()
     G::popup->reset();
 
     if (unfiled.isEmpty()) {
-        QMessageBox::information(this, "Tidy Keywords",
+        MsgBox::information(this, "Tidy Keywords",
             "Every keyword in the catalog is already filed in your keyword list.");
         return;
     }
@@ -1084,7 +1085,7 @@ void MW::tidyKeywords()
                 "Undo puts every file back.\n\nGo ahead?")
             .arg(plan.size()).arg(plan.size() == 1 ? "" : "s")
             .arg(QLocale().toString(images)).arg(images == 1 ? "" : "s");
-    if (QMessageBox::question(this, "Tidy Keywords", ask,
+    if (MsgBox::question(this, "Tidy Keywords", ask,
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
         != QMessageBox::Yes) return;
 
@@ -1132,7 +1133,7 @@ void MW::tidyKeywords()
     refreshKeywordsDock();
     G::popup->reset();
 
-    QMessageBox::information(this, "Tidy Keywords",
+    MsgBox::information(this, "Tidy Keywords",
         QString("Filed %1 keyword%2 and updated %3 image%4.%5%6")
             .arg(plan.size()).arg(plan.size() == 1 ? "" : "s")
             .arg(QLocale().toString(written)).arg(written == 1 ? "" : "s")

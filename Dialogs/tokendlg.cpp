@@ -1,4 +1,5 @@
 #include "tokendlg.h"
+#include "Utilities/msgbox.h"
 #include "ui_tokendlg.h"
 #include "Main/global.h"
 #include <QDebug>
@@ -442,7 +443,7 @@ void TokenDlg::on_deleteBtn_clicked()
     if (msg != "") {
         msg = "The token template " + key + " is being used by:\n\n" + msg +
               "\nUnable to delete.";
-        QMessageBox::warning(this, "Delete token template", msg, QMessageBox::Ok);
+        MsgBox::warning(this, "Delete token template", msg, QMessageBox::Ok);
         return;
     }
 

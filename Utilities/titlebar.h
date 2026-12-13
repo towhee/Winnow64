@@ -15,7 +15,13 @@
     Windows and macOS: the color is a property of each native window
     (Win::setTitleBarColor, Mac::setTitleBarColor), so setColor recolors the windows
     that are open and an application event filter colors every window that opens
-    later, as it is shown. No dialog has to remember to do it.
+    later, as it is shown.
+
+    Windows is ALSO hard coded per window (2026-12-13): a help window opened from the
+    Ingest dialog came up white although this filter should have colored it, so every
+    window calls Win::setTitleBarColor itself before it is shown, and Qt's static
+    QMessageBox / QInputDialog functions are replaced by MsgBox / InputBox
+    (Utilities/msgbox.h), which do the same. A new window must make that call too.
 */
 
 class TitleBar : public QObject

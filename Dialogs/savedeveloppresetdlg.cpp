@@ -1,4 +1,8 @@
 #include "savedeveloppresetdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include "Utilities/msgbox.h"
 
 /*
     See savedeveloppresetdlg.h. Builds a QTreeWidget from the supplied groups: each group
@@ -144,6 +148,9 @@ SaveDevelopPresetDlg::SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
     applyScopeChanged(scopeCombo->currentIndex());
     updateSaveEnabled();
     resize(460, 580);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 void SaveDevelopPresetDlg::setCategories(const QStringList &categories,
@@ -177,7 +184,7 @@ void SaveDevelopPresetDlg::onCategoryActivated(int index)
         return;
     }
     bool ok = false;
-    const QString name = QInputDialog::getText(this, tr("New category"),
+    const QString name = InputBox::getText(this, tr("New category"),
         tr("Category name:"), QLineEdit::Normal, QString(), &ok).trimmed();
     if (!ok || name.isEmpty()) {
         categoryCombo->setCurrentIndex(categoryPrev);
@@ -289,7 +296,7 @@ void SaveDevelopPresetDlg::onAccept()
     const QString name = presetName();
     if (name.isEmpty() || reservedNames.contains(name, Qt::CaseInsensitive)) return;
     if (existingNames.contains(name, Qt::CaseInsensitive)) {
-        const auto ret = QMessageBox::question(this, tr("Overwrite preset"),
+        const auto ret = MsgBox::question(this, tr("Overwrite preset"),
             tr("A preset named \"%1\" already exists. Overwrite it?").arg(name),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (ret != QMessageBox::Yes) return;

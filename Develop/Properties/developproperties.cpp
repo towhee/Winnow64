@@ -1,4 +1,5 @@
 #include "Develop/Properties/developproperties.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/waitcursor.h"
 #include "Develop/subjectmask.h"     // autoSubmaskIsNull: the AI refs' "found nothing"
 #include "Develop/skymask.h"
@@ -2580,7 +2581,7 @@ void DevelopProperties::renameActiveScope()
 
     const QString oldName = s.scopes[activeScopeIndex].name;
     bool ok = false;
-    const QString entered = QInputDialog::getText(this, "Rename mask", "Mask name:",
+    const QString entered = InputBox::getText(this, "Rename mask", "Mask name:",
                                                   QLineEdit::Normal, oldName, &ok).trimmed();
     if (!ok) return;
     renameActiveScopeTo(entered);
@@ -2713,6 +2714,9 @@ void DevelopProperties::resetAllEdits()
     QPushButton *resetBtn = box.addButton(tr("Reset"), QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);
     box.setDefaultButton(QMessageBox::Cancel);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
     if (box.clickedButton() != resetBtn) return;
 
@@ -4109,6 +4113,9 @@ QString DevelopProperties::askCustomPhrase(const QString &current)
                      "for example \"red car\", \"clouds\" or \"the dog\".");
     dlg.setTextValue(current);
     dlg.setOkButtonText("Find");
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(dlg.winId(), G::backgroundColor);
+#endif
     if (dlg.exec() != QDialog::Accepted) return QString();
     return dlg.textValue().simplified();
 }

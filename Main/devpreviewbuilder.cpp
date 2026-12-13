@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/versionkey.h"
 #include "Cache/devpreviewcache.h"
 #include "ImageFormats/Raw/rawformat.h"
@@ -1059,7 +1060,7 @@ void MW::clearDevPreviewCache()
         return;
     }
 
-    const QMessageBox::StandardButton ret = QMessageBox::question(
+    const QMessageBox::StandardButton ret = MsgBox::question(
         this, "Clear developed preview cache",
         QString("Delete %1 cached developed previews (%2 GB)?\n\n"
                 "Your develop edits are not affected -- they are stored with each image. "

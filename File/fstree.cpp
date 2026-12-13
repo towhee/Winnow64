@@ -1,4 +1,5 @@
 #include "File/fstree.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/fileops.h"
 #include "Utilities/dragintent.h"
 #include "Utilities/pinnedcolumns.h"
@@ -711,7 +712,7 @@ bool FSTree::createFolder(QString parentFolder)
     QString name = "untitled folder";
     while (true) {
         bool ok = false;
-        name = QInputDialog::getText(this, title, label, QLineEdit::Normal, name, &ok);
+        name = InputBox::getText(this, title, label, QLineEdit::Normal, name, &ok);
         if (!ok) return false;                  // cancelled
         name = name.trimmed();
 
@@ -2047,7 +2048,7 @@ void FSTree::dropEvent(QDropEvent *event)
     G::popup->reset();
 
     /*
-    if (QMessageBox::question(nullptr, "Confirm", "Accept drop operation?",
+    if (MsgBox::question(nullptr, "Confirm", "Accept drop operation?",
                               QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         event->ignore();
         return;

@@ -1,4 +1,8 @@
 #include "Dialogs/keywordauditdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include "Utilities/msgbox.h"
 #include "Cache/thumbcache.h"
 #include "Datamodel/keywordauditstore.h"
 #include "Main/global.h"
@@ -102,6 +106,9 @@ KeywordAuditDlg::KeywordAuditDlg(QWidget *parent)
     qRegisterMetaType<KeywordAuditDlg::Fix>("KeywordAuditDlg::Fix");
     buildUi();
     resize(1180, 780);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }
 
 KeywordAuditDlg::~KeywordAuditDlg() = default;
@@ -737,7 +744,7 @@ void KeywordAuditDlg::closeEvent(QCloseEvent *event)
 {
     const int pending = pendingCount();
     if (pending > 0) {
-        const auto b = QMessageBox::question(
+        const auto b = MsgBox::question(
             this, tr("Audit Keywords"),
             tr("%1 keyword changes have not been applied. Apply them before closing?")
                 .arg(pending),

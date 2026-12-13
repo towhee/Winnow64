@@ -1,4 +1,8 @@
 #include "Views/keywordtree.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include "Utilities/msgbox.h"
 
 #include "Datamodel/keywordvocab.h"
 #include "Main/global.h"
@@ -864,7 +868,7 @@ void KeywordTree::renameSelected()
     // the list and the retagged files: one Edit > Undo step
     UndoMacro undoStep(UndoManager::app(), tr("Rename Keyword"));
     if (!vocab->rename(idx, name)) {
-        QMessageBox::warning(this, "Rename keyword",
+        MsgBox::warning(this, "Rename keyword",
             "Could not rename to \"" + name + "\".\n\n"
             "A keyword cannot contain \"|\" -- that is the path separator.");
     }
@@ -888,7 +892,7 @@ void KeywordTree::addChildOfSelected()
 
     const QModelIndex created = vocab->insertChild(idx, name);
     if (!created.isValid()) {
-        QMessageBox::warning(this, "New keyword",
+        MsgBox::warning(this, "New keyword",
             "Could not add \"" + name + "\".\n\n"
             "A keyword cannot contain \"|\", and one of that name already exists here.");
         return;
@@ -922,7 +926,7 @@ void KeywordTree::insertParentAboveSelected()
     UndoMacro undoStep(UndoManager::app(), tr("Insert Parent"));   // and any retag
     const QModelIndex created = vocab->insertParentAbove(idx, name);
     if (!created.isValid()) {
-        QMessageBox::warning(this, "Insert parent",
+        MsgBox::warning(this, "Insert parent",
             "Could not insert \"" + name + "\" above that keyword.");
         return;
     }
@@ -970,6 +974,9 @@ void KeywordTree::deleteSelected()
         Cancel still back out. */
     box.setDefaultButton(remove);
     box.setEscapeButton(cancel);
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(box.winId(), G::backgroundColor);
+#endif
     box.exec();
     if (box.clickedButton() != remove) return;
 
@@ -978,7 +985,7 @@ void KeywordTree::deleteSelected()
         list and the files are one Edit > Undo step. */
     UndoMacro undoStep(UndoManager::app(), tr("Delete Keyword"));
     if (!vocab->remove(idx)) {
-        QMessageBox::warning(this, "Delete keyword",
+        MsgBox::warning(this, "Delete keyword",
             "Could not delete \"" + name + "\" from your keyword list.");
         return;
     }
@@ -1209,17 +1216,17 @@ void KeywordTree::dropEvent(QDropEvent *event)
                     "own branches, and \"%1\" itself is removed from the keyword "
                     "list.\n\nYour photographs are not changed yet -- you will be asked "
                     "about those next.").arg(from, into);
-                if (QMessageBox::question(this, "Merge keywords", answer,
+                if (MsgBox::question(this, "Merge keywords", answer,
                                           QMessageBox::Yes | QMessageBox::No,
                                           QMessageBox::No) != QMessageBox::Yes) continue;
 
                 if (vocab->reparentMerging(src, tgt).isEmpty()) {
-                    QMessageBox::warning(this, "Merge keywords",
+                    MsgBox::warning(this, "Merge keywords",
                         QString("Could not merge \"%1\".").arg(from));
                 }
             }
             else if (!vocab->reparent(src, tgt)) {
-                QMessageBox::warning(this, "Move keyword",
+                MsgBox::warning(this, "Move keyword",
                     QString("Could not move \"%1\" there.")
                         .arg(keywordLeafOf(QString::fromUtf8(raw))));
             }
@@ -1257,7 +1264,7 @@ void KeywordTree::dropEvent(QDropEvent *event)
         if (!node.isValid()) {
             node = vocab->insertChild(target, leaf);
             if (!node.isValid()) {
-                QMessageBox::warning(this, "Add keyword",
+                MsgBox::warning(this, "Add keyword",
                     QString("Could not add \"%1\" to the keyword list.").arg(filed));
                 return;
             }
@@ -1320,7 +1327,7 @@ void KeywordTree::importLightroom(QWidget *dlgParent)
                    .arg(skipped.mid(0, 8).join("\n    "));
         if (skipped.size() > 8) msg += "\n    ...";
     }
-    QMessageBox::information(dlgParent, "Merge Lightroom keywords", msg);
+    MsgBox::information(dlgParent, "Merge Lightroom keywords", msg);
 }
 
 void KeywordTree::exportLightroom(QWidget *dlgParent)
@@ -1333,7 +1340,7 @@ void KeywordTree::exportLightroom(QWidget *dlgParent)
     if (!path.contains('.')) path += ".csv";
 
     if (!vocab->exportLightroom(path)) {
-        QMessageBox::warning(dlgParent, "Export keywords",
+        MsgBox::warning(dlgParent, "Export keywords",
                              "Could not write \"" + path + "\".");
     }
     else if (G::popup) {

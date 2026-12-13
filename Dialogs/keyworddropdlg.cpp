@@ -1,4 +1,7 @@
 #include "Dialogs/keyworddropdlg.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 
 #include <QDialogButtonBox>
 #include <QHeaderView>
@@ -123,4 +126,7 @@ KeywordDropDlg::KeywordDropDlg(const QString &targetPath, const QList<KeywordMov
         keeps the width Qt calculated while leaving the handle draggable. */
     table->resizeColumnsToContents();
     resize(680, qMin(560, 280 + moves.size() * 24));
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(winId(), G::backgroundColor);
+#endif
 }

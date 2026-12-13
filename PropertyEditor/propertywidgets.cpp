@@ -1,4 +1,7 @@
 #include "propertywidgets.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
 #include "propertyeditor.h"     // PropertyEditor::slidersAboveBelow
 #include "Main/global.h"
 #include <cmath>
@@ -1264,6 +1267,9 @@ void ColorEditor::setValueFromColorDlg()
 */
     if (G::isLogger) G::log("ColorEditor::setValueFromColorDlg");
     colorDlg->setCurrentColor(QColor(lineEdit->text()));
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(colorDlg->winId(), G::backgroundColor);
+#endif
     colorDlg->open();
 }
 
