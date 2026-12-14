@@ -1861,8 +1861,20 @@ QString ImageView::renderingChipText() const
     replace it (placeholderChipCheck).
 */
     if (!renderingHint.isEmpty()) return renderingHint;
-    if (loupeShown.state() == LoupeShown::Placeholder)
+    if (loupeShown.state() == LoupeShown::Placeholder) {
+        /*  NOT LOADING, if the file cannot be opened: "loading" would promise a picture
+            that is not coming. An Offline image's drive is unplugged (the index kept its
+            thumbnail); a Missing one is gone from where the catalog expects it. */
+        const int dmRow = dm ? dm->rowFromKey(loupeShown.path()) : -1;
+        const int avail = dmRow >= 0
+            ? dm->index(dmRow, G::AvailabilityColumn).data().toInt()
+            : int(Catalog::Availability::Present);
+        if (avail == int(Catalog::Availability::Offline))
+            return tr("Offline thumbnail - connect its drive for the full image");
+        if (avail == int(Catalog::Availability::Missing))
+            return tr("Thumbnail - the file was not found");
         return tr("Thumbnail - loading full image");
+    }
     return QString();
 }
 

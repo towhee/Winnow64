@@ -563,7 +563,13 @@ void CatalogScanner::scan(const CatalogScope &scope)
 
         ONLY ON A MOUNTED VOLUME, the same guard sweep() takes and for the same reason: an
         ejected card is not a deletion. The snapshot is taken here, after the walk, so its
-        window is as short as possible (see Cache/mountsnapshot.h). */
+        window is as short as possible (see Cache/mountsnapshot.h).
+
+        isPathMounted, NOT rootOf(f).isEmpty(). That was the guard here, and on macOS and
+        Linux it never fired: "/" prefixes every path, so an unplugged /Volumes/<drive>
+        resolved to "/" and every folder on it was demoted the first time an automatic
+        scan ran while it was out. reconcileFolder now refuses an unmounted volume
+        itself as well, so this check is the cheap early skip, not the only defence. */
     if (!aborted && !abort.load(std::memory_order_relaxed)) {
         t.start();
         const MountSnapshot mounts = MountSnapshot::take();
@@ -571,7 +577,7 @@ void CatalogScanner::scan(const CatalogScope &scope)
             if (!waitWhilePaused()) { aborted = true; break; }
             if (!catalogScopeIncludes(scope, f)) continue;
             if (catalogScopeExcludes(scope, f)) continue;
-            if (mounts.rootOf(f).isEmpty()) continue;
+            if (!mounts.isPathMounted(f)) continue;
             if (QDir(f).exists()) continue;
             demoted += Catalog::instance().reconcileFolder(f, QSet<QString>(),
                                                              "CatalogScanner gone folder");

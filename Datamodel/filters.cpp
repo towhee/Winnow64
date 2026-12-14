@@ -4238,10 +4238,16 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
             }
             const QStorageInfo si(root);
             const bool mounted = si.isValid() && si.isReady();
+            /*  An unplugged drive stays selectable: its images are browsable from the
+                index (thumbnails, metadata, search). The tooltip says so rather than
+                greying a row the user can still use. */
             d->setToolTip(0, QString("%1%2\n\nClick to include every folder on this "
                                      "drive. Opt+click to exclude them.")
                                  .arg(QDir::toNativeSeparators(root),
-                                      mounted ? "" : "  (not mounted)"));
+                                      mounted ? QString()
+                                              : QString("  (offline: not connected -- "
+                                                        "browse its thumbnails; connect "
+                                                        "it to open or edit them)")));
         }
     }
 

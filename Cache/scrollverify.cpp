@@ -105,8 +105,17 @@ void ScrollVerify::dispatch(const QStringList &paths, bool forWholeSet)
 
         QList<CatalogRow> cands;
         cands.reserve(paths.size());
-        for (const QString &p : paths)
-            cands.append(IndexMetadata::candidate(QFileInfo(p), md));
+        for (const QString &p : paths) {
+            /*  A FILE THAT IS NOT THERE IS NOT OUT OF DATE -- it is offline or missing,
+                which is the availability pass's verdict to give, not this one's. Without
+                this a drive unplugged while its rows are on screen (still reading
+                Present until the VolumeMonitor's pass lands) stats as size 0, reads as
+                stale, and refreshStaleRows clears the very thumbnails the index is
+                keeping so the drive can be browsed while it is away. */
+            const QFileInfo fi(p);
+            if (!fi.exists()) continue;
+            cands.append(IndexMetadata::candidate(fi, md));
+        }
         const qint64 statMs = probe ? t.elapsed() : 0;
 
         const QSet<QString> stale = Catalog::instance().outOfDate(cands);

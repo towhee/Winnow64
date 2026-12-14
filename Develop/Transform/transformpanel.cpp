@@ -197,7 +197,14 @@ void TransformPanel::buildUi()
     /* -------- Warp group: only the modifier that drags the corners -------- */
     QLabel *warpHint = makeHint(tr("%1 modifier").arg(optKey));
     warpHint->setToolTip(tr("Hold %1 and drag a corner of the crop onto something "
-                            "rectangular; Return or a double-click squares it up").arg(optKey));
+                            "rectangular; R, Enter, Return or a double-click squares it "
+                            "up").arg(optKey));
+    QLabel *commitHint = makeHint(tr("R, Enter or Return to commit"));
+    commitHint->setWordWrap(true);      // wraps rather than widening the dock
+    commitHint->setToolTip(tr("R, Enter or Return commits the crop and closes the panel (while "
+                              "warping, the first press squares up the warp)"));
+    QLabel *cancelHint = makeHint(tr("Esc to cancel"));
+    cancelHint->setToolTip(tr("Esc discards this session's changes and closes the panel"));
     QLabel *panHint = makeHint(tr("Space bar to pan"));
     panHint->setToolTip(tr("Hold Space and drag to move the picture under the crop frame"));
 
@@ -257,6 +264,11 @@ void TransformPanel::buildUi()
     grid->addWidget(makeHint(tr("A")),              2, 2);
     grid->addWidget(makeSubCaption(tr("Flip")),     3, 0);
     grid->addLayout(flipRow,                        3, 1, 1, 2);
+    /* Aspect, Lock and Flip rows share one height (the combo's, the tallest), so the
+       captions are evenly spaced: rows size to their tallest widget, and the radio row
+       is shorter than the combo row, which put Lock closer to Flip than to Aspect. */
+    for (int row = 1; row <= 3; ++row)
+        grid->setRowMinimumHeight(row, aspectCombo->sizeHint().height());
 
     addRule(4);
     grid->addWidget(makeCaption(tr("Level:")),      5, 0);
@@ -270,10 +282,13 @@ void TransformPanel::buildUi()
     grid->addWidget(warpHint,                       8, 2);
     grid->addWidget(warpResetBtn,                   8, 3);
 
-    /* Space pans under every Transform modifier, not only Warp, so it sits below its own
-       divider rather than in the Warp group. */
+    /* The session keys, and Space, which pans under every Transform modifier, not only
+       Warp, so they sit below their own divider rather than in the Warp group. The commit
+       line spans into the reset column for room. */
     addRule(9);
-    grid->addWidget(panHint,                        10, 2);
+    grid->addWidget(commitHint,                     10, 2, 1, 2);
+    grid->addWidget(cancelHint,                     11, 2);
+    grid->addWidget(panHint,                        12, 2);
 
     /* -------- Assemble -------- */
     /* The bottom margin reserves the panel separator rule drawn in paintEvent. */

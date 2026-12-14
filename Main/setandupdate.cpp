@@ -1,5 +1,7 @@
 #include "Main/mainwindow.h"
 #include "Cache/cachedb.h"
+#include "Cache/mountsnapshot.h"
+#include "Utilities/volumemonitor.h"
 #include "Utilities/panelprobe.h"
 #include "Utilities/versionkey.h"
 
@@ -551,8 +553,14 @@ void MW::updateLibraryTree()
                 LibrarySource src;
                 src.anchors = anchors;
                 src.folderCounts = Catalog::instance().liveFolderCounts();
+                /*  OFFLINE MEANS ITS VOLUME IS NOT MOUNTED -- the mount table's answer,
+                    the same one Catalog::availabilityOf gives the rows. This was
+                    QFileInfo::exists, which also called a folder deleted from the boot
+                    volume "offline", and which on a dead network mount is a stat that can
+                    hang. */
+                const MountSnapshot mounts = MountSnapshot::take();
                 for (const QString &a : anchors)
-                    if (!QFileInfo::exists(a)) src.offlineAnchors << a;
+                    if (!mounts.isPathMounted(a)) src.offlineAnchors << a;
                 /*  THE TOTAL IS THE SUM OF WHAT IS SHOWN, so the Library row adds up to
                     its folders. Catalog::count() includes demoted rows, which the tree
                     deliberately leaves out. */
@@ -563,6 +571,11 @@ void MW::updateLibraryTree()
                     if (!self || !self->libTree) return;
                     self->libraryTreePending = false;
                     self->libTree->setSources({src}, total);
+                    /*  While part of the Library is on a drive that is not plugged in,
+                        poll the mount table too: a share or a mount point outside the
+                        folders VolumeMonitor watches sends no event when it returns. */
+                    if (self->volumeMonitor)
+                        self->volumeMonitor->setPolling(!src.offlineAnchors.isEmpty());
                     // the Library-mode counts and "is it in the Library" of Bookmarks
                     if (self->bookmarks)
                         self->bookmarks->setLibraryFolders(src.anchors, src.folderCounts);

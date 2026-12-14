@@ -1865,9 +1865,19 @@ bool MW::applyClassification(int column, const PathValues &values, const QString
     EditProgress editProgress(isRating ? "Rating" : "Color class", n);
 
     int notLoaded = 0;
+    int unreachable = 0;
     for (int i = 0; i < n; ++i) {
         const QString fPath = values.at(i).first;
         const QString value = values.at(i).second.toString();
+        /*  NOT WRITTEN ANYWHERE if the file cannot be reached -- its drive unplugged, or
+            gone. The sidecar write would fail, and setting the model and the catalog
+            anyway would leave the index claiming a rating the file does not carry,
+            which nothing would ever correct (the sidecar's stamp never moves). */
+        if (!isFileReachable(fPath)) {
+            ++unreachable;
+            editProgress.step(i + 1);
+            continue;
+        }
         const int dmRow = dm->rowFromKey(fPath);
         if (dmRow < 0) {
             if (VersionKey::isVersion(fPath)) { ++notLoaded; continue; }
@@ -1945,6 +1955,8 @@ bool MW::applyClassification(int column, const PathValues &values, const QString
     if (notLoaded && G::popup)
         G::popup->showPopup(tr("%n image(s) could not be changed: not loaded, and not "
                                "writable here.", "", notLoaded), 2500);
+    if (unreachable && G::popup)
+        G::popup->showPopup(unreachableEditText(unreachable), 3000);
     return refilter;
 }
 

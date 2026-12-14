@@ -851,6 +851,10 @@
     - [17.7.1 Rules](#1771-rules)
     - [17.7.2 Data Repairs](#1772-data-repairs)
   - [17.8 Availability (Offline Is Not Missing)](#178-availability-offline-is-not-missing)
+    - [17.8.1 Drives Coming and Going (VolumeMonitor)](#1781-drives-coming-and-going-volumemonitor)
+    - [17.8.2 Browsing a Drive While It Is Away](#1782-browsing-a-drive-while-it-is-away)
+    - [17.8.3 Edits Need the File](#1783-edits-need-the-file)
+    - [17.8.4 What Is Not Built Yet](#1784-what-is-not-built-yet)
   - [17.9 Edits Write Back to the Catalog](#179-edits-write-back-to-the-catalog)
     - [17.9.1 Picks Are Not in the Catalog](#1791-picks-are-not-in-the-catalog)
   - [17.10 What Limits a Large Scope](#1710-what-limits-a-large-scope)
@@ -926,6 +930,7 @@
       - [17.20.8.3 The Stub Rows Themselves Hid the Fix](#172083-the-stub-rows-themselves-hid-the-fix)
     - [17.20.9 The Catalog Scanner Had Never Once Run](#17209-the-catalog-scanner-had-never-once-run)
     - [17.20.10 Trashed Images Reloaded the Library (and Cleared the Filters)](#172010-trashed-images-reloaded-the-library-and-cleared-the-filters)
+    - [17.20.11 An Unplugged Drive Read as Deleted (MountSnapshot::rootOf Is Not a Mounted Test)](#172011-an-unplugged-drive-read-as-deleted-mountsnapshotrootof-is-not-a-mounted-test)
 - [18 Filters](#18-filters)
   - [18.1 The Filter Dock (Folders and Catalog)](#181-the-filter-dock-folders-and-catalog)
     - [18.1.1 The Scope Is Not Set From the Panel](#1811-the-scope-is-not-set-from-the-panel)
@@ -7689,7 +7694,7 @@ TransformPanel (Develop/Transform/) is a compact control strip below the scopes 
 - No modes (the Crop / Level / Warp toggle and its C / L / W keys were removed 2026-11-01): the crop tool is always live on the image, and the level and warp tools are the Cmd and Opt modifiers (see 11.22.4). The body is a caption | control | tip | reset grid in three groups, separated by group dividers. Each group opens with a heading row ("Crop:" / "Level:" / "Warp:", the grey modifier tip that drives it on the image -- "No modifier" / "Cmd modifier" / "Opt modifier" -- and the group's [R] reset), and its controls follow with captions indented 12px; each group's [R] reset (resetPartRequested(TransformPanel::Part)) in the last column so they line up:
   - Crop: Aspect combo (As shot / Custom / 1x1 / 3x2 / 4x3 / 5x7 / 4x5 / 8.5x11 / 16x9 / 16x10 / the persisted custom aspects / "Add custom aspect..."; each item's userData is the w/h ratio, 0.0 = As shot, -1.0 = Custom (TransformPanel::kCustomRatio)); a Lock checkbox (A); and Flip as Landscape / Portrait radios (X swaps them, as in Lightroom; was F until 2026-11-01). The grid is caption | control | tip | reset: the grey tips (A, "No modifier", "Cmd modifier", "Opt modifier", and "Space bar to pan" below its own divider) share the tip column so they line up, except Flip's X, which follows the radios. setAspectLocked / setAspectFlipped are the one path for both the control and the key; updateLockButton / updateFlipButton sync the controls under signal blockers.
   - Level: a straighten-angle field (Angle) (-45..45 deg; editingFinished -> levelAngleEntered, applied as an absolute straighten); the heading's "Cmd modifier" tip reads "Ctrl" off macOS.
-  - Warp: no controls, only the heading with its "Opt modifier" tip ("Alt" off macOS). Below Warp, after a group divider, "Space bar to pan" stands alone because Space pans under every Transform modifier, not only Warp. Execute the traced quad with Enter/Return, R or a double-click (MW::developShortcutIntercept routes Enter, toggleDevelopTransform routes R, ImageView's double-click emits warpCommitRequested; all reach MW::rectifyDevelopCrop, which stores the warp and sets the crop to the rectangle the quad became -- CropTransform::rectifyPerspective's outQuadNorm, via ImageView::computeRectifyCrop -- rather than the largest inscribed rect). The panel stays open on that crop; the next Enter/R closes it. The crop has the quad's own ratio, so rectifyDevelopCrop releases a locked aspect with TransformPanel::releaseAspectLock (quiet: aspectLockToggled would re-fit the frame to the old ratio), shows "Aspect lock released." for 1500 ms, and sets the Aspect to Custom when a ratio was chosen. There is no separate Rectify button.
+  - Warp: no controls, only the heading with its "Opt modifier" tip ("Alt" off macOS). Below Warp, after a group divider, three hint lines: "R, Enter or Return to commit" (spans the tip and reset columns, word-wrapped so it never widens the dock), "Esc to cancel" and "Space bar to pan", apart from the Warp group because Space pans under every Transform modifier, not only Warp. Execute the traced quad with Enter/Return, R or a double-click (MW::developShortcutIntercept routes Enter, toggleDevelopTransform routes R, ImageView's double-click emits warpCommitRequested; all reach MW::rectifyDevelopCrop, which stores the warp and sets the crop to the rectangle the quad became -- CropTransform::rectifyPerspective's outQuadNorm, via ImageView::computeRectifyCrop -- rather than the largest inscribed rect). The panel stays open on that crop; the next Enter/R closes it. The crop has the quad's own ratio, so rectifyDevelopCrop releases a locked aspect with TransformPanel::releaseAspectLock (quiet: aspectLockToggled would re-fit the frame to the old ratio), shows "Aspect lock released." for 1500 ms, and sets the Aspect to Custom when a ratio was chosen. There is no separate Rectify button.
 
 Every control is always enabled. Custom aspects, the aspect, the lock state and the flip persist under "Develop/Transform/" (a stale "mode" key from the old toggle is ignored).
 
@@ -11029,13 +11034,65 @@ G::AvailabilityColumn carries the state per row, and the icon delegate paints a 
 
 - Present is 0 and unset reads as 0. The delegate reads the column once per paint and draws nothing for Present (every folder-scope row and most catalog rows), so the common case costs one int. A row nobody has asked about is openable until something says otherwise; tst_imagerow pins that.
 - The column is APPENDED, not inserted, like DevelopColumn: saved table column order and widths are keyed by index, so an insertion would silently shift every user's layout.
-- Only the catalog load asks. A folder load never calls availabilityOf and its rows stay Present (the filesystem has just listed them). The catalog path asks once for the whole result set, off the GUI thread, and the answers come back queued to be written, because the model is not thread-safe.
+- The catalog load asks once for the whole result set, off the GUI thread, and the answers come back queued to be written (MW::applyAvailability), because the model is not thread-safe. A folder load does not ask: its rows start Present, since the filesystem has just listed them. After that, both kinds of row follow the mount table (see [17.8.1 Drives Coming and Going (VolumeMonitor)](#1781-drives-coming-and-going-volumemonitor)).
 
 Availability is also a Filters category and is re-verified as rows scroll in; see [18.5.1 Availability as a Filter (One Spelling, Two Places)](#1851-availability-as-a-filter-one-spelling-two-places) and [17.12 Verifying a Hydrated Row (Scroll-In Stat)](#1712-verifying-a-hydrated-row-scroll-in-stat).
 
 The category is ALWAYS SHOWN, disabled when there is nothing to choose. It used to be HIDDEN while every loaded row was Present, which answered a question the user never got to ask ("can Winnow tell me which of these files it cannot open?"), and a category that appears and disappears with the data is one nobody learns is there. Greyed with its items still visible says the same thing in the place the user is already looking. The enable test: any value that is not Present, so a scope in which every row is offline still counts.
 
 A fourth value, UNREADABLE, marks a catalogued file the parser could not read (a stub row): Catalog::availabilityOf asks the volume first, then live, then the flag, ordered by what the user can act on ("cannot be parsed" only means something once the file is known to be there). Checking it shows exactly which files they are ([17.20.8 Twenty Images the Scan Could Never Catalogue](#17208-twenty-images-the-scan-could-never-catalogue)).
+
+#### 17.8.1 Drives Coming and Going (VolumeMonitor)
+
+Utilities/volumemonitor.h is the one place Winnow learns that a drive was plugged in or pulled. It turns a change in the mount table into one signal, volumesChanged(mounted, unmounted). Both lists hold volume roots spelled the way the index's vol columns record them.
+
+Every platform has a cheap hint, and every hint goes to check(), which compares a fresh MountSnapshot with the last one. A hint only has to arrive, not be exact.
+
+```
+  macOS    QFileSystemWatcher on /Volumes (a mount adds the mount point there)
+  Linux    the same on /media/<user>, /run/media/<user>, /media and /mnt
+  Windows  WM_DEVICECHANGE, from WinNativeEventFilter, forwarded to hint()
+  All      a 5 s poll, ONLY while LibTree has an offline anchor (setPolling,
+           from MW::updateLibraryTree): a share or an unusual mount point
+           sends no event when it returns
+```
+
+A hint starts a 750 ms single-shot timer, and check() runs again 3 s later, because a volume appears in the mount table before it is ready and an unmount can arrive as several directory events.
+
+MW::onVolumesChanged does four things:
+
+- UNPLUGGED. Every loaded row on the drive is set Offline at once, without asking the catalog. The answer is known, and a folder that was never catalogued is just as offline as one that was.
+- PLUGGED IN. The drive's loaded rows are asked again (Catalog::availabilityOf, off the GUI thread). A row the catalog does not know is Present. ImageCache's terminal NoFile status is reset for the images it does not hold (ImageCache::invalidate), or they would never be decoded again.
+- If the drive holds part of the catalog scope and automatic scans are on, that part is scanned (MW::scanReturnedVolume, which waits up to ~10 minutes for a running scan). A drive that has been away may have been changed elsewhere.
+- The user is told, but only about drives the Library uses (one holding a scope folder or loaded rows): "Yukon disconnected. 199 images are offline." A thumb drive with nothing of the Library on it passes silently.
+
+MW::applyAvailability writes only rows whose state CHANGES. It then counts the Availability column over the WHOLE model and passes the counts to Filters::updateCategoryItems, because a re-pass covers one drive's rows and its own counts are not the category's. A row that comes back gets its icon asked for again (reloadIconChunk). A row that goes is offered to the index pre-pass. The selection-dependent gates, the loupe chip and Develop's hint are refreshed.
+
+LibTree marks an anchor offline when MountSnapshot::isPathMounted says its volume is not mounted. This used to be QFileInfo::exists, which also called a folder deleted from the boot volume "offline" and could hang on a dead network mount. Offline folders are drawn in G::offlineColor (the thumbnail badge's slate blue), NOT the disabled grey: they stay selectable and browsable.
+
+#### 17.8.2 Browsing a Drive While It Is Away
+
+Everything a Library row shows, except the full-size pixels, comes from the local index, so an offline drive can still be browsed, filtered and searched:
+
+- THUMBNAILS come from ThumbCache through the index pre-pass (MW::prefetchIconsFromIndex), which no longer skips non-Present rows: the index is the only place an offline row's thumbnail can come from. MetaRead still never opens such a file. A row never thumbnailed while its drive was connected stays blank.
+- THE LOUPE gets a cached devPreview (developed, default-render or harvested) if there is one. ImageDecoder::load used to return NoFile before it tried the devPreview, so an offline image never showed one. It now tries loadDevPreview first when the file is absent; an independent decode is still refused. Without a devPreview the loupe shows the scaled-up thumbnail placeholder, and the chip says why: "Offline thumbnail - connect its drive for the full image", or "Thumbnail - the file was not found" for a Missing one, instead of "loading full image". The loupe watchdog leaves a non-Present image alone.
+- SCROLL-IN VERIFY skips a file that is not there (ScrollVerify::dispatch). A missing file is not out of date, and calling it stale cleared the very thumbnails the index keeps.
+- THE DEVPREVIEW BUILDER skips non-Present rows and absent files (MW::buildDevPreviews). It used to queue them and fill the log with failed sensor decodes.
+
+#### 17.8.3 Edits Need the File
+
+Ratings, color labels, keywords and Develop all write a sidecar, or the file, beside the image. For an offline image the write fails. Setting the model and the catalog anyway would leave the index claiming a rating the file does not carry, and nothing would correct it (the sidecar's stamp never moves). So:
+
+- MW::isFileReachable(key) is the one test: the row's availability is Present AND the source file exists. A folder row whose drive went before VolumeMonitor noticed still reads Present, and the stat catches it.
+- MW::applyClassification (rating, label, and their Undo), MW::applyKeywordsToSelection and MW::applyKeywordLists skip the images that cannot be reached. A popup says how many (MW::unreachableEditText). A mixed selection edits the rest.
+- When EVERY selected image is away, enableSelectionDependentMenus gates the Ratings and Labels menus and the rotate actions with the reason "the image is offline or missing -- connect its drive". The key then does nothing and says why (Disabled Shortcut Feedback). Develop (D, the Develop menu) is gated on the CURRENT image, but only on the way in: leaving Develop always works. Inside Develop on an offline image, the chip says "Offline - connect its drive to develop".
+
+Not yet covered: catalog-wide keyword rewrites (MW::rewriteKeywords, publishAlways) still publish to the index when an offline file's write fails.
+
+#### 17.8.4 What Is Not Built Yet
+
+- VOLUME IDENTITY. A volume is recorded by its mount root (/Volumes/Yukon). A drive remounted elsewhere, such as /Volumes/Yukon 1, a new Windows drive letter, or a Linux UUID mount point, reads Offline forever. The fix is to record the volume UUID with its label and relink a known UUID that appears at a new root. That is not built.
+- THUMBNAILS AT SCAN TIME. The scanner indexes metadata only, so an image never shown while its drive was connected has no offline thumbnail. Building them in the scanner needs a thumbnail path that does not depend on a DataModel row (Thumb::loadThumb does).
 
 ### 17.9 Edits Write Back to the Catalog
 
@@ -11848,6 +11905,23 @@ Reported 2026-11-17: deleting Library duplicates while filtering on them, then g
 FilterPanel keeps resultPathList, the paths of the result the model was loaded from, and splices a re-run's difference (resultsDelta) instead of reloading, up to kMaxSpliceDelta (200) paths. Trashing an image takes its row out of the model at once (MW::refreshAfterRemoval; a Library folder, MW::deleteFolderPath) but left the path in resultPathList, so every later re-run counted it as removed. Deleting stayed cheap, but the count piled up. The next unasked re-run went past 200 and became a full reload. Showing the Filters dock again re-runs the query (its visibilityChanged calls refresh()), and the Develop workflow hides it. A scan finishing or a folder-load commit does the same.
 
 Fix (FilterPanel::applySearchResult): REMOVED counts only paths the model still holds, as ADDED already counted only paths it lacks. A row that is already gone needs no splice. An unforced re-run that still reloads now logs "[Library] re-query reloads the Library" with its added and removed counts.
+
+#### 17.20.11 An Unplugged Drive Read as Deleted (MountSnapshot::rootOf Is Not a Mounted Test)
+
+Reported 2026-12-14. An external drive (Yukon) was added to the Library and then unplugged. None of its images appeared, not even as Offline. All 199 rows were still in index.db with live = 0. The issue log named the caller: "Catalog reconcile took all 95 rows of a folder out of the Library (caller CatalogScanner gone folder)", once for each Yukon folder. That was the hourly automatic scan, run while the drive was out.
+
+The gone-folder pass had a mount guard, `if (mounts.rootOf(f).isEmpty()) continue;`, and it never fired on macOS or Linux. rootOf returns the LONGEST mounted root that prefixes the path, and "/" is always mounted and prefixes everything. So an ejected /Volumes/Yukon/8K resolved to "/", never to empty. Only on Windows, where an absent drive letter matches no root, did the guard work. Catalog Diagnostics used the same test, so it never reported "volume not mounted" on a Mac either.
+
+Fix:
+
+- MountSnapshot::isPathMounted(path) answers from the path alone. A path under a removable mount point (/Volumes/&lt;name&gt;; /media, /run/media or /mnt on Linux; any drive letter or UNC share on Windows) is mounted only if a root other than "/" prefixes it. rootOf keeps its job, recording the volume of a file known to exist, and its comment now says it is not a mounted test.
+- Catalog::reconcileFolder refuses to demote a row whose recorded vol is not mounted, or whose path is not on a mounted volume, WHOEVER calls it. The snapshot is taken only when something would be demoted, so the common call costs nothing extra.
+- The scanner's gone-folder pass and Catalog Diagnostics use isPathMounted.
+- tst_catalog: reconcileNeverDemotesAnUnmountedVolume and anEjectedDriveIsNotAMountedPath, which also pins rootOf returning "/" for an ejected drive.
+
+Recovery needs no migration. A demoted row is promoted by the next commit that sees its file unchanged ([17.8.1 Drives Coming and Going (VolumeMonitor)](#1781-drives-coming-and-going-volumemonitor) scans a returning drive's part of the scope automatically).
+
+Two more reasons an offline drive showed nothing, found on the way: the index pre-pass skipped non-Present rows, and ImageDecoder returned NoFile before trying the devPreview. See [17.8.2 Browsing a Drive While It Is Away](#1782-browsing-a-drive-while-it-is-away).
 
 ## 18 Filters
 

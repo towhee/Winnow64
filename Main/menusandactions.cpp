@@ -4170,9 +4170,26 @@ void MW::enableSelectionDependentMenus()
     /* The develop preview cache is browsable but read-only: everything that writes an
        image, a sidecar or the folder itself is greyed while it is loaded. */
     const bool isCacheFolder = isPreviewCacheFolderLoaded();
-    const bool canWrite = dmHasRows && !isCacheFolder;
-    const QString needWritable = isCacheFolder
+    bool canWrite = dmHasRows && !isCacheFolder;
+    QString needWritable = isCacheFolder
         ? DevPreviewCache::readOnlyReason() : needFolder;
+
+    /*  NOTHING SELECTED CAN BE WRITTEN when every selected image is on a drive that is
+        not plugged in, or gone (Catalog::Availability). The edits are gated then, so a
+        rating key or D does nothing AND says why (Disabled Shortcut Feedback). A MIXED
+        selection is left enabled: each edit skips the images it cannot reach and says
+        how many (MW::isFileReachable). Develop follows the CURRENT image, because it
+        edits that one. Read from the model's column -- no stat -- since this runs on
+        every selection change. */
+    const QString needDrive = "the image is offline or missing -- connect its drive";
+    bool selAllAway = hasSelection;
+    for (const QModelIndex &i : RowSelection::Rows(dm->selectionModel)) {
+        if (dm->sf->index(i.row(), G::AvailabilityColumn).data().toInt()
+                == int(Catalog::Availability::Present)) { selAllAway = false; break; }
+    }
+    const bool currentAway = dm->currentSfRow >= 0 && dm->currentSfRow < dm->sf->rowCount()
+        && dm->sf->index(dm->currentSfRow, G::AvailabilityColumn).data().toInt()
+               != int(Catalog::Availability::Present);
 
     /* gate() sets the enabled state and records why it would be disabled. */
     /* The reason first: setEnabled emits QAction::changed, and the workflow switcher's
@@ -4243,9 +4260,19 @@ void MW::enableSelectionDependentMenus()
        folder like every other write. Gating the action greys the Develop menu item AND
        makes D inert, with the reason reaching the user through the Disabled Shortcut
        Feedback path. */
-    if (operationModeAction) gate(operationModeAction, !isCacheFolder, needWritable);
-    if (developAction) gate(developAction, !isCacheFolder, needWritable);
+    /*  An offline current image cannot be developed (no raw to decode, no sidecar to
+        write), but LEAVING Develop must always work: the gate applies only on the way
+        in. */
+    const bool isDevelopNow = G::operationMode == G::OperationMode::Develop;
+    const bool developOk = !isCacheFolder && (isDevelopNow || !currentAway);
+    const QString developWhy = isCacheFolder ? needWritable : needDrive;
+    if (operationModeAction) gate(operationModeAction, developOk, developWhy);
+    if (developAction) gate(developAction, developOk, developWhy);
 
+    if (canWrite && selAllAway) {
+        canWrite = false;
+        needWritable = needDrive;
+    }
     setMenuEnabled(ratingsMenu, canWrite, needWritable);
     setMenuEnabled(labelsMenu, canWrite, needWritable);
     gate(rotateRightAction, canWrite, needWritable);

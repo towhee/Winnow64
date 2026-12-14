@@ -2052,7 +2052,7 @@ int Catalog::folderCount()
 
 const char *Catalog::reconcileSelectSql()
 {
-    return "SELECT id, path FROM image WHERE folder = ? AND +live = 1";
+    return "SELECT id, path, vol FROM image WHERE folder = ? AND +live = 1";
 }
 
 int Catalog::reconcileFolder(const QString &folder, const QSet<QString> &present,
@@ -2075,7 +2075,7 @@ int Catalog::reconcileFolder(const QString &folder, const QSet<QString> &present
 */
     if (folder.isEmpty()) return 0;
 
-    struct Row { qint64 id; QString path; };
+    struct Row { qint64 id; QString path; QString vol; };
     QList<Row> live;
     {
         QMutexLocker lk(&mutex);
@@ -2091,14 +2091,44 @@ int Catalog::reconcileFolder(const QString &folder, const QSet<QString> &present
         q.prepare(reconcileSelectSql());
         q.addBindValue(folder);
         if (!q.exec()) return 0;
-        while (q.next()) live.append({q.value(0).toLongLong(), q.value(1).toString()});
+        while (q.next())
+            live.append({q.value(0).toLongLong(), q.value(1).toString(),
+                         q.value(2).toString()});
     }
     if (live.isEmpty()) return 0;
 
-    QList<qint64> gone;
+    QList<const Row *> missing;
     for (const Row &r : live) {
-        if (!present.contains(r.path)) gone.append(r.id);
+        if (!present.contains(r.path)) missing.append(&r);
     }
+    if (missing.isEmpty()) return 0;
+
+    /*  NEVER ON AN UNMOUNTED VOLUME, whoever the caller is. An ejected drive lists as
+        nothing, and nothing is a complete listing of a folder that is not there -- so
+        without this guard every caller has to remember to make the check itself, and
+        one that got it wrong (CatalogScanner's gone-folder pass, which asked
+        MountSnapshot::rootOf and was always answered "/") took a whole drive out of
+        the Library the first time a scan ran while it was unplugged.
+
+        The snapshot is taken only here, when something would be demoted, which is
+        rare: the common call finds every row present and returns above without
+        walking the mount table. A row's own recorded volume is what is asked; an
+        empty one (written before vol was recorded) counts as mounted, as in sweep. */
+    const MountSnapshot mounts = MountSnapshot::take();
+    QList<qint64> gone;
+    int offline = 0;
+    for (const Row *r : missing) {
+        if (!mounts.isMounted(r->vol) || !mounts.isPathMounted(r->path)) {
+            ++offline;
+            continue;
+        }
+        gone.append(r->id);
+    }
+    if (offline)
+        qDebug().noquote() << "[Catalog] reconcile skipped" << offline
+                           << "rows on an unmounted volume, caller ="
+                           << (caller.isEmpty() ? QString("?") : caller)
+                           << "folder =" << folder;
     if (gone.isEmpty()) return 0;
 
     int demoted = 0;

@@ -15,6 +15,7 @@
 #include <execinfo.h>
 #endif
 #include "Main/catalogenumerate.h"
+#include "Utilities/volumemonitor.h"
 #include "Utilities/panelprobe.h"
 #include "Utilities/editprogress.h"
 #include "ImageFormats/Tiff/tiffthumbembedder.h"
@@ -537,6 +538,12 @@ void MW::createMetaRead()
     scrollVerify = new ScrollVerify(dm, metadata, this);
     connect(scrollVerify, &ScrollVerify::rowsAreStale, this, &MW::refreshStaleRows);
     connect(dm, &DataModel::folderChange, scrollVerify, [this](bool){ scrollVerify->reset(); });
+
+    /*  Drives coming and going: the Library's offline rows follow the mount table rather
+        than waiting for the next reload. Windows' device events are forwarded to it
+        below, where WinNativeEventFilter is made. */
+    volumeMonitor = new VolumeMonitor(this);
+    connect(volumeMonitor, &VolumeMonitor::volumesChanged, this, &MW::onVolumesChanged);
 
     // update statusbar metadata active light
     connect(metaRead, &MetaRead::runStatus, this, &MW::updateMetadataThreadRunStatus);
@@ -1386,6 +1393,9 @@ void MW::createEmbel()
     #ifdef Q_OS_WIN
     WinNativeEventFilter *wnef = new WinNativeEventFilter(this);
     connect(wnef, &WinNativeEventFilter::refreshFileSystem, fsTree, &FSTree::refreshModel);
+    if (volumeMonitor)
+        connect(wnef, &WinNativeEventFilter::refreshFileSystem,
+                volumeMonitor, &VolumeMonitor::hint);
     #endif
 
     // this works for touchpad tap (replaced with folderSelection)

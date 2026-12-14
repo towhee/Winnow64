@@ -103,6 +103,13 @@ void MW::buildDevPreviews(const QStringList &paths, const QString &src)
            edit has just moved that recipe, so the render will be dropped by its key check
            -- queue the new one behind it, or the thumbnail is never rebuilt. */
         if (fPath == devPreviewBuildCurrent && !sync) continue;
+        /* A file that cannot be opened -- its drive unplugged, or gone -- cannot be
+           rendered; asking would only fill the log with failed sensor decodes. */
+        {
+            const int r = dm->rowFromKey(fPath);
+            if (r >= 0 && dm->index(r, G::AvailabilityColumn).data().toInt()
+                              != int(Catalog::Availability::Present)) continue;
+        }
         const QString key = devPreviewBuildKey(fPath);
         if (key.isEmpty()) continue;                 // nothing to depict for this file
         candidates.append({fPath, key});
@@ -134,6 +141,10 @@ void MW::buildDevPreviews(const QStringList &paths, const QString &src)
             /* Hand back even when stopping (nothing is started), so the hop set is
                emptied and a held thumbnail is released. */
             if (G::stop) { stopped = true; break; }
+            /* The same, for a row the availability pass has not reached: a folder row
+               reads Present until VolumeMonitor sees its drive go. One stat, off the GUI
+               thread, beside the one contains() makes. */
+            if (!QFileInfo::exists(VersionKey::sourceOf(c.first))) continue;
             if (!DevPreviewCache::instance().contains(c.first, c.second.toLatin1()))
                 need << c.first;
         }

@@ -52,7 +52,15 @@ struct MountSnapshot
     }
 
     /* The LONGEST mounted root that prefixes path, so /Volumes/Photos/a.nef resolves to
-       /Volumes/Photos and not to "/". */
+       /Volumes/Photos and not to "/".
+
+       NOT A MOUNTED TEST. On macOS and Linux "/" is always mounted and prefixes every
+       path, so an EJECTED /Volumes/Photos/a.nef resolves to "/" -- never to empty. Only
+       on Windows, where an absent drive letter matches no root, is empty the answer for
+       an unplugged drive. CatalogScanner once used isEmpty() here as its "is the volume
+       mounted" guard and demoted a whole external drive the first time a scan ran while
+       it was unplugged. Ask isMounted(recordedVol) or isPathMounted(path) instead. Use
+       this only to RECORD the volume of a file known to exist. */
     QString rootOf(const QString &path) const
     {
         QString best;
@@ -71,6 +79,39 @@ struct MountSnapshot
     {
         if (volRoot.isEmpty()) return true;
         return roots.contains(volRoot);
+    }
+
+    /*  IS THE VOLUME THIS PATH LIVES ON MOUNTED, asked of the path alone -- for a
+        caller that has no recorded volume to give isMounted (a scope-table entry, a
+        Library anchor, a folder).
+
+        A path under a removable-volume mount point -- /Volumes/<name> on macOS;
+        /media/<user>/<name>, /run/media/<user>/<name> or /mnt/<name> on Linux; any
+        drive letter on Windows -- is mounted only if some root OTHER than the boot
+        root "/" prefixes it. That is exactly the case rootOf cannot tell apart: with
+        the drive ejected the longest prefix is "/". Any other path (the home folder,
+        the boot volume) is on the boot volume, which is always there. */
+    bool isPathMounted(const QString &path) const
+    {
+        if (!onRemovableMountPoint(path)) return true;
+        const QString r = rootOf(path);
+        return !r.isEmpty() && r != "/";
+    }
+
+    /*  Does this path sit where a removable volume is mounted? Pure string test, no
+        filesystem access, so it is safe to ask of a path on an unplugged drive. */
+    static bool onRemovableMountPoint(const QString &path)
+    {
+        const QString p = QDir::fromNativeSeparators(path);
+#if defined(Q_OS_WIN)
+        /* Every drive letter can be unplugged; a UNC share can go away. */
+        return (p.size() >= 2 && p.at(1) == ':') || p.startsWith("//");
+#elif defined(Q_OS_MAC)
+        return p.startsWith("/Volumes/", Qt::CaseInsensitive);
+#else
+        return p.startsWith("/media/") || p.startsWith("/run/media/")
+               || p.startsWith("/mnt/");
+#endif
     }
 
     QStringList roots;

@@ -14,6 +14,7 @@
 #include "Cache/cachedb.h"
 #include "Cache/catalog.h"
 #include "Cache/pathkey.h"
+#include "Cache/mountsnapshot.h"
 #include "Cache/devpreviewcache.h"
 #include "Metadata/keywordpaths.h"
 #include "Main/global.h"
@@ -106,6 +107,8 @@ private slots:
     void folderQueryTakesTheSubtreeAndNothingBeside();
     void liveFolderCountsSkipDemotedRows();
     void demotedRowIsPromotedByTheNextScan();
+    void reconcileNeverDemotesAnUnmountedVolume();
+    void anEjectedDriveIsNotAMountedPath();
     void keywordsMatchAllNeedsEveryOne();
     void noKeywordsItemCountsAndFilters();
     void scopeFoldersHonourExcludesAndPhotosLibrary();
@@ -2688,6 +2691,67 @@ void tst_catalog::demotedRowIsPromotedByTheNextScan()
     cat.commit({r});
     QCOMPARE(cat.liveFolderCounts().value(folder), 1);
     QVERIFY(cat.staleOf({r}).isEmpty());
+}
+
+void tst_catalog::reconcileNeverDemotesAnUnmountedVolume()
+{
+/*
+    AN EJECTED DRIVE LISTS AS NOTHING, and nothing is a complete listing of a folder that
+    is not there. CatalogScanner's gone-folder pass handed exactly that to
+    reconcileFolder for every folder on an unplugged external drive (its own mount guard
+    never fired, see anEjectedDriveIsNotAMountedPath), and the whole drive left the
+    Library. reconcileFolder now refuses a row whose recorded volume is not mounted,
+    whoever calls it.
+
+    A test cannot unmount a volume, so the row's recorded vol is pointed at one that is
+    not in the mount table -- the same device availabilityDistinguishesOfflineFromMissing
+    uses.
+*/
+    Catalog &cat = Catalog::instance();
+    const QString folder = QDir(tmp.path()).absoluteFilePath("ejected");
+    const CatalogRow r = rowIn("ejected", "e.jpg");
+    cat.commit({r});
+
+    QSqlQuery u(CacheDb::instance().db());
+    u.prepare("UPDATE image SET vol = ? WHERE pathkey = ?");
+    u.addBindValue("/Volumes/NotMountedAnywhere");
+    u.addBindValue(cachePathKey(r.path));
+    QVERIFY(u.exec());
+
+    QCOMPARE(cat.reconcileFolder(folder, {}, "test"), 0);
+    QCOMPARE(cat.liveFolderCounts().value(folder), 1);
+}
+
+void tst_catalog::anEjectedDriveIsNotAMountedPath()
+{
+/*
+    rootOf IS NOT A MOUNTED TEST. With only the boot volume mounted, a path on an
+    unplugged drive still has a longest mounted prefix on macOS and Linux -- "/" -- so
+    rootOf(path).isEmpty() is false and a guard built on it never fires. isPathMounted
+    answers the question from the path alone. Pure: the snapshot's roots are set by hand.
+*/
+    MountSnapshot m;
+#if defined(Q_OS_WIN)
+    m.roots = {"C:/"};
+    QVERIFY(m.isPathMounted("C:/Users/me/Pictures/a.jpg"));
+    QVERIFY(!m.isPathMounted("E:/Photos/a.nef"));
+    m.roots << "E:/";
+    QVERIFY(m.isPathMounted("E:/Photos/a.nef"));
+#else
+#  if defined(Q_OS_MAC)
+    const QString onDrive = "/Volumes/Yukon/2018/a.nef";
+    const QString driveRoot = "/Volumes/Yukon";
+#  else
+    const QString onDrive = "/media/me/Yukon/2018/a.nef";
+    const QString driveRoot = "/media/me/Yukon";
+#  endif
+    m.roots = {"/"};
+    QCOMPARE(m.rootOf(onDrive), QString("/"));      // the trap: not empty
+    QVERIFY(!m.isPathMounted(onDrive));
+    QVERIFY(m.isPathMounted(QDir::homePath() + "/Pictures/a.jpg"));
+    m.roots << driveRoot;
+    QVERIFY(m.isPathMounted(onDrive));
+#endif
 }
 
 void tst_catalog::keywordsMatchAllNeedsEveryOne()

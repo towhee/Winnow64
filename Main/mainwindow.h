@@ -57,6 +57,7 @@
 #include "Main/keywordauditjob.h"
 #include "Dialogs/keywordauditdlg.h"
 class KeywordSuggester;
+class VolumeMonitor;
 class DecodeCompare;          // Raw panel Assess (Develop/decodecompare.h)
 class RawPanel;
 #include "Cache/cachedb.h"
@@ -896,6 +897,23 @@ public slots:
     /*  Mark the rows the catalog can no longer open: one database pass and one mount-table
         walk for the whole set, off the GUI thread. Run when the fill is COMPLETE. */
     void queueAvailabilityPass(const QStringList &paths);
+    /*  Write an availability pass's answers (row key -> state) into the model, and bring
+        the Filters category, icons and LibTree along. GUI thread. */
+    void applyAvailability(const QHash<QString, Catalog::Availability> &avail);
+    /*  VolumeMonitor: drives were plugged in / pulled. Re-marks the loaded rows on them,
+        tells the user about drives the Library uses, and scans a returning drive's part
+        of the catalog scope. See Utilities/volumemonitor.h. */
+    void onVolumesChanged(const QStringList &mounted, const QStringList &unmounted);
+    void scanReturnedVolume(const QString &root, int attempt);
+    /*  Can the file behind this row key be written right now? False when its row is
+        Offline or Missing, or the file is not there (a folder row whose drive went before
+        VolumeMonitor noticed). Edits that write a sidecar or the file skip such an image
+        and say so, rather than changing the model and the catalog for a write that
+        failed. */
+    bool isFileReachable(const QString &key) const;
+    /*  The standard wording for "n images were skipped because their files are offline
+        or missing", for an edit to show after it ran. Empty when n is 0. */
+    static QString unreachableEditText(int n);
     /*  A scroll-in verification pass found these rows out of date with their files:
         clear the row so MetaRead reads it again, and remember it so the corrected row
         is committed back to the catalog when the read lands. See Cache/scrollverify.h. */
@@ -3841,6 +3859,8 @@ private:
     CompareImages *compareImages;
     MetaRead *metaRead;
     ScrollVerify *scrollVerify = nullptr;
+    /*  Which drives are mounted, and when that changes. Utilities/volumemonitor.h. */
+    VolumeMonitor *volumeMonitor = nullptr;
     /*  Paths whose row was cleared by MW::refreshStaleRows and not yet re-committed. The
         commit happens in folderChangeCompleted, which otherwise skips a hydrated catalog
         scope entirely -- these are the only rows in it the index has anything to learn

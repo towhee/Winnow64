@@ -146,7 +146,9 @@ void LibTree::setSources(const QVector<LibrarySource> &sources, qint64 totalCoun
                 if (FolderTree::isAtOrUnder(n.path, a)) { offline = true; break; }
             item->setData(0, OfflineRole, offline);
             item->setToolTip(0, offline
-                ? tr("%1\n\nNot available: its volume is not mounted.")
+                ? tr("%1\n\nOffline: its drive is not connected. Its images can still "
+                     "be browsed from their thumbnails and searched; connect the drive "
+                     "to open or edit them.")
                       .arg(QDir::toNativeSeparators(n.path))
                 : QDir::toNativeSeparators(n.path));
             byPath.insert(n.path, item);
@@ -198,7 +200,10 @@ void LibTree::styleItem(QTreeWidgetItem *item)
 /*
     Excluded is a strikeout in the Filters exclude color -- the same marks the Filters
     panel draws, so the two views of one filter look like one filter. Offline is the
-    disabled color and no strikeout: it is a fact about the disk, not a choice.
+    thumbnail badge's slate blue (G::offlineColor) and no strikeout: it is a fact about
+    the disk, not a choice -- and NOT the disabled grey, because an offline folder is
+    still selectable and browsable (thumbnails, metadata and search all come from the
+    index); grey would say it is not.
 */
     const QString p = item->data(0, PathRole).toString();
     const bool excluded = !p.isEmpty() && excludes.contains(p);
@@ -207,7 +212,7 @@ void LibTree::styleItem(QTreeWidgetItem *item)
     f.setStrikeOut(excluded);
     item->setFont(0, f);
     if (excluded)     item->setForeground(0, QBrush(excludedColor));
-    else if (offline) item->setForeground(0, QBrush(G::disabledColor));
+    else if (offline) item->setForeground(0, QBrush(G::offlineColor));
     else              item->setData(0, Qt::ForegroundRole, QVariant());
 }
 
@@ -447,7 +452,7 @@ void LibTree::resizeEvent(QResizeEvent *event)
 
 void LibTree::updateStyle()
 {
-    offlineColor = G::disabledColor;
+    offlineColor = G::offlineColor;
     QTreeWidgetItemIterator it(this);
     while (*it) { styleItem(*it); ++it; }
 }

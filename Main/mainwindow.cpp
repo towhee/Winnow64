@@ -22,6 +22,8 @@
 #include <QFutureWatcher>
 #include <QLocale>
 #include "Utilities/fileops.h"
+#include "Utilities/volumemonitor.h"
+#include "Cache/mountsnapshot.h"
 #include "Utilities/panelprobe.h"
 #include "Utilities/displaycolor.h"
 #include "Develop/softproof.h"
@@ -5844,82 +5846,268 @@ void MW::queueAvailabilityPass(const QStringList &paths)
             }
             if (avail.isEmpty()) return;
             QMetaObject::invokeMethod(this, [this, avail]{
-                /*  TIMED ON THE GUI THREAD, because this is where the cost lands: one
-                    setData per non-Present row, each emitting dataChanged that the proxy
-                    and three views answer. That is the per-row signal fan-out this
-                    project has already identified as the folder-load bottleneck (see
-                    "Load Responsiveness"), and at catalog scale it is tens of thousands
-                    of them in a single pass. */
-                const bool probeBig = G::isPerfProbe;
-                QElapsedTimer wt;
-                if (probeBig) wt.start();
-                int written = 0;
-                int offline = 0, missing = 0, unreadable = 0;
-                for (auto it = avail.cbegin(); it != avail.cend(); ++it) {
-                    const int row = dm->rowFromKey(it.key());
-                    if (row < 0) continue;
-                    /*  PRESENT IS WRITTEN ONLY OVER SOMETHING ELSE. A fill starts every
-                        row Present, so this used to skip them all -- but a parked Library
-                        (MW::restoreParkedLibrary) comes back holding the answers of its
-                        last pass, and a drive plugged in since must clear them. */
-                    if (it.value() == Catalog::Availability::Present) {
-                        const QModelIndex ai = dm->index(row, G::AvailabilityColumn);
-                        if (ai.data().toInt() != int(Catalog::Availability::Present)) {
-                            dm->setData(ai, int(Catalog::Availability::Present));
-                            ++written;
-                        }
-                        continue;
-                    }
-                    dm->setData(dm->index(row, G::AvailabilityColumn), int(it.value()));
-                    if (it.value() == Catalog::Availability::Offline) ++offline;
-                    else if (it.value() == Catalog::Availability::Unreadable) ++unreadable;
-                    else ++missing;
-                    ++written;
-                }
-                if (probeBig)
-                    qDebug().noquote() << "[PERF] availability write-back" << written
-                                       << "rows in" << wt.elapsed() << "ms (GUI thread)";
-
-                /*  THE FILTERS CATEGORY IS NOW WRONG, and only now. The categories were
-                    built from a model in which every row still read Present -- the
-                    column had not been written yet -- so the Availability category held
-                    nothing but Present and was correctly hidden. This is where Offline
-                    and Missing come into existence, so this is where the category has to
-                    learn about them: no user edit, no folder change and no metadata
-                    arriving would ever tell it.
-
-                    THE ITEMS ARE ADDED DIRECTLY RATHER THAN THROUGH
-                    BuildFilters::updateCategory, which is the path an edited category
-                    normally takes. That path SUSPENDS proxy filtering and leaves it to
-                    MW::filterChange to lift -- and filterChange bumps dm->instance,
-                    saves and restores the selection and re-sorts, none of which may
-                    happen to a scope that has only just finished loading. The counts do
-                    not need a snapshot pass either: nothing is filtered yet, so the two
-                    count columns are the same number, and the pass has just counted the
-                    rows it wrote.
-
-                    A new item is Unchecked and so contributes nothing to the compiled
-                    predicate, which is why the tree can be added to here without
-                    recompiling it. */
-                if (written && filters) {
-                    QMap<QString, int> map;
-                    const int present = dm->rowCount() - offline - missing - unreadable;
-                    if (present > 0)
-                        map[Catalog::availabilityLabel(int(Catalog::Availability::Present))] = present;
-                    if (offline)
-                        map[Catalog::availabilityLabel(int(Catalog::Availability::Offline))] = offline;
-                    if (missing)
-                        map[Catalog::availabilityLabel(int(Catalog::Availability::Missing))] = missing;
-                    /* The files the scanner could not parse. They are catalogued as stubs
-                       precisely so they can be listed here rather than being a number
-                       with nothing behind it. */
-                    if (unreadable)
-                        map[Catalog::availabilityLabel(int(Catalog::Availability::Unreadable))] = unreadable;
-                    filters->addCategoryItems(map, filters->availability);
-                }
+                applyAvailability(avail);
             }, Qt::QueuedConnection);
         });
     }
+}
+
+void MW::applyAvailability(const QHash<QString, Catalog::Availability> &avail)
+{
+/*
+    WRITE THE ANSWERS OF AN AVAILABILITY PASS INTO THE MODEL, on the GUI thread because
+    the model is not thread-safe. Keys are row keys (DataModel::rowFromKey); a key with
+    no row -- the set changed since the pass was asked for -- is ignored. Called by
+    queueAvailabilityPass when a scope finishes filling, and by onVolumesChanged when a
+    drive comes or goes.
+*/
+    if (!dm || avail.isEmpty()) return;
+    /*  TIMED ON THE GUI THREAD, because this is where the cost lands: one
+        setData per non-Present row, each emitting dataChanged that the proxy
+        and three views answer. That is the per-row signal fan-out this
+        project has already identified as the folder-load bottleneck (see
+        "Load Responsiveness"), and at catalog scale it is tens of thousands
+        of them in a single pass. */
+    const bool probeBig = G::isPerfProbe;
+    QElapsedTimer wt;
+    if (probeBig) wt.start();
+    int written = 0;
+    int nowPresent = 0;         // rows that were not Present and now are
+    int nowAway = 0;            // rows that were Present and now are not
+    for (auto it = avail.cbegin(); it != avail.cend(); ++it) {
+        const int row = dm->rowFromKey(it.key());
+        if (row < 0) continue;
+        /*  WRITTEN ONLY WHERE IT CHANGES. A fill starts every row Present, so
+            a Present answer over a fresh row is skipped -- but a parked
+            Library (MW::restoreParkedLibrary) comes back holding the answers
+            of its last pass, and a VolumeMonitor re-pass (MW::onVolumesChanged)
+            asks again about rows that already have an answer: a drive plugged
+            in since must clear Offline, and one pulled must set it. */
+        const QModelIndex ai = dm->index(row, G::AvailabilityColumn);
+        const int was = ai.data().toInt();
+        const int now = int(it.value());
+        if (was == now) continue;
+        dm->setData(ai, now);
+        ++written;
+        if (now == int(Catalog::Availability::Present)) ++nowPresent;
+        else if (was == int(Catalog::Availability::Present)) ++nowAway;
+    }
+    if (probeBig)
+        qDebug().noquote() << "[PERF] availability write-back" << written
+                           << "rows in" << wt.elapsed() << "ms (GUI thread)";
+
+    /*  THE FILTERS CATEGORY IS NOW WRONG, and only now. The categories were
+        built from a model in which every row still read Present -- the
+        column had not been written yet -- so the Availability category held
+        nothing but Present and was correctly hidden. This is where Offline
+        and Missing come into existence, so this is where the category has to
+        learn about them: no user edit, no folder change and no metadata
+        arriving would ever tell it.
+
+        THE ITEMS ARE ADDED DIRECTLY RATHER THAN THROUGH
+        BuildFilters::updateCategory, which is the path an edited category
+        normally takes. That path SUSPENDS proxy filtering and leaves it to
+        MW::filterChange to lift -- and filterChange bumps dm->instance,
+        saves and restores the selection and re-sorts, none of which may
+        happen to a scope that has only just finished loading. The counts do
+        not need a snapshot pass either: nothing is filtered yet, so the two
+        count columns are the same number, and the pass has just counted the
+        rows it wrote.
+
+        A new item is Unchecked and so contributes nothing to the compiled
+        predicate, which is why the tree can be added to here without
+        recompiling it.
+
+        COUNTED OVER THE WHOLE MODEL, NOT THIS PASS. A re-pass after a drive
+        comes or goes asks about that drive's rows only, so the counts of
+        this pass are not the counts of the category. One read of one
+        column per row; Filters::updateCategoryItems then sets the counts
+        of the items that stay, adds the new ones and drops the ones no row
+        holds any more (a checked item is kept). Unreadable is the files the
+        scanner could not parse: catalogued as stubs precisely so they can
+        be listed here rather than being a number with nothing behind it. */
+    if (written && filters) {
+        QMap<int, int> byCode;
+        const int n = dm->rowCount();
+        for (int row = 0; row < n; ++row)
+            ++byCode[dm->index(row, G::AvailabilityColumn).data().toInt()];
+        QMap<QString, int> map;
+        for (auto c = byCode.cbegin(); c != byCode.cend(); ++c)
+            map[Catalog::availabilityLabel(c.key())] = c.value();
+        filters->updateCategoryItems(map, filters->availability);
+    }
+
+    /*  ICONS FOLLOW. A row that has come back may never have had an icon (it
+        was never thumbnailed before its drive went), and MetaRead stopped
+        owing it one while it was away: the chunk is asked for again. A row
+        that has just gone keeps whatever icon it holds; the index pre-pass
+        is the only place one can come from now, so it is asked too. */
+    if (nowPresent) reloadIconChunk();
+    if (nowAway) prefetchIconsFromIndex("availability");
+
+    /*  The edits that need a reachable file are gated on the selection's availability
+        (enableSelectionDependentMenus), and the loupe's chip and Develop's hint say
+        "offline" -- all of which just changed. */
+    if (written) {
+        enableSelectionDependentMenus();
+        updateDevelopRenderingHint();
+        if (imageView) imageView->viewport()->update();
+    }
+}
+
+namespace {
+/* Is path at or under the volume root? Case-insensitive, as MountSnapshot::rootOf. */
+bool onVolume(const QString &path, const QString &root)
+{
+    const QString p = QDir::fromNativeSeparators(path);
+    const QString r = QDir::fromNativeSeparators(root);
+    const QString withSep = r.endsWith('/') ? r : r + "/";
+    return p.startsWith(withSep, Qt::CaseInsensitive)
+           || p.compare(r, Qt::CaseInsensitive) == 0;
+}
+}
+
+void MW::onVolumesChanged(const QStringList &mounted, const QStringList &unmounted)
+{
+/*
+    A DRIVE WAS PLUGGED IN OR PULLED (Utilities/volumemonitor.h). Everything the Library
+    says about that drive is now out of date, and nothing else would correct it.
+
+    UNPLUGGED: every loaded row on it becomes Offline, at once and without asking the
+    catalog -- the answer is known (its volume is gone), the disk cannot be asked, and a
+    folder that was never catalogued is just as offline as one that was. Its thumbnails
+    stay: the icon a row holds is kept, and the index pre-pass serves the rest.
+
+    PLUGGED IN: the drive's loaded rows are asked again, off the GUI thread, exactly as a
+    scope fill asks (Catalog::availabilityOf). A row the catalog does not know is Present
+    -- the drive is here, and that is all a folder row ever claimed. Then, if the drive
+    holds part of the catalog scope and automatic scans are on, that part is scanned: a
+    drive that has been away may have been changed elsewhere (it is the one moving
+    between machines), and a scan is also what brings back rows an older Winnow demoted
+    while it was out.
+
+    TOLD, but only about drives the Library cares about -- one that holds a scope folder
+    or loaded rows. A thumb drive with nothing of the Library on it passes silently.
+*/
+    if (G::isLogger)
+        G::log("MW::onVolumesChanged", "mounted " + mounted.join(", ") +
+               " unmounted " + unmounted.join(", "));
+    if (G::isInitializing || !dm) return;
+
+    /* Which changed volume each loaded row is on, if any. KeyRole: availabilityOf and
+       applyAvailability both key on it. */
+    QHash<QString, QStringList> rowsOn;         // root -> row keys
+    const QStringList changed = mounted + unmounted;
+    const int n = dm->rowCount();
+    for (int row = 0; row < n; ++row) {
+        const QString src = dm->index(row, 0).data(G::SourcePathRole).toString();
+        for (const QString &root : changed) {
+            if (!onVolume(src, root)) continue;
+            rowsOn[root] << dm->index(row, 0).data(G::KeyRole).toString();
+            break;
+        }
+    }
+    auto scopeOn = [this](const QString &root) {
+        CatalogScope out;
+        for (const CatalogScopeEntry &e : std::as_const(catalogScope))
+            if (e.include && onVolume(e.path, root)) out << e;
+        return out;
+    };
+
+    QStringList told;
+    for (const QString &root : unmounted) {
+        const QStringList keys = rowsOn.value(root);
+        const bool inScope = !scopeOn(root).isEmpty();
+        if (keys.isEmpty() && !inScope) continue;
+        QHash<QString, Catalog::Availability> avail;
+        for (const QString &k : keys) avail.insert(k, Catalog::Availability::Offline);
+        applyAvailability(avail);
+        const QString name = VolumeMonitor::displayName(root);
+        told << (keys.isEmpty()
+                 ? tr("%1 disconnected. Its images are offline.").arg(name)
+                 : tr("%1 disconnected. %2 image%3 offline.").arg(name)
+                       .arg(keys.size()).arg(keys.size() == 1 ? " is" : "s are"));
+    }
+
+    for (const QString &root : mounted) {
+        const QStringList keys = rowsOn.value(root);
+        const CatalogScope scope = scopeOn(root);
+        if (keys.isEmpty() && scope.isEmpty()) continue;
+        if (!keys.isEmpty()) {
+            /*  ImageCache recorded NoFile for every image it tried while the drive was
+                away, and NoFile is terminal -- it would never decode them again. Reset
+                the ones it does not hold; what it holds was decoded from these same
+                files (or is a devPreview, still right) and stays. */
+            if (imageCache) {
+                QStringList retry;
+                for (const QString &k : keys) if (!icd->contains(k)) retry << k;
+                if (!retry.isEmpty()) imageCache->invalidate(retry, "MW::onVolumesChanged");
+            }
+            QPointer<MW> self(this);
+            QThreadPool::globalInstance()->start([self, keys]{
+                QHash<QString, Catalog::Availability> avail =
+                    Catalog::instance().availabilityOf(keys);
+                for (const QString &k : keys)
+                    if (!avail.contains(k)) avail.insert(k, Catalog::Availability::Present);
+                if (!self) return;
+                QMetaObject::invokeMethod(self, [self, avail]{
+                    if (self) self->applyAvailability(avail);
+                }, Qt::QueuedConnection);
+            });
+        }
+        const QString name = VolumeMonitor::displayName(root);
+        told << (keys.isEmpty()
+                 ? tr("%1 connected.").arg(name)
+                 : tr("%1 connected. %2 image%3 available again.").arg(name)
+                       .arg(keys.size()).arg(keys.size() == 1 ? " is" : "s are"));
+        if (!scope.isEmpty() && G::autoScanCatalog) scanReturnedVolume(root, 0);
+    }
+
+    if (!told.isEmpty() && G::popup) G::popup->showPopup(told.join("\n"), 3000);
+    updateLibraryTree();
+}
+
+bool MW::isFileReachable(const QString &key) const
+{
+    if (key.isEmpty()) return false;
+    if (dm) {
+        const int r = dm->rowFromKey(key);
+        if (r >= 0 && dm->index(r, G::AvailabilityColumn).data().toInt()
+                          != int(Catalog::Availability::Present)) return false;
+    }
+    return QFileInfo::exists(VersionKey::sourceOf(key));
+}
+
+QString MW::unreachableEditText(int n)
+{
+    if (n <= 0) return QString();
+    return tr("%n image(s) not changed: the file is offline or missing. "
+              "Connect its drive to edit it.", "", n);
+}
+
+void MW::scanReturnedVolume(const QString &root, int attempt)
+{
+/*
+    Scan the part of the catalog scope on a drive that has just been plugged in. Waits
+    for a scan already running rather than dropping the request -- the user has just
+    plugged the drive in precisely so it would be brought up to date -- but not for ever.
+*/
+    if (G::isLogger) G::log("MW::scanReturnedVolume", root);
+    if (!catalogScanner || !Catalog::instance().isAvailable()) return;
+    if (catalogScanner->isRunning() || G::isModifyingDatamodel) {
+        if (attempt >= 40) return;                      // ~10 minutes
+        QPointer<MW> self(this);
+        QTimer::singleShot(15000, this, [self, root, attempt]{
+            if (self) self->scanReturnedVolume(root, attempt + 1);
+        });
+        return;
+    }
+    if (!MountSnapshot::take().roots.contains(root)) return;    // gone again
+    CatalogScope only;
+    for (const CatalogScopeEntry &e : std::as_const(catalogScope))
+        if (e.include && onVolume(e.path, root)) only << e;
+    if (only.isEmpty()) return;
+    startCatalogScan(true, only);
 }
 
 void MW::refreshStaleRows(const QStringList &paths)
@@ -8229,10 +8417,11 @@ void MW::prefetchIconsFromIndex(QString src)
     to the Reader, which stats it properly.
 
     IT IS A PRE-PASS, NOT A REPLACEMENT. Whatever it does not find -- a row never
-    thumbnailed, a stale stamp, a video, an image on an unplugged drive -- is left for
-    MetaRead exactly as now. The two cannot fight over a row: DataModel::setIcon1 is
-    idempotent when the decoration is already set, and MetaRead::needToRead stops asking
-    for a row once iconLoadedAt() is true.
+    thumbnailed, a stale stamp, a video -- is left for MetaRead exactly as now. An image
+    on an unplugged drive IS asked for: the index is the only place its thumbnail can
+    come from while the drive is away, and MetaRead will not open it. The two cannot
+    fight over a row: DataModel::setIcon1 is idempotent when the decoration is already
+    set, and MetaRead::needToRead stops asking for a row once iconLoadedAt() is true.
 
     THE ORDER IS OUTWARD FROM THE CURRENT ROW, for the same reason MetaRead's nextRowToRead
     alternates ahead and behind: the page the user is looking at must not be last.
@@ -8279,9 +8468,12 @@ void MW::prefetchIconsFromIndex(QString src)
         if (!idx.data(Qt::DecorationRole).isNull()) return;
         // the index holds no thumbnail for a video; FrameDecoder makes those
         if (dm->index(dmRow, G::VideoColumn).data().toBool()) return;
-        // and none for a file that is not reachable -- ask the availability pass, not the disk
-        if (dm->index(dmRow, G::AvailabilityColumn).data().toInt()
-            != int(Catalog::Availability::Present)) return;
+        /*  A FILE THAT IS NOT REACHABLE IS STILL ASKED FOR. This is an index read, not a
+            disk read, and an Offline row (its drive unplugged) is exactly the row the
+            index keeps a thumbnail for: browsing a drive while it is away is what the
+            Library is for. Skipping it here -- as this once did -- left every offline
+            row blank even when its thumbnail sat in the index. MetaRead still never
+            opens such a file; only this pre-pass serves it. */
         const QString fPath = idx.data(G::KeyRole).toString();
         if (fPath.isEmpty()) return;
 
@@ -17661,6 +17853,15 @@ void MW::updateDevelopRenderingHint()
     const QString fPath = dm ? dm->currentKey : QString();
     if (fPath.isEmpty()) { imageView->clearRenderingHint(); return; }
 
+    /*  Its drive is unplugged or the file is gone: nothing will render, and the chip
+        says why instead of "Decoding raw" for ever. */
+    if (dm->currentSfRow >= 0 && dm->currentSfRow < dm->sf->rowCount()
+        && dm->sf->index(dm->currentSfRow, G::AvailabilityColumn).data().toInt()
+               != int(Catalog::Availability::Present)) {
+        imageView->setRenderingHint(tr("Offline - connect its drive to develop"));
+        return;
+    }
+
     /* Distinguish the two placeholders. Showing a cached develop preview already looks
        like the finished picture, so the chip has to say the pixels are provisional --
        otherwise the later swap to the real render reads as an unexplained flicker. */
@@ -17870,6 +18071,18 @@ void MW::loupeWatchdog()
         return;
     }
     if (imageView->isFullyShown(k)) { done(); return; }
+
+    /*  AN IMAGE WHOSE FILE CANNOT BE OPENED IS NOT A LOST REPAINT. Its drive is unplugged
+        or the file is gone (Catalog::Availability): whatever the index holds -- a
+        devPreview, a thumbnail -- is all there will be, and the loupe's chip says why. */
+    {
+        const int dmRow = dm->rowFromKey(k);
+        if (dmRow >= 0 && dm->index(dmRow, G::AvailabilityColumn).data().toInt()
+                              != int(Catalog::Availability::Present)) {
+            done();
+            return;
+        }
+    }
 
     // a removal or a load in progress: not yet, look again
     if (G::removingRowsFromDM || G::isModifyingDatamodel) {

@@ -578,15 +578,24 @@ bool ImageDecoder::load()
         return false;
     }
 
-    // confirm file exists (the file or folder could have been deleted externally)
-    if (!QFile(fPath).exists()) {
-        status = Status::NoFile;
-        return false;
-    }
-
     ext = isIndependent
               ? indMeta.ext.toLower()
               : dmVal(G::TypeColumn).toString().toLower();
+
+    // confirm file exists (the file or folder could have been deleted externally)
+    if (!QFile(fPath).exists()) {
+        /*  ITS DRIVE MAY JUST BE UNPLUGGED. The cached developed preview lives in the
+            local index, not beside the file, and loadDevPreview never opens the file --
+            so for a Library row whose drive is away (Catalog::Availability::Offline) it
+            is the one full-size picture there is. It was checked only after this test,
+            which meant never. An independent decode (export, stacking) wants the real
+            pixels and loadDevPreview refuses it anyway. */
+        if (!isIndependent && !metadata->videoFormats.contains(ext)
+            && !abort.loadAcquire() && loadDevPreview())
+            return true;
+        status = Status::NoFile;
+        return false;
+    }
 
     // do not cache video files
     if (metadata->videoFormats.contains(ext)) {

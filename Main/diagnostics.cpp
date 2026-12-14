@@ -1759,7 +1759,7 @@ QString buildCatalogDiagnostics(const CatalogScope &scope, const QSet<QString> &
         disk, rows, scope,
         [](const QString &p) { return cachePathKey(p); },
         [](const QString &p) { return QFileInfo::exists(p); },
-        [&mounts](const QString &p) { return !mounts.rootOf(p).isEmpty(); });
+        [&mounts](const QString &p) { return mounts.isPathMounted(p); });
 
     int live = 0;
     for (const CatalogPathInfo &r : rows) if (r.live) ++live;
@@ -1802,7 +1802,7 @@ QString buildCatalogDiagnostics(const CatalogScope &scope, const QSet<QString> &
         const bool exists = QFileInfo::exists(e.path);
         rpt << "  " << (e.include ? "Include " : "Exclude ")
             << (e.recurse ? "+subfolders " : "folder only ") << e.path
-            << (exists ? "" : mounts.rootOf(e.path).isEmpty() ? "  [volume not mounted]"
+            << (exists ? "" : !mounts.isPathMounted(e.path) ? "  [volume not mounted]"
                                                               : "  [missing]")
             << "\n";
     }

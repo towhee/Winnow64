@@ -328,6 +328,7 @@ void MW::applyKeywordsToSelection(const QStringList &add, const QStringList &rem
     QList<int> rows;
     rows.reserve(selection.size());
     QSet<int> seenRows;
+    int unreachable = 0;
     for (const QModelIndex &sfIdx : selection) {
         int dmRow = dm->modelRowFromProxyRow(sfIdx.row());
         /*  Keywords are the FILE's, shared by a master and its versions: a version row's
@@ -337,9 +338,16 @@ void MW::applyKeywordsToSelection(const QStringList &add, const QStringList &rem
         if (VersionKey::isVersion(k)) dmRow = dm->rowFromKey(VersionKey::sourceOf(k));
         if (dmRow >= 0 && !seenRows.contains(dmRow)) {
             seenRows.insert(dmRow);
+            /*  Its drive unplugged or the file gone: the sidecar cannot be written, and
+                the model and the index must not claim keywords the file does not hold. */
+            const QString rowKey =
+                dm->index(dmRow, G::PathColumn).data(G::KeyRole).toString();
+            if (!isFileReachable(rowKey)) { ++unreachable; continue; }
             rows.append(dmRow);
         }
     }
+    if (unreachable && G::popup)
+        G::popup->showPopup(unreachableEditText(unreachable), 3000);
     if (rows.isEmpty()) return;
 
     QStringList removeFolded;
@@ -494,11 +502,17 @@ void MW::applyKeywordLists(const PathValues &lists)
     if (!dm || !metadata) return;
     const QString src = "MW::applyKeywordLists";
     EditProgress editProgress("Keywords", int(lists.size()));
+    int unreachable = 0;
     for (int i = 0; i < lists.size(); ++i) {
         const QString fPath = lists.at(i).first;
         const QVariantList v = lists.at(i).second.toList();
         const QStringList subject = v.value(0).toStringList();
         const QStringList hierarchical = v.value(1).toStringList();
+        if (!isFileReachable(fPath)) {          // see applyKeywordsToSelection
+            ++unreachable;
+            editProgress.step(i + 1);
+            continue;
+        }
         const int dmRow = dm->rowFromKey(fPath);
         if (dmRow >= 0) writeKeywordRow(dmRow, fPath, subject, hierarchical, src);
         else metadata->writeKeywordsToSidecar(fPath, subject, hierarchical);
@@ -508,6 +522,8 @@ void MW::applyKeywordLists(const PathValues &lists)
     rebuildKeywordFilters(src);
     refreshKeywordsDock();
     scheduleKeywordCountsRefresh();     // the Keyword list's image counts
+    if (unreachable && G::popup)
+        G::popup->showPopup(unreachableEditText(unreachable), 3000);
 }
 
 void MW::filterBuildCompleted()

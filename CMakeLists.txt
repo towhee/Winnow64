@@ -514,6 +514,7 @@ set(WINNOW_SOURCES
     Utilities/screenfit.cpp
     Utilities/tipwrap.cpp
     Utilities/usbutil.cpp
+    Utilities/volumemonitor.cpp
     Utilities/appinstaller.cpp
     Utilities/volumeinfo.cpp
     Utilities/fileops.cpp
@@ -883,6 +884,7 @@ set(WINNOW_HEADERS
     Utilities/stresstest.h
     Utilities/tokenfilename.h
     Utilities/usbutil.h
+    Utilities/volumemonitor.h
     Utilities/appinstaller.h
     Utilities/appupdate.h
     Utilities/volumeinfo.h
