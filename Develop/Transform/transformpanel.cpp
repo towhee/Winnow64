@@ -353,6 +353,15 @@ void TransformPanel::setCustomAspect()
     }
 }
 
+bool TransformPanel::releaseAspectLock()
+{
+    if (!aspectLocked) return false;
+    aspectLocked = false;
+    updateLockButton();
+    if (setting) setting->setValue("Develop/Transform/aspectLocked", false);
+    return true;
+}
+
 void TransformPanel::populateAspectCombo()
 {
     QSignalBlocker block(aspectCombo);

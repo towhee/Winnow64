@@ -2356,12 +2356,16 @@ bool MW::developShortcutIntercept(QEvent *event)
             return true;
         }
         /* Enter/Return commits the transform and closes the panel, like pressing R again
-           (toggleDevelopTransform's commit-on-hide). EXCEPTION: while a warp quad is
-           traced, Enter commits the quad (rectify) instead -- leave it to ImageView's own
-           warp-commit path (ImageView::event / keyPressEvent), so fall through here. */
-        if (G::isEnterKey(k) && !(imageView && imageView->cropIsWarp())) {
+           (toggleDevelopTransform's commit-on-hide). While a warp quad is traced it
+           executes the warp instead (rectifyDevelopCrop: the crop becomes the squared-up
+           quad) and the panel stays open; the next Enter closes it. Handled here rather
+           than left to ImageView, which only sees the key when it holds the focus. */
+        if (G::isEnterKey(k)) {
             event->accept();
-            if (!isOverride) toggleDevelopTransform();
+            if (!isOverride) {
+                if (imageView && imageView->cropIsWarp()) rectifyDevelopCrop();
+                else toggleDevelopTransform();
+            }
             return true;
         }
     }
@@ -18743,6 +18747,14 @@ void MW::toggleDevelopTransform()
             return;
         }
     }
+    /* R while a warp quad is traced executes the warp, as Enter does, and keeps the
+       panel open with the crop on the squared-up quad; the next R closes it. */
+    if (developTransformVisible && developCropEditing && imageView
+        && imageView->cropIsWarp()) {
+        if (developTransformAction) developTransformAction->setChecked(true);
+        rectifyDevelopCrop();
+        return;
+    }
     /* Transform and Spot are MUTUALLY EXCLUSIVE: both own the loupe (crop overlay vs
        spot brush), so opening Transform disarms Spot. Done before the panel is shown so
        the spot tool has released the canvas by the time the crop overlay starts. */
@@ -20656,8 +20668,9 @@ void MW::cancelDevelopTransform()
 void MW::rectifyDevelopCrop()
 {
 /*
-    Commit the 4-point warp (Rectify button). Store the traced quad + the suggested (largest
-    inscribed) crop into the image's geometry, then re-render: because the crop tool is still active
+    Execute the 4-point warp (Enter / Return / R / double-click while a quad is traced).
+    Store the traced quad + a crop on the squared-up quad (computeRectifyCrop) into the
+    image's geometry, then re-render: because the crop tool is still active
     the render KEEPS the warp but suppresses the crop, so the loupe shows the CORRECTED canvas and
     the crop overlay is restarted on it for the user to set the final crop. Non-destructive: the
     warp is a stored parameter, not baked pixels.
@@ -20667,7 +20680,10 @@ void MW::rectifyDevelopCrop()
     if (!imageView->cropIsWarp()) return;
 
     const QRectF suggested = imageView->computeRectifyCrop();
-    if (!suggested.isValid()) return;            // degenerate quad: leave the overlay as-is
+    if (!suggested.isValid()) {                  // degenerate quad: leave the overlay as-is
+        if (G::popup) G::popup->showPopup("The warp outline is too small to square up.", 2500);
+        return;
+    }
 
     Geometry g = developProperties->currentGeometry();
     g.hasWarp = true;
@@ -20678,8 +20694,15 @@ void MW::rectifyDevelopCrop()
     developProperties->setCurrentGeometry(g);
     resetDevelopCropFold();                      // a new canvas: fold in its suggested crop
 
+    /* The crop is the quad's own shape, so a locked ratio would fight it: release the
+       lock (quietly -- its signal would re-fit the frame) and, when a ratio was chosen,
+       show Custom, the ratio the crop now has. */
+    const bool wasLocked = transformPanel && transformPanel->releaseAspectLock();
+    if (transformPanel && transformPanel->aspectRatio() != 0.0) transformPanel->setCustomAspect();
+    if (wasLocked && G::popup) G::popup->showPopup("Aspect lock released.", 1500);
+
     renderDevelopPreview(false);                 // warp kept, crop suppressed -> corrected canvas
-    /* Restart the crop overlay (rectangle mode) on the corrected canvas at the suggested crop. */
+    /* Restart the crop overlay (rectangle mode) on the corrected canvas at the quad's crop. */
     beginDevelopCropOverlay(suggested);
 }
 

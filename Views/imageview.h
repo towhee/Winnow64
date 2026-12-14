@@ -527,9 +527,9 @@ public slots:
     void cropSetRect(QRectF n);
     /* Warp (4-point perspective) accessors for the commit/persist flow (MW::rectifyDevelopCrop):
        cropIsWarp = a quad is being traced; cropQuad fills the 4 corners (normalized, TL,TR,BR,BL);
-       computeRectifyCrop runs the warp engine on the displayed image and returns the largest
-       inscribed rectangle (the suggested crop, normalized in the warped canvas), or an invalid rect
-       on a degenerate quad. */
+       computeRectifyCrop runs the warp engine on the displayed image and returns the rectangle the
+       traced quad becomes (the crop after a warp, normalized in the warped canvas), or an invalid
+       rect on a degenerate quad. */
     bool   cropIsWarp() const { return cropWarp; }
     // the crop's full-res output size while the crop tool is open, else empty (status bar)
     QSize  cropLivePixelSize() const { return cropActive() ? cropPixelSize() : QSize(); }

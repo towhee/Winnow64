@@ -3389,10 +3389,12 @@ QRectF ImageView::computeRectifyCrop() const
     QPointF quadPx[4];
     for (int i = 0; i < 4; ++i)
         quadPx[i] = QPointF(cropQuadN[i].x() * cur.width(), cropQuadN[i].y() * cur.height());
-    QRectF cropNorm;
-    const QImage warped = CropTransform::rectifyPerspective(cur, quadPx, cropNorm);
+    /* The crop becomes the traced quad, squared up: what the user outlined is what they
+       keep (the largest inscribed rect would also keep whatever lies around it). */
+    QRectF inscribed, quadNorm;
+    const QImage warped = CropTransform::rectifyPerspective(cur, quadPx, inscribed, &quadNorm);
     if (warped.isNull()) return QRectF();       // degenerate quad
-    return cropNorm;
+    return quadNorm.isValid() ? quadNorm : inscribed;
 }
 
 QRectF ImageView::cropVpRectToN(const QRectF &vp) const

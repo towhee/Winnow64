@@ -19,11 +19,14 @@
     the rest of the frame, perspective-corrected, with TRANSPARENT pixels where the warp leaves the
     original image. outCropNorm is set to the largest axis-aligned rectangle that lies entirely
     inside the valid (opaque) region, in normalized coords (0..1) of the RETURNED image -- the
-    sensible default crop the user then refines. Returns a null QImage on failure (degenerate quad).
+    sensible default crop the user then refines. outQuadNorm, when given, is set to the rectangle
+    the traced quad became, in the same normalized coords: the crop that keeps exactly what was
+    traced. Returns a null QImage on failure (degenerate quad).
 */
 namespace CropTransform {
 
-QImage rectifyPerspective(const QImage &src, const QPointF quad[4], QRectF &outCropNorm);
+QImage rectifyPerspective(const QImage &src, const QPointF quad[4], QRectF &outCropNorm,
+                          QRectF *outQuadNorm = nullptr);
 
 /*
     Apply a stored Geometry (straighten -> warp -> crop) to a developed/oriented image.

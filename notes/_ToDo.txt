@@ -1,10 +1,5 @@
 WHAT'S NEW
-- Filter on bursts (images taken in rapid succession).
-- Maintain selection index after changing a filter.
-- Audio not always playing on the current sound device.
-- JPEG XL support.
-- Windows installer cleans up prior version 3 installations.
-- Automatically embed thumbnails if missing in tiff files.
+
 
 BUGS / TO DO
 - Scan folder context menu in Filters
@@ -23,7 +18,6 @@ BUGS / TO DO
 - Catalog management: import/export, Set catalog location
 - Focus stack performance
 - Search for images with an Effect.
-- Redo help performance tips
 - Review develop presets
 - Revisit the color sampler
 - Auto keyword generator (k shortcut?)
@@ -37,7 +31,6 @@ BUGS / TO DO
 - Remove the catalog panel code not being used?
 - Do we need backups when edit, and if so, should they be in the catalog?
 - Subject mask not working on 2021-05-16_0358-2.tif
-- Object mask needs some TLC
 - AI keywording
 - Customize Info (I) location/size.
 - Test search in filter (Add entire keyword heirarchy ie Gloria + Family + People)
@@ -46,16 +39,13 @@ BUGS / TO DO
 - Object mask post feather not working
 - Review menu disabled ie Go
 - Cannot use Embellish panel when in Develop mode
-- Review what is needed in ReleaseExtras
 - Drag dock tabify to the right (last) - WIP
-- Reformat the documentation.txt (when have lots of tokens)
 - The responsiveness fixes are gated behind G::useVisibleOnlyIconEmit and
 G::useBatchedFolderInsert (both default on). Once you've lived with them a while, you may
 want to drop the flags and bake the behavior in, but no rush; keeping them is cheap
 insurance.
 - Download a HDR PQ CR3 file for testing.
-- Windows ingest "how this works" has a white titlebar.
-- Windows tooltips have a white background
+
 - Review all rgh comments
 - Read svg files ie downloads/glyphs.svg
 - Maybe integrate apple sf symbols as svg
@@ -66,8 +56,6 @@ insurance.
 - MeanStack not updating embedded image thumbnail
 - Make sure HEIC also works on PC including thumbs
 - Remove settings deprecated items MW::removeDeprecatedSettings()
-- Cmd Del = delete all rejected
-- Cmd+Opt+R = reject all unpicked and unpick all picked
 - bool Usb::isUsb(QString path) not done for MacOS
 - CR3 missing XMP, offset is wrong
 - Read HEIC metadata (MAC issue only?)

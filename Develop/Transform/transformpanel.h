@@ -82,6 +82,10 @@ public:
        with no aspectChanged emitted -- ImageView has already adopted the frame's ratio.
        The flip goes too: the frame's own ratio already carries its orientation. */
     void setCustomAspect();
+    /* Unlock the aspect with no aspectLockToggled emitted (that signal re-fits the crop
+       frame to the ratio). Used when a warp sets the crop to the squared-up quad, whose
+       ratio is its own. Returns true if the aspect was locked. */
+    bool releaseAspectLock();
 
 signals:
     /* ratio = w/h, 0.0 = As shot / free. refit == false means the ratio was RELEASED

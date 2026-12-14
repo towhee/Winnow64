@@ -674,7 +674,7 @@ QImage applyMipType(const QImage &frame, const QImage *mask, const CropTransform
 } // namespace
 
 QImage CropTransform::rectifyPerspective(const QImage &src, const QPointF quad[4],
-                                         QRectF &outCropNorm)
+                                         QRectF &outCropNorm, QRectF *outQuadNorm)
 {
     if (src.isNull()) return QImage();
 
@@ -759,6 +759,10 @@ QImage CropTransform::rectifyPerspective(const QImage &src, const QPointF quad[4
 
     outCropNorm = QRectF(double(best.x) / outW, double(best.y) / outH,
                          double(best.width) / outW, double(best.height) / outH);
+    /* The quad went to (0,0)-(W,H) under Hm, so (-minX,-minY) under Hfull. */
+    if (outQuadNorm)
+        *outQuadNorm = QRectF(-double(minX) / outW, -double(minY) / outH,
+                              W / outW, H / outH) & QRectF(0, 0, 1, 1);
 
     /* cv::Mat -> QImage, same byte order in both cases (BGRA -> ARGB32's little-endian
        bytes; RGBA-16 -> RGBA64). */
