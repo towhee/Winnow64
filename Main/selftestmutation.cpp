@@ -376,7 +376,18 @@ void MW::selfTestModelMutation(const QString &folder)
             position, as the dialog leaves rows where they are. */
     const QString m3 = path("sample016.jpg");
     const QString m3v1 = VersionKey::make(m3, 1);
-    if (!FileOps::moveFile(m2, m3)) fail("rename master", "could not move the file");
+    /*  Windows will not rename a file still open: the re-read just above (V12) or
+        Defender scanning the rotated file can hold it past moveFile's own ~1 s retry,
+        which sleeps the main thread. Retry here with the event loop running, up to 5 s
+        (failed 1 in 2 Windows VM runs for the 3.02 release, 2026-12-13). */
+    {
+        bool moved = FileOps::moveFile(m2, m3);
+        for (int i = 0; !moved && i < 10; ++i) {
+            settle(500);
+            moved = FileOps::moveFile(m2, m3);
+        }
+        if (!moved) fail("rename master", "could not move the file");
+    }
     /*  The thumbnails must follow the re-key: the icon store is keyed by path, and a
         re-key that left them under the old one showed a blank cell for good. */
     const bool hadIcon = !dm->index(dm->rowFromKey(m2), 0)
