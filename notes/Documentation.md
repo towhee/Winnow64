@@ -931,6 +931,8 @@
     - [17.20.9 The Catalog Scanner Had Never Once Run](#17209-the-catalog-scanner-had-never-once-run)
     - [17.20.10 Trashed Images Reloaded the Library (and Cleared the Filters)](#172010-trashed-images-reloaded-the-library-and-cleared-the-filters)
     - [17.20.11 An Unplugged Drive Read as Deleted (MountSnapshot::rootOf Is Not a Mounted Test)](#172011-an-unplugged-drive-read-as-deleted-mountsnapshotrootof-is-not-a-mounted-test)
+    - [17.20.12 Winnow Would Not Let a Drive Eject (Tiff::read Never Closed a TIFF It Read)](#172012-winnow-would-not-let-a-drive-eject-tiffread-never-closed-a-tiff-it-read)
+    - [17.20.13 Offline Thumbnails Drew the Red Error Icon (the Reader Opened the Missing File)](#172013-offline-thumbnails-drew-the-red-error-icon-the-reader-opened-the-missing-file)
 - [18 Filters](#18-filters)
   - [18.1 The Filter Dock (Folders and Catalog)](#181-the-filter-dock-folders-and-catalog)
     - [18.1.1 The Scope Is Not Set From the Panel](#1811-the-scope-is-not-set-from-the-panel)
@@ -1012,6 +1014,7 @@
     - [22.7.2 Log Hygiene](#2272-log-hygiene)
     - [22.7.3 Issue Line Layout](#2273-issue-line-layout)
     - [22.7.4 Where Failures Are Logged](#2274-where-failures-are-logged)
+  - [22.8 Colors Report](#228-colors-report)
 
 ## 1 About This Document
 
@@ -11074,7 +11077,9 @@ LibTree marks an anchor offline when MountSnapshot::isPathMounted says its volum
 
 Everything a Library row shows, except the full-size pixels, comes from the local index, so an offline drive can still be browsed, filtered and searched:
 
-- THUMBNAILS come from ThumbCache through the index pre-pass (MW::prefetchIconsFromIndex), which no longer skips non-Present rows: the index is the only place an offline row's thumbnail can come from. MetaRead still never opens such a file. A row never thumbnailed while its drive was connected stays blank.
+- THUMBNAILS come from ThumbCache through the index pre-pass (MW::prefetchIconsFromIndex), which no longer skips non-Present rows: the index is the only place an offline row's thumbnail can come from. MetaRead never opens such a file: its Reader asks the index with the model's stamps instead (17.20.13). A row never thumbnailed while its drive was connected shows an "Offline / no thumbnail" tile, which is dropped and read again when the drive returns.
+- THE FILTERS PANEL'S FOLDERS draws an unplugged drive's row in G::offlineColor and labels it "Yukon (offline)" (Filters::refreshOffline). The row still filters.
+- EJECT is on the context menu of a drive's row in Filters > Folders, for a drive that can be ejected (Filters::isEjectable, set by MW to UsbUtil::isEjectable). It runs MW::ejectUsb, which announces itself and, if it fails, says why (17.20.12). On an unplugged drive the item is greyed: "Eject "Yukon" - not connected". The FSTree and Bookmarks context menus say "Eject "name"" too; they used to say "Eject Memory Card".
 - THE LOUPE gets a cached devPreview (developed, default-render or harvested) if there is one. ImageDecoder::load used to return NoFile before it tried the devPreview, so an offline image never showed one. It now tries loadDevPreview first when the file is absent; an independent decode is still refused. Without a devPreview the loupe shows the scaled-up thumbnail placeholder, and the chip says why: "Offline thumbnail - connect its drive for the full image", or "Thumbnail - the file was not found" for a Missing one, instead of "loading full image". The loupe watchdog leaves a non-Present image alone.
 - SCROLL-IN VERIFY skips a file that is not there (ScrollVerify::dispatch). A missing file is not out of date, and calling it stale cleared the very thumbnails the index keeps.
 - THE DEVPREVIEW BUILDER skips non-Present rows and absent files (MW::buildDevPreviews). It used to queue them and fill the log with failed sensor decodes.
@@ -11922,6 +11927,30 @@ Fix:
 Recovery needs no migration. A demoted row is promoted by the next commit that sees its file unchanged ([17.8.1 Drives Coming and Going (VolumeMonitor)](#1781-drives-coming-and-going-volumemonitor) scans a returning drive's part of the scope automatically).
 
 Two more reasons an offline drive showed nothing, found on the way: the index pre-pass skipped non-Present rows, and ImageDecoder returned NoFile before trying the devPreview. See [17.8.2 Browsing a Drive While It Is Away](#1782-browsing-a-drive-while-it-is-away).
+
+#### 17.20.12 Winnow Would Not Let a Drive Eject (Tiff::read Never Closed a TIFF It Read)
+
+Reported 2026-12-15. With Folders mode showing a folder on the boot drive, Winnow's Eject failed for Yukon with only "Failed to eject drive Yukon", and Finder refused too. The issue log held diskutil's reason: "Unmount was dissented by PID 61354 (.../Winnow.app/Contents/MacOS/Winnow)". lsof on that process showed two files on the drive, each open for reading AND memory-mapped: TIF Sony A1 LD TIF GPS.tif and TIF Zerene.tif. Nothing else.
+
+TIFFOpen(path, "r") opens a descriptor and memory-maps the file, and both stay until TIFFClose. Tiff::read, the libtiff decoder behind ImageDecoder, Thumb and Pixmap for TIFFs Qt cannot read, closed the TIFF on each of its error paths but not on its success path. Every TIFF it ever decoded stayed open for the rest of the session.
+
+Fix:
+
+- A TiffCloser guard in ImageFormats/Tiff/tiff.cpp closes the TIFF on every return of Tiff::read and Tiff::readSample. The explicit closes stay; they null the pointer, so nothing closes twice. A return added later cannot leak.
+- The unused LibTiff::listDirectories and LibTiff::testLibtiff, which also leaked, close on every path.
+- Eject says why it failed (UsbUtil::eject's new why). On macOS the reason is the dissenting application, read from diskutil's message, and "Winnow still has a file on it open" when that is Winnow itself, which is now a bug worth reporting. Windows gives "a file on it is in use", and Linux uses gio's own words. Eject is announced ("Ejecting Yukon...") while diskutil runs, and a successful eject asks VolumeMonitor to check at once, so the Library's rows on the drive go Offline without waiting for the settle timer.
+
+To find a holder next time: `lsof -p <pid> | grep /Volumes/<drive>`.
+
+#### 17.20.13 Offline Thumbnails Drew the Red Error Icon (the Reader Opened the Missing File)
+
+Reported 2026-12-15, after 17.8.2 was built. Yukon was ejected, the Library filtered to it, and all 199 cells showed the red error icon, although 125 of them had a thumbnail in the index with matching stamps. The Metadata panel showed Size 0.00 MB, and the Filters Folders row for Yukon looked like any mounted drive.
+
+- The icon. MetaRead ran beside the index pre-pass (MW::prefetchIconsFromIndex) and reached the rows first. On an icon-only read, Reader::readIcon passes ThumbCache::getImage no stamps, so getImage stats the file. The file was not there, so it missed, and loadThumb then failed and set error_image256.png. That is a real icon: setIcon1 keeps it against the pre-pass's later delivery, and MetaRead never asks again. Fix: Reader::read stats once ("unreachable"). An unreachable row asks the index with the model's ByteSize and Modified (the CatalogRow stamps the thumb row carries) and never opens the file. With no thumbnail in the index it gets a placeholder tile, "Offline / no thumbnail" or "File not found" (Reader::unreachablePlaceholder). The key goes into DataModel::notePlaceholderIcon, and MW::applyAvailability drops that icon when the row becomes Present again, so the real one is read.
+- The size. InfoView took Size from a QFileInfo of the missing file, which is 0 bytes. It now uses the model's ByteSize when the file is not there, and does not try to read metadata from it.
+- The Filters row. Filters::refreshOffline marks a drive row, or a whole drive catalogued as one folder row, with OfflineRole from MountSnapshot::isPathMounted. applyItemStyle draws it in G::offlineColor, as LibTree does, and its tooltip says it is offline. This runs after each build and from MW::onVolumesChanged. The drive row's tooltip had used QStorageInfo(root), which answers for "/" when /Volumes/Yukon is gone, so it always read mounted.
+- "Avail" in the Filters header is the faceted filtered count, not availability. 199 under Avail is right.
+- Follow-up the same day: after Yukon was plugged back in, Filters still read "Yukon (offline)". MountSnapshot::rootOf matched only "root + /", so the drive's OWN path (/Volumes/Yukon, a whole-drive row or a drive row) resolved to "/", and isPathMounted said unplugged whatever the mount table held. The offline label at startup had been right by accident. rootOf now matches the root itself too. The LibTree's offlineAnchors, built by the same test, had the same fault for a whole-drive anchor. Test: tst_catalog anEjectedDriveIsNotAMountedPath.
 
 ## 18 Filters
 
@@ -12955,3 +12984,11 @@ Reasons for the message, by source:
 - CacheDb migration: the per-thread gMigrateError records the failing query's error, since the connection's lastError() was empty after a failed migrate.
 - An app update that failed to install: AppInstaller::takeLastInstallFailure reads the last block of install.log once, at the next start.
 - Map tiles: MapTileSource::setError cuts URLs to the host (`https://host/…`), so an API key in a tile URL cannot reach a public report.
+
+### 22.8 Colors Report
+
+Help > Diagnostics > Colors diagnostics (MW::diagnosticsColors, Main/diagnostics.cpp) lists every G:: color in a table. Each row has the name and a sample line drawn in the color on the app background, a swatch, the hex value, RGBA and what the color is used for. The values are the current theme's: colors derived from the background shade in Main/widgetcss.cpp change with it. A translucent color (the label colors) is drawn opaque, so the sample does not look fainter than it does in use.
+
+The table is a static list that mirrors the `extern QColor` declarations in Main/global.h. A new color there must be added to it too.
+
+The duplicate number badge on a thumbnail (G::duplicateColor) is G::unfiledKeywordColor (#9a5a5a, dull red) since 2026-12-15. It was bright red #ff1e1e.

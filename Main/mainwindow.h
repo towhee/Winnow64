@@ -2582,6 +2582,7 @@ private:
     QAction *diagnosticsImageCacheAction;
     QAction *diagnosticsPipelineSyncAction;
     QAction *diagnosticsMemoryAction;
+    QAction *diagnosticsColorsAction;
     QAction *diagnosticsDataModelAction;
     QAction *diagnosticsDataModelAllRowsAction;
     QAction *diagnosticsBlankRowsAction;
@@ -4563,6 +4564,7 @@ private:
     void diagnosticsImageCache();
     void diagnosticsPipelineSync();
     void diagnosticsMemory();
+    void diagnosticsColors();
     void diagnosticsDataModel();
     void diagnosticsDataModelAllRows();
     void diagnosticsBlankRows();

@@ -2749,8 +2749,13 @@ void tst_catalog::anEjectedDriveIsNotAMountedPath()
     QCOMPARE(m.rootOf(onDrive), QString("/"));      // the trap: not empty
     QVERIFY(!m.isPathMounted(onDrive));
     QVERIFY(m.isPathMounted(QDir::homePath() + "/Pictures/a.jpg"));
+    QVERIFY(!m.isPathMounted(driveRoot));
     m.roots << driveRoot;
     QVERIFY(m.isPathMounted(onDrive));
+    // the drive's own root -- a whole drive catalogued, a Filters drive row
+    QCOMPARE(m.rootOf(driveRoot), driveRoot);
+    QVERIFY(m.isPathMounted(driveRoot));
+    QVERIFY(m.isPathMounted(driveRoot + "/"));
 #endif
 }
 

@@ -1124,6 +1124,155 @@ void MW::diagnosticsBlankRows()
     else G::popup->showPopup(QString("%1 blank thumbnail(s) written to "
                                      "Log/blank_rows.txt").arg(n), 3000);
 }
+void MW::diagnosticsColors()
+{
+/*
+    EVERY COLOR IN G::, drawn in itself: its name and a sample line in the color on the
+    app background, a swatch, and its value and purpose. The values are the CURRENT
+    theme's -- many are derived from the background shade in widgetcss.cpp, so the
+    report changes with Preferences > Appearance. The list mirrors the extern QColor
+    declarations in Main/global.h: a new color there belongs here too.
+*/
+    if (G::isLogger) G::log("MW::diagnosticsColors");
+    struct Entry { const char *name; const QColor *color; const char *purpose; };
+    static const Entry entries[] = {
+        {"textColor", &G::textColor, "grey, text"},
+        {"darktextColor", &G::darktextColor, "grey, text - 40"},
+        {"backgroundColor", &G::backgroundColor, "app background (Preferences background shade)"},
+        {"disabledColor", &G::disabledColor, "grey, disabled text"},
+        {"header1Color", &G::header1Color, "light blue, dock titles, help h1"},
+        {"header2Color", &G::header2Color, "blue, property editor root rows, help h2"},
+        {"header3Color", &G::header3Color, "dark blue, property editor headers, help h3"},
+        {"scopeSubheaderColor", &G::scopeSubheaderColor, "grey, Develop subpanel captions"},
+        {"borderColor", &G::borderColor, "grey, borders"},
+        {"tabWidgetBorderColor", &G::tabWidgetBorderColor, "grey, tab widget border"},
+        {"unfiledKeywordColor", &G::unfiledKeywordColor, "dull red, unfiled keywords, bookmark not in Library"},
+        {"appliedKeywordColor", &G::appliedKeywordColor, "dull yellow, Keywords dock: on this image"},
+        {"frameLineColor", &G::frameLineColor, "grey, menu background shade (mb)"},
+        {"pushButtonBackgroundColor", &G::pushButtonBackgroundColor, "grey, push buttons"},
+        {"scrollBarHandleBackgroundColor", &G::scrollBarHandleBackgroundColor, "grey, scroll bar handle"},
+        {"helpColor", &G::helpColor, "dark green, help buttons"},
+        {"selectionColor", &G::selectionColor, "slate blue, selection"},
+        {"mouseOverColor", &G::mouseOverColor, "dark slate, hover"},
+        {"appleBlue", &G::appleBlue, "blue, accent, slider focus, compare chip"},
+        {"developColor", &G::developColor, "amber: image has develop edits"},
+        {"excludedColor", &G::excludedColor, "red: excluded filter item, invalid query value"},
+        {"overLimitColor", &G::overLimitColor, "orange: folder over the subfolder limit"},
+        {"selectedOptionColor", &G::selectedOptionColor, "yellow: the selected option in \"A | B\" choices"},
+        {"attentionColor", &G::attentionColor, "yellow: \"look here\" (filtering, scope caption)"},
+        {"accentTealColor", &G::accentTealColor, "Develop accent: curve points, region handles"},
+        {"glyphColor", &G::glyphColor, "the grey drawn into toolbar glyph pngs"},
+        {"resetGlyphColor", &G::resetGlyphColor, "the red drawn into reset.png"},
+        {"popupKeyColor", &G::popupKeyColor, "red: key names in popup messages"},
+        {"secondaryTextColor", &G::secondaryTextColor, "grey: notes and labels beside the main text"},
+        {"darkRed", &G::darkRed, "dark red: an edited value's marker (Created*)"},
+        {"findMatchColor", &G::findMatchColor, "dull amber: every find-bar hit in a help page"},
+        {"findCurrentColor", &G::findCurrentColor, "bright amber: the current find-bar hit"},
+        {"errorColor", &G::errorColor, "red: error text (cssError), input errors"},
+        {"warningColor", &G::warningColor, "yellow: warning text (cssWarning), token warning"},
+        {"okColor", &G::okColor, "green: ok status (cssOk)"},
+        {"iconCachePressureColor", &G::iconCachePressureColor, "orange: status dot, icon cache under test pressure"},
+        {"iconCacheJitColor", &G::iconCacheJitColor, "blue: status dot, JIT icon caching"},
+        {"alertShowStopperColor", &G::alertShowStopperColor, "Develop alert: show stopper"},
+        {"alertWarningColor", &G::alertWarningColor, "Develop alert: warning"},
+        {"catalogOwedColor", &G::catalogOwedColor, "catalog editor: the clause that asks for an action"},
+        {"folderNotFoundColor", &G::folderNotFoundColor, "Find Duplicates: folder that does not exist"},
+        {"appMissingColor", &G::appMissingColor, "External apps: program not found"},
+        {"maskOverlayDefaultColor", &G::maskOverlayDefaultColor, "Develop mask overlay until the user picks one"},
+        {"pickColor", &G::pickColor, "thumb + loupe badge: picked"},
+        {"rejectColor", &G::rejectColor, "thumb + loupe badge: rejected"},
+        {"ingestedColor", &G::ingestedColor, "thumb: ingested"},
+        {"thumbSelectedColor", &G::thumbSelectedColor, "thumb: selected border"},
+        {"thumbUncachedColor", &G::thumbUncachedColor, "thumb: not in ImageCache"},
+        {"thumbPartialPreviewColor", &G::thumbPartialPreviewColor, "thumb: reduced or embedded preview"},
+        {"thumbDevPreviewColor", &G::thumbDevPreviewColor, "thumb: full-size preview"},
+        {"sidecarColor", &G::sidecarColor, "thumb: has a sidecar"},
+        {"offlineColor", &G::offlineColor, "thumb: volume not mounted"},
+        {"missingColor", &G::missingColor, "thumb: file gone"},
+        {"duplicateColor", &G::duplicateColor, "thumb number badge: duplicate"},
+        {"duplicateOkColor", &G::duplicateOkColor, "thumb number badge: okayed"},
+        {"viewportLightColor", &G::viewportLightColor, "thumb: zoom viewport rectangle, outer"},
+        {"viewportDarkColor", &G::viewportDarkColor, "thumb: zoom viewport rectangle, inner"},
+        {"classificationTextColor", &G::classificationTextColor, "loupe rating text"},
+        {"classificationOnYellowTextColor", &G::classificationOnYellowTextColor, "loupe rating text on the yellow label"},
+        {"libraryColor", &G::libraryColor, "LibTree: Library row"},
+        {"collectionColor", &G::collectionColor, "Collections"},
+        {"queryColor", &G::queryColor, "Queries"},
+        {"targetCollectionColor", &G::targetCollectionColor, "the target collection"},
+        {"propertySelectedTextColor", &G::propertySelectedTextColor, "property editor: selected item text"},
+        {"auditSuspectColor", &G::auditSuspectColor, "Keyword Audit: suspect"},
+        {"auditSuggestedColor", &G::auditSuggestedColor, "Keyword Audit: suggested"},
+        {"auditMissingColor", &G::auditMissingColor, "Keyword Audit: missing"},
+        {"auditCorrectColor", &G::auditCorrectColor, "Keyword Audit: keywords right"},
+        {"auditDecidedColor", &G::auditDecidedColor, "Keyword Audit: replace/remove/add/applied"},
+        {"auditNoThumbColor", &G::auditNoThumbColor, "Keyword Audit: no thumbnail"},
+        {"progressFocusStackColor", &G::progressFocusStackColor, "status bar progress: Focus Stack"},
+        {"progressDemosaicColor", &G::progressDemosaicColor, "status bar progress: Demosaic"},
+        {"progressDevPreviewColor", &G::progressDevPreviewColor, "status bar progress: Dev Previews"},
+        {"progressPresetAutoColor", &G::progressPresetAutoColor, "status bar progress: Auto Settings"},
+        {"progressCatalogColor", &G::progressCatalogColor, "status bar progress: catalog scan"},
+        {"progressCatalogLoadColor", &G::progressCatalogLoadColor, "status bar progress: catalog load"},
+        {"progressExportColor", &G::progressExportColor, "status bar progress: Export"},
+        {"progressDuplicatesColor", &G::progressDuplicatesColor, "progress row: duplicates check"},
+        {"progressEditColor", &G::progressEditColor, "progress row: metadata edit writes"},
+        {"mapPinColor", &G::mapPinColor, "Map: pin"},
+        {"mapPlaceColor", &G::mapPlaceColor, "Map: place outline"},
+        {"mapAxisHandleColor", &G::mapAxisHandleColor, "Map: place axis handles"},
+        {"mapRotateHandleColor", &G::mapRotateHandleColor, "Map: place rotate handle"},
+        {"mapOverlayBgColor", &G::mapOverlayBgColor, "Map: control/banner/preview background"},
+        {"mapOverlayTextColor", &G::mapOverlayTextColor, "Map: control/banner/preview text"},
+        {"mapOverlayBorderColor", &G::mapOverlayBorderColor, "Map: preview border"},
+        {"maskOverlayColor", &G::maskOverlayColor, "Develop mask overlay, as the user picked it"},
+        {"labelNoneColor", &G::labelNoneColor, "grey, no label (translucent)"},
+        {"labelRedColor", &G::labelRedColor, "dark red, Red label"},
+        {"labelYellowColor", &G::labelYellowColor, "dark yellow, Yellow label"},
+        {"labelGreenColor", &G::labelGreenColor, "dark green, Green label"},
+        {"labelBlueColor", &G::labelBlueColor, "dark blue, Blue label"},
+        {"labelPurpleColor", &G::labelPurpleColor, "dark purple, Purple label"},
+        {"panelContentBg", &G::panelContentBg, "subpanel content surface"},
+        {"groupSeparatorColor", &G::groupSeparatorColor, "rule between control groups inside a panel"},
+        {"panelSeparatorColor", &G::panelSeparatorColor, "rule along each panel's bottom edge"},
+        {"headerGradientTop", &G::headerGradientTop, "section header band gradient, top"},
+        {"headerGradientBottom", &G::headerGradientBottom, "ditto, bottom"},
+    };
+    const QString bg = G::backgroundColor.name();
+    auto hex = [](const QColor &c) {
+        if (!c.isValid()) return QString("(not set)");
+        return c.alpha() < 255 ? c.name(QColor::HexArgb) : c.name(QColor::HexRgb);
+    };
+    QString h;
+    h += "<html><body style=\"background:" + bg + ";\">";
+    h += "<h3>Winnow colors (G::)</h3>";
+    h += "<p>Each color as text on the app background, and as a swatch. Values are the "
+         "current theme's: colors marked derived in Main/widgetcss.cpp follow the "
+         "background shade. " + QString::number(int(std::size(entries))) +
+         " colors.</p>";
+    h += "<table cellspacing=\"0\" cellpadding=\"4\" border=\"1\" "
+         "style=\"border-collapse:collapse; border-color:" + G::borderColor.name() + ";\">";
+    h += "<tr><th align=\"left\">Name</th><th align=\"left\">Sample</th>"
+         "<th>Swatch</th><th align=\"left\">Value</th><th align=\"left\">RGBA</th>"
+         "<th align=\"left\">Used for</th></tr>";
+    for (const Entry &e : entries) {
+        const QColor &c = *e.color;
+        /*  Text is drawn opaque: a translucent color (the label colors) would read
+            fainter than it does where it is used, over a thumbnail. */
+        const QString solid = c.isValid() ? QColor(c.red(), c.green(), c.blue()).name()
+                                          : G::textColor.name();
+        h += "<tr>";
+        h += "<td><b><font color=\"" + solid + "\">" + QString(e.name) + "</font></b></td>";
+        h += "<td><font color=\"" + solid + "\">The quick brown fox 0123</font></td>";
+        h += "<td bgcolor=\"" + solid + "\" width=\"60\">&nbsp;</td>";
+        h += "<td><tt>" + hex(c) + "</tt></td>";
+        h += "<td><tt>" + (c.isValid() ? QString("%1, %2, %3, %4").arg(c.red())
+                                             .arg(c.green()).arg(c.blue()).arg(c.alpha())
+                                       : QString()) + "</tt></td>";
+        h += "<td>" + QString(e.purpose).toHtmlEscaped() + "</td>";
+        h += "</tr>";
+    }
+    h += "</table></body></html>";
+    diagnosticsReport(h, "Winnow Diagnostics: Colors");
+}
+
 void MW::diagnosticsEmbellish() {diagnosticsReport(embelProperties->diagnostics(), "Winnow Diagnostics: Embellish");}
 void MW::diagnosticsFilters() {diagnosticsReport(filters->diagnostics(), "Winnow Diagnostics: Filters");}
 void MW::diagnosticsFSTree() {diagnosticsReport(fsTree->diagnostics(), "Winnow Diagnostics: FSTree");}

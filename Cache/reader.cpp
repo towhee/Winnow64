@@ -6,6 +6,7 @@
 #include "Main/global.h"
 #include "Metadata/versions.h"
 #include "Utilities/versionkey.h"
+#include "Cache/mountsnapshot.h"
 
 Reader::Reader(int id, DataModel *dm, ImageCache *imageCache,
                FrameDecoder *frameDecoder): QObject(nullptr)
@@ -236,8 +237,8 @@ void Reader::readIcon()
         return;
     } // */
 
-    // video
-    if (isVideo) {
+    // video (an unreachable one gets the placeholder below: FrameDecoder cannot open it)
+    if (isVideo && !unreachable) {
         if (G::renderVideoThumb) {
             /*
             qDebug() << "Reader::readIcon"
@@ -285,8 +286,12 @@ void Reader::readIcon()
     if (!abort && !isVersion) {
         QElapsedTimer tGet;
         if (G::isPerfProbe) tGet.start();
+        /*  Unreachable: the model's stamps, as MW::prefetchIconsFromIndex uses. Its
+            own -1s would make getImage stat a file that is not there, and miss. */
         image = ThumbCache::instance().getImage(fPath, m && m->developEdited,
-                                               srcSize, srcMtime, wantTurn);
+                                               unreachable ? rowSrcSize : srcSize,
+                                               unreachable ? rowSrcMtime : srcMtime,
+                                               wantTurn);
         if (!image.isNull()) { loadedIcon = true; fromThumbCache = true; }
         /*  A CACHED STALE THUMB. Before Image/stalethumb.h, a JPEG whose embedded
             thumbnail was left behind by a rotation was cached on its side, and the
@@ -295,7 +300,7 @@ void Reader::readIcon()
             orientation from the model on an icon-only read) makes it a MISS, the
             icon is rebuilt by loadThumb below, and the put REPLACES the row. A
             developed thumb may be cropped to any shape, so it is not judged. */
-        if (fromThumbCache && m && !m->developEdited
+        if (fromThumbCache && m && !m->developEdited && !unreachable
             && StaleThumb::isChecked(QFileInfo(fPath).suffix())
             && StaleThumb::cachedIsStale(image.size(), m->width, m->height,
                                          m->orientation, m->rotationDegrees)
@@ -321,6 +326,20 @@ void Reader::readIcon()
     }
 
     if (abort) {status = Status::Aborted; return;}
+
+    /*  NOT IN THE INDEX AND NOT ON DISK. Opening it can only fail, and failing paints
+        the red error icon, which says "this file is broken" about a file that is
+        merely unplugged. The placeholder says what is true instead, and as a real
+        icon it stops MetaRead asking again. MW::applyAvailability drops it when the
+        drive returns (DataModel::takePlaceholderIcon), so the real one is read then. */
+    if (unreachable && !loadedIcon) {
+        const bool offline = !MountSnapshot::take().isPathMounted(fPath);
+        dm->notePlaceholderIcon(fPath);
+        dm->queuedReaderEvents.fetch_add(1, std::memory_order_relaxed);
+        emit setIcon(dmRow, unreachablePlaceholder(offline), instance,
+                     "Reader::unreachable", fPath);
+        return;
+    }
 
     if (!loadedIcon && !isVersion) {
         /*  THE ICON NEEDS THE SEGMENT OFFSETS TOO. A row whose metadata came
@@ -492,6 +511,33 @@ void Reader::readIcon()
     }
 }
 
+QImage Reader::unreachablePlaceholder(bool offline)
+{
+/*
+    The icon of an image whose file cannot be reached and whose thumbnail the index
+    does not hold: a plain tile with the reason, in the cell badge's color. Built once
+    per kind (thread-safe statics) -- every offline row shares it. QImage and QPainter
+    are safe on a worker thread.
+*/
+    auto make = [](const QString &text, const QColor &color) {
+        QImage im(256, 171, QImage::Format_RGB32);
+        im.fill(QColor(60, 60, 60));
+        QPainter p(&im);
+        p.setRenderHint(QPainter::TextAntialiasing);
+        QFont f;
+        f.setPixelSize(26);
+        p.setFont(f);
+        p.setPen(color.isValid() ? color : QColor(110, 130, 190));
+        p.drawText(im.rect(), Qt::AlignCenter, text);
+        return im;
+    };
+    static const QImage offlineIm = make(QObject::tr("Offline\nno thumbnail"),
+                                         G::offlineColor);
+    static const QImage missingIm = make(QObject::tr("File not found"),
+                                         QColor(200, 120, 120));
+    return offline ? offlineIm : missingIm;
+}
+
 bool Reader::readVersionIcon(QImage &image)
 {
 /*
@@ -557,6 +603,19 @@ void Reader::read(int dmRow, QString filePath, int instance,
     /*  No stat for THIS file yet -- see srcSize in the header. */
     srcSize = -1;
     srcMtime = -1;
+    /*  ONE STAT, AND ONLY FOR AN ICON: is the file there at all? On an unplugged drive
+        every attempt to open it fails, and each failure used to become the red error
+        icon -- painted over a thumbnail the index was holding for exactly this case
+        (Yukon ejected, 2026-12-15: 199 red crosses, 125 of them cached). */
+    unreachable = needIcon && !VersionKey::isVersion(filePath)
+                  && !QFileInfo::exists(filePath);
+    rowSrcSize = -1;
+    rowSrcMtime = -1;
+    if (unreachable) {
+        rowSrcSize = dm->index(liveRow, G::ByteSizeColumn).data().toLongLong();
+        rowSrcMtime = dm->index(liveRow, G::ModifiedColumn).data()
+                          .toDateTime().toSecsSinceEpoch();
+    }
 
     if (isDebug)
     {

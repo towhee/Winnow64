@@ -83,7 +83,7 @@ void WidgetCSS::styleGlobals()
        gone is the one worth alarming about. */
     G::offlineColor = QColor(90,130,170);                    // #5a82aa, slate blue, thumb: volume not mounted
     G::missingColor = QColor(170,70,60);                     // #aa463c, dull red, thumb: file gone
-    G::duplicateColor = QColor(255,30,30);                   // #ff1e1e, red, duplicate badge
+    G::duplicateColor = G::unfiledKeywordColor;              // #9a5a5a, dull red, duplicate number badge
     G::duplicateOkColor = QColor(150,70,210);                // #9646d2, purple, okayed badge
     G::viewportLightColor = QColor(255,255,255);             // #ffffff, white, thumb: zoom viewport rect, outer
     G::viewportDarkColor = QColor(0,0,0);                    // #000000, black, thumb: zoom viewport rect, inner

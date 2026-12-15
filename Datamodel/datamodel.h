@@ -956,6 +956,22 @@ public slots:
     QVariant valueSf(int row, int column, int role = Qt::DisplayRole);
     void setIcon(QModelIndex dmIdx, const QPixmap &pm, int fromInstance, QString src = "");
     bool iconRowVisible(const QModelIndex &dmIdx);  // true if row in visible range (or flag off)
+    /*  ROWS SHOWING A PLACEHOLDER, not a thumbnail: their file was unreachable (an
+        unplugged drive) and the index held no thumbnail (Reader::readIcon). The
+        placeholder is a real icon, so nothing re-reads the row by itself; when the
+        drive returns MW::applyAvailability takes the key and drops the icon, and
+        MetaRead reads the real one. Keyed by path; any thread. A stale entry costs one
+        harmless re-read. */
+    void notePlaceholderIcon(const QString &key)
+    {
+        QMutexLocker l(&placeholderMutex);
+        placeholderIconKeys.insert(key);
+    }
+    bool takePlaceholderIcon(const QString &key)
+    {
+        QMutexLocker l(&placeholderMutex);
+        return placeholderIconKeys.remove(key);
+    }
     void setIcon1(int dmRow, const QImage &im, int fromInstance, QString src = "",
                   QString key = QString());
 
@@ -1266,6 +1282,8 @@ public:
 
     void setThumbnailLegend();
     QString thumbnailHelp;
+    QMutex placeholderMutex;                // see notePlaceholderIcon
+    QSet<QString> placeholderIconKeys;
 };
 
 #endif // DATAMODEL_H

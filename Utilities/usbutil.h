@@ -12,7 +12,9 @@
 class UsbUtil final
 {
 public:
-    static bool eject(QString driveName);
+    /*  why (optional) receives a short reason the user can read when the eject fails:
+        the program holding the drive, or the system's own words. */
+    static bool eject(QString driveName, QString *why = nullptr);
     static QStringList dcimCards();
     static bool isMemCardWithDCIM(const QString &rootPath);
     static bool isEjectable(const QString &rootPath);

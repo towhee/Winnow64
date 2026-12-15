@@ -477,7 +477,7 @@ void MW::createIngestActions()
     }
     addActions(ingestHistoryFolderActions);
 
-    ejectActionFromContextMenu = new QAction(tr("Eject Memory Card"), this);
+    ejectActionFromContextMenu = new QAction(tr("Eject"), this);
     ejectActionFromContextMenu->setObjectName("ejectUsbDriveFromContext");
     ejectActionFromContextMenu->setShortcutVisibleInContextMenu(true);
     addAction(ejectActionFromContextMenu);
@@ -2732,6 +2732,13 @@ void MW::createHelpActions()
     addAction(diagnosticsMemoryAction);
     connect(diagnosticsMemoryAction, &QAction::triggered, this, &MW::diagnosticsMemory);
 
+    // every G:: color drawn in itself, with its value and use (MW::diagnosticsColors)
+    diagnosticsColorsAction = new QAction(tr("Colors diagnostics"), this);
+    diagnosticsColorsAction->setObjectName("diagnosticsColors");
+    diagnosticsColorsAction->setShortcutVisibleInContextMenu(true);
+    addAction(diagnosticsColorsAction);
+    connect(diagnosticsColorsAction, &QAction::triggered, this, &MW::diagnosticsColors);
+
     /*  THE INGEST PROBE IS A TOGGLE, NOT A REPORT, and it is listed first because it has
         to be armed BEFORE the session it measures. A report read from a probe that was
         never armed says so (see IngestProbe::Report), rather than presenting an empty
@@ -3661,6 +3668,7 @@ void MW::createHelpMenu()
     helpDiagnosticsMenu->addAction(diagnosticsKeywordsAction);
     helpDiagnosticsMenu->addAction(diagnosticsCatalogAction);
     helpDiagnosticsMenu->addAction(diagnosticsEmbellishAction);
+    helpDiagnosticsMenu->addAction(diagnosticsColorsAction);
     helpDiagnosticsMenu->addSeparator();
     helpDiagnosticsMenu->addAction(ingestProbeArmAction);
     helpDiagnosticsMenu->addAction(diagnosticsIngestAction);
@@ -4017,11 +4025,11 @@ void MW::renameEjectUsbMenu(QString path)
         enabled = true;
         drive = Utilities::getDriveName(rootPath);
         drive = Utilities::enquote(drive);
-        text = "Eject Memory Card " + drive;
+        text = "Eject " + drive;
     }
     else {
         enabled = false;
-        text = "Eject Memory Card";
+        text = "Eject";
     }
     ejectActionFromContextMenu->setEnabled(enabled);
     ejectActionFromContextMenu->setText(text);

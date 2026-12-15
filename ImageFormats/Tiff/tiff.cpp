@@ -2080,6 +2080,22 @@ QString Tiff::takeLibTiffError()
     return QString::fromLocal8Bit(libTiffError);
 }
 
+namespace {
+/*
+    CLOSES THE TIFF ON EVERY RETURN. TIFFOpen(path, "r") opens a descriptor AND
+    memory-maps the file, and both stay until TIFFClose. Tiff::read closed on each of its
+    error paths and not on its SUCCESS path, so every TIFF it decoded stayed open and
+    mapped for the rest of the session -- which is why Finder (and Winnow's own Eject)
+    could not eject a drive after a TIFF on it had been viewed (2026-12-15, Documentation
+    17.20.12). A guard cannot be forgotten on a return added later. The explicit closes
+    that set the pointer to nullptr stay valid: the guard then has nothing to close.
+*/
+struct TiffCloser {
+    TIFF *&tif;
+    ~TiffCloser() { if (tif) TIFFClose(tif); }
+};
+}
+
 bool Tiff::read(QString fPath, QImage *image, quint32 ifdOffset)
 {
 /*
@@ -2096,6 +2112,7 @@ bool Tiff::read(QString fPath, QImage *image, quint32 ifdOffset)
         if (isDebug) qDebug() << "Tiff::read Failed to open TIFF file." << fPath;
         return false;
     }
+    TiffCloser closer{tiff};            // the success path never closed it (see above)
 
     // check if another directory offset; a failure would read IFD0 instead
     if (ifdOffset && !TIFFSetSubDirectory(tiff, ifdOffset))
@@ -2340,6 +2357,7 @@ bool Tiff::readSample(QString fPath, QImage *image, int longSide, quint32 ifdOff
         if (isDebug) qDebug() << "Tiff::readSample Failed to open TIFF file." << fPath;
         return false;
     }
+    TiffCloser closer{tiff};            // every return closes it, see TiffCloser
 
     if (ifdOffset && !TIFFSetSubDirectory(tiff, ifdOffset))
         G::issueDedup("Warning", "TIFF sub-IFD not found, sampling the first image "

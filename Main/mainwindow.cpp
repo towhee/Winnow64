@@ -5889,7 +5889,15 @@ void MW::applyAvailability(const QHash<QString, Catalog::Availability> &avail)
         if (was == now) continue;
         dm->setData(ai, now);
         ++written;
-        if (now == int(Catalog::Availability::Present)) ++nowPresent;
+        if (now == int(Catalog::Availability::Present)) {
+            ++nowPresent;
+            /*  Back: a row showing the "Offline" placeholder (Reader::readIcon) has a
+                real thumbnail to read now. Dropping the icon is what lets MetaRead see
+                it as unread -- reloadIconChunk below then dispatches it. */
+            if (dm->takePlaceholderIcon(it.key()))
+                dm->setIcon(dm->index(row, 0), QPixmap(), dm->instance,
+                            "MW::applyAvailability");
+        }
         else if (was == int(Catalog::Availability::Present)) ++nowAway;
     }
     if (probeBig)
@@ -6065,6 +6073,7 @@ void MW::onVolumesChanged(const QStringList &mounted, const QStringList &unmount
 
     if (!told.isEmpty() && G::popup) G::popup->showPopup(told.join("\n"), 3000);
     updateLibraryTree();
+    if (filters) filters->refreshOffline();     // the Filters panel's drive rows too
 }
 
 bool MW::isFileReachable(const QString &key) const
@@ -21711,18 +21720,30 @@ void MW::ejectUsb(QString path)
 
     // confirm this is an ejectable drive
     if (UsbUtil::isEjectable(rootPath)) {
+        /*  ANNOUNCED: diskutil / gio / the dismount can take seconds, and it runs on
+            this thread. Reset straight after -- a 0 duration latches openAndNoTimeout
+            until reset -- and the result popup takes its place. */
+        G::popup->showPopupNow(tr("Ejecting %1...").arg(driveName), 0);
+        QString why;
+        const bool ejected = UsbUtil::eject(rootPath, &why);
+        G::popup->reset();
         // eject USB drive
-        if (UsbUtil::eject(rootPath)) {
+        if (ejected) {
             // drive was ejected
             G::popup->showPopup("Ejected drive " + driveName, 2000);
             bookmarks->updateCount();
             #ifdef Q_OS_WIN
             fsTree->refreshModel();
             #endif
+            /*  Do not wait for VolumeMonitor's settle timer: the Library's rows on the
+                drive go Offline now, which is what the user is watching for. */
+            if (volumeMonitor) volumeMonitor->check();
         }
-        // drive ejection failed
+        /*  WHY it failed, where the user is looking -- the issue log has the system's
+            full text. "Winnow still has a file on it open" is a Winnow bug (a file not
+            closed) and is worth a report. */
         else
-            G::popup->showPopup("Failed to eject drive " + driveName, 2000);
+            G::popup->showPopup(tr("Could not eject %1: %2.").arg(driveName, why), 4000);
     }
     // drive not ejectable
     else {

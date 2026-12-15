@@ -794,8 +794,13 @@ void InfoView::updateInfo(const int &row)
     QString fPath = dm->sf->index(row, G::PathColumn).data(G::SourcePathRole).toString();
     QFileInfo imageInfo = QFileInfo(fPath);
 
+    /*  An image on an unplugged drive: the row's metadata came from the catalog, and
+        reading the file can only fail (and log a parse error per field). */
+    const bool fileThere = imageInfo.exists();
+
     // make sure there is metadata for this image
-    if (dm->sf->index(row, G::MetadataStatusColumn).data().toInt() != G::MetaLoaded) {
+    if (fileThere
+        && dm->sf->index(row, G::MetadataStatusColumn).data().toInt() != G::MetaLoaded) {
         metadata->loadImageMetadata(imageInfo, row, dm->instance, true, true, false, true, "InfoView::");
         // int row = dm->rowFromKey(fPath);
         if (row == -1) return;
@@ -817,7 +822,11 @@ void InfoView::updateInfo(const int &row)
     ok->setData(ok->index(FolderRow, 1, fileInfoIdx), imageInfo.dir().dirName());
     ok->setData(ok->index(FileNameRow, 1, fileInfoIdx), imageInfo.fileName());
     ok->setData(ok->index(LocationRow, 1, fileInfoIdx), imageInfo.path());
-    ok->setData(ok->index(SizeRow, 1, fileInfoIdx), QString::number(imageInfo.size() / 1024000.0, 'f', 2) + " MB");
+    //  the catalog's size when the file is away: a missing file stats as 0 bytes
+    const qint64 bytes = fileThere ? imageInfo.size()
+                         : dm->sf->index(row, G::ByteSizeColumn).data().toLongLong();
+    ok->setData(ok->index(SizeRow, 1, fileInfoIdx),
+                QString::number(bytes / 1024000.0, 'f', 2) + " MB");
     {
         const QDateTime created = dm->sf->index(row, G::CreatedColumn).data().toDateTime();
         const QDateTime original = dm->sf->index(row, G::_CreatedColumn).data().toDateTime();

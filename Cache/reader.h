@@ -87,6 +87,7 @@ private:
     bool readMetadataFromIndex(const QFileInfo &fileInfo);
     void readIcon();
     bool readVersionIcon(QImage &image);
+    static QImage unreachablePlaceholder(bool offline);
     inline bool instanceOk();
     DataModel *dm;
     ImageMetadata *m;
@@ -108,6 +109,17 @@ private:
         be checked for freshness against the PREVIOUS row's file. */
     qint64 srcSize = -1;
     qint64 srcMtime = -1;
+
+    /*  THE MODEL'S STAMPS for this row (ByteSize, Modified): for a catalog row, the
+        CatalogRow's srcSize and srcMtime -- exactly what its thumb row in the index was
+        stamped with. Used only when the file is not reachable (an unplugged drive),
+        where there is no stat to give ThumbCache and the index is the only source. */
+    qint64 rowSrcSize = -1;
+    qint64 rowSrcMtime = -1;
+    /*  Set per task in read(): the file is not on disk (its drive is unplugged, or it
+        was deleted). readIcon then serves the index's thumbnail or a placeholder and
+        NEVER opens the file. */
+    bool unreachable = false;
 
     int metaReadCount;
     bool isVideo;

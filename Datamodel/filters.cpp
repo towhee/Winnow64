@@ -10,6 +10,7 @@
 #include "Utilities/fileops.h"
 #include "Utilities/versionkey.h"
 #include "Utilities/dragintent.h"
+#include "Cache/mountsnapshot.h"
 #include <QStorageInfo>
 #include <QStyleFactory>
 #include <functional>
@@ -75,6 +76,16 @@ public:
         const QString path = QTreeWidgetItem::data(1, Qt::EditRole).toString();
         QString tip = "<p style=\"white-space:nowrap\">"
                       + QDir::toNativeSeparators(path).toHtmlEscaped() + "</p>";
+        /*  On an unplugged drive: say so, and what still works. The mark is on the
+            drive's row (see Filters::refreshOffline), which may be this row or one
+            above it. */
+        for (const QTreeWidgetItem *up = this; up; up = up->parent())
+            if (up->data(0, Filters::OfflineRole).toBool()) {
+                tip += "<p>Offline: its drive is not connected. Its images can still be "
+                       "browsed from their thumbnails and searched; connect the drive "
+                       "to open or edit them.</p>";
+                break;
+            }
         if (G::scope == G::Scope::Catalog)
             tip += "<p>Drag thumbnails here to move them into this folder.</p>";
         return tip + folderClicksTable() + "<p>Right-click for these as a menu.</p>";
@@ -1828,6 +1839,9 @@ void Filters::applyItemStyle(QTreeWidgetItem *item)
     else if (excluded)  item->setForeground(0, QBrush(itemIsExcludedColor));
     else if (item->data(0, DescendantFilteringRole).toBool())
                         item->setForeground(0, QBrush(hdrIsFilteringColor));
+    //  an unplugged drive: the offline badge's color, as LibTree draws it
+    else if (item->data(0, OfflineRole).toBool())
+                        item->setForeground(0, QBrush(G::offlineColor));
     else                item->setForeground(0, QBrush(G::textColor));
 }
 
@@ -2652,6 +2666,39 @@ Filters::FolderActions Filters::addFolderActions(QMenu &menu, QTreeWidgetItem *i
 */
     FolderActions fa;
     if (!folders || !item) return fa;
+
+    /*  EJECT, ON A DRIVE'S OWN ROW: a DriveRole row, or a whole drive catalogued (its
+        folder row is the drive's, see addFolderItems). Offered only for a drive that
+        can be ejected -- never the boot drive -- and greyed with the reason while it
+        is already unplugged. Either scope. */
+    {
+        QString root;
+        if (isDriveItem(item) && item->parent() == folders)
+            root = item->data(0, DriveRole).toString();
+        else if (isFilterItem(item) && categoryOf(item) == folders) {
+            const QString p = item->data(1, Qt::EditRole).toString();
+            if (!p.isEmpty() && FolderTree::volumeRootOf(p) == p) root = p;
+        }
+        const bool offline = item->data(0, OfflineRole).toBool();
+        if (!root.isEmpty() && (offline || (isEjectable && isEjectable(root)))) {
+            menu.addSeparator();
+            fa.ejectRoot = root;
+            QString label = driveLabel(root);
+            fa.eject = menu.addAction("Eject " + Utilities::enquote(label));
+            if (offline) {
+                fa.eject->setEnabled(false);
+                fa.eject->setText(fa.eject->text() + " - not connected");
+                fa.eject->setToolTip("This drive is already unplugged.");
+            }
+            else {
+                fa.eject->setToolTip("Eject the drive so it can be unplugged safely. "
+                                     "Its images stay in the Library, browsable from "
+                                     "their thumbnails.");
+            }
+            menu.setToolTipsVisible(true);
+        }
+    }
+
     if (isDriveItem(item) || !isFilterItem(item) || categoryOf(item) != folders) return fa;
     const QString path = item->data(1, Qt::EditRole).toString();
     if (path.isEmpty()) return fa;
@@ -2728,6 +2775,12 @@ Filters::FolderActions Filters::addFolderActions(QMenu &menu, QTreeWidgetItem *i
 
 bool Filters::runFolderAction(const FolderActions &fa, QAction *chosen)
 {
+    if (chosen && chosen == fa.eject && !fa.ejectRoot.isEmpty()) {
+        const QString root = fa.ejectRoot;
+        QMetaObject::invokeMethod(this, [this, root] { emit ejectDriveRequested(root); },
+                                  Qt::QueuedConnection);
+        return true;
+    }
     if (!chosen || fa.path.isEmpty()) return false;
     void (Filters::*request)(const QString &) = nullptr;
     if (chosen == fa.reveal)      request = &Filters::revealFolderRequested;
@@ -4236,18 +4289,7 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
                 d->setTextAlignment(3, Qt::AlignRight | Qt::AlignVCenter);
                 applyItemStyle(d);
             }
-            const QStorageInfo si(root);
-            const bool mounted = si.isValid() && si.isReady();
-            /*  An unplugged drive stays selectable: its images are browsable from the
-                index (thumbnails, metadata, search). The tooltip says so rather than
-                greying a row the user can still use. */
-            d->setToolTip(0, QString("%1%2\n\nClick to include every folder on this "
-                                     "drive. Opt+click to exclude them.")
-                                 .arg(QDir::toNativeSeparators(root),
-                                      mounted ? QString()
-                                              : QString("  (offline: not connected -- "
-                                                        "browse its thumbnails; connect "
-                                                        "it to open or edit them)")));
+            // the tooltip is refreshOffline's: it says whether the drive is there
         }
     }
 
@@ -4294,7 +4336,49 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
         second call does not add its folders on top of the first's. Open, so the folders
         (the rows that filter) are what the category shows. */
     refreshDriveCounts();
+    refreshOffline();
     for (QTreeWidgetItem *d : std::as_const(driveByRoot)) d->setExpanded(true);
+}
+
+void Filters::refreshOffline()
+{
+/*
+    The drive rows of Folders, marked offline when their drive is not mounted, so an
+    unplugged drive is told apart at a glance -- the blue LibTree uses, not disabled
+    grey: the row still filters, and its images are still browsable from the index.
+
+    A drive row is either a DriveRole row (folders beneath it) or, when a whole drive is
+    catalogued, the drive's own folder row (addFolderItems: "named as the drive is").
+    Both are top-level children of Folders. One mount snapshot for all of them.
+*/
+    if (!folders) return;
+    const MountSnapshot mounts = MountSnapshot::take();
+    for (int i = 0; i < folders->childCount(); ++i) {
+        QTreeWidgetItem *d = folders->child(i);
+        const QString root = isDriveItem(d) ? d->data(0, DriveRole).toString()
+                                            : d->data(1, Qt::EditRole).toString();
+        if (root.isEmpty() || FolderTree::volumeRootOf(root) != root) continue;
+        /*  NOT QStorageInfo(root): for an unplugged /Volumes/Yukon that answers for "/"
+            and reads as mounted. See MountSnapshot::rootOf. */
+        const bool offline = !mounts.isPathMounted(root);
+        /*  An unplugged drive stays selectable: its images are browsable from the index
+            (thumbnails, metadata, search). The tooltip says so rather than greying a row
+            the user can still use. A whole-drive folder row's tooltip is FolderItem's,
+            which reads OfflineRole. */
+        if (isDriveItem(d))
+            d->setToolTip(0, QString("%1%2\n\nClick to include every folder on this "
+                                     "drive. Opt+click to exclude them.")
+                                 .arg(QDir::toNativeSeparators(root),
+                                      offline ? QString("  (offline: not connected -- "
+                                                        "browse its thumbnails; connect "
+                                                        "it to open or edit them)")
+                                              : QString()));
+        if (d->data(0, OfflineRole).toBool() == offline) continue;
+        d->setData(0, OfflineRole, offline ? QVariant(true) : QVariant());
+        //  said in words too, not only in color: "Yukon (offline)"
+        d->setText(0, offline ? driveLabel(root) + tr(" (offline)") : driveLabel(root));
+        applyItemStyle(d);
+    }
 }
 
 void Filters::refreshDriveCounts()

@@ -64,11 +64,17 @@ struct MountSnapshot
     QString rootOf(const QString &path) const
     {
         QString best;
-        const QString p = QDir::fromNativeSeparators(path);
+        QString p = QDir::fromNativeSeparators(path);
+        if (p.size() > 1 && p.endsWith('/')) p.chop(1);
         for (const QString &root : roots) {
             if (root.length() <= best.length()) continue;
             const QString withSep = root.endsWith('/') ? root : root + "/";
-            if (p.startsWith(withSep, Qt::CaseInsensitive)) best = root;
+            /*  THE ROOT ITSELF COUNTS. Only "root + /" was matched, so the drive's own
+                path, /Volumes/Yukon, resolved to "/" and isPathMounted called a mounted
+                drive unplugged: Filters kept "Yukon (offline)" after it was plugged
+                back in (2026-12-15). */
+            if (p.startsWith(withSep, Qt::CaseInsensitive)
+                || p.compare(root, Qt::CaseInsensitive) == 0) best = root;
         }
         return best;
     }

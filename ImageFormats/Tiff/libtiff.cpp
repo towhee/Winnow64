@@ -168,6 +168,7 @@ void LibTiff::listDirectories(ImageMetadata &m)
         dirCounter++;
         // } while (TIFFReadDirectory(tif));
     } while (directories > dirCounter);
+    TIFFClose(tif);     // an open TIFF holds its file open and mapped (see Tiff::read)
 
 }
 
@@ -239,12 +240,14 @@ QImage LibTiff::testLibtiff(QString fPath, int row)
     if (raster == NULL) {
         // error
         qDebug().noquote() << "LibTiff::testLibtiff null raster.";
+        TIFFClose(tif);
         return QImage();
     }
     if (!TIFFReadRGBAImageOriented(tif, width, height, raster, ORIENTATION_TOPLEFT, 0)) {
         // error
         qDebug().noquote() << "LibTiff::testLibtiff TIFFReadRGBAImageOriented failed,";
         _TIFFfree(raster);
+        TIFFClose(tif);
         return QImage();
     }
 

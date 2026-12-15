@@ -364,6 +364,9 @@ void MW::createDataModel()
     connect(filters, &Filters::moveFolderRequested, this, &MW::moveLibraryFolder);
     connect(filters, &Filters::trashFolderRequested, this, &MW::trashLibraryFolder);
     connect(filters, &Filters::addBookmarkRequested, this, &MW::addBookmark);
+    // a Folders drive row's Eject (Filters::addFolderActions)
+    connect(filters, &Filters::ejectDriveRequested, this, &MW::ejectUsb);
+    filters->isEjectable = [](const QString &root) { return UsbUtil::isEjectable(root); };
     filters->isBookmarked = [this](const QString &path) {
         return bookmarks && bookmarks->bookmarkPaths.contains(path);
     };

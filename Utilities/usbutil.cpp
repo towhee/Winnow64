@@ -1,7 +1,28 @@
 #include "usbutil.h"
 #include "Main/global.h"
 
-bool UsbUtil::eject(QString driveName)
+namespace {
+#if defined(Q_OS_MAC)
+/*  diskutil's failure names the dissenting process: "Unmount was dissented by PID 61354
+    (/path/to/Winnow.app/Contents/MacOS/Winnow)". The application's name is the reason a
+    person can act on; when it is Winnow itself, that is a file Winnow failed to close. */
+QString diskutilWhy(const QString &err)
+{
+    static const QRegularExpression re("dissented by PID (\\d+) \\(([^)]*)\\)");
+    const QRegularExpressionMatch m = re.match(err);
+    if (!m.hasMatch()) return QObject::tr("the drive is in use");
+    if (m.captured(1).toLongLong() == QCoreApplication::applicationPid())
+        return QObject::tr("Winnow still has a file on it open");
+    QString app = m.captured(2);
+    const int dotApp = app.indexOf(".app/");
+    if (dotApp > 0) app = app.left(dotApp);
+    app = QFileInfo(app).fileName();
+    return QObject::tr("it is in use by %1").arg(app.isEmpty() ? m.captured(2) : app);
+}
+#endif
+}
+
+bool UsbUtil::eject(QString driveName, QString *why)
 {
 #if defined(Q_OS_WIN)
     char driveLetter = driveName[0].unicode();
@@ -18,6 +39,7 @@ bool UsbUtil::eject(QString driveName)
     {
         G::issue("Warning", QString("Eject failed: the drive could not be opened (Windows "
                  "error %1)").arg(GetLastError()), "UsbUtil::eject", -1, driveName);
+        if (why) *why = QObject::tr("the drive could not be opened");
         return false;
     }
 
@@ -27,15 +49,21 @@ bool UsbUtil::eject(QString driveName)
        media, and report failure to the caller if either step fails. */
     if (!DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, 0, 0, 0, 0, &bytes, 0)) {
         // usually a file on the drive is still open (error 5 or 32)
+        const DWORD err = GetLastError();
         G::issue("Warning", QString("Eject failed: the volume could not be dismounted "
-                 "(Windows error %1)").arg(GetLastError()), "UsbUtil::eject", -1, driveName);
+                 "(Windows error %1)").arg(err), "UsbUtil::eject", -1, driveName);
+        if (why) *why = (err == ERROR_ACCESS_DENIED || err == ERROR_SHARING_VIOLATION)
+                            ? QObject::tr("a file on it is in use")
+                            : QObject::tr("it could not be dismounted");
         CloseHandle(handle);
         return false;
     }
     BOOL ejected = DeviceIoControl(handle, IOCTL_STORAGE_EJECT_MEDIA, 0, 0, 0, 0, &bytes, 0);
-    if (!ejected)
+    if (!ejected) {
         G::issue("Warning", QString("Eject failed: the media was not ejected (Windows "
                  "error %1)").arg(GetLastError()), "UsbUtil::eject", -1, driveName);
+        if (why) *why = QObject::tr("the media was not ejected");
+    }
     CloseHandle(handle);
     return ejected != 0;
 
@@ -45,10 +73,12 @@ bool UsbUtil::eject(QString driveName)
     const bool ok = p.waitForFinished() && p.exitStatus() == QProcess::NormalExit &&
                     p.exitCode() == 0;
     // diskutil names the cause ("in use by process ...") on stderr
-    if (!ok)
-        G::issue("Warning", "Eject failed: diskutil: " +
-                 QString::fromUtf8(p.readAllStandardError()).trimmed(), "UsbUtil::eject",
+    if (!ok) {
+        const QString err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+        G::issue("Warning", "Eject failed: diskutil: " + err, "UsbUtil::eject",
                  -1, driveName);
+        if (why) *why = diskutilWhy(err);
+    }
     return ok;
 #else
     // gio unmounts the mount at driveName and powers off its drive (GNOME/KDE/udisks)
@@ -56,11 +86,14 @@ bool UsbUtil::eject(QString driveName)
     p.start("gio", QStringList() << "mount" << "-e" << driveName);
     const bool ok = p.waitForFinished() && p.exitStatus() == QProcess::NormalExit &&
                     p.exitCode() == 0;
-    if (!ok)
-        G::issue("Warning", "Eject failed: gio: " + (p.error() == QProcess::FailedToStart
+    if (!ok) {
+        const QString err = p.error() == QProcess::FailedToStart
                  ? QString("gio is not installed")
-                 : QString::fromUtf8(p.readAllStandardError()).trimmed()),
-                 "UsbUtil::eject", -1, driveName);
+                 : QString::fromUtf8(p.readAllStandardError()).trimmed();
+        G::issue("Warning", "Eject failed: gio: " + err, "UsbUtil::eject", -1, driveName);
+        /* gio's message is one line and already says "busy" when a file is open. */
+        if (why) *why = err.isEmpty() ? QObject::tr("the drive is in use") : err;
+    }
     return ok;
 #endif
 }

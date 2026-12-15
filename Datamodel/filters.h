@@ -34,6 +34,10 @@ public:
     /*  Is this folder bookmarked? Set by MW (BookMarks::bookmarkPaths), so the Library
         Folders row's "Add Bookmark" can grey itself with the reason. Unset = no. */
     std::function<bool(const QString &)> isBookmarked;
+    /*  Can this drive root be ejected (UsbUtil::isEjectable)? Set by MW, as isBookmarked
+        is, so Filters does not link the platform eject code (tst_filters builds it
+        alone). Unset = never offered. */
+    std::function<bool(const QString &)> isEjectable;
     QTreeWidgetItem *searchTrue = nullptr;
     QTreeWidgetItem *searchFalse = nullptr;
     QTreeWidgetItem *picks = nullptr;
@@ -188,6 +192,10 @@ public:
     {
         return item != nullptr && item->data(0, DriveRole).isValid();
     }
+    /*  Marks each drive row in Folders (and a whole drive catalogued as one folder row)
+        offline or not from the mount table, and restyles it. Called after a build and
+        when a drive comes or goes (MW::onVolumesChanged). */
+    void refreshOffline();
     /*  A click on a drive row: include (or with exclude, exclude) every folder beneath
         it, or clear them when they all already are. ONE filterChange. */
     void toggleDriveFilter(QTreeWidgetItem *drive, bool exclude);
@@ -469,6 +477,8 @@ signals:
     void trashFolderRequested(const QString &folder);
     // a Library Folders row's "Add Bookmark" (addBookmarkAction): MW::addBookmark
     void addBookmarkRequested(const QString &folder);
+    /*  A Folders drive row's "Eject <name>" (addFolderActions): MW::ejectUsb. */
+    void ejectDriveRequested(const QString &root);
     /*  Cmd/Ctrl+Opt/Alt+click on an item: show only that item. MW clears every other
         filter -- categories, search text, pick/rating/color actions -- then includes
         it. See MW::filterOnlyItem. With Shift on a Folders row, thisFolderOnly: the
@@ -622,7 +632,10 @@ public:
             added to the filter. Set by setEachCatTextColor, read by applyItemStyle. */
         InheritedExclusionRole,
         /*  On the "No keywords" item in Keywords. See isNoKeywordsItem. */
-        NoKeywordsRole
+        NoKeywordsRole,
+        /*  On a drive row, or a whole-drive folder row, in Folders: its drive is not
+            mounted. Drawn in G::offlineColor (applyItemStyle). See refreshOffline. */
+        OfflineRole
     };
 
     /*  SESSION CATEGORIES ("Filter on..."). A column the panel has no category for --
@@ -814,6 +827,8 @@ private:
         QAction *move = nullptr;
         QAction *trash = nullptr;
         QAction *bookmark = nullptr;
+        QAction *eject = nullptr;
+        QString ejectRoot;              // the drive eject acts on
     };
     FolderActions addFolderActions(QMenu &menu, QTreeWidgetItem *item);
     /*  "Add Bookmark "name"" at the very bottom of a Library Folders row's menu, after
