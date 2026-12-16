@@ -196,11 +196,13 @@ private:
     QCheckBox    *copyMetadataChk = nullptr;
     QCheckBox    *embedThumbChk = nullptr;
 
-    /* Sizing */
-    QRadioButton *fullSizeRadio = nullptr;
-    QRadioButton *longEdgeRadio = nullptr;
-    QRadioButton *percentRadio = nullptr;
+    /* Sizing: the mode dropdown (item data = ExportSettings::Size) and its parameters;
+       only the chosen mode's parameters are shown (updateEnabledStates). */
+    QComboBox    *sizeCombo = nullptr;
+    QLabel       *longEdgeLab = nullptr;
     QSpinBox     *longEdgeSpin = nullptr;
+    QLabel       *shortEdgeLab = nullptr;
+    QSpinBox     *shortEdgeSpin = nullptr;
     QSpinBox     *percentSpin = nullptr;
     QCheckBox    *dontEnlargeChk = nullptr;
 

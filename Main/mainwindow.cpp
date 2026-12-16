@@ -20319,7 +20319,10 @@ bool MW::exportFromDevPreview(const QString &fPath, const ExportSettings &es,
                 ok = true;
                 out = ImageExporter::OutputSize(p, es);
             }
-            else if (es.sizing == ExportSettings::LongEdge && pLong >= es.longEdgePx) {
+            /* FitInside never writes a long side past longEdgePx either, so a
+               preview that reaches it is downscaled, as for LongEdge. */
+            else if ((es.sizing == ExportSettings::LongEdge ||
+                      es.sizing == ExportSettings::FitInside) && pLong >= es.longEdgePx) {
                 ok = true;
                 out = ImageExporter::OutputSize(p, es);
             }

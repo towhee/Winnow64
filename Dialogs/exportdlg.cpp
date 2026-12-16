@@ -392,6 +392,8 @@ QString ExportDlg::summaryOf(const QString &key) const
         if (embel) return tr("Set by template %1").arg(v.embellish);
         QString sz = v.sizing == ExportSettings::LongEdge
                          ? tr("Long edge %1 px").arg(v.longEdgePx)
+                   : v.sizing == ExportSettings::FitInside
+                         ? tr("Fit inside %1 x %2 px").arg(v.longEdgePx).arg(v.shortEdgePx)
                    : v.sizing == ExportSettings::Percent ? tr("%1 %").arg(v.percent)
                                                          : tr("Full size");
         if (v.sizing != ExportSettings::FullSize && v.dontEnlarge)
@@ -850,19 +852,44 @@ void ExportDlg::buildUi()
     /* ---- Image sizing ---- */
     QVBoxLayout *sizeLay = addSection(lay, tr("Size"), "Size");
     QHBoxLayout *size = new QHBoxLayout;
-    fullSizeRadio = new QRadioButton(tr("Full size"), this);
-    longEdgeRadio = new QRadioButton(tr("Long edge"), this);
-    percentRadio  = new QRadioButton(tr("Percent"), this);
-    longEdgeSpin  = new QSpinBox(this);
+    /* A dropdown of modes, then the chosen mode's parameters on the same row. The item
+       order is the menu's, not the enum's: FitInside was appended to the persisted enum
+       but reads best beside Fit long edge. */
+    sizeCombo = new QComboBox(this);
+    sizeCombo->addItem(tr("Full size"), int(ExportSettings::FullSize));
+    sizeCombo->addItem(tr("Fit long edge"), int(ExportSettings::LongEdge));
+    sizeCombo->addItem(tr("Fit inside"), int(ExportSettings::FitInside));
+    sizeCombo->addItem(tr("Percent"), int(ExportSettings::Percent));
+    sizeCombo->setItemData(0, tr("Write the image at its own size"), Qt::ToolTipRole);
+    sizeCombo->setItemData(1, tr("Scale so the long side is the size given"),
+                           Qt::ToolTipRole);
+    sizeCombo->setItemData(2, tr("Scale to fit inside a long edge x short edge box, "
+                                 "turned to the image's orientation, so neither side "
+                                 "is larger than its limit"), Qt::ToolTipRole);
+    sizeCombo->setItemData(3, tr("Scale both sides by a percentage"), Qt::ToolTipRole);
+    longEdgeLab = new QLabel(tr("Long edge"), this);
+    longEdgeSpin = new QSpinBox(this);
     longEdgeSpin->setRange(16, 60000);
     longEdgeSpin->setSuffix(" px");
+    shortEdgeLab = new QLabel(tr("Short edge"), this);
+    shortEdgeSpin = new QSpinBox(this);
+    shortEdgeSpin->setRange(16, 60000);
+    shortEdgeSpin->setSuffix(" px");
     percentSpin = new QSpinBox(this);
     percentSpin->setRange(1, 100);
     percentSpin->setSuffix(" %");
-    size->addWidget(fullSizeRadio);
-    size->addWidget(longEdgeRadio);
+    /* The spins share one width so the row does not jump as modes change. */
+    const int sizeSpinW = qMax(longEdgeSpin->sizeHint().width(),
+                               percentSpin->sizeHint().width());
+    for (QSpinBox *sp : {longEdgeSpin, shortEdgeSpin, percentSpin})
+        sp->setFixedWidth(sizeSpinW);
+    size->addWidget(sizeCombo);
+    size->addSpacing(colGap);
+    size->addWidget(longEdgeLab);
     size->addWidget(longEdgeSpin);
-    size->addWidget(percentRadio);
+    size->addSpacing(colGap);
+    size->addWidget(shortEdgeLab);
+    size->addWidget(shortEdgeSpin);
     size->addWidget(percentSpin);
     size->addStretch(1);
     dontEnlargeChk = new QCheckBox(tr("Don't enlarge"), this);
@@ -1001,7 +1028,7 @@ void ExportDlg::buildUi()
     };
     for (QRadioButton *r : {sourceFolderRadio, subfolderRadio, folderRadio,
                             overwriteRadio, uniqueRadio,
-                            skipRadio, fullSizeRadio, longEdgeRadio, percentRadio,
+                            skipRadio,
                             allSelectedRadio, currentOnlyRadio})
         connect(r, &QRadioButton::toggled, this, onEdited);
     if (mode == Mode::Develop)
@@ -1012,9 +1039,10 @@ void ExportDlg::buildUi()
     for (QCheckBox *c : {addToViewChk, copyMetadataChk, embedThumbChk, dontEnlargeChk,
                          losslessChk})
         connect(c, &QCheckBox::toggled, this, onEdited);
-    for (QComboBox *c : {templateCombo, typeCombo, depthCombo, spaceCombo, compressionCombo})
+    for (QComboBox *c : {templateCombo, typeCombo, depthCombo, spaceCombo, compressionCombo,
+                         sizeCombo})
         connect(c, &QComboBox::currentIndexChanged, this, onEdited);
-    for (QSpinBox *sp : {longEdgeSpin, percentSpin})
+    for (QSpinBox *sp : {longEdgeSpin, shortEdgeSpin, percentSpin})
         connect(sp, &QSpinBox::valueChanged, this, onEdited);
     connect(qualitySlider, &QSlider::valueChanged, this, [this, onEdited](int v) {
         qualityLab->setText(QString::number(v));
@@ -1104,10 +1132,9 @@ void ExportDlg::settingsToUi()
     copyMetadataChk->setChecked(v.copyMetadata);
     embedThumbChk->setChecked(v.embedThumbnail);
 
-    fullSizeRadio->setChecked(v.sizing == ExportSettings::FullSize);
-    longEdgeRadio->setChecked(v.sizing == ExportSettings::LongEdge);
-    percentRadio->setChecked(v.sizing == ExportSettings::Percent);
+    sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(int(v.sizing))));
     longEdgeSpin->setValue(v.longEdgePx);
+    shortEdgeSpin->setValue(v.shortEdgePx);
     percentSpin->setValue(v.percent);
     dontEnlargeChk->setChecked(v.dontEnlarge);
 
@@ -1156,10 +1183,9 @@ void ExportDlg::uiToSettings()
     if (!embel) {
         current.bitDepth = depthCombo->currentData().toInt();
         current.space = OutputSpace(spaceCombo->currentData().toInt());
-        current.sizing = longEdgeRadio->isChecked() ? ExportSettings::LongEdge
-                       : percentRadio->isChecked()  ? ExportSettings::Percent
-                                                    : ExportSettings::FullSize;
+        current.sizing = ExportSettings::Size(sizeCombo->currentData().toInt());
         current.longEdgePx = longEdgeSpin->value();
+        current.shortEdgePx = shortEdgeSpin->value();
         current.percent = percentSpin->value();
         current.dontEnlarge = dontEnlargeChk->isChecked();
     }
@@ -1254,9 +1280,21 @@ void ExportDlg::updateEnabledStates()
                      : tr("The destination folder is not open in Winnow, so there is "
                           "nothing to insert into"));
 
-    longEdgeSpin->setEnabled(longEdgeRadio->isChecked());
-    percentSpin->setEnabled(percentRadio->isChecked());
-    dontEnlargeChk->setEnabled(current.sizing != ExportSettings::FullSize);
+    /* Only the shown size mode's parameters are on the row. Read from the COMBO, not
+       current.sizing: with an Embellish template the combo shows the template's Full
+       size (shown()) while current keeps the user's own choice. */
+    const auto sizeMode = ExportSettings::Size(sizeCombo->currentData().toInt());
+    const bool byEdge = sizeMode == ExportSettings::LongEdge ||
+                        sizeMode == ExportSettings::FitInside;
+    longEdgeLab->setVisible(byEdge);
+    longEdgeSpin->setVisible(byEdge);
+    shortEdgeLab->setVisible(sizeMode == ExportSettings::FitInside);
+    shortEdgeSpin->setVisible(sizeMode == ExportSettings::FitInside);
+    percentSpin->setVisible(sizeMode == ExportSettings::Percent);
+    dontEnlargeChk->setEnabled(sizeMode != ExportSettings::FullSize);
+    dontEnlargeChk->setToolTip(sizeMode == ExportSettings::FullSize
+        ? tr("Full size never scales an image, so there is nothing to enlarge")
+        : tr("Never scale an image UP to reach the target size"));
 
     /* Embellish: the template sizes the image and Embel draws 8-bit sRGB, so those rows
        are greyed whenever a template is chosen; with "Use the template's export
@@ -1268,10 +1306,10 @@ void ExportDlg::updateEnabledStates()
     /* Nothing above enables these three, so they are set either way; the rest keep the
        state given above unless a template overrides it. */
     for (QWidget *w : std::initializer_list<QWidget *>{
-             depthCombo, fullSizeRadio, longEdgeRadio, percentRadio})
+             depthCombo, sizeCombo})
         w->setEnabled(!embel);
     for (QWidget *w : std::initializer_list<QWidget *>{
-             spaceCombo, longEdgeSpin, percentSpin, dontEnlargeChk})
+             spaceCombo, longEdgeSpin, shortEdgeSpin, percentSpin, dontEnlargeChk})
         if (embel) w->setEnabled(false);
     for (QWidget *w : std::initializer_list<QWidget *>{
              sourceFolderRadio, subfolderRadio, folderRadio, subfolderEdit, folderEdit,

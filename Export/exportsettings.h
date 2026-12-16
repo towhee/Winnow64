@@ -163,9 +163,14 @@ struct ExportSettings {
     bool    embedThumbnail = false;        // ExifTool: write an embedded thumbnail
 
     /* ---- Sizing ---- */
-    enum Size { FullSize, LongEdge, Percent };
+    /* Persisted as int under "sizing": append only, never reorder. FitInside fits the
+       image in a box of longEdgePx x shortEdgePx turned to the image's orientation, so
+       neither side passes its limit; LongEdge ("Fit long edge") limits the long side
+       only. */
+    enum Size { FullSize, LongEdge, Percent, FitInside };
     Size    sizing = FullSize;
     int     longEdgePx = 3000;
+    int     shortEdgePx = 2160;            // FitInside only
     int     percent = 50;
     bool    dontEnlarge = true;            // never scale a small image UP to the target
 
@@ -214,9 +219,16 @@ struct ExportSettings {
         if (sizing == FullSize || src.isEmpty()) return src;
 
         const int longEdge = qMax(src.width(), src.height());
+        const int shortEdge = qMin(src.width(), src.height());
         double factor = 1.0;
+        bool byShort = false;                // the short side set the scale
         if (sizing == LongEdge)
             factor = double(longEdgePx) / double(longEdge);
+        else if (sizing == FitInside) {
+            factor = double(longEdgePx) / double(longEdge);
+            const double fs = double(shortEdgePx) / double(shortEdge);
+            if (fs < factor) { factor = fs; byShort = true; }
+        }
         else
             factor = double(percent) / 100.0;
         if (dontEnlarge && factor > 1.0) return src;
@@ -226,8 +238,10 @@ struct ExportSettings {
                   qMax(1, int(src.height() * factor + 0.5)));
         const double srcAspect = double(src.width()) / src.height();
         if (cropAspect > 0.0 && std::abs(srcAspect / cropAspect - 1.0) < 0.005) {
-            // the long side as scaled, the short side from the ratio
-            if (src.width() >= src.height())
+            /* The side that set the scale as scaled, the other from the ratio: normally
+               the long side, but a FitInside held by its short edge keeps that exact. */
+            const bool widthLeads = (src.width() >= src.height()) != byShort;
+            if (widthLeads)
                 out.setHeight(qMax(1, qRound(out.width() / cropAspect)));
             else
                 out.setWidth(qMax(1, qRound(out.height() * cropAspect)));

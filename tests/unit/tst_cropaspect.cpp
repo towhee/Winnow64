@@ -90,6 +90,22 @@ private slots:
         QCOMPARE(ExportSettings().outputSize(QSize(6000, 3375), a), QSize(6000, 3375));
     }
 
+    /* Fit inside: the box turns with the image, and whichever side holds the scale is
+       exact -- with a crop ratio too, where the other side follows from it. */
+    void exportFitInside()
+    {
+        ExportSettings s;
+        s.sizing = ExportSettings::FitInside;
+        s.longEdgePx = 3840;
+        s.shortEdgePx = 2160;
+        QCOMPARE(s.outputSize(QSize(6000, 4000)), QSize(3240, 2160));    // 3:2, short holds
+        QCOMPARE(s.outputSize(QSize(4000, 6000)), QSize(2160, 3240));    // portrait
+        QCOMPARE(s.outputSize(QSize(8000, 3000)), QSize(3840, 1440));    // pano, long holds
+        QCOMPARE(s.outputSize(QSize(6000, 3376), 16.0 / 9.0), QSize(3840, 2160));
+        QCOMPARE(s.outputSize(QSize(4000, 4000), 1.0), QSize(2160, 2160));
+        QCOMPARE(s.outputSize(QSize(1000, 800)), QSize(1000, 800));      // don't enlarge
+    }
+
     /* The end-to-end property: any locked 16 x 9 crop, anywhere, any size, exported at
        a 3840 long edge, is 3840 x 2160 -- upscaled small crops included. */
     void locked16x9AlwaysExports3840x2160()

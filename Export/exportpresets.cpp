@@ -80,6 +80,7 @@ static ExportSettings readGroup(QSettings *setting, const QString &group)
     s.sizing          = ExportSettings::Size(
                             setting->value("sizing", int(s.sizing)).toInt());
     s.longEdgePx      = setting->value("longEdgePx", s.longEdgePx).toInt();
+    s.shortEdgePx     = setting->value("shortEdgePx", s.shortEdgePx).toInt();
     s.percent         = setting->value("percent", s.percent).toInt();
     s.dontEnlarge     = setting->value("dontEnlarge", s.dontEnlarge).toBool();
 
@@ -97,6 +98,9 @@ static ExportSettings readGroup(QSettings *setting, const QString &group)
     s.quality         = qBound(1, s.quality, 100);
     s.tiffCompression = (s.tiffCompression == 0) ? 0 : 1;
     s.longEdgePx      = qBound(16, s.longEdgePx, 60000);
+    s.shortEdgePx     = qBound(16, s.shortEdgePx, 60000);
+    if (s.sizing < ExportSettings::FullSize || s.sizing > ExportSettings::FitInside)
+        s.sizing = ExportSettings::FullSize;
     s.percent         = qBound(1, s.percent, 100);
     return s;
 }
@@ -130,6 +134,7 @@ static void writeGroup(QSettings *setting, const QString &group, const ExportSet
 
     setting->setValue("sizing", int(s.sizing));
     setting->setValue("longEdgePx", s.longEdgePx);
+    setting->setValue("shortEdgePx", s.shortEdgePx);
     setting->setValue("percent", s.percent);
     setting->setValue("dontEnlarge", s.dontEnlarge);
 
