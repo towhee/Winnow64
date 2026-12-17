@@ -23,6 +23,8 @@
 
 #include <QAbstractItemModelTester>
 
+namespace DirListing { struct Entry; }
+
 /*
     WHAT SET OF IMAGES THE MODEL IS SHOWING, as ONE description.
 
@@ -972,6 +974,11 @@ public slots:
         QMutexLocker l(&placeholderMutex);
         return placeholderIconKeys.remove(key);
     }
+    bool hasPlaceholderIcon(const QString &key)
+    {
+        QMutexLocker l(&placeholderMutex);
+        return placeholderIconKeys.contains(key);
+    }
     void setIcon1(int dmRow, const QImage &im, int fromInstance, QString src = "",
                   QString key = QString());
 
@@ -1267,8 +1274,12 @@ public:
         whichever set it arrived in. */
     /*  key, when given, is the row's KEY and fileInfo its SOURCE file: a version row
         (Utilities/versionkey.h) takes its file facts from the master's file. */
+    /*  facts, when given, are the file's size, dates and permissions from the folder's
+        bulk listing (Utilities/dirlisting.h) and stand in for the stats -- a network
+        folder (addFolder). */
     void addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow *cat = nullptr,
-                           const QString &key = QString());
+                           const QString &key = QString(),
+                           const DirListing::Entry *facts = nullptr);
     // void rawPlusJpg();
     /*  stem = the file's folder + "/" + its base name: a raw and a jpg pair only when
         they are the same picture in the SAME folder. */

@@ -11,6 +11,7 @@
 #include "Utilities/versionkey.h"
 #include "Utilities/dragintent.h"
 #include "Cache/mountsnapshot.h"
+#include "Utilities/cloudroots.h"
 #include <QStorageInfo>
 #include <QStyleFactory>
 #include <functional>
@@ -2679,6 +2680,7 @@ Filters::FolderActions Filters::addFolderActions(QMenu &menu, QTreeWidgetItem *i
             const QString p = item->data(1, Qt::EditRole).toString();
             if (!p.isEmpty() && FolderTree::volumeRootOf(p) == p) root = p;
         }
+        if (!CloudRoots::rootOf(root).path.isEmpty()) root.clear();     // nothing to eject
         const bool offline = item->data(0, OfflineRole).toBool();
         if (!root.isEmpty() && (offline || (isEjectable && isEjectable(root)))) {
             menu.addSeparator();
@@ -4259,7 +4261,7 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
         QSet<QString> rootSet;
         for (const FolderTree::Node &n : nodes) {
             if (!n.parent.isEmpty()) continue;
-            const QString root = FolderTree::volumeRootOf(n.path);
+            const QString root = driveRootOf(n.path);
             if (root.isEmpty() || root == n.path) continue;
             driveOf.insert(n.path, root);
             rootSet.insert(root);
@@ -4318,7 +4320,7 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
         created.insert(node);
         /* A whole drive catalogued is the drive's row: named as the drive is. */
         const bool isDrive = folderDrives && n.parent.isEmpty()
-                             && FolderTree::volumeRootOf(n.path) == n.path;
+                             && driveRootOf(n.path) == n.path;
         node->setText(0, isDrive ? driveLabel(n.path) : n.label);
         node->setData(1, Qt::EditRole, n.path);
         node->setCheckState(0, Qt::Unchecked);
@@ -4357,7 +4359,17 @@ void Filters::refreshOffline()
         QTreeWidgetItem *d = folders->child(i);
         const QString root = isDriveItem(d) ? d->data(0, DriveRole).toString()
                                             : d->data(1, Qt::EditRole).toString();
-        if (root.isEmpty() || FolderTree::volumeRootOf(root) != root) continue;
+        if (root.isEmpty()) continue;
+        /*  A CLOUD DRIVE is a folder on the boot drive: never offline, nothing to mount. */
+        const CloudRoots::Root cloud = CloudRoots::rootOf(root);
+        if (cloud.path == root) {
+            if (isDriveItem(d))
+                d->setToolTip(0, QString("%1\n\nA cloud drive (%2). Click to include "
+                                         "every folder in it. Opt+click to exclude them.")
+                                     .arg(QDir::toNativeSeparators(root), cloud.provider));
+            continue;
+        }
+        if (FolderTree::volumeRootOf(root) != root) continue;
         /*  NOT QStorageInfo(root): for an unplugged /Volumes/Yukon that answers for "/"
             and reads as mounted. See MountSnapshot::rootOf. */
         const bool offline = !mounts.isPathMounted(root);
@@ -4447,8 +4459,18 @@ int Filters::sumChildAvail(QTreeWidgetItem *parent, bool *allExcluded) const
     return excluded ? removed : avail;
 }
 
+QString Filters::driveRootOf(const QString &path)
+{
+    const CloudRoots::Root cloud = CloudRoots::rootOf(path);
+    return cloud.path.isEmpty() ? FolderTree::volumeRootOf(path) : cloud.path;
+}
+
 QString Filters::driveLabel(const QString &root) const
 {
+    /*  A cloud drive is named as the Folders panel names it ("iCloud Drive"). */
+    const CloudRoots::Root cloud = CloudRoots::rootOf(root);
+    if (!cloud.path.isEmpty() && cloud.path == root) return cloud.name;
+
 /*
     What the drive calls itself ("Macintosh HD", "Yukon"), when it is mounted and says;
     otherwise the last part of its root, which for an ejected /Volumes/Yukon is the same

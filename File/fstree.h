@@ -4,6 +4,7 @@
 #include "Metadata/metadata.h"
 #include "Utilities/utilities.h"
 #include "hoverdelegate.h"
+#include "File/fsroots.h"
 
 #ifndef FSTREE_H
 #define FSTREE_H
@@ -14,7 +15,7 @@ class ImageCounter : public QThread {
 public:
     ImageCounter(const QString &path, Metadata &metadata,
                  bool &combineRawJpg, QStringList *fileFilters,
-                 QObject *parent = nullptr);
+                 QObject *parent = nullptr, bool namesOnly = false);
 
 signals:
     void countReady(const QString &path, int count);
@@ -27,6 +28,10 @@ private:
     Metadata &metadata;
     bool combineRawJpg;
     QStringList *fileFilters;
+    /*  On a network share: counted from the directory's names alone (FSModel::
+        entryNames), no stat per file -- over SMB a stat each made a 3,000-image folder
+        a 25 s count. A zero-byte file is then counted, which the local count skips. */
+    bool namesOnly = false;
 
     int computeImageCount(const QString &path);
 };
@@ -42,6 +47,9 @@ public:
 protected:
     bool filterAcceptsRow(int source_row,
                           const QModelIndex &source_parent) const; // override;
+    /*  Top-level rows keep FSRoots' order ("/" or the drives, then the cloud roots in
+        the order CloudRoots lists them); below that, by path as before. */
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
 };
 
 class FSModel : public QFileSystemModel
@@ -51,6 +59,20 @@ class FSModel : public QFileSystemModel
 public:
     FSModel(QWidget *parent, Metadata &metadata, DataModel *dm, bool &combineRawJpg);
     bool hasChildren(const QModelIndex &parent) const override;
+    /*  Says when a folder on a network share starts being listed (listingStarted), so
+        FSTree can announce a listing that takes a while. */
+    void fetchMore(const QModelIndex &parent) override;
+    /*  The folders whose answers come off the GUI thread: the connected network shares
+        (FSTree::refreshNetwork). See hasChildren. */
+    void setSlowRoots(const QStringList &roots);
+    bool isSlowPath(const QString &path) const;
+    /*  FAST DIRECTORY QUESTIONS, from the directory's own entries (readdir's d_type,
+        FindFirstFileEx's attributes) with no stat per entry. QDirIterator stats every
+        entry on macOS (the hidden flag), which over SMB cost 25 s for one 3,034-file
+        folder and 151 s for the 142 folders of a share (measured 2026-12-16; the raw
+        read of the same folder: 0.35 s). */
+    static bool hasSubfolder(const QString &path);
+    static QStringList entryNames(const QString &path, bool filesOnly);
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -70,9 +92,19 @@ public:
 protected:
     QHash<int, QByteArray> roleNames() const override;
 
+signals:
+    /*  Answers to hasChildren arrived from the probe pool: the view re-lays out so the
+        expand arrows follow (FSTree). */
+    void childrenKnown();
+    void listingStarted(const QString &path);
+
 private:
     QDir *dir;
     mutable QHash <QString, QString> count;
+    mutable QSet<QString> countPending;             // an ImageCounter is out for it
+    QStringList slowRoots;
+    mutable QHash<QString, bool> subfolderCache;    // slow paths only
+    mutable QSet<QString> subfolderPending;
 };
 
 class MW;  // forward declaration
@@ -98,7 +130,27 @@ public:
     bool isSelectingFolders = false;
 
     FSModel *fsModel;
+    FSRoots *fsRoots;       // adds the cloud drives as top-level rows (fsroots.h)
     FSFilter *fsFilter;
+
+    /*  The tree row for a folder, and the FSModel index for a tree row. Every path ->
+        row lookup goes through these: the chain is FSModel -> FSRoots -> FSFilter, and
+        a folder inside a cloud drive is reachable only through FSRoots' top-level row
+        for that drive. */
+    QModelIndex viewIndexOf(const QString &folderPath) const;
+    QModelIndex viewIndexOf(const QModelIndex &modelIndex) const;
+    QModelIndex modelIndexOf(const QModelIndex &viewIndex) const;
+    /*  Discover the cloud drives again (Utilities/cloudroots.h) and add or drop their
+        top-level rows. Cheap: a few stats. */
+    void refreshCloudRoots();
+    /*  Re-read the network computers and their connected shares (Utilities/netservers.h)
+        into FSRoots' server rows. Cheap: the mount table. */
+    void refreshNetwork();
+    /*  The network computer a tree row is, or empty when it is not a server row. */
+    QString serverAt(const QModelIndex &viewIndex) const;
+    /*  Connect to a network computer: the system's sign-in and share list, under a held
+        popup. On success the share is selected and loaded (onNetworkConnected). */
+    void connectToServer(const QString &serverName);
 
 	QModelIndex getCurrentIndex();
     void scrollToCurrent();
@@ -159,6 +211,16 @@ private slots:
     // void hasExpanded(const QPersistentModelIndex &index);
     void onItemExpanded(const QModelIndex &index);
     void onWatchedDirectoryChanged(const QString &path);
+    void onNetworkConnected(const QString &serverName, bool ok, const QString &path,
+                            const QString &error);
+    void onListingStarted(const QString &path);
+    void onListingTick();
+
+public:
+    /*  Esc while a share folder is being listed: the folders close and the popup goes.
+        Qt's listing thread cannot be stopped; it finishes unseen. True when there was
+        one. */
+    bool cancelListings();
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
@@ -263,6 +325,13 @@ private:
     void updateContentWidth();
     QTimer contentWidthTimer;  // debounce re-measure after expand/collapse/model changes
     int contentWidth0 = 0;     // cached sizeHintForColumn(0)
+
+    /*  NETWORK SHARES (see FSModel::hasChildren and onListingStarted). */
+    QTimer childrenKnownTimer;  // coalesces the probe answers into one re-layout
+    QTimer listingTimer;        // ticks while a share folder is being listed
+    QHash<QString, QElapsedTimer> listingPending;
+    bool listingPopupShown = false;
+    QString networkPlaceOf(const QString &path) const;
 };
 
 #endif // FSTREE_H

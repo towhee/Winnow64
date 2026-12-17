@@ -145,6 +145,7 @@ private:
     QColor developColor;
     QColor offlineColor;
     QColor missingColor;
+    QColor cloudColor;
     QColor cacheBorderColor;
     QColor ratingBackgoundColor;
     QColor labelTextColor;

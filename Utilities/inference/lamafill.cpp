@@ -1,5 +1,6 @@
 #include "Utilities/inference/lamafill.h"
 #include "Utilities/inference/inferencesession.h"
+#include "Utilities/inference/modelfillcache.h"
 #include "Develop/fillspot.h"
 #include "Main/global.h"
 #include "Utilities/modelstore.h"
@@ -9,6 +10,7 @@
 #include <QDir>
 #include <QCoreApplication>
 #include <QDebug>                     // TEMP: A/B mode qDebug tracing
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPoint>
 #include <climits>
@@ -708,11 +710,64 @@ bool cloneHealOne(cv::Mat &full, const FillSpotGeom::Coverage &cov,
     return true;
 }
 
+/* One LaMa inference: net-res RGB `imgN` (8UC3) and hole `hard` (32F, 1 = inpaint) in,
+   the raw fill `model` (32FC3, 0..255) out. False (logged once per reason) when the
+   model did not run. */
+bool runModel(const cv::Mat &imgN, const cv::Mat &hard, InferenceSession *s,
+              const std::string &imgName, const std::string &maskName,
+              const std::string &outName, cv::Mat &model)
+{
+    const int P = kNet * kNet;
+    /* LaMa: image RGB in [0,1]; separate mask where 1 = region to inpaint. */
+    Tensor inImg;  inImg.shape  = {1, 3, kNet, kNet}; inImg.data.resize(size_t(3) * P);
+    Tensor inMask; inMask.shape = {1, 1, kNet, kNet}; inMask.data.resize(size_t(P));
+    for (int y = 0; y < kNet; ++y) {
+        const cv::Vec3b *row = imgN.ptr<cv::Vec3b>(y);
+        const float *hr = hard.ptr<float>(y);
+        for (int x = 0; x < kNet; ++x) {
+            const int o = y * kNet + x;
+            inImg.data[0 * P + o] = row[x][0] / 255.0f;  // R
+            inImg.data[1 * P + o] = row[x][1] / 255.0f;  // G
+            inImg.data[2 * P + o] = row[x][2] / 255.0f;  // B
+            inMask.data[o] = hr[x];                      // 1 = hole to fill
+        }
+    }
+
+    std::vector<Tensor> outs;
+    /* A spot the model could not fill stays unhealed: false, so the caller does not
+       count it, and said here once per reason. Run's own failure is logged by
+       OrtBackend. */
+    if (!s->Run({imgName, maskName}, {inImg, inMask}, {outName}, outs) || outs.empty()) {
+        G::issueDedup("Warning", "LaMa fill did not run: a spot was left unhealed", "LamaFill::healOne");
+        return false;
+    }
+    const Tensor &out = outs[0];
+    if (int(out.data.size()) != 3 * P) {
+        G::issueDedup("Warning", QString("LaMa fill returned %1 values, expected %2: a spot "
+                      "was left unhealed").arg(out.data.size()).arg(3 * P), "LamaFill::healOne");
+        return false;
+    }
+    model.create(kNet, kNet, CV_32FC3);
+    for (int y = 0; y < kNet; ++y) {
+        cv::Vec3f *mp = model.ptr<cv::Vec3f>(y);
+        for (int x = 0; x < kNet; ++x) {
+            const int o = y * kNet + x;
+            mp[x][0] = out.data[0 * P + o];
+            mp[x][1] = out.data[1 * P + o];
+            mp[x][2] = out.data[2 * P + o];
+        }
+    }
+    return true;
+}
+
 /* Heal one spot's (or one chunk's windowed share of a) coverage `cov` (frame
-   coordinates, 0..1) into RGB888 `full`, in place, with the model. */
+   coordinates, 0..1) into RGB888 `full`, in place, with the model. A non-empty
+   `cacheKey` reuses (retargets) the model output of an earlier render of the same heal
+   instead of running inference again -- see modelfillcache.h. `stats` counts both. */
 bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0, int bx1, int by1,
              InferenceSession *s, const std::string &imgName, const std::string &maskName,
-             const std::string &outName, const ChunkWin &win = {})
+             const std::string &outName, const ChunkWin &win = {},
+             const QString &cacheKey = QString(), LamaFill::Stats *stats = nullptr)
 {
     const int W = full.cols, H = full.rows;
     const int cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
@@ -744,50 +799,39 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
     cv::threshold(holeN, hard, 0.05, 1.0, cv::THRESH_BINARY);
     cv::dilate(hard, hard, cv::getStructuringElement(cv::MORPH_ELLIPSE, {7, 7}));
 
-    const int P = kNet * kNet;
-    /* LaMa: image RGB in [0,1]; separate mask where 1 = region to inpaint. */
-    Tensor inImg;  inImg.shape  = {1, 3, kNet, kNet}; inImg.data.resize(size_t(3) * P);
-    Tensor inMask; inMask.shape = {1, 1, kNet, kNet}; inMask.data.resize(size_t(P));
-    for (int y = 0; y < kNet; ++y) {
-        const cv::Vec3b *row = imgN.ptr<cv::Vec3b>(y);
-        const float *hr = hard.ptr<float>(y);
-        for (int x = 0; x < kNet; ++x) {
-            const int o = y * kNet + x;
-            inImg.data[0 * P + o] = row[x][0] / 255.0f;  // R
-            inImg.data[1 * P + o] = row[x][1] / 255.0f;  // G
-            inImg.data[2 * P + o] = row[x][2] / 255.0f;  // B
-            inMask.data[o] = hr[x];                      // 1 = hole to fill
+    /* The model's raw output (net-res, 0..255): from the cache when an earlier render
+       of this heal left one that retargets to the current pixels, else inferred and
+       cached. */
+    cv::Mat model;
+    ModelFillCache::EntryP hit;
+    if (!cacheKey.isEmpty()) hit = ModelFillCache::instance().get(cacheKey);
+    if (hit && hit->tile == roi) {
+        model = hit->model.clone();
+        double residual = -1.0;
+        if (ModelFillCache::retarget(hit->inN, imgN, hard, model, &residual)) {
+            if (stats) ++stats->modelCached;
+        } else {
+            if (stats) ++stats->modelRefused;
+            model.release();
         }
     }
-
-    std::vector<Tensor> outs;
-    /* A spot the model could not fill stays unhealed: false, so the caller does not
-       count it, and said here once per reason. Run's own failure is logged by
-       OrtBackend. */
-    if (!s->Run({imgName, maskName}, {inImg, inMask}, {outName}, outs) || outs.empty()) {
-        G::issueDedup("Warning", "LaMa fill did not run: a spot was left unhealed", "LamaFill::healOne");
-        return false;
-    }
-    const Tensor &out = outs[0];
-    if (int(out.data.size()) != 3 * P) {
-        G::issueDedup("Warning", QString("LaMa fill returned %1 values, expected %2: a spot "
-                      "was left unhealed").arg(out.data.size()).arg(3 * P), "LamaFill::healOne");
-        return false;
+    if (model.empty()) {
+        QElapsedTimer inferT; inferT.start();
+        if (!runModel(imgN, hard, s, imgName, maskName, outName, model)) return false;
+        if (stats) { ++stats->modelRuns; stats->modelMs += inferT.elapsed(); }
+        if (!cacheKey.isEmpty()) {
+            auto e = std::make_shared<ModelFillCache::Entry>();
+            e->tile = roi;
+            e->inN = imgN.clone();
+            e->model = model.clone();
+            ModelFillCache::instance().put(cacheKey, std::move(e));
+        }
     }
 
     /* Raw model fill (0..255) and the original tile as 32FC3, then optional correction
        (A/B via G::spotFillCorrectMode) to kill the large-fill luminance patch. */
-    cv::Mat model(kNet, kNet, CV_32FC3), orig;
+    cv::Mat orig;
     imgN.convertTo(orig, CV_32FC3);
-    for (int y = 0; y < kNet; ++y) {
-        cv::Vec3f *mp = model.ptr<cv::Vec3f>(y);
-        for (int x = 0; x < kNet; ++x) {
-            const int o = y * kNet + x;
-            mp[x][0] = out.data[0 * P + o];
-            mp[x][1] = out.data[1 * P + o];
-            mp[x][2] = out.data[2 * P + o];
-        }
-    }
     cv::Mat fill = applyFillCorrection(model, orig, hard, G::spotFillCorrectMode);
 
     /* net-res healed patch = original in keep, corrected fill in hole. */
@@ -861,7 +905,7 @@ bool autoSource(const QString &cachePath, const QString &paramsJson, QPointF &of
 }
 
 bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath,
-           const Progress &onSpot)
+           const Progress &onSpot, Stats *stats)
 {
     if (img.isNull()) return false;
     /* Clone heals (Spot/Fill kinds) need no model; the session is only required for the
@@ -888,10 +932,15 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
     bool applied = false;
     int healed = 0;
     FillSpotGeom::Coverage cov;
+    /* The spots healed so far, folded into the Inpaint cache key: each heal works on the
+       accumulation of the ones before it (modelfillcache.h, THE KEY). */
+    size_t priorHash = 0;
     for (const FillSpot &sp : spots) {
         if (!sp.enabled || sp.paramsJson.isEmpty()) continue;
         const FillSpotGeom::Parsed p = FillSpotGeom::parse(sp.paramsJson);
         if (!p.valid()) continue;
+        const size_t prior = priorHash;
+        priorHash = qHashMulti(priorHash, sp.paramsJson);
         if (onSpot) onSpot(p.kind);
         FillSpotGeom::rasterize(p, W, H, cov);
         if (cov.empty()) continue;                       // empty coverage
@@ -909,6 +958,12 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
         const QString spotKey = cachePath.isEmpty() ? QString()
             : QString("v2|%1|%2x%3|%4").arg(cachePath).arg(W).arg(H)
                   .arg(qHash(sp.paramsJson));
+        /* Inpaint cache key for a model heal of this spot (or of one of its chunks):
+           the pin key plus the spots beneath it. */
+        auto modelKey = [&spotKey, prior](const QString &base) {
+            return spotKey.isEmpty() ? QString()
+                                     : base + "|m|" + QString::number(qulonglong(prior));
+        };
         /* Heal / Clone: ONE source for the whole stroke, so it can be shown and moved
            (Lightroom's heal/clone brush). The stored "src" is used as given; without one
            the engine searches as for a spot and records what it chose (autoSource). No
@@ -989,7 +1044,7 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
                             done = true;
                         } else if (modelOk && healOne(full, cov, cx0, cy0, cx1, cy1,
                                                       s, imgName, maskName, outName,
-                                                      win)) {
+                                                      win, modelKey(chunkKey), stats)) {
                             ++nModel;
                             done = true;
                         }
@@ -1005,7 +1060,8 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
             continue;
         }
         if (!modelOk) continue;             // no model: this spot stays unhealed
-        if (!healOne(full, cov, bx0, by0, bx1, by1, s, imgName, maskName, outName))
+        if (!healOne(full, cov, bx0, by0, bx1, by1, s, imgName, maskName, outName, {},
+                     modelKey(spotKey), stats))
             continue;                       // logged there; not counted as healed
         applied = true;
         ++healed;

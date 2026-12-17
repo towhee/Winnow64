@@ -342,7 +342,7 @@ void MW::applyKeywordsToSelection(const QStringList &add, const QStringList &rem
                 the model and the index must not claim keywords the file does not hold. */
             const QString rowKey =
                 dm->index(dmRow, G::PathColumn).data(G::KeyRole).toString();
-            if (!isFileReachable(rowKey)) { ++unreachable; continue; }
+            if (!isSidecarWritable(rowKey)) { ++unreachable; continue; }
             rows.append(dmRow);
         }
     }
@@ -508,7 +508,7 @@ void MW::applyKeywordLists(const PathValues &lists)
         const QVariantList v = lists.at(i).second.toList();
         const QStringList subject = v.value(0).toStringList();
         const QStringList hierarchical = v.value(1).toStringList();
-        if (!isFileReachable(fPath)) {          // see applyKeywordsToSelection
+        if (!isSidecarWritable(fPath)) {        // see applyKeywordsToSelection
             ++unreachable;
             editProgress.step(i + 1);
             continue;

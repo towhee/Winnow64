@@ -2,6 +2,7 @@
 #include "Metadata/metadata.h"
 #include "Utilities/geo.h"
 #include "Metadata/previewturn.h"
+#include "Utilities/cloudroots.h"
 #include <QDebug>
 #include <QCryptographicHash>
 #include <QStorageInfo>
@@ -1080,6 +1081,8 @@ QByteArray Metadata::readDevThumb(QString fPath)
     if (sidecarPath.isEmpty()) return QByteArray();
 
     QFile sidecarFile(sidecarPath);
+    // a cloud placeholder: opening it would download it (Utilities/cloudroots.h)
+    if (CloudRoots::isDataless(sidecarPath)) return QByteArray();
     if (!sidecarFile.open(QIODevice::ReadOnly)) return QByteArray();
     Xmp xmp(sidecarFile, G::dmInstance);
     const QString blob = xmp.getItem("develop");
@@ -1134,8 +1137,8 @@ bool Metadata::writeKeywordsToSidecar(const QString &fPath, const QStringList &s
     if (isPreviewCachePath(fPath, "Metadata::writeKeywordsToSidecar")) return false;
     QMutexLocker sidecarLocker(&FileOps::sidecarLock(fPath));
 
-    // into the file when permitted -- see writeXMP
-    if (G::modifySourceFiles && XmpEmbed::canEmbed(fPath)) {
+    // into the file when permitted, never into a cloud placeholder -- see writeXMP
+    if (G::modifySourceFiles && XmpEmbed::canEmbed(fPath) && !CloudRoots::isDataless(fPath)) {
         auto edit = [&](Xmp &xmp) {
             xmp.setItemList("subject", subject);
             xmp.setItemList("hierarchicalsubject", hierarchical);
@@ -1258,7 +1261,8 @@ bool Metadata::writeItemsToSidecar(const QString &fPath,
     if (isPreviewCachePath(fPath, src)) return false;
     QMutexLocker sidecarLocker(&FileOps::sidecarLock(fPath));
 
-    if (allowEmbed && G::modifySourceFiles && XmpEmbed::canEmbed(fPath)) {
+    if (allowEmbed && G::modifySourceFiles && XmpEmbed::canEmbed(fPath)
+        && !CloudRoots::isDataless(fPath)) {                // see writeXMP
         auto edit = [&](Xmp &xmp) {
             for (const auto &it : items) xmp.setItem(it.first, it.second);
             xmp.setItem("modifydate", xmpNow());
@@ -1550,7 +1554,9 @@ bool Metadata::writeXMP(const QString &fPath, QString src)
     /*  INTO THE FILE when the user permits it, as Lightroom does for these formats. A
         failure is reported and the edit still lands in the sidecar below, so it is never
         lost -- only not where the user asked for it. */
-    if (G::modifySourceFiles && XmpEmbed::canEmbed(fPath)) {
+    /*  NOT INTO A CLOUD PLACEHOLDER: rewriting the file would download it first. The edit
+        goes to the sidecar, as for a format that cannot embed (MW::isSidecarWritable). */
+    if (G::modifySourceFiles && XmpEmbed::canEmbed(fPath) && !CloudRoots::isDataless(fPath)) {
         if (embedXmp(fPath, [&](Xmp &xmp) { applyEdits(xmp, false); }, srcFun)) {
             markSidecarEmbedded(fPath);
             return true;
@@ -1911,6 +1917,15 @@ bool Metadata::parseSidecar()
     }
 
     if (G::instanceClash(p.instance, "Metadata::parseSidecar")) {
+        return false;
+    }
+
+    /*  A sidecar still in the cloud (Utilities/cloudroots.h) is not opened: that would
+        download it, blocking this reader for a network round trip per image. Its rating
+        and keywords arrive when the sidecar does (the scroll verify pass notices). */
+    if (CloudRoots::isDataless(sidecarPath)) {
+        G::issueDedup("Comment", "Sidecar not downloaded from the cloud.",
+                      "Metadata::parseSidecar", m.row, sidecarPath);
         return false;
     }
 
@@ -2496,6 +2511,17 @@ bool Metadata::loadImageMetadata(const QFileInfo &fileInfo, int row, int instanc
     m.ext = ext;
 
     m.video = videoFormats.contains(ext);
+
+    /*  A CLOUD PLACEHOLDER (Utilities/cloudroots.h): listed, but its bytes are still in
+        iCloud Drive / OneDrive / Dropbox, and opening it -- below, or in readMetadata --
+        would download the whole file and block this thread until it arrived. Every
+        metadata reader comes through here, so this one stat keeps them all from doing
+        it. The download is the user's choice: opening the image (File/clouddownload.h). */
+    if (CloudRoots::isDataless(fPath)) {
+        G::issueDedup("Comment", "Not downloaded from the cloud.",
+                      "Metadata::loadImageMetadata", m.row, fPath);
+        return false;
+    }
 
     if (!hasMetadataFormats.contains(ext)) {
         bool parsedSidecar = false;

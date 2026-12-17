@@ -1,3 +1,4 @@
+#include "Utilities/cloudroots.h"
 #include <QtTest>
 #include <QTemporaryDir>
 #include <QSettings>
@@ -38,6 +39,7 @@ private slots:
     void folderCountsRollUpAndStateSurvivesARebuild();
     void foldersReachTheQueryByPath();
     void libraryFoldersGroupUnderTheirDrive();
+    void cloudFoldersGroupUnderTheirProvider();
     void anExcludedFolderShowsWhatItRemoves();
     void foreignColorClassesAreNotOffered();
     void beneathAnExclusionIsDrawnExcluded();
@@ -400,6 +402,39 @@ void tst_filters::libraryFoldersGroupUnderTheirDrive()
     f.toggleDriveFilter(driveB, true);
     f.folderFilterState(inc, exc);
     QCOMPARE(exc, QStringList{b});
+}
+
+void tst_filters::cloudFoldersGroupUnderTheirProvider()
+{
+/*
+    A folder in a cloud drive is filed under a row named for the provider ("OneDrive"),
+    not under the boot drive it physically sits on. Needs a cloud drive on this machine
+    (Utilities/cloudroots.h): skipped where there is none.
+*/
+    const QList<CloudRoots::Root> roots = CloudRoots::roots();
+    if (roots.isEmpty()) QSKIP("no cloud drive on this machine");
+    const CloudRoots::Root cloud = roots.first();
+#if defined(Q_OS_WIN)
+    const QString a = "C:/Photos";
+#else
+    const QString a = "/Users/r/Photos";
+#endif
+    const QString c = cloud.path + "/Pictures";
+    Filters f(nullptr);
+    f.setFolderAnchors({a, c});
+    f.setFolderDrives(true);
+    f.addCategoryItems({{a + "/2024", 3}, {c + "/2025", 4}}, f.folders);
+
+    QCOMPARE(f.folders->childCount(), 2);           // the boot drive and the cloud drive
+    QTreeWidgetItem *pics = findByValue(f.folders, c);
+    QVERIFY(pics);
+    QTreeWidgetItem *drive = pics->parent();
+    QVERIFY(f.isDriveItem(drive));
+    QCOMPARE(drive->data(0, Filters::DriveRole).toString(), cloud.path);
+    QCOMPARE(drive->text(0), cloud.name);
+    QCOMPARE(drive->data(3, Qt::EditRole).toInt(), 4);
+    QVERIFY2(findByValue(f.folders, a)->parent() != drive,
+             "a boot-drive folder must not land in the cloud drive's row");
 }
 
 void tst_filters::anExcludedFolderShowsWhatItRemoves()

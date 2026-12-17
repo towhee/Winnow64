@@ -3,6 +3,10 @@
 #include <cmath>
 #include "Main/global.h"
 #include "Views/imageview.h"
+#include "File/clouddownload.h"
+#include "File/netfetch.h"
+#include "Utilities/netservers.h"
+#include "Utilities/cloudroots.h"
 #include "Develop/Transform/croptransform.h"
 #include "Cache/devpreviewcache.h"
 #include "Image/slidepreview.h"
@@ -1873,6 +1877,40 @@ QString ImageView::renderingChipText() const
             return tr("Offline thumbnail - connect its drive for the full image");
         if (avail == int(Catalog::Availability::Missing))
             return tr("Thumbnail - the file was not found");
+        /*  In the cloud: opening it started its download (File/clouddownload.h). */
+        if (avail == int(Catalog::Availability::InCloud)) {
+            const QString key = loupeShown.path();
+            const QString provider = CloudRoots::providerOf(VersionKey::sourceOf(key));
+            const QString failed = CloudDownload::instance().failure(key);
+            if (!failed.isEmpty())
+                return tr("Thumbnail - could not download from %1: %2").arg(provider, failed);
+            if (CloudDownload::instance().isPending(key))
+                return tr("Thumbnail - downloading from %1").arg(provider);
+            return tr("Thumbnail - in %1, not downloaded").arg(provider);
+        }
+        /*  On a network share: read whole first (File/netfetch.h). */
+        {
+            const QString src = VersionKey::sourceOf(loupeShown.path());
+            qint64 done = 0, total = 0;
+            QString err;
+            const NetFetch::State st = NetFetch::instance().stateOf(src, &done, &total, &err);
+            const QString from = st == NetFetch::State::None
+                                     ? QString() : NetServers::instance().serverOf(src);
+            switch (st) {
+            case NetFetch::State::Reading:
+                return tr("Thumbnail - reading the full image from %1: %2 of %3 MB")
+                    .arg(from).arg(done >> 20).arg(total >> 20);
+            case NetFetch::State::Waiting:
+                return tr("Thumbnail - waiting to read the full image from %1").arg(from);
+            case NetFetch::State::Stopped:
+                return tr("Thumbnail - reading from %1 was stopped; select the image "
+                          "again to read it").arg(from);
+            case NetFetch::State::Failed:
+                return tr("Thumbnail - could not read from %1: %2").arg(from, err);
+            case NetFetch::State::None:
+                break;
+            }
+        }
         return tr("Thumbnail - loading full image");
     }
     return QString();

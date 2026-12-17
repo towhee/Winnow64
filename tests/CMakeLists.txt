@@ -14,6 +14,8 @@
 
 set(WINNOW_CORE_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/Utilities/utilities.cpp
+    # isDataless: every file reader asks it before opening (cloud placeholders).
+    ${CMAKE_SOURCE_DIR}/Utilities/cloudroots.cpp
     # Utilities::backup carries an image's sidecars via FileOps, which keeps the develop
     # preview cache in step -- so the closure now reaches both. Qt Core only (no OpenCV,
     # no MainWindow), so the closure stays bounded as the comment above requires.
@@ -690,6 +692,12 @@ winnow_test_link_opencv(tst_cropaspect PRIVATE opencv_core opencv_imgproc)
 # and the timings for the record.
 winnow_add_unit_test(tst_artblur unit/tst_artblur.cpp)
 winnow_test_link_opencv(tst_artblur PRIVATE opencv_core opencv_imgproc)
+# tst_modelfillcache tests the Inpaint cache (header-only
+# Utilities/inference/modelfillcache.h): an unchanged input reuses a LaMa fill untouched,
+# a tone change maps it, moved content is refused, grain does not refuse, and the store
+# keeps its byte budget.
+winnow_add_unit_test(tst_modelfillcache unit/tst_modelfillcache.cpp)
+winnow_test_link_opencv(tst_modelfillcache PRIVATE opencv_core opencv_imgproc)
 # tst_lensblur tests Lens > Lens Blur (header-only Develop/lensblur.h): an in-focus
 # subject stays sharp and does not bleed, a blurred foreground spreads, a flat field stays
 # flat, the CoC map / refine / kernels / boost, and the timings for the record.
@@ -893,6 +901,24 @@ winnow_add_unit_test(tst_filterpredicate unit/tst_filterpredicate.cpp)
 # LibTree and the Filters panel's Folders category are both built from, so the two
 # trees cannot disagree about a parent, a top-level row or a label.
 winnow_add_unit_test(tst_foldertree unit/tst_foldertree.cpp)
+
+# tst_fsroots pins File/fsroots.h: the proxy that puts the cloud drives at the top of
+# the Folders tree beside "/", over a real QFileSystemModel watched by
+# QAbstractItemModelTester. tst_cloudroots pins their names and providerOf
+# (Utilities/cloudroots.h, in the shared closure).
+winnow_add_unit_test(tst_fsroots unit/tst_fsroots.cpp
+    ${CMAKE_SOURCE_DIR}/File/fsroots.cpp
+    ${CMAKE_SOURCE_DIR}/File/fsroots.h)
+winnow_add_unit_test(tst_cloudroots unit/tst_cloudroots.cpp)
+# tst_netservers pins the parsers of Utilities/netservers.h: how a mount, a gvfs folder,
+# avahi and DNS-SD name a network computer. The file alone -- no browsing, no mounting.
+winnow_add_unit_test(tst_netservers unit/tst_netservers.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/netserversparse.cpp)
+target_link_libraries(tst_netservers PRIVATE Qt6::Network)
+# tst_dirlisting pins Utilities/dirlisting.h, the one-call folder listing a network
+# folder loads from: the same files as QDir::Files, the same facts as QFileInfo.
+winnow_add_unit_test(tst_dirlisting unit/tst_dirlisting.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/dirlisting.cpp)
 
 # tst_rowselection pins Datamodel/rowselection.h (header-only): RowSelection::Rows and
 # Count agree with Qt's selectedRows() on whole-row selections -- overlapping, adjacent,

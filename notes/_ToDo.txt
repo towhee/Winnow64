@@ -1,8 +1,12 @@
 WHAT'S NEW
-- handling mounted drives in the library.
+- Handling mounted drives in the library.
+- Fit inside dimensions when exporting.
 
 
 BUGS / TO DO
+- Panos
+- HDR
+- Cache inpaints to make develop rebuilds much faster
 - Scan folder context menu in Filters
 - Add an isCurated flag, and badges and preference
 - After clear filters scroll to selected
@@ -22,8 +26,6 @@ BUGS / TO DO
 - Review develop presets
 - Revisit the color sampler
 - Auto keyword generator (k shortcut?)
-- Panos
-- HDR
 - When fit screen moire /Users/roryhill/Photos/2010-2019 √/2013 √/201312 √/2013-12-10_Downstairs √/2013-12-10_0001-2.NEF
 - Decide whether to do the full path-keyed cache queue.
 - Render devPreviews in background (entire catalog??)

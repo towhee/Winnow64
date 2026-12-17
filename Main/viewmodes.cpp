@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "File/clouddownload.h"
 
 void MW::setCentralView()
 {
@@ -114,6 +115,10 @@ void MW::loupeDisplay(const QString src)
     }
     else {
         centralLayout->setCurrentIndex(LoupeTab);
+        /*  Into the loupe from Grid or Table on an image still in the cloud: showing it
+            is asking for it, so it downloads now, under a popup (File/clouddownload.h). */
+        CloudDownload::instance().setWatched(dm->currentKey);
+        CloudDownload::instance().fetchIfInCloud(dm->currentKey);
     }
     prevCentralView = LoupeTab;
 

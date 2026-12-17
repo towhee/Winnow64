@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QSize>
 #include <QString>
+#include "Utilities/cloudroots.h"
 
 /*
     A STALE EMBEDDED THUMBNAIL is one that no longer shows the image it is embedded in.
@@ -116,6 +117,8 @@ inline QSize frameSizeAt(QIODevice &f, qint64 start)
     cache-hit candidate. */
 inline QSize jpegFrameSize(const QString &fPath)
 {
+    // a cloud placeholder is not opened: that downloads it (Utilities/cloudroots.h)
+    if (CloudRoots::isDataless(fPath)) return QSize();
     QFile f(fPath);
     if (!f.open(QIODevice::ReadOnly)) return QSize();
     return frameSizeAt(f, 0);
@@ -191,6 +194,7 @@ inline qint64 exifThumbOffset(QIODevice &f)
     when anything is missing or unreadable: never stale on a guess. */
 inline bool fileIsStale(const QString &fPath)
 {
+    if (CloudRoots::isDataless(fPath)) return false;    // never opened: see jpegFrameSize
     QFile f(fPath);
     if (!f.open(QIODevice::ReadOnly)) return false;
     const QSize frame = frameSizeAt(f, 0);

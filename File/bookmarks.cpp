@@ -2,6 +2,7 @@
 #include "Utilities/fileops.h"
 #include "Utilities/dragintent.h"
 #include "Utilities/foldertree.h"
+#include "Utilities/cloudroots.h"
 #include <QSet>
 #include "Main/global.h"
 #include "Utilities/htmlwindow.h"
@@ -101,7 +102,13 @@ void BookMarks::addBookmark(QString itemPath)
 {
     if (G::isLogger) G::log("BookMarks::addBookmark", itemPath);
     QTreeWidgetItem *item = new QTreeWidgetItem(this);
-    item->setText(0, QFileInfo(itemPath).fileName());
+    /*  A cloud drive's own folder is named by its provider, as in the Folders tree:
+        "iCloud Drive", not "com~apple~CloudDocs". */
+    QString name = QFileInfo(itemPath).fileName();
+    const QString clean = QDir::cleanPath(itemPath);
+    for (const CloudRoots::Root &r : CloudRoots::roots())
+        if (r.path == clean) name = r.name;
+    item->setText(0, name);
     item->setIcon(0, QIcon(":/images/bookmarks.png"));
     item->setData(0, PathRole, itemPath);
     insertTopLevelItem(0, item);

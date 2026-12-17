@@ -23,6 +23,10 @@ public:
         sidecar (loadDevThumb) rather than the camera's picture. Reader::readIcon must
         never put such an image into ThumbCache, which holds camera thumbnails only. */
     bool lastWasDevThumb = false;
+    /*  The last loadThumb needed the whole file from a network share and the user
+        stopped the read (File/netfetch.h): Reader paints "Not read" instead of the
+        error icon, which would say the file is broken. */
+    bool lastNetStopped = false;
     /*  The icon for a VERSION row (key = path + "/#v" + id, Utilities/versionkey.h):
         the version's own developed preview when current, else the source file's
         original camera thumbnail. metadata is the caller's (reader-local) Metadata,
@@ -52,6 +56,10 @@ signals:
     void staleEmbeddedThumb(QString fPath);
 
 private:
+    /*  Before a read that needs the WHOLE file: on a network share, read it once under
+        File/netfetch.h (progress, at most two at a time, stoppable). False when it was
+        stopped, aborted or failed -- the thumbnail cannot be made now. */
+    bool netReady(const QString &fPath);
     mutable QMutex mutex;
     QWaitCondition idleCondition;
     void setIdle();

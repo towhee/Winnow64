@@ -46,8 +46,22 @@ bool isAvailable();
    begins, with its FillSpotGeom::Kind. It names the operation in the "Processing ..."
    popup (applySpots in mainwindow.cpp). */
 using Progress = std::function<void(int kind)>;
+
+/* What one apply() spent on the model (Inpaint spots and model fallbacks): inferences
+   run and their time, model fills reused from the Inpaint cache (modelfillcache.h), and
+   cached fills refused because the develop change under them was not a tone change. */
+struct Stats {
+    int modelRuns = 0;
+    qint64 modelMs = 0;
+    int modelCached = 0;
+    int modelRefused = 0;
+};
+
+/* cachePath also keys the Inpaint cache: a model fill is inferred once per spot and
+   frame size, and later renders retarget it to the current develop (modelfillcache.h). */
 bool apply(QImage &img, const QVector<FillSpot> &spots,
-           const QString &cachePath = QString(), const Progress &onSpot = {});
+           const QString &cachePath = QString(), const Progress &onSpot = {},
+           Stats *stats = nullptr);
 
 /* The source a Heal/Clone spot (paramsJson without "src") was healed from by a render
    of cachePath, as a normalized offset (dx of the width, dy of the height). False until

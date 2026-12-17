@@ -6,7 +6,7 @@ LibTiff::LibTiff(QObject *parent)
 
 QImage LibTiff::readTiffToQImage(const QString &filePath) {
 
-    TIFF *tif = TIFFOpen(filePath.toStdString().c_str(), "r");
+    TIFF *tif = TIFFOpen(filePath.toStdString().c_str(), "rm");
     if (!tif) {
         qDebug()
             << "LibTiff::readTiffToQImage"
@@ -132,7 +132,7 @@ void LibTiff::rptFields(TiffFields &f)
 void LibTiff::listDirectories(ImageMetadata &m)
 {
     qDebug() << "LibTiff::listDirectories";
-    TIFF *tif = TIFFOpen(m.fPath.toStdString().c_str(), "r");  // sets directory 0
+    TIFF *tif = TIFFOpen(m.fPath.toStdString().c_str(), "rm");  // sets directory 0
     if (!tif) {
         qDebug().noquote()
             << "LibTiff::listDirectories"
@@ -175,7 +175,7 @@ void LibTiff::listDirectories(ImageMetadata &m)
 QImage LibTiff::testLibtiff(QString fPath, int row)
 {
     qDebug() << "LibTiff::testLibtiff";
-    TIFF *tif = TIFFOpen(fPath.toStdString().c_str(), "r");
+    TIFF *tif = TIFFOpen(fPath.toStdString().c_str(), "rm");
     if (!tif) {
         qDebug().noquote()
             << "LibTiff::testLibtiff"

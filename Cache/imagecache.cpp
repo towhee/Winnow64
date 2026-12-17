@@ -2938,6 +2938,8 @@ bool ImageCache::okToDecode(int sfRow, int id, QString &msg)
     case ImageDecoder::Status::Video:
     case ImageDecoder::Status::NoDir:
     case ImageDecoder::Status::NoFile:
+    case ImageDecoder::Status::InCloud:     // until the download invalidates it
+    case ImageDecoder::Status::Cancelled:   // until the user selects it again
     case ImageDecoder::Status::BlankFilePath:
     case ImageDecoder::Status::NoMetadata:
         msg = "Prior terminal decode failure";

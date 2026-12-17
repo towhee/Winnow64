@@ -2082,6 +2082,7 @@ QString Tiff::takeLibTiffError()
 
 namespace {
 /*
+    (Reads now open with "rm", never mapped: see the note at TIFFOpen in Tiff::read.)
     CLOSES THE TIFF ON EVERY RETURN. TIFFOpen(path, "r") opens a descriptor AND
     memory-maps the file, and both stay until TIFFClose. Tiff::read closed on each of its
     error paths and not on its SUCCESS path, so every TIFF it decoded stayed open and
@@ -2107,7 +2108,14 @@ bool Tiff::read(QString fPath, QImage *image, quint32 ifdOffset)
     // qDebug().noquote() << fun << "ifdOffset =" << ifdOffset << fPath;
 
     takeLibTiffError();     // a reason left by an earlier read is not this one's
-    TIFF *tiff = TIFFOpen(fPath.toStdString().c_str(), "r");
+    /*  "m": NEVER MEMORY-MAPPED. libtiff maps a file opened "r", and a mapped page that
+        cannot be read -- a network share that drops or times out, a drive pulled
+        mid-read -- is not an error return but SIGBUS: Winnow crashed in DumpModeDecode
+        <- TIFFReadScanline opening a 266 MB TIFF on an SMB share (2026-12-16). Plain
+        reads turn that into a failed read. No cost: a 299 MB local TIFF decodes in
+        ~25 ms either way, warm (measured the same day). Every read-only TIFFOpen in
+        ImageFormats/Tiff uses "rm" for the same reason. */
+    TIFF *tiff = TIFFOpen(fPath.toStdString().c_str(), "rm");
     if (!tiff) {
         if (isDebug) qDebug() << "Tiff::read Failed to open TIFF file." << fPath;
         return false;
@@ -2352,7 +2360,7 @@ bool Tiff::readSample(QString fPath, QImage *image, int longSide, quint32 ifdOff
     // qDebug().noquote() << fun << "ifdOffset =" << ifdOffset << fPath;
 
     takeLibTiffError();     // a reason left by an earlier read is not this one's
-    TIFF *tiff = TIFFOpen(fPath.toStdString().c_str(), "r");
+    TIFF *tiff = TIFFOpen(fPath.toStdString().c_str(), "rm");
     if (!tiff) {
         if (isDebug) qDebug() << "Tiff::readSample Failed to open TIFF file." << fPath;
         return false;

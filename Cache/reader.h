@@ -87,7 +87,10 @@ private:
     bool readMetadataFromIndex(const QFileInfo &fileInfo);
     void readIcon();
     bool readVersionIcon(QImage &image);
-    static QImage unreachablePlaceholder(bool offline);
+    /*  Why a row has no picture, painted as its icon. InCloud: the file is a cloud
+        placeholder (Utilities/cloudroots.h), not downloaded. */
+    enum class Placeholder { Offline, Missing, InCloud, Stopped };
+    static QImage unreachablePlaceholder(Placeholder kind);
     inline bool instanceOk();
     DataModel *dm;
     ImageMetadata *m;
@@ -120,6 +123,13 @@ private:
         was deleted). readIcon then serves the index's thumbnail or a placeholder and
         NEVER opens the file. */
     bool unreachable = false;
+    /*  Set per task in read(): the file is a cloud placeholder -- listed, with its size
+        and dates, but its bytes are still in iCloud Drive / OneDrive / Dropbox, and
+        opening it would download it (Utilities/cloudroots.h). Neither the metadata nor
+        the icon is read from the file: the index answers if it can, and otherwise the
+        row gets the "In cloud" placeholder. File/clouddownload.h fetches it when the user
+        opens it. */
+    bool inCloud = false;
 
     int metaReadCount;
     bool isVideo;

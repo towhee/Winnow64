@@ -7,6 +7,9 @@
 #include "Utilities/findbar.h"
 #include "Utilities/backgroundpriority.h"
 #include "Datamodel/savedpicks.h"
+#include "File/clouddownload.h"
+#include "File/netfetch.h"
+#include "Utilities/cloudroots.h"
 #include "Datamodel/duplicateok.h"
 #include "Cache/duplicates.h"
 #include "Develop/autotone.h"
@@ -1295,9 +1298,6 @@ void MW::whenActivated(Qt::ApplicationState state)
     Update FSTree after it has been opened.
     Update display resolution and resize main window
 */
-    #ifdef Q_OS_MAC
-    fsTree->setRootIndex(fsTree->model()->index(0,0));
-    #endif
     #ifdef Q_OS_WIN
     // sometimes windows not shown all drives yet
     fsTree->refreshModel();
@@ -1506,8 +1506,6 @@ void MW::showEvent(QShowEvent *event)
     QMainWindow::showEvent(event);
 
     qApp->setStyleSheet(G::css);
-
-    fsTree->setRootIndex(fsTree->model()->index(0,0));
 
     G::isInitializing = false;
 
@@ -1984,8 +1982,24 @@ void MW::keyReleaseEvent(QKeyEvent *event)
         */
         // qDebug() << "event->key() == Qt::Key_Escape";
         G::popup->reset();
+        /*  STOP WAITING ON THE NETWORK FIRST, whatever else Esc means: the network
+            reads of large files (File/netfetch.h), a cloud download (File/
+            clouddownload.h), a share folder being listed (FSTree::cancelListings). A
+            folder still loading stops too, as Esc always did. */
+        const bool netStopped = NetFetch::instance().cancelAll();
+        const bool cloudStopped = CloudDownload::instance().cancel();
+        const bool listStopped = fsTree && fsTree->cancelListings();
+        if (netStopped || cloudStopped || listStopped) {
+            if (!G::allMetadataAttempted) stop("Escape key");
+            QString msg = cloudStopped && !netStopped
+                ? tr("Stopped the download.")
+                : tr("Stopped reading from the network.");
+            if (netStopped || cloudStopped)
+                msg += "\n" + tr("Select an image to read it.");
+            G::popup->showPopup(msg, 2500);
+        }
         // end stress test
-        if (G::isStressTest) G::isStressTest = false;
+        else if (G::isStressTest) G::isStressTest = false;
         // stop repairing stale embedded thumbnails (Main/mwstalethumbs.cpp)
         else if (staleThumbAbort) *staleThumbAbort = true;
         // stop selecting a new folder in FSTree
@@ -5830,19 +5844,21 @@ void MW::queueAvailabilityPass(const QStringList &paths)
                     always the whole set -- so it hid the number that matters: how many
                     rows the GUI thread is then asked to WRITE, one setData and one
                     dataChanged each. */
-                int offline = 0, missing = 0, unreadable = 0;
+                int offline = 0, missing = 0, unreadable = 0, inCloud = 0;
                 for (auto it = avail.cbegin(); it != avail.cend(); ++it) {
                     if (it.value() == Catalog::Availability::Offline) ++offline;
                     else if (it.value() == Catalog::Availability::Missing) ++missing;
                     else if (it.value() == Catalog::Availability::Unreadable) ++unreadable;
+                    else if (it.value() == Catalog::Availability::InCloud) ++inCloud;
                 }
                 qDebug().noquote() << "[PERF] availabilityOf" << paths.size() << "paths in"
                                    << at.elapsed() << "ms (pool thread)  answered ="
                                    << avail.size() << " offline =" << offline
                                    << " missing =" << missing
                                    << " unreadable =" << unreadable
+                                   << " in cloud =" << inCloud
                                    << " -> GUI writes ="
-                                   << (offline + missing + unreadable);
+                                   << (offline + missing + unreadable + inCloud);
             }
             if (avail.isEmpty()) return;
             QMetaObject::invokeMethod(this, [this, avail]{
@@ -5943,6 +5959,11 @@ void MW::applyAvailability(const QHash<QString, Catalog::Availability> &avail)
         for (auto c = byCode.cbegin(); c != byCode.cend(); ++c)
             map[Catalog::availabilityLabel(c.key())] = c.value();
         filters->updateCategoryItems(map, filters->availability);
+        const int nowInCloud = byCode.value(int(Catalog::Availability::InCloud));
+        if (nowInCloud != inCloudRows) {
+            inCloudRows = nowInCloud;
+            updateStatus(true, "", "MW::applyAvailability");
+        }
     }
 
     /*  ICONS FOLLOW. A row that has come back may never have had an icon (it
@@ -6000,6 +6021,9 @@ void MW::onVolumesChanged(const QStringList &mounted, const QStringList &unmount
     if (G::isLogger)
         G::log("MW::onVolumesChanged", "mounted " + mounted.join(", ") +
                " unmounted " + unmounted.join(", "));
+    /*  A network share connected or ejected: its row under its computer in Folders
+        (File/fsroots.h) comes or goes with it. */
+    if (fsTree) fsTree->refreshNetwork();
     if (G::isInitializing || !dm) return;
 
     /* Which changed volume each loaded row is on, if any. KeyRole: availabilityOf and
@@ -6087,11 +6111,29 @@ bool MW::isFileReachable(const QString &key) const
     return QFileInfo::exists(VersionKey::sourceOf(key));
 }
 
+bool MW::isSidecarWritable(const QString &key) const
+{
+    if (key.isEmpty()) return false;
+    const QString file = VersionKey::sourceOf(key);
+    if (dm) {
+        const int r = dm->rowFromKey(key);
+        if (r >= 0 && dm->index(r, G::AvailabilityColumn).data().toInt()
+                          == int(Catalog::Availability::InCloud)) {
+            if (dm->index(r, G::MetadataStatusColumn).data().toInt() != G::MetaLoaded)
+                return false;
+            if (CloudRoots::isDataless(FileOps::sidecarPath(file))) return false;
+            return QFileInfo::exists(file);
+        }
+    }
+    return isFileReachable(key);
+}
+
 QString MW::unreachableEditText(int n)
 {
     if (n <= 0) return QString();
-    return tr("%n image(s) not changed: the file is offline or missing. "
-              "Connect its drive to edit it.", "", n);
+    return tr("%n image(s) not changed: the file is offline or missing, or it is in the "
+              "cloud and its metadata or sidecar is not on this computer yet. Connect its "
+              "drive, or open it to download it.", "", n);
 }
 
 void MW::scanReturnedVolume(const QString &root, int attempt)
@@ -6489,6 +6531,12 @@ void MW::checkBlankRows(const QString &why, bool confirm, const QStringList &can
             const QString fPath =
                 dm->sf->index(sfRow, G::PathColumn).data(G::KeyRole).toString();
             if (fPath.isEmpty() || blankRowsReported.contains(fPath)) continue;
+            /*  Waiting on a network share (File/netfetch.h): slow, announced in the
+                status bar, not lost. */
+            const NetFetch::State net =
+                NetFetch::instance().stateOf(VersionKey::sourceOf(fPath));
+            if (net == NetFetch::State::Waiting || net == NetFetch::State::Reading)
+                continue;
             blank << fPath;
             if (blank.size() >= 50) break;
         }
@@ -7278,6 +7326,10 @@ void MW::fileSelectionChange(QModelIndex current, QModelIndex previous, bool cle
         have it on the way back) but none of the branches below may switch the page. */
     const bool mapUp = inMapModule();
     if (mapUp && centralLayout->currentWidget() != mapView) showMapPage();
+    /*  A cloud download's popup is for the image on screen (File/clouddownload.h). */
+    CloudDownload::instance().setWatched(fPath);
+    /*  So is the network read that goes first (File/netfetch.h). */
+    updateNetForeground();
     if (G::mode == "Loupe" || G::mode == "Grid" || G::mode == "Table") {
         if (isVideo) {
             if (G::isIngestProbe) IngestProbe::Instance().NoteLoupe(IngestProbe::Video);
@@ -7318,6 +7370,12 @@ void MW::fileSelectionChange(QModelIndex current, QModelIndex previous, bool cle
             }
             const bool loaded = imageView->loadImage(fPath, false, fun);
             probe.mark("loadImage");
+            /*  NOT LOADED BECAUSE IT IS IN THE CLOUD: opening it in the loupe is asking
+                for it, so it is downloaded now, under a popup (File/clouddownload.h).
+                Grid and Table never download: there the thumbnail is all that is
+                shown. */
+            if (!loaded && !mapUp && centralLayout->currentIndex() == LoupeTab)
+                CloudDownload::instance().fetchIfInCloud(fPath);
             /*  MISS UNTIL SHOWN OTHERWISE. loadImage returns false on a cache miss and
                 leaves the loupe blank; the ingest probe holds that open and closes it
                 when (or if) refreshViewsOnCacheChange repairs it. The Develop interim
@@ -7900,6 +7958,9 @@ bool MW::reset(QString src)
         }
     }
     dm->clearDataModel();
+    /*  The user's network stops and the failures belonged to the images just cleared
+        (File/netfetch.h). */
+    NetFetch::instance().allow(QString());
     syncWorkflowButtonsEnabled();   // no rows: the Module buttons grey
     // new instance: only done here and if sort/filter operation
     dm->newInstance("folderSelectionChange");
@@ -9731,6 +9792,7 @@ void MW::folderChangeCompleted()
                QString::number(dm->rowCount()) + " images");
 
     metadataComplete("MetaRead::done");
+    countInCloudRows();
 
     // offer stale embedded thumbnails an earlier session found (once a session)
     recallStaleThumbs();
@@ -9753,6 +9815,52 @@ void MW::folderChangeCompleted()
         waits here rather than on a guessed delay -- this is the point at which MetaRead
         has finished and the load is genuinely over. See MW::maybeAutoScanCatalog. */
     runPendingCatalogScan();
+}
+
+void MW::updateNetForeground()
+{
+/*
+    Called on a selection change and when the central view changes. The current image is
+    the foreground read only while the loupe shows it: in Grid or Table nobody is waiting
+    for its full pixels. Every call is the user asking for the current image, so one the
+    user stopped (Esc) or that failed is let through again, its decoder verdict cleared
+    so the cache decodes it, and a "Not read" tile read again.
+*/
+    if (!dm || !centralLayout) return;
+    const QString key = dm->currentKey;
+    const QString src = key.isEmpty() ? QString() : VersionKey::sourceOf(key);
+    const bool shown = centralLayout->currentIndex() == LoupeTab;
+    NetFetch &net = NetFetch::instance();
+    net.setForeground(shown ? src : QString());
+    if (src.isEmpty()) return;
+    const NetFetch::State was = net.stateOf(src);
+    if (was != NetFetch::State::Stopped && was != NetFetch::State::Failed) return;
+    net.allow(src);
+    if (shown && imageCache && icd && !icd->contains(key))
+        imageCache->invalidate({key}, "MW::updateNetForeground");
+    const int row = dm->rowFromKey(key);
+    if (row >= 0 && was == NetFetch::State::Stopped && dm->takePlaceholderIcon(key)) {
+        dm->setIcon(dm->index(row, 0), QPixmap(), dm->instance, "MW::updateNetForeground");
+        refreshStaleRows({key});
+    }
+}
+
+void MW::countInCloudRows()
+{
+/*
+    The status bar's "In cloud: n" (MW::updateStatus). One read of one column per row,
+    and none at all on a machine with no cloud drive. GUI thread.
+*/
+    int n = 0;
+    if (dm && !CloudRoots::roots().isEmpty()) {
+        const int rows = dm->rowCount();
+        for (int row = 0; row < rows; ++row)
+            if (dm->index(row, G::AvailabilityColumn).data().toInt()
+                    == int(Catalog::Availability::InCloud)) ++n;
+    }
+    if (n == inCloudRows) return;
+    inCloudRows = n;
+    updateStatus(true, "", "MW::countInCloudRows");
 }
 
 void MW::buildFiltersWhenModelReady(int forInstance, int attempt)
@@ -10209,8 +10317,7 @@ void MW::bookmarkClicked(QTreeWidgetItem *item, int col)
     }
     if (isFolderValid(dPath, true, false)) {
         // folderSelectionChange(dPath);
-        QModelIndex idx = fsTree->fsModel->index(dPath);
-        QModelIndex filterIdx = fsTree->fsFilter->mapFromSource(idx);
+        QModelIndex filterIdx = fsTree->viewIndexOf(dPath);
         // fsTree->setCurrentIndex(filterIdx);
         /*  A refused change (un-ingested picks) leaves the previous folder loaded and both
             panels pointing at it, so do not scroll the tree to a folder it is not
@@ -10607,7 +10714,7 @@ void MW::setShowImageCount()
     fsTree->resizeColumns();
     fsTree->repaint();
     // rootIndex() is an FSFilter (view) index; fsModel needs its own index
-    if (isShow) fsTree->fsModel->fetchMore(fsTree->fsFilter->mapToSource(fsTree->rootIndex()));
+    if (isShow) fsTree->fsModel->fetchMore(fsTree->modelIndexOf(fsTree->rootIndex()));
 }
 
 void MW::setFontSize(int fontPixelSize)
@@ -13093,26 +13200,34 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
         if (p.valid()) { announcer.spot(p.kind); break; }
     }
     /* Timing goes to the issue log (Info): engine, how many spots, the frame size it
-       ran on, and ms. Only for full-size renders (logTiming): proxy ticks while
-       dragging a slider would flood the log. */
-    auto heal = [&spots, &fPath, logTiming, &onSpot](QImage &target) {
+       ran on, and ms -- split into the model's inferences, the model fills reused from
+       the Inpaint cache (and any it refused), and the rest (clone heals, Poisson, grain,
+       composite, format conversions). Only for full-size renders (logTiming): proxy
+       ticks while dragging a slider would flood the log. */
+    QElapsedTimer total; total.start();
+    LamaFill::Stats stats;
+    auto heal = [&spots, &fPath, &onSpot, &stats](QImage &target) {
         if (spots.isEmpty()) return;
-        QElapsedTimer t; t.start();
-        if (G::useLamaSpotFill)
-            LamaFill::apply(target, spots, fPath, onSpot);   // fPath keys pinned sources
+        if (G::useLamaSpotFill)          // fPath keys pinned sources + the Inpaint cache
+            LamaFill::apply(target, spots, fPath, onSpot, &stats);
         else
             MiganFill::apply(target, spots);
-        if (logTiming)
-            G::issue("Info", QString("Inpaint timing: %1, %2 spot(s), %3x%4 frame, %5 ms")
-                     .arg(G::useLamaSpotFill ? "LaMa" : "MI-GAN").arg(spots.size())
-                     .arg(target.width()).arg(target.height()).arg(t.elapsed()),
-                     "applySpots", -1, fPath);
+    };
+    auto logTimingNow = [&]() {
+        if (!logTiming || spots.isEmpty()) return;
+        G::issue("Info", QString("Inpaint timing: %1, %2 spot(s), %3x%4 frame, %5 ms "
+                                 "(model: %6 run(s) %7 ms, %8 cached, %9 refused)")
+                 .arg(G::useLamaSpotFill ? "LaMa" : "MI-GAN").arg(spots.size())
+                 .arg(img.width()).arg(img.height()).arg(total.elapsed())
+                 .arg(stats.modelRuns).arg(stats.modelMs).arg(stats.modelCached)
+                 .arg(stats.modelRefused),
+                 "applySpots", -1, fPath);
     };
 
     const bool deep = img.format() == QImage::Format_RGBX64 ||
                       img.format() == QImage::Format_RGBA64 ||
                       img.format() == QImage::Format_RGBA64_Premultiplied;
-    if (!deep) { heal(img); return; }
+    if (!deep) { heal(img); logTimingNow(); return; }
 
     const QImage before = img.convertToFormat(QImage::Format_ARGB32);
     QImage after = before;
@@ -13121,6 +13236,7 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
     after = after.convertToFormat(QImage::Format_ARGB32);
     if (after.size() != before.size()) {   // engine resized: shouldn't happen, take as-is
         img = after;
+        logTimingNow();
         return;
     }
 
@@ -13138,6 +13254,7 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
             d[x * 4 + 2] = quint16(qBlue(a[x])  * 257);
         }
     }
+    logTimingNow();
 }
 
 /*
@@ -17864,9 +17981,22 @@ void MW::updateDevelopRenderingHint()
 
     /*  Its drive is unplugged or the file is gone: nothing will render, and the chip
         says why instead of "Decoding raw" for ever. */
-    if (dm->currentSfRow >= 0 && dm->currentSfRow < dm->sf->rowCount()
-        && dm->sf->index(dm->currentSfRow, G::AvailabilityColumn).data().toInt()
-               != int(Catalog::Availability::Present)) {
+    const int curAvail = (dm->currentSfRow >= 0 && dm->currentSfRow < dm->sf->rowCount())
+        ? dm->sf->index(dm->currentSfRow, G::AvailabilityColumn).data().toInt()
+        : int(Catalog::Availability::Present);
+    /*  In the cloud: it is being downloaded, or the download failed
+        (File/clouddownload.h). */
+    if (curAvail == int(Catalog::Availability::InCloud)) {
+        const QString key = dm->currentKey;
+        const QString provider = CloudRoots::providerOf(VersionKey::sourceOf(key));
+        const QString failed = CloudDownload::instance().failure(key);
+        if (!failed.isEmpty())
+            imageView->setRenderingHint(tr("Could not download from %1: %2")
+                                            .arg(provider, failed));
+        else imageView->setRenderingHint(tr("Downloading from %1").arg(provider));
+        return;
+    }
+    if (curAvail != int(Catalog::Availability::Present)) {
         imageView->setRenderingHint(tr("Offline - connect its drive to develop"));
         return;
     }
@@ -18097,6 +18227,22 @@ void MW::loupeWatchdog()
     if (G::removingRowsFromDM || G::isModifyingDatamodel) {
         loupeWatchTimer->start(kLoupeWatchMs);
         return;
+    }
+
+    /*  READ FROM A NETWORK SHARE (File/netfetch.h): slow, but announced -- a popup says
+        how far it has got -- so not a fault. Look again without spending a try. Stopped
+        or failed: the user was told, and the loupe's chip says so. */
+    switch (NetFetch::instance().stateOf(VersionKey::sourceOf(k))) {
+    case NetFetch::State::Waiting:
+    case NetFetch::State::Reading:
+        loupeWatchTimer->start(kLoupeWatchMs);
+        return;
+    case NetFetch::State::Stopped:
+    case NetFetch::State::Failed:
+        done();
+        return;
+    case NetFetch::State::None:
+        break;
     }
 
     const bool interim = imageView->shownKind() == LoupeShown::Interim;
@@ -18555,6 +18701,13 @@ void MW::ensureDevelopWork(const QString &fPath)
 */
     if (fPath.isEmpty()) return;
     if (developWorkInFlight == fPath) return;               // already decoding this image
+    /*  A cloud placeholder has no pixels to decode yet: it is downloaded now (once --
+        fetchIfInCloud ignores a repeat) and the render starts over when it arrives
+        (CloudDownload::finished, MW::createFSTree). The hint says what is happening. */
+    if (CloudDownload::instance().fetchIfInCloud(fPath)) {
+        updateDevelopRenderingHint();
+        return;
+    }
     developWorkInFlight = fPath;
     updateDevelopRenderingHint();        // label the interim frame while decoding
 

@@ -3,6 +3,9 @@
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
+#include "File/clouddownload.h"
+#include "Utilities/cloudroots.h"
+#include "Utilities/cloudthumbs.h"
 #include "Main/thumbsizecontrol.h"
 #include "Main/rightedgepin.h"
 #include <QDir>
@@ -34,6 +37,8 @@
 #include "Utilities/gradientheader.h"
 #include "Cache/devpreviewcache.h"
 #include "Datamodel/userdb.h"
+#include "File/netfetch.h"
+#include "Utilities/netservers.h"
 
 void MW::initialize()
 {
@@ -1392,6 +1397,97 @@ void MW::createEmbel()
     // watch folders for external deletion
     connect(&folderWatcher, &DirWatcher::folderDeleted, this, &MW::currentFolderDeletedExternally);
 
+    /*  A cloud drive signed in or out while Winnow was in the background gains or loses
+        its top-level Folders row (Utilities/cloudroots.h). A few stats per activation. */
+    connect(qApp, &QGuiApplication::applicationStateChanged, fsTree,
+            [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
+            fsTree->refreshCloudRoots();
+            /*  Shares connected or disconnected elsewhere (Finder, Explorer, a file
+                manager) while Winnow was in the background. */
+            fsTree->refreshNetwork();
+        }
+    });
+
+    /*  A cloud placeholder opened in Loupe or Develop has been downloaded
+        (File/clouddownload.h). It is an ordinary file now: Present (which drops the "In
+        cloud" tile), its metadata and thumbnail read again from it (refreshStaleRows),
+        and the decoder's InCloud verdict -- terminal until now -- cleared so the cache
+        decodes it and the loupe shows it. In Develop the render starts over. A failure
+        changes only what the loupe's chip and the Develop hint say. */
+    CloudDownload &cloud = CloudDownload::instance();
+    connect(&cloud, &CloudDownload::stateChanged, this, [this](const QString &) {
+        if (imageView) imageView->viewport()->update();
+        if (G::operationMode == G::OperationMode::Develop) updateDevelopRenderingHint();
+    });
+    connect(&cloud, &CloudDownload::finished, this,
+            [this](const QString &path, bool ok, const QString &) {
+        if (!ok || !dm) return;
+        if (dm->rowFromKey(path) >= 0) {
+            applyAvailability({{path, Catalog::Availability::Present}});
+            refreshStaleRows({path});
+        }
+        if (imageCache) imageCache->invalidate({path}, "CloudDownload::finished");
+        if (G::operationMode == G::OperationMode::Develop
+            && VersionKey::sourceOf(dm->currentKey) == path)
+            QTimer::singleShot(0, this, [this] { renderDevelopPreview(false); });
+    });
+
+    /*  A placeholder's provider thumbnail (Utilities/cloudthumbs.h) replaces its "In
+        cloud" tile -- only while the row is still the same load's, still In cloud (once
+        downloaded the Reader reads Winnow's own), and still showing the tile. The key
+        stays in the placeholder set, so a download drops this picture too. */
+    connect(&CloudThumbs::instance(), &CloudThumbs::ready, this,
+            [this](const QString &key, const QImage &image, int loadInstance) {
+        if (image.isNull() || !dm || loadInstance != dm->instance.load()) return;
+        const int row = dm->rowFromKey(key);
+        if (row < 0) return;
+        if (dm->index(row, G::AvailabilityColumn).data().toInt()
+                != int(Catalog::Availability::InCloud)) return;
+        if (!dm->hasPlaceholderIcon(key)) return;
+        dm->setDevelopIcon(row, image);     // a deliberate replacement, GUI thread
+    });
+
+    /*  THE CLOUD WATCH. The provider moves files in and out without telling anyone:
+        the user downloads one in Finder ("Download Now", "Always Keep on This Device"),
+        or the system evicts one to free space. Every 3 s, the rows ON SCREEN that are
+        inside a cloud drive are stat'd -- a few lstats on the GUI thread, and nothing at
+        all when no cloud row is visible. One that has arrived is made an ordinary file
+        exactly as a download does; one that has been evicted is marked In cloud, so
+        nothing opens it again (its thumbnail stays). ScrollVerify cannot do this: it
+        runs on Library scopes only, and only on rows whose metadata loaded. */
+    QTimer *cloudWatch = new QTimer(this);
+    cloudWatch->setInterval(3000);
+    connect(cloudWatch, &QTimer::timeout, this, [this] {
+        if (!dm || !dm->sf || G::stop || dm->abort || G::isInitializing) return;
+        if (CloudRoots::roots().isEmpty()) return;
+        const int n = dm->sf->rowCount();
+        const int first = qBound(0, dm->firstVisibleIcon, n);
+        const int last = qMin(qBound(0, dm->lastVisibleIcon, n - 1), first + 500);
+        QHash<QString, Catalog::Availability> changed;
+        QStringList arrived;
+        for (int r = first; r <= last && r < n; ++r) {
+            const QModelIndex pi = dm->sf->index(r, G::PathColumn);
+            const QString file = pi.data(G::SourcePathRole).toString();
+            if (!CloudRoots::isInCloudRoot(file)) continue;
+            const int a = dm->sf->index(r, G::AvailabilityColumn).data().toInt();
+            const QString key = pi.data(G::KeyRole).toString();
+            if (a == int(Catalog::Availability::InCloud) && !CloudRoots::isDataless(file)) {
+                changed.insert(key, Catalog::Availability::Present);
+                arrived << key;
+            }
+            else if (a == int(Catalog::Availability::Present) && CloudRoots::isDataless(file))
+                changed.insert(key, Catalog::Availability::InCloud);
+        }
+        if (changed.isEmpty()) return;
+        applyAvailability(changed);
+        if (!arrived.isEmpty()) {
+            refreshStaleRows(arrived);
+            if (imageCache) imageCache->invalidate(arrived, "MW cloud watch");
+        }
+    });
+    cloudWatch->start();
+
     // watch volumes for ejection / mounting
     #ifdef Q_OS_WIN
     WinNativeEventFilter *wnef = new WinNativeEventFilter(this);
@@ -1693,6 +1789,135 @@ void MW::createStatusBar()
             if (!failed->isEmpty()) failTimer->start();
         });
     }
+    /*  READING LARGE FILES FROM A NETWORK SHARE (File/netfetch.h, Documentation 9.12).
+        Every such read is told, and every one can be stopped with Esc:
+          o the image the loupe shows: a held popup -- its name, the computer, MB of MB,
+            the seconds -- from half a second in until the read ends (reset LAST);
+          o the others (thumbnails, the cache's neighbors): this status-bar row, files
+            done of files in the burst, with what and how much in the tooltip;
+          o a failure: a popup with the reason (the image on screen at once; the others
+            gathered for 1.5 s, as the TIFF thumbnail failures above).
+        Polled while busy (300 ms): the reads run on worker threads and say only when
+        they start and end. */
+    {
+        const int row = progress->addRow("Network", 2, G::progressCatalogColor,
+                                         Progress::Fill::FromStart);
+        progress->setRowText(row, "Reading from network");
+        struct NetUi {
+            bool popupShown = false;
+            int burstDone = 0;
+            QStringList failed;
+            QString failedFrom;
+        };
+        auto ui = std::make_shared<NetUi>();
+        auto tick = new QTimer(this);
+        tick->setInterval(300);
+        auto failTimer = new QTimer(this);
+        failTimer->setSingleShot(true);
+        failTimer->setInterval(1500);
+        auto mb = [](qint64 bytes) {
+            return QString::number(double(bytes) / (1 << 20), 'f', 0);
+        };
+        connect(tick, &QTimer::timeout, this, [this, row, ui, tick, mb] {
+            const QList<NetFetch::Item> items = NetFetch::instance().items();
+            if (items.isEmpty()) {
+                tick->stop();
+                if (progress) progress->clearProgress(row);
+                ui->burstDone = 0;
+                if (imageView) imageView->viewport()->update();
+                if (ui->popupShown && G::popup) G::popup->reset();      // LAST
+                ui->popupShown = false;
+                return;
+            }
+            NetServers &net = NetServers::instance();
+            int fgIndex = -1, reading = 0, waiting = 0;
+            qint64 done = 0, total = 0;
+            QString from;
+            for (int i = 0; i < items.size(); ++i) {
+                const NetFetch::Item &it = items.at(i);
+                if (it.foreground) { fgIndex = i; continue; }
+                it.reading ? ++reading : ++waiting;
+                done += it.done;
+                total += it.total;
+                if (from.isEmpty()) from = net.serverOf(it.path);
+            }
+
+            // the image on screen
+            if (fgIndex >= 0 && items.at(fgIndex).ms >= 500 && G::popup) {
+                const NetFetch::Item &it = items.at(fgIndex);
+                const QString name = QFileInfo(it.path).fileName();
+                QString text = it.reading
+                    ? tr("Reading %1 from %2\n%3 of %4 MB, %5 s")
+                          .arg(name, net.serverOf(it.path), mb(it.done), mb(it.total))
+                          .arg(it.ms / 1000)
+                    : tr("Waiting to read %1 from %2 ...")
+                          .arg(name, net.serverOf(it.path));
+                text += "\n" + tr("Press Esc to stop.");
+                G::popup->showPopupNow(text, 0, true, 0.75);
+                ui->popupShown = true;
+                if (imageView) imageView->viewport()->update();     // the chip
+            }
+            else if (fgIndex < 0 && ui->popupShown && G::popup) {
+                G::popup->reset();
+                ui->popupShown = false;
+            }
+
+            // the others
+            const int others = reading + waiting;
+            if (!progress) return;
+            if (others == 0) { progress->clearProgress(row); return; }
+            progress->updateProgress(row, ui->burstDone, ui->burstDone + others);
+            progress->setRowToolTip(row, tr(
+                "Reading %1 large file(s) from %2: %3 reading, %4 waiting, %5 of %6 MB. "
+                "A file of 8 MB or more on a network share is read whole when its "
+                "thumbnail or the full image needs it, at most two at a time and never "
+                "ahead of the image in the loupe. Press Esc to stop.")
+                .arg(others).arg(from).arg(reading).arg(waiting).arg(mb(done), mb(total)));
+        });
+        /*  Esc: the popup is the Esc handler's message now, not ours to reset. */
+        connect(&NetFetch::instance(), &NetFetch::stoppedAll, this, [ui] {
+            ui->popupShown = false;
+        });
+        connect(&NetFetch::instance(), &NetFetch::started, this, [tick] {
+            if (!tick->isActive()) tick->start();
+        }, Qt::QueuedConnection);
+        connect(&NetFetch::instance(), &NetFetch::finished, this,
+                [this, ui, failTimer](const QString &path, int result, const QString &error) {
+            const bool onScreen = path == NetFetch::instance().foreground();
+            if (!onScreen) ++ui->burstDone;
+            if (imageView) imageView->viewport()->update();
+            if (result != int(NetFetch::Result::Failed) || !G::popup) return;
+            const QString from = NetServers::instance().serverOf(path);
+            if (onScreen) {
+                ui->popupShown = false;
+                G::popup->reset();
+                G::popup->showPopup(tr("Could not read %1 from %2:\n%3")
+                                        .arg(QFileInfo(path).fileName(), from, error),
+                                    6000, true, 0.75);
+                return;
+            }
+            ui->failed << QFileInfo(path).fileName() + ": " + error;
+            ui->failedFrom = from;
+            failTimer->start();
+        }, Qt::QueuedConnection);
+        connect(failTimer, &QTimer::timeout, this, [ui] {
+            if (ui->failed.isEmpty() || !G::popup) return;
+            const int n = int(ui->failed.size());
+            QStringList shown;
+            for (const QString &line : ui->failed.mid(0, 5)) shown << line.toHtmlEscaped();
+            if (n > 5) shown << QString("... and %1 more (see the issue log)").arg(n - 5);
+            G::popup->showPopup(QString("Could not read %1 file%2 from %3:<p>%4")
+                                    .arg(n).arg(n == 1 ? "" : "s")
+                                    .arg(ui->failedFrom.toHtmlEscaped(), shown.join("<br>")),
+                                6000, true, 0.75, Qt::AlignLeft);
+            ui->failed.clear();
+        });
+        /*  Into or out of the loupe changes which read goes first. Queued: the switch
+            is part of a mode change still being made. */
+        connect(centralLayout, &QStackedLayout::currentChanged, this,
+                [this] { updateNetForeground(); }, Qt::QueuedConnection);
+    }
+
     connect(dm, &DataModel::catalogFillProgress, this, [this](int done, int total) {
         if (!progress) return;
         if (total <= 0) {

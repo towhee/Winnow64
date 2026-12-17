@@ -1,7 +1,9 @@
 #include "imagedecoder.h"
+#include "File/netfetch.h"
 #include "Cache/pipelinecounters.h"
 #include "Utilities/fileops.h"
 #include "Utilities/versionkey.h"
+#include "Utilities/cloudroots.h"
 #include "Cache/devpreviewcache.h"
 #include "Main/global.h"
 #include "Image/decodereason.h"
@@ -597,6 +599,20 @@ bool ImageDecoder::load()
         return false;
     }
 
+    /*  A CLOUD PLACEHOLDER (Utilities/cloudroots.h): listed, but its bytes are in iCloud
+        Drive / OneDrive / Dropbox, and opening it below would download the whole file on
+        this decoder thread -- for every image the cache reads ahead, not just the one the
+        user is looking at. A cached developed preview is the full-size picture there is,
+        as for an unplugged drive. Otherwise InCloud: the current image is downloaded on
+        purpose (File/clouddownload.h), which then invalidates the row so it decodes. */
+    if (CloudRoots::isDataless(fPath)) {
+        if (!isIndependent && !metadata->videoFormats.contains(ext)
+            && !abort.loadAcquire() && loadDevPreview())
+            return true;
+        status = Status::InCloud;
+        return false;
+    }
+
     // do not cache video files
     if (metadata->videoFormats.contains(ext)) {
         status = Status::Video;
@@ -615,6 +631,38 @@ bool ImageDecoder::load()
     if (isIndependent && indMeta.offsetFull == 0
         && (metadata->hasJpg.contains(ext) || metadata->hasHeic.contains(ext))) {
         ensureIndependentGeometry();
+    }
+
+    /*  A LARGE FILE ON A NETWORK SHARE, READ WHOLE: read it first under
+        File/netfetch.h -- the image on screen ahead of everything, the cache's neighbors
+        at most two at a time and never while the image on screen waits, all of it with
+        progress and stoppable by Esc. The decode below then reads from memory. A raw
+        read through its embedded preview reads only that, at an offset, and does not
+        ask; a sensor decode reads it all. */
+    {
+        const bool raw = metadata->hasJpg.contains(ext);
+        const bool whole = !raw || useRawAtStart || forceSensorDecode || ext == "dng";
+        if (whole && !abort.loadAcquire()) {
+            QString err;
+            const NetFetch::Result r = NetFetch::instance().fetch(fPath, [this] {
+                return abort.loadAcquire() || G::stop;
+            }, &err);
+            if (r == NetFetch::Result::Aborted) {
+                status = Status::Abort;
+                return false;
+            }
+            if (r == NetFetch::Result::Cancelled) {
+                errMsg = "Reading from the network was stopped.";
+                status = Status::Cancelled;
+                return false;
+            }
+            if (r == NetFetch::Result::Failed) {
+                errMsg = "Could not read the file from the network: " + err;
+                G::issue("Warning", errMsg, "ImageDecoder::load", sfRow, fPath);
+                status = Status::Failed;
+                return false;
+            }
+        }
     }
 
     QFile imFile(fPath);
@@ -1479,6 +1527,12 @@ std::shared_ptr<const WorkingImage> ImageDecoder::decodeRawWorking(const ImageMe
     if (outDenoiseApplied) *outDenoiseApplied = false;   // every failure path reads "not denoised"
     if (!rawFormat) return nullptr;                     // no in-house decoder for this format
 
+    // a cloud placeholder: opening it would download it (Utilities/cloudroots.h)
+    if (CloudRoots::isDataless(m.fPath)) {
+        G::issueDedup("Comment", "Raw decode for Denoise raw: not downloaded from the cloud.",
+                      "ImageDecoder::decodeRawWorking", -1, m.fPath);
+        return nullptr;
+    }
     QFile file(m.fPath);
     if (!file.open(QIODevice::ReadOnly)) {
         G::issueDedup("Warning", "Raw decode for Denoise raw: could not open the file: " +

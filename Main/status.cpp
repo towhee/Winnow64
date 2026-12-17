@@ -111,6 +111,10 @@ void MW::updateStatus(bool keepBase, QString s, QString source)
             // Cropped dimensions
             const QString cropped = getCroppedDimensions();
             if (!cropped.isEmpty()) base += spacer + "Cropped: " + cropped;
+            /*  Images whose bytes are still in iCloud Drive / OneDrive / Dropbox: the
+                thumbnails say so one by one, this says how many (see the tooltip). */
+            if (inCloudRows > 0)
+                base += spacer + "In cloud: " + QString::number(inCloudRows);
         }
 
         QString preBase = "";
@@ -130,6 +134,11 @@ void MW::updateStatus(bool keepBase, QString s, QString source)
     QString tip;
     if (G::isEmbellish) {
         tip = "Embellish is active.";
+    }
+    else if (keepBase && inCloudRows > 0) {
+        tip = QString::number(inCloudRows) + " of the images are in a cloud drive and "
+              "not downloaded. Their thumbnails show a light blue dot. Opening one in the "
+              "loupe downloads it.";
     }
     statusLabel->setToolTip(tip);
 

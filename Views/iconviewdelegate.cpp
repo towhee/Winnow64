@@ -4,6 +4,8 @@
 #include <cmath>
 #include "Main/dockwidget.h"   // showDockToolTip (consistent cross-platform tooltip offset)
 #include "Utilities/versionkey.h"
+#include "Utilities/cloudroots.h"
+#include "Cache/catalog.h"
 #include "Datamodel/devpreviewready.h"
 #include "Cache/duplicates.h"
 
@@ -148,6 +150,7 @@ IconViewDelegate::IconViewDelegate(QObject *parent,
         file that is genuinely gone is the one worth alarming about. */
     offlineColor = G::offlineColor;                 // slate blue: volume not mounted
     missingColor = G::missingColor;                 // dull red: file gone
+    cloudColor = G::cloudColor;                     // sky blue: in the cloud, not downloaded
     ratingBackgoundColor = G::attentionColor;
     // ratingBackgoundColor = QColor(b,b,b,50);
     labelTextColor = G::textColor;
@@ -635,13 +638,26 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
     else if (developVisible && hit("Develop", 2))
         tooltip = "Image has develop edits";
     /*  The reason, inline, where the user is already looking -- never a popup. */
-    else if (availVisible && hit("Availability", 2))
-        tooltip = avail == 1
-                      ? "Offline: this image is on a volume that is not mounted.\n"
-                        "Reconnect the drive to open it."
-                      : "Missing: this file was not found where the catalog "
-                        "expects it.\nIt may have been moved or deleted "
-                        "outside Winnow.";
+    else if (availVisible && hit("Availability", 2)) {
+        using A = Catalog::Availability;
+        if (avail == int(A::Offline))
+            tooltip = "Offline: this image is on a volume that is not mounted.\n"
+                      "Reconnect the drive to open it.";
+        else if (avail == int(A::InCloud)) {
+            QString provider = CloudRoots::providerOf(
+                sf->index(row, G::PathColumn).data(G::SourcePathRole).toString());
+            if (provider.isEmpty()) provider = "the cloud";
+            tooltip = "In " + provider + ", not downloaded: the file is listed here "
+                      "but its contents are still in the cloud.\n"
+                      "Open it in the loupe to download it.";
+        }
+        else if (avail == int(A::Unreadable))
+            tooltip = "Unreadable: the file is there, but Winnow could not read it.";
+        else
+            tooltip = "Missing: this file was not found where the catalog "
+                      "expects it.\nIt may have been moved or deleted "
+                      "outside Winnow.";
+    }
     else if (sidecarVisible && hit("Sidecar", 2))
         tooltip = "Image has a sidecar file";
     else if (lockVisible && hit("Lock"))
@@ -1101,12 +1117,18 @@ textRect         = a rectangle below itemRect
     /*  Availability: this image cannot be opened right now. Offline means its
         volume is not mounted -- an ejected card or an unplugged drive, which the
         user fixes by plugging it in; Missing means the volume IS there and the
-        file is not. Drawn rather than the row being hidden, because with the
-        whole catalog browsable "that disk isn't plugged in" is information. The
-        tooltip below says which; nothing pops up. */
+        file is not; In cloud means its bytes are still in iCloud Drive / OneDrive /
+        Dropbox, which opening it fixes. Drawn rather than the row being hidden,
+        because with the whole catalog browsable "that disk isn't plugged in" is
+        information. The tooltip says which; nothing pops up. */
     if (availability != 0 && !G::isSlideShow) {
         painter->setPen(cacheBorderColor);
-        painter->setBrush(availability == 1 ? offlineColor : missingColor);
+        if (availability == int(Catalog::Availability::Offline))
+            painter->setBrush(offlineColor);
+        else if (availability == int(Catalog::Availability::InCloud))
+            painter->setBrush(cloudColor);
+        else
+            painter->setBrush(missingColor);
         painter->drawEllipse(availabilityRect.translated(origin));
     }
 

@@ -6,6 +6,7 @@
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
 #include "Metadata/metatext.h"
+#include "Utilities/cloudroots.h"
 #include "Utilities/foldertree.h"
 #include "Utilities/searchterms.h"
 
@@ -884,6 +885,7 @@ QString Catalog::availabilityLabel(int code)
     case int(Availability::Offline):    return "Offline";
     case int(Availability::Missing):    return "Missing";
     case int(Availability::Unreadable): return "Unreadable";
+    case int(Availability::InCloud):    return "In cloud";
     default:                            return "Present";
     }
 }
@@ -921,6 +923,7 @@ int Catalog::availabilityCode(const QString &label)
     if (label == "Offline") return int(Availability::Offline);
     if (label == "Missing") return int(Availability::Missing);
     if (label == "Unreadable") return int(Availability::Unreadable);
+    if (label == "In cloud") return int(Availability::InCloud);
     return int(Availability::Present);
 }
 
@@ -1116,11 +1119,14 @@ QHash<QString, Catalog::Availability> Catalog::availabilityOf(const QStringList 
                 that is the one the user can act on -- and because until it is back
                 there is no way to know whether the file is still gone. */
             /*  ORDER IS BY WHAT THE USER CAN ACT ON. The volume first, for the reason
-                above; then missing, which is a fact about the file; then unreadable,
-                which is a fact about the file's FORMAT and only meaningful once the file
-                is known to be there. */
+                above; then missing, which is a fact about the file; then in the cloud,
+                which opening it fixes; then unreadable, which is a fact about the
+                file's FORMAT and only meaningful once its bytes are here. The cloud
+                test is one stat, and only for a path inside a cloud drive. */
             if (!mounts.isMounted(vol)) out.insert(p, Availability::Offline);
             else if (!live)             out.insert(p, Availability::Missing);
+            else if (CloudRoots::isInCloudRoot(p) && CloudRoots::isDataless(p))
+                                        out.insert(p, Availability::InCloud);
             else if (unreadable)        out.insert(p, Availability::Unreadable);
             else                        out.insert(p, Availability::Present);
         }

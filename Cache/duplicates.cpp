@@ -5,6 +5,7 @@
 #include "ImageFormats/Video/mov.h"
 #include "Main/global.h"
 #include "Metadata/metadata.h"
+#include "Utilities/cloudroots.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -239,7 +240,13 @@ int DuplicateChecker::fingerprint(QVector<DuplicateRow> rows, bool full)
         if (full && cancelFullGen.load(std::memory_order_relaxed) >= fullGen) break;
 
         const int to = qMin(int(todo.size()), from + kBatch);
-        QVector<DuplicateRow> batch = todo.mid(from, to - from);
+        /*  A CLOUD PLACEHOLDER is left out of the batch, not hashed: decoding it would
+            download it, and a failed decode is stored as failedHash() for good. Left out,
+            it has no fingerprint yet and a later pass hashes it once it is downloaded. */
+        QVector<DuplicateRow> batch;
+        batch.reserve(to - from);
+        for (int i = from; i < to; ++i)
+            if (!CloudRoots::isDataless(todo.at(i).path)) batch.append(todo.at(i));
         for (DuplicateRow &r : batch) {
             if (videoExts.contains(r.ext)) {
                 /* Two seeks, not worth a pool task. */

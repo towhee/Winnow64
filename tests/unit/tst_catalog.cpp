@@ -543,9 +543,13 @@ void tst_catalog::availabilityLabelAndCodeAreOneSpelling()
         inverses. */
     for (int code : {int(Catalog::Availability::Present),
                      int(Catalog::Availability::Offline),
-                     int(Catalog::Availability::Missing)}) {
+                     int(Catalog::Availability::Missing),
+                     int(Catalog::Availability::Unreadable),
+                     int(Catalog::Availability::InCloud)}) {
         QCOMPARE(Catalog::availabilityCode(Catalog::availabilityLabel(code)), code);
     }
+    QCOMPARE(Catalog::availabilityLabel(int(Catalog::Availability::InCloud)),
+             QString("In cloud"));
 
     /*  ANYTHING UNRECOGNISED IS PRESENT, which is the same answer an unset cell
         gives -- "a row nobody has asked about is openable until something says

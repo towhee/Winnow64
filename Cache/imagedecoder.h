@@ -123,7 +123,13 @@ public:
         BlankFilePath,
         NoMetadata,
         FileOpen,
-        NoGeometry      // transient: no embedded-JPG offset yet; ImageCache defers it
+        NoGeometry,     // transient: no embedded-JPG offset yet; ImageCache defers it
+        InCloud,        // a cloud placeholder (Utilities/cloudroots.h): not opened, because
+                        // opening downloads it. Terminal until File/clouddownload.h has
+                        // fetched it and ImageCache::invalidate clears the row.
+        Cancelled       // the user stopped reading it from the network (File/netfetch.h).
+                        // Terminal until selecting it again invalidates the row
+                        // (MW::updateNetForeground).
     } status;
 
     QStringList statusText {
@@ -139,7 +145,9 @@ public:
         "BlankFilePath",
         "NoMetadata",
         "FileOpen",
-        "NoGeometry"
+        "NoGeometry",
+        "InCloud",
+        "Cancelled"
     };
 
     enum decoders {

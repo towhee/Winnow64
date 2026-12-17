@@ -463,10 +463,24 @@ public:
 
         Unreadable is STORED (the `unreadable` column, schema 9) rather than inferred:
         only the scanner knows a parse was attempted and failed, and re-deriving it would
-        mean re-attempting the parse. */
-    enum class Availability { Present, Offline, Missing, Unreadable };
+        mean re-attempting the parse.
 
-    /*  THE THREE STATES SPELLED ONCE. Three places name them -- the badge tooltip on
+        A FIFTH STATE, for cloud drives (Utilities/cloudroots.h):
+
+          InCloud     the file is listed, with its real size and dates, but its bytes
+                      are still in iCloud Drive / OneDrive / Dropbox: a placeholder.
+                      Opening it would download it, so nothing reads it in the
+                      background; opening it in Loupe or Develop downloads it
+                      (File/clouddownload.h) and it becomes Present.
+
+        InCloud is COMPUTED, like Offline: a stat of the file's flags, asked by the
+        folder load (DataModel::addFileDataForRow), the Library pass (availabilityOf),
+        a reader that meets one (Reader::read) and the scroll verify pass, which also
+        notices a file downloaded or evicted elsewhere. Not stored: the provider moves
+        files in and out of the cloud without telling anyone. */
+    enum class Availability { Present, Offline, Missing, Unreadable, InCloud };
+
+    /*  THE STATES SPELLED ONCE. Three places name them -- the badge tooltip on
         the thumbnail, the Availability column in the table, and the Filters category
         the user checks -- and the filter is the one that makes a shared spelling
         load-bearing rather than tidy: a checked filter item is compared against what

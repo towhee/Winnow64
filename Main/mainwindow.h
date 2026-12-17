@@ -870,6 +870,11 @@ signals:
     void fusionFinished(bool ok, const QString &outputImagePath,
                         const QString &depthMapPath);
 
+public:
+    /*  How many loaded rows are In cloud (a placeholder, not downloaded), for the status
+        bar. Counted after a load (countInCloudRows) and by every applyAvailability. */
+    int inCloudRows = 0;
+
 public slots:
 //    void prevSessionWindowLocation(QWindow::Visibility visibility);
     void showMouseCursor();
@@ -900,17 +905,30 @@ public slots:
     /*  Write an availability pass's answers (row key -> state) into the model, and bring
         the Filters category, icons and LibTree along. GUI thread. */
     void applyAvailability(const QHash<QString, Catalog::Availability> &avail);
+    /*  Recount inCloudRows (below, in a plain public: section -- moc refuses data under
+        slots:) and refresh the status bar if it changed. */
+    void countInCloudRows();
+    /*  The image the loupe shows is the one network read that goes first (File/
+        netfetch.h); selecting an image, or opening the loupe on it, is asking for it
+        after a stop or a failure. */
+    void updateNetForeground();
     /*  VolumeMonitor: drives were plugged in / pulled. Re-marks the loaded rows on them,
         tells the user about drives the Library uses, and scans a returning drive's part
         of the catalog scope. See Utilities/volumemonitor.h. */
     void onVolumesChanged(const QStringList &mounted, const QStringList &unmounted);
     void scanReturnedVolume(const QString &root, int attempt);
     /*  Can the file behind this row key be written right now? False when its row is
-        Offline or Missing, or the file is not there (a folder row whose drive went before
+        Offline, Missing or In cloud, or the file is not there (a folder row whose drive went before
         VolumeMonitor noticed). Edits that write a sidecar or the file skip such an image
         and say so, rather than changing the model and the catalog for a write that
         failed. */
     bool isFileReachable(const QString &key) const;
+    /*  isFileReachable for an edit that writes ONLY THE SIDECAR (rating, color label,
+        keywords). An In cloud row passes too -- the image's bytes are not needed -- when
+        its metadata was read (from the index: the edit must start from the image's real
+        keywords, or the sidecar would hide them) and its sidecar is not itself a
+        placeholder (opening one would download it, on the GUI thread). */
+    bool isSidecarWritable(const QString &key) const;
     /*  The standard wording for "n images were skipped because their files are offline
         or missing", for an edit to show after it ran. Empty when n is 0. */
     static QString unreachableEditText(int n);

@@ -1873,7 +1873,7 @@ bool MW::applyClassification(int column, const PathValues &values, const QString
             gone. The sidecar write would fail, and setting the model and the catalog
             anyway would leave the index claiming a rating the file does not carry,
             which nothing would ever correct (the sidecar's stamp never moves). */
-        if (!isFileReachable(fPath)) {
+        if (!isSidecarWritable(fPath)) {
             ++unreachable;
             editProgress.step(i + 1);
             continue;

@@ -4189,15 +4189,32 @@ void MW::enableSelectionDependentMenus()
         how many (MW::isFileReachable). Develop follows the CURRENT image, because it
         edits that one. Read from the model's column -- no stat -- since this runs on
         every selection change. */
+    /*  IN THE CLOUD (a placeholder, Utilities/cloudroots.h) is away for EDITS -- they
+        would write to a file whose bytes are not here -- but not for Develop, which
+        downloads the current image on the way in (File/clouddownload.h). */
     const QString needDrive = "the image is offline or missing -- connect its drive";
+    const QString needDownload = "the image is in the cloud and not downloaded -- "
+                                 "open it to download it";
+    /*  RATINGS AND LABELS write only the sidecar, so an In cloud row whose metadata
+        was read (from the index) can take them (MW::isSidecarWritable, which also checks
+        the sidecar itself at the write). Rotation and the rest still need the file. */
     bool selAllAway = hasSelection;
+    bool selAllCloud = hasSelection;
+    bool selNoSidecarEdit = hasSelection;
     for (const QModelIndex &i : RowSelection::Rows(dm->selectionModel)) {
-        if (dm->sf->index(i.row(), G::AvailabilityColumn).data().toInt()
-                == int(Catalog::Availability::Present)) { selAllAway = false; break; }
+        const int a = dm->sf->index(i.row(), G::AvailabilityColumn).data().toInt();
+        if (a == int(Catalog::Availability::Present)) {
+            selAllAway = false; selAllCloud = false; selNoSidecarEdit = false; break;
+        }
+        if (a != int(Catalog::Availability::InCloud)) selAllCloud = false;
+        else if (dm->sf->index(i.row(), G::MetadataStatusColumn).data().toInt()
+                 == G::MetaLoaded) selNoSidecarEdit = false;
     }
-    const bool currentAway = dm->currentSfRow >= 0 && dm->currentSfRow < dm->sf->rowCount()
-        && dm->sf->index(dm->currentSfRow, G::AvailabilityColumn).data().toInt()
-               != int(Catalog::Availability::Present);
+    const int currentAvail = (dm->currentSfRow >= 0 && dm->currentSfRow < dm->sf->rowCount())
+        ? dm->sf->index(dm->currentSfRow, G::AvailabilityColumn).data().toInt()
+        : int(Catalog::Availability::Present);
+    const bool currentAway = currentAvail != int(Catalog::Availability::Present)
+                             && currentAvail != int(Catalog::Availability::InCloud);
 
     /* gate() sets the enabled state and records why it would be disabled. */
     /* The reason first: setEnabled emits QAction::changed, and the workflow switcher's
@@ -4277,12 +4294,18 @@ void MW::enableSelectionDependentMenus()
     if (operationModeAction) gate(operationModeAction, developOk, developWhy);
     if (developAction) gate(developAction, developOk, developWhy);
 
+    const bool canWriteSidecar = canWrite && !selNoSidecarEdit;
+    const QString needSidecar = canWrite
+        ? (selAllCloud ? QString("the image is in the cloud and its metadata has not "
+                                 "been read -- open it to download it")
+                       : needDrive)
+        : needWritable;
     if (canWrite && selAllAway) {
         canWrite = false;
-        needWritable = needDrive;
+        needWritable = selAllCloud ? needDownload : needDrive;
     }
-    setMenuEnabled(ratingsMenu, canWrite, needWritable);
-    setMenuEnabled(labelsMenu, canWrite, needWritable);
+    setMenuEnabled(ratingsMenu, canWriteSidecar, needSidecar);
+    setMenuEnabled(labelsMenu, canWriteSidecar, needSidecar);
     gate(rotateRightAction, canWrite, needWritable);
     gate(rotateLeftAction, canWrite, needWritable);
     /* Utilities children (mediaReadSpeed, findDuplicates) operate on the loaded images;

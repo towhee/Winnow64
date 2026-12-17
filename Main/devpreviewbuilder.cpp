@@ -1,6 +1,7 @@
 #include "Main/mainwindow.h"
 #include "Utilities/msgbox.h"
 #include "Utilities/versionkey.h"
+#include "Utilities/cloudroots.h"
 #include "Cache/devpreviewcache.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "Utilities/volumeinfo.h"
@@ -144,7 +145,10 @@ void MW::buildDevPreviews(const QStringList &paths, const QString &src)
             /* The same, for a row the availability pass has not reached: a folder row
                reads Present until VolumeMonitor sees its drive go. One stat, off the GUI
                thread, beside the one contains() makes. */
-            if (!QFileInfo::exists(VersionKey::sourceOf(c.first))) continue;
+            const QString file = VersionKey::sourceOf(c.first);
+            if (!QFileInfo::exists(file)) continue;
+            // nor a cloud placeholder: rendering it would download it (cloudroots.h)
+            if (CloudRoots::isDataless(file)) continue;
             if (!DevPreviewCache::instance().contains(c.first, c.second.toLatin1()))
                 need << c.first;
         }

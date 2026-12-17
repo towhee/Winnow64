@@ -5,6 +5,9 @@
 #include "Cache/pipelinecounters.h"
 #include "Metadata/colorspaces.h"
 #include "Utilities/fileops.h"
+#include "Utilities/cloudroots.h"
+#include "Utilities/volumeinfo.h"
+#include "Utilities/dirlisting.h"
 #include "Utilities/versionkey.h"
 #include "Datamodel/savedpicks.h"
 #include "Cache/duplicateclassify.h"
@@ -2782,8 +2785,54 @@ void DataModel::addFolder(const QString &folderPath)
        QDir compiled ~50 wildcard patterns to QRegularExpression on EVERY folder (~66k
        compiles over a 1333-folder tree). QFileInfo is constructed only for eligible files,
        and QDir::NoSort skips QDir's own sort (we std::sort below regardless). */
+    /*  A FOLDER IN A CLOUD DRIVE OR ON A NETWORK VOLUME can take seconds to list -- the
+        provider may have to fetch the listing itself, a server may be slow to answer --
+        and the listing below blocks. Say where it is being read from BEFORE asking
+        (centralMsg repaints synchronously), never throttled, so a stall names its
+        cause. Local folders keep the throttled message further down. */
+    const bool onNetwork = VolumeInfo::kindOf(folderPath) == VolumeInfo::Kind::Network;
+    {
+        QString from = CloudRoots::providerOf(folderPath);
+        if (from.isEmpty() && onNetwork)
+            from = "the network";
+        if (!from.isEmpty()) {
+            centralMsgTimer.restart();
+            emit centralMsg("Reading " + QDir(folderPath).dirName().toHtmlEscaped()
+                            + " from " + from + " ...<br>Press \"Esc\" to stop.");
+        }
+    }
+    QElapsedTimer listTimer;
+    listTimer.start();
     QDir dir(folderPath);
-    const QStringList names = dir.entryList(QDir::Files, QDir::NoSort);
+    /*  A NETWORK FOLDER IS READ IN ONE BULK LISTING (Utilities/dirlisting.h): names,
+        sizes, dates and permissions together, and the sidecars answered from the same
+        names. Below, the stats it replaces cost ~7 ms each over SMB -- three per image,
+        about a minute of frozen window for a folder of 3,000 (measured 2026-12-16); the
+        listing takes 0.3-0.5 s. facts is keyed by file path; empty for a local folder,
+        which keeps entryList and its stats (microseconds each). */
+    QHash<QString, DirListing::Entry> facts;
+    QSet<QString> listedNames, listedLower;
+    QStringList names;
+    bool bulk = false;
+    if (onNetwork) {
+        QStringList all;
+        const QList<DirListing::Entry> entries = DirListing::read(folderPath, &all, &bulk);
+        if (bulk) {
+            for (const QString &n : std::as_const(all)) {
+                listedNames.insert(n);
+                listedLower.insert(n.toLower());
+            }
+            names.reserve(entries.size());
+            for (const DirListing::Entry &e : entries) {
+                names << e.name;
+                facts.insert(dir.filePath(e.name), e);
+            }
+        }
+    }
+    if (!bulk) names = dir.entryList(QDir::Files, QDir::NoSort);
+    if (listTimer.elapsed() > 1000)
+        G::issue("Comment", "Listing took " + QString::number(listTimer.elapsed())
+                 + " ms", "DataModel::addFolder", -1, folderPath);
     QList<QFileInfo> folderFileInfoList;
     folderFileInfoList.reserve(names.size());
     for (const QString &name : names) {
@@ -2794,8 +2843,25 @@ void DataModel::addFolder(const QString &folderPath)
         if (name.startsWith(QLatin1Char('.'))) continue;
         const int dot = name.lastIndexOf('.');
         if (dot < 0) continue;
-        if (supportedExtSet.contains(name.mid(dot + 1).toLower()))
-            folderFileInfoList.append(QFileInfo(dir.filePath(name)));
+        if (supportedExtSet.contains(name.mid(dot + 1).toLower())) {
+            const QString path = dir.filePath(name);
+            folderFileInfoList.append(QFileInfo(path));
+            if (bulk) {
+                /*  Its sidecar, from the listing: present by its exact name; absent when
+                    no name matches either spelling in any case; otherwise (a legacy
+                    IMG_1.xmp, or a case difference the server may or may not ignore)
+                    asked properly, one stat for the rare image. */
+                auto it = facts.find(path);
+                const QString sc = QFileInfo(FileOps::sidecarPath(path)).fileName();
+                const QString legacy = QFileInfo(path).completeBaseName() + ".xmp";
+                if (it != facts.end() && !sc.isEmpty()) {
+                    if (listedNames.contains(sc)) it->hasSidecar = true;
+                    else if (listedLower.contains(sc.toLower())
+                             || listedLower.contains(legacy.toLower()))
+                        it->hasSidecar = !FileOps::existingSidecar(path).isEmpty();
+                }
+            }
+        }
     }
 
     if (probe) { perfEnumNs += pt.nsecsElapsed(); pt.restart(); }
@@ -2846,7 +2912,9 @@ void DataModel::addFolder(const QString &folderPath)
         for (const QFileInfo &fileInfo : folderFileInfoList) {
             if (abort) break;
             if (fPathRowContains(fileInfo.filePath())) continue;   // already in (multi-folder)
-            if (fileInfo.size() == 0) continue;                    // skip zero-size
+            const auto f = facts.constFind(fileInfo.filePath());
+            const qint64 size = f != facts.constEnd() ? f->size : fileInfo.size();
+            if (size == 0) continue;                               // skip zero-size
             valid.append(fileInfo);
         }
         if (abort) { endLoad(false); return; }
@@ -2856,7 +2924,9 @@ void DataModel::addFolder(const QString &folderPath)
             {
                 const QSignalBlocker blocker(this);     // suppress per-cell dataChanged
                 for (const QFileInfo &fileInfo : valid) {
-                    addFileDataForRow(row, fileInfo);
+                    const auto f = facts.constFind(fileInfo.filePath());
+                    addFileDataForRow(row, fileInfo, nullptr, QString(),
+                                      f != facts.constEnd() ? &f.value() : nullptr);
                     row++;
                 }
             }
@@ -2879,14 +2949,16 @@ void DataModel::addFolder(const QString &folderPath)
         if (fPathRowContains(fPath)) continue;
 
         // do not include zero size files
-        if (fileInfo.size() == 0) {
+        const auto f = facts.constFind(fPath);
+        const DirListing::Entry *fact = f != facts.constEnd() ? &f.value() : nullptr;
+        if ((fact ? fact->size : fileInfo.size()) == 0) {
             continue;
         }
 
         insertRows(row, 1);
 
         // ALL RAW+JPG pairing logic is now encapsulated inside here
-        addFileDataForRow(row, fileInfo);
+        addFileDataForRow(row, fileInfo, nullptr, QString(), fact);
 
         row++;
     }
@@ -3717,7 +3789,7 @@ void DataModel::rawJpgPairing(int row, const QString &ext, const QString &stem)
 }
 
 void DataModel::addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow *cat,
-                                  const QString &key)
+                                  const QString &key, const DirListing::Entry *facts)
 {
 /*
     Load the information from the operating system contained in QFileInfo
@@ -3793,7 +3865,9 @@ void DataModel::addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow 
     /*  The index knows whether there is a sidecar -- it stamps one -- so an indexed row
         does not stat for it. sidecarMtime is 0 exactly when there was none. */
     setData(index(row, G::SidecarColumn),
-            cat ? cat->sidecarMtime != 0 : !FileOps::existingSidecar(fPath).isEmpty());
+            cat ? cat->sidecarMtime != 0
+                : facts ? facts->hasSidecar
+                        : !FileOps::existingSidecar(fPath).isEmpty());
     /* G::DevelopColumn is NOT set here. Deciding whether an image has a develop recipe
        means parsing the sidecar, and this runs on the folder-load path -- the one place
        where per-image work has repeatedly cost visible lag. Metadata::parseSidecar is
@@ -3805,12 +3879,14 @@ void DataModel::addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow 
         verified or written. Assuming the opposite would grey out ratings and renames
         across a whole catalog on the strength of a value nobody had looked up. */
     uint p = cat ? uint(QFileDevice::ReadUser | QFileDevice::WriteUser)
-                 : static_cast<uint>(fileInfo.permissions());
+                 : facts ? facts->permissions
+                         : static_cast<uint>(fileInfo.permissions());
     setData(index(row, G::PermissionsColumn), p);
     bool isReadWrite = (p & QFileDevice::ReadUser) && (p & QFileDevice::WriteUser);
     setData(index(row, G::ReadWriteColumn), isReadWrite);
     // size
-    quint32 bytes = cat ? quint32(cat->srcSize) : quint32(fileInfo.size());
+    quint32 bytes = cat ? quint32(cat->srcSize)
+                        : quint32(facts ? facts->size : fileInfo.size());
     setData(index(row, G::ByteSizeColumn), bytes);
 
     // estimate cacheSize until read metadata and calc size for QImage
@@ -3827,14 +3903,16 @@ void DataModel::addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow 
         uses until then, and it needs a stat. Modified comes from the same srcMtime the
         freshness stamp is made of. */
     s = cat ? cat->captured.toString("yyyy-MM-dd hh:mm:ss.zzz")
-            : fileInfo.birthTime().toString("yyyy-MM-dd hh:mm:ss.zzz");
+            : (facts ? facts->created : fileInfo.birthTime())
+                  .toString("yyyy-MM-dd hh:mm:ss.zzz");
     setData(index(row, G::CreatedColumn), s);
     /*  A birth time is not a capture date: files copied together share one to the
         millisecond, and would make one enormous false burst (rebuildBursts). */
     setData(index(row, G::CaptureKnownColumn), cat != nullptr && cat->captured.isValid());
     s = cat ? QDateTime::fromSecsSinceEpoch(cat->srcMtime)
                   .toString("yyyy-MM-dd hh:mm:ss")
-            : fileInfo.lastModified().toString("yyyy-MM-dd hh:mm:ss");
+            : (facts ? facts->modified : fileInfo.lastModified())
+                  .toString("yyyy-MM-dd hh:mm:ss");
     search += s;
     setData(index(row, G::ModifiedColumn), s);
     /*  THE PICK COMES FROM THE SAVED PICKS (Datamodel/savedpicks.h), never from the
@@ -3856,6 +3934,15 @@ void DataModel::addFileDataForRow(int row, QFileInfo fileInfo, const CatalogRow 
     setData(index(row, G::MetadataReadingColumn), false);
     setData(index(row, G::MetadataStatusColumn), G::MetaNotAttempted);
     setData(index(row, G::IconLoadedColumn), false);
+    /*  A CLOUD PLACEHOLDER: listed, with its size and dates, but its bytes are still in
+        iCloud Drive / OneDrive / Dropbox (Utilities/cloudroots.h). Marked now, before
+        any reader is dispatched, so the row is never opened in the background -- that
+        would download it -- and its thumbnail says why it has no picture. One stat, and
+        only for a path inside a cloud drive. A row reached some other way (a symlink
+        into one) is caught by the reader instead (Reader::read). */
+    if (CloudRoots::isInCloudRoot(fPath)
+        && (facts ? facts->dataless : CloudRoots::isDataless(fPath)))
+        setData(index(row, G::AvailabilityColumn), int(Catalog::Availability::InCloud));
     /*  bool, for the same reason: "false" here, m.isSearch and
         SearchTerms::matches() (bool) once metadata arrives. See
         Filters::searchTrue, whose filter value was settled with it. */

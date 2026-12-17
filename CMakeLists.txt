@@ -238,6 +238,8 @@ set(WINNOW_SOURCES
     # File
     File/bookmarks.cpp
     File/fstree.cpp
+    File/fsroots.cpp
+    File/clouddownload.cpp
     File/hoverdelegate.cpp
     File/ingest.cpp
 
@@ -517,6 +519,12 @@ set(WINNOW_SOURCES
     Utilities/volumemonitor.cpp
     Utilities/appinstaller.cpp
     Utilities/volumeinfo.cpp
+    Utilities/dirlisting.cpp
+    File/netfetch.cpp
+    Utilities/cloudroots.cpp
+    Utilities/cloudthumbs.cpp
+    Utilities/netservers.cpp
+    Utilities/netserversparse.cpp
     Utilities/fileops.cpp
     Utilities/utilities.cpp
     Utilities/waitcursor.cpp
@@ -709,6 +717,8 @@ set(WINNOW_HEADERS
 
     File/bookmarks.h
     File/fstree.h
+    File/fsroots.h
+    File/clouddownload.h
     File/hoverdelegate.h
     File/ingest.h
 
@@ -852,6 +862,7 @@ set(WINNOW_HEADERS
     Utilities/inference/ortbackend.h
     Utilities/inference/miganfill.h
     Utilities/inference/lamafill.h
+    Utilities/inference/modelfillcache.h
     Utilities/inference/imageembedder.h
     Utilities/subjectpredictor.h
     Utilities/objectmaskpredictor.h
@@ -888,6 +899,11 @@ set(WINNOW_HEADERS
     Utilities/appinstaller.h
     Utilities/appupdate.h
     Utilities/volumeinfo.h
+    Utilities/dirlisting.h
+    File/netfetch.h
+    Utilities/cloudroots.h
+    Utilities/cloudthumbs.h
+    Utilities/netservers.h
     Utilities/backgroundpriority.h
     Utilities/dragintent.h
     Utilities/fileops.h
@@ -1003,6 +1019,8 @@ if(APPLE)
         ImageFormats/Tiff/libtiff.cpp
         # qtlockedfile_unix.cpp is #included by qtlocalpeer.cpp — do not compile standalone
         Utilities/mac.mm
+        Utilities/cloudthumbs_mac.mm
+        Utilities/netservers_mac.mm
     )
     list(APPEND WINNOW_HEADERS
         ImageFormats/Jpeg/decoderJpg.h
@@ -1153,6 +1171,8 @@ if(APPLE)
         "-framework CoreImage"
         "-framework AVFoundation"
         "-framework CoreMedia"
+        "-framework QuickLookThumbnailing"
+        "-framework NetFS"
     )
 
     # Self-built STATIC deps (OpenCV, libtiff, libjpeg-turbo, libjxl) instead of Homebrew,

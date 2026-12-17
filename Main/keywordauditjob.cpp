@@ -9,6 +9,7 @@
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
 #include "Metadata/metadata.h"
+#include "Utilities/cloudroots.h"
 #include "Utilities/inference/imageembedder.h"
 
 #include <QBuffer>
@@ -109,6 +110,9 @@ QImage KeywordAuditJob::loadPicture(const QString &path, qint64 srcSize, qint64 
 */
     QImage img = ThumbCache::instance().getImage(path, false, srcSize, srcMtime);
     if (!img.isNull()) return img;
+    /*  A cloud placeholder is not opened: that would download it (Utilities/cloudroots.h).
+        Counted unreadable for this run and not stored, so a later run reads it. */
+    if (CloudRoots::isDataless(path)) return QImage();
 
     if (!metadata) metadata = new Metadata;
     const QFileInfo fi(path);

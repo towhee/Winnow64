@@ -8,6 +8,15 @@
 #include "Utilities/htmlwindow.h"
 #include "Main/mainwindow.h"   // or whatever your MW header is actually called
 #include <QStyleFactory>
+#include <QPointer>
+#include <QThreadPool>
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
+#include <cstring>
 
 extern QStringList mountedDrives;
 QStringList mountedDrives;
@@ -23,8 +32,13 @@ freeze the UI.  The system is composed of several cooperating classes:
     FSTree (QTreeView)
         ├── FSModel  (QFileSystemModel subclass)
         │     └── ImageCounter (QThread worker for async counting)
+        ├── FSRoots  (QAbstractProxyModel: cloud drives as top-level rows, fsroots.h)
         ├── FSFilter (QSortFilterProxyModel subclass)
         └── HoverDelegate (QStyledItemDelegate subclass)
+
+    Model chain: FSModel -> FSRoots -> FSFilter -> view. Map a path to a row with
+    viewIndexOf() and a row to an FSModel index with modelIndexOf(), never with one
+    proxy's mapFromSource alone.
 
 Together these classes provide a responsive, filterable, and asynchronous
 filesystem view integrated with the global DataModel and Metadata subsystems.
@@ -83,6 +97,7 @@ ImageCounter  (QThread)
 FSFilter  (QSortFilterProxyModel subclass)
 -------------------------------------------------------------------------------
 - Filters out unwanted or hidden folders.
+- Always shows a cloud drive's top-level row; never its duplicate in its real place.
 - macOS: shows only /Users and /Volumes at root, hides system/hidden dirs.
 - Windows: excludes unmounted drives using global mountedDrives list.
 - Linux: allows all.
@@ -171,12 +186,13 @@ CLASS ImageCounter worker thread
 
 ImageCounter::ImageCounter(const QString &path, Metadata &metadata,
                            bool &combineRawJpg, QStringList *fileFilters,
-                           QObject *parent)
+                           QObject *parent, bool namesOnly)
     : QThread(parent),
     dPath(path),
     metadata(metadata),
     combineRawJpg(combineRawJpg),
-    fileFilters(fileFilters)
+    fileFilters(fileFilters),
+    namesOnly(namesOnly)
 {}
 
 void ImageCounter::run()
@@ -188,6 +204,29 @@ void ImageCounter::run()
 
 int ImageCounter::computeImageCount(const QString &path)
 {
+    if (namesOnly) {
+        /*  The same rules as below, on names only (see the header). */
+        QSet<QString> exts;
+        for (const QString &f : std::as_const(*fileFilters))
+            exts.insert(f.mid(f.lastIndexOf('.') + 1).toLower());
+        int n = 0;
+        QSet<QString> raws;
+        QStringList jpgs;
+        for (const QString &name : FSModel::entryNames(path, true)) {
+            if (name.startsWith('.')) continue;
+            const int dot = name.lastIndexOf('.');
+            if (dot < 0) continue;
+            const QString ext = name.mid(dot + 1).toLower();
+            if (!exts.contains(ext)) continue;
+            if (!combineRawJpg) { ++n; continue; }
+            const QString base = name.left(dot).toLower();
+            if (metadata.hasJpg.contains(ext)) { raws.insert(base); ++n; }
+            else if (ext == "jpg" || ext == "jpeg") jpgs << base;
+            else ++n;
+        }
+        for (const QString &b : std::as_const(jpgs)) if (!raws.contains(b)) ++n;
+        return n;
+    }
     QDirIterator it(path, *fileFilters, QDir::Files);
     int count = 0;
     QSet<QString> rawBaseNames;     // Stores base names of RAW files
@@ -275,8 +314,26 @@ void FSFilter::refresh()
     this->invalidate();
 }
 
+bool FSFilter::lessThan(const QModelIndex &left, const QModelIndex &right) const
+{
+    if (!left.parent().isValid() && !right.parent().isValid())
+        return left.row() < right.row();
+    return QSortFilterProxyModel::lessThan(left, right);
+}
+
 bool FSFilter::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
 {
+    /*  Cloud drives (File/fsroots.h): the top-level row is always shown, and the same
+        folder in its real place -- inside the hidden ~/Library on macOS, in the user
+        profile on Windows -- never is, so each drive appears once, at the top. */
+    {
+        const QModelIndex idx = sourceModel()->index(sourceRow, 0, sourceParent);
+        if (idx.data(FSRoots::CloudRootRole).toBool()) return true;
+        if (idx.data(FSRoots::CloudDuplicateRole).toBool()) return false;
+        // a network computer (a server row): not a folder, always shown
+        if (!idx.data(FSRoots::NetServerRole).toString().isEmpty()) return true;
+    }
+
 #ifdef Q_OS_WIN
     ///*
     if (!sourceParent.isValid()) {      // if is a drive
@@ -389,8 +446,135 @@ bool FSModel::hasChildren(const QModelIndex &parent) const
 		return false;
 	}
 
+    const QString path = filePath(parent);
+    /*  A cloud folder whose listing is itself still in the cloud (iCloud keeps
+        directories dataless too): listing it here would fetch it from the server on
+        the GUI thread. Show the expand arrow; expanding lists it asynchronously. */
+    if (CloudRoots::isInCloudRoot(path) && CloudRoots::isDataless(path))
+        return true;
+
+    /*  ON A NETWORK SHARE, NEVER ON THE GUI THREAD. The view asks this for every row it
+        lays out, again on every layout; one directory read per subfolder over SMB is a
+        frozen window (it was: minutes, on a share of 142 folders). The arrow shows at
+        once, the answer is read on the probe pool and cached, and childrenKnown makes
+        the view take the arrows of the leaf folders away as the answers land. */
+    if (isSlowPath(path)) {
+        const auto it = subfolderCache.constFind(path);
+        if (it != subfolderCache.constEnd()) return it.value();
+        if (!subfolderPending.contains(path)) {
+            subfolderPending.insert(path);
+            static QThreadPool *pool = [] {
+                auto *p = new QThreadPool;          // never destroyed: see CloudDownload
+                p->setMaxThreadCount(4);
+                return p;
+            }();
+            QPointer<FSModel> self(const_cast<FSModel*>(this));
+            pool->start([self, path] {
+                const bool has = FSModel::hasSubfolder(path);
+                QMetaObject::invokeMethod(qApp, [self, path, has] {
+                    if (!self) return;
+                    self->subfolderPending.remove(path);
+                    self->subfolderCache.insert(path, has);
+                    emit self->childrenKnown();
+                }, Qt::QueuedConnection);
+            });
+        }
+        return true;
+    }
+
 	// return if at least one child exists
-	return QDirIterator(filePath(parent), filter() | QDir::NoDotAndDotDot, QDirIterator::NoIteratorFlags).hasNext();
+    return hasSubfolder(path);
+}
+
+void FSModel::fetchMore(const QModelIndex &parent)
+{
+    if (parent.isValid() && canFetchMore(parent)) {
+        const QString path = filePath(parent);
+        if (isSlowPath(path)) emit listingStarted(path);
+    }
+    QFileSystemModel::fetchMore(parent);
+}
+
+void FSModel::setSlowRoots(const QStringList &roots)
+{
+    slowRoots = roots;
+}
+
+bool FSModel::isSlowPath(const QString &path) const
+{
+    if (path.startsWith("//")) return true;                 // UNC (Windows)
+    for (const QString &r : slowRoots)
+        if (path == r || path.startsWith(r.endsWith('/') ? r : r + "/")) return true;
+    return false;
+}
+
+bool FSModel::hasSubfolder(const QString &path)
+{
+#if defined(Q_OS_WIN)
+    const std::wstring pattern =
+        (QDir::toNativeSeparators(path) + (path.endsWith('/') ? "*" : "\\*")).toStdWString();
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd,
+                                FindExSearchLimitToDirectories, nullptr,
+                                FIND_FIRST_EX_LARGE_FETCH);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        found = true;
+    } while (!found && FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+#else
+    const QByteArray dirPath = QFile::encodeName(path);
+    DIR *d = opendir(dirPath.constData());
+    if (!d) return false;
+    bool found = false;
+    while (!found) {
+        const dirent *e = readdir(d);
+        if (!e) break;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (e->d_type == DT_DIR) { found = true; break; }
+        if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
+            // the entry does not say: one stat (a link to a folder is a folder here)
+            struct stat st;
+            const QByteArray full = dirPath + '/' + e->d_name;
+            if (stat(full.constData(), &st) == 0 && S_ISDIR(st.st_mode)) found = true;
+        }
+    }
+    closedir(d);
+    return found;
+#endif
+}
+
+QStringList FSModel::entryNames(const QString &path, bool filesOnly)
+{
+    QStringList out;
+#if defined(Q_OS_WIN)
+    const std::wstring pattern =
+        (QDir::toNativeSeparators(path) + (path.endsWith('/') ? "*" : "\\*")).toStdWString();
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd,
+                                FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do {
+        if (filesOnly && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        const QString n = QString::fromWCharArray(fd.cFileName);
+        if (n != "." && n != "..") out << n;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+#else
+    DIR *d = opendir(QFile::encodeName(path).constData());
+    if (!d) return out;
+    while (const dirent *e = readdir(d)) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (filesOnly && e->d_type == DT_DIR) continue;
+        out << QFile::decodeName(e->d_name);
+    }
+    closedir(d);
+#endif
+    return out;
 }
 
 int FSModel::columnCount(const QModelIndex &parent) const
@@ -471,15 +655,25 @@ QVariant FSModel::data(const QModelIndex &index, int role) const
             if (count.contains(dPath)) {
                 return count.value(dPath);  // Return cached value
             }
+            /*  ONE COUNT PER FOLDER. data() is asked on every repaint, and each used to
+                start another ImageCounter for the same folder while the first was still
+                counting -- harmless when a count takes a millisecond, dozens of threads
+                all reading the same share when it takes seconds over the network. The
+                ellipsis says a count is on its way. */
+            if (countPending.contains(dPath)) return QString(QChar(0x2026));
+            countPending.insert(dPath);
 
             // Cache folder eligible image count
-            ImageCounter *worker = new ImageCounter(dPath, metadata, combineRawJpg, fileFilters);
+            ImageCounter *worker = new ImageCounter(dPath, metadata, combineRawJpg, fileFilters,
+                                                    nullptr, isSlowPath(dPath));
+            connect(worker, &QThread::finished, worker, &QObject::deleteLater);
 
             connect(worker, &ImageCounter::countReady,
                     this, [this](const QString &path, int countValue)
             {
                 // Convert 'this' from 'const FSModel*' to 'FSModel*'
                 auto *nc = const_cast<FSModel*>(this);
+                nc->countPending.remove(path);
                 nc->count.insert(path, QString::number(countValue));
 
                 QModelIndex srcIndex = nc->index(path, imageCountColumn);
@@ -490,6 +684,7 @@ QVariant FSModel::data(const QModelIndex &index, int role) const
             });
 
             worker->start(QThread::LowPriority);
+            return QString(QChar(0x2026));
         }
 
         if (role == Qt::TextAlignmentRole) {
@@ -647,8 +842,44 @@ void FSTree::createModel()
         }
     }
 
+    /*  NETWORK SHARES ANSWER OFF THE GUI THREAD (FSModel::hasChildren): the answers
+        arrive in bursts, one re-layout for each burst puts the expand arrows right. A
+        share folder slow to list says so (onListingStarted). */
+    childrenKnownTimer.setSingleShot(true);
+    childrenKnownTimer.setInterval(150);
+    connect(&childrenKnownTimer, &QTimer::timeout, this,
+            [this] { scheduleDelayedItemsLayout(); });
+    connect(fsModel, &FSModel::childrenKnown, this, [this] {
+        if (!childrenKnownTimer.isActive()) childrenKnownTimer.start();
+    });
+    listingTimer.setInterval(500);
+    connect(&listingTimer, &QTimer::timeout, this, &FSTree::onListingTick,
+            Qt::UniqueConnection);
+    connect(fsModel, &FSModel::listingStarted, this, &FSTree::onListingStarted);
+    connect(fsModel, &QFileSystemModel::directoryLoaded, this, [this](const QString &p) {
+        if (listingPending.remove(p) && listingPending.isEmpty()) onListingTick();
+    });
+
+    /*  The cloud drives as top-level rows beside "/" (File/fsroots.h). */
+    fsRoots = new FSRoots(fsModel);
+    fsRoots->setSourceModel(fsModel);
+    fsRoots->setIconColor(G::cloudColor);
+    fsRoots->setRoots(CloudRoots::roots());
+    /*  The network computers after them, each with its connected shares
+        (Utilities/netservers.h). Browsing starts once, and keeps the rows current. */
+    fsRoots->setNetworkIcon(style()->standardIcon(QStyle::SP_DriveNetIcon));
+    {
+        NetServers &net = NetServers::instance();
+        refreshNetwork();
+        connect(&net, &NetServers::serversChanged, this, &FSTree::refreshNetwork,
+                Qt::UniqueConnection);
+        connect(&net, &NetServers::connectFinished, this, &FSTree::onNetworkConnected,
+                Qt::UniqueConnection);
+        net.start();
+    }
+
     fsFilter = new FSFilter(fsModel);
-    fsFilter->setSourceModel(fsModel);
+    fsFilter->setSourceModel(fsRoots);
     fsFilter->setSortRole(QFileSystemModel::FilePathRole);
 
     // apply model to treeview
@@ -676,11 +907,155 @@ void FSTree::refreshModel()
             }
         }
     }
+    refreshCloudRoots();
+    refreshNetwork();
     fsModel->clearCount();
     fsFilter->refresh();
     setFocus();
     scheduleWatchResync();
     // select(currentFolderPath());
+}
+
+void FSTree::refreshCloudRoots()
+{
+    if (G::isLogger) G::log("FSTree::refreshCloudRoots");
+    CloudRoots::refresh();
+    fsRoots->setRoots(CloudRoots::roots());
+}
+
+void FSTree::refreshNetwork()
+{
+    if (!fsRoots) return;
+    NetServers &net = NetServers::instance();
+    const QList<NetServers::Share> shares = net.shares();
+    QStringList paths;
+    for (const NetServers::Share &s : shares) paths << s.path;
+    fsModel->setSlowRoots(paths);
+    fsRoots->setNetwork(net.servers(), shares);
+}
+
+QString FSTree::networkPlaceOf(const QString &path) const
+{
+    return NetServers::instance().serverOf(path);
+}
+
+void FSTree::onListingStarted(const QString &path)
+{
+/*
+    A FOLDER ON A NETWORK SHARE IS BEING LISTED (FSModel::fetchMore). QFileSystemModel
+    lists it on its own thread, stat'ing every entry -- over SMB about 7 ms each, so a
+    folder of 3,000 images takes ~20 s to show its subfolders. The window stays live,
+    but an opened folder that shows nothing must say why: after half a second a popup
+    names the folder and the computer, with the seconds, until directoryLoaded says it
+    is done (reset LAST). A listing that never finishes is told, not left spinning.
+*/
+    QElapsedTimer t;
+    t.start();
+    listingPending.insert(path, t);
+    if (!listingTimer.isActive()) listingTimer.start();
+}
+
+bool FSTree::cancelListings()
+{
+    if (listingPending.isEmpty()) return false;
+    const QStringList paths = listingPending.keys();
+    listingPending.clear();
+    for (const QString &p : paths) {
+        const QModelIndex v = viewIndexOf(p);
+        if (v.isValid()) collapse(v);
+    }
+    onListingTick();                        // stops the tick and resets the popup, LAST
+    return true;
+}
+
+void FSTree::onListingTick()
+{
+    constexpr qint64 kShowAfterMs = 500;
+    constexpr qint64 kGiveUpMs = 120000;
+    if (listingPending.isEmpty()) {
+        listingTimer.stop();
+        if (listingPopupShown && G::popup) G::popup->reset();
+        listingPopupShown = false;
+        return;
+    }
+    QString oldest;
+    qint64 age = -1;
+    for (auto it = listingPending.cbegin(); it != listingPending.cend(); ++it) {
+        if (it.value().elapsed() > age) { age = it.value().elapsed(); oldest = it.key(); }
+    }
+    if (age >= kGiveUpMs) {
+        listingPending.remove(oldest);
+        const QString where = networkPlaceOf(oldest);
+        G::issue("Warning", "Listing the folders did not finish in "
+                 + QString::number(kGiveUpMs / 1000) + " s", "FSTree::onListingTick",
+                 -1, oldest);
+        if (G::popup) {
+            G::popup->reset();
+            G::popup->showPopup(tr("%1 on %2 did not answer in %3 seconds.\n"
+                                   "Its folders may be incomplete.")
+                                    .arg(QDir(oldest).dirName(), where)
+                                    .arg(kGiveUpMs / 1000), 6000);
+        }
+        listingPopupShown = false;
+        return;
+    }
+    if (age < kShowAfterMs || !G::popup) return;
+    QString text = tr("Reading the folders in %1 on %2 ... %3 s")
+                       .arg(QDir(oldest).dirName(), networkPlaceOf(oldest))
+                       .arg(age / 1000);
+    if (listingPending.size() > 1)
+        text += tr("\n(%1 folders)").arg(listingPending.size());
+    text += "\n" + tr("Press Esc to stop.");
+    G::popup->showPopupNow(text, 0, true, 0.75);
+    listingPopupShown = true;
+}
+
+QString FSTree::serverAt(const QModelIndex &viewIndex) const
+{
+    if (!viewIndex.isValid() || viewIndex.model() != fsFilter) return QString();
+    return fsRoots->serverName(fsFilter->mapToSource(viewIndex.sibling(viewIndex.row(), 0)));
+}
+
+void FSTree::connectToServer(const QString &serverName)
+{
+    if (G::isLogger) G::log("FSTree::connectToServer", serverName);
+    NetServers::instance().connectTo(serverName, this);
+}
+
+void FSTree::onNetworkConnected(const QString &serverName, bool ok, const QString &path,
+                                const QString &)
+{
+/*
+    A connection ended (NetServers::done tells the user about a failure). The share now
+    in the mount table becomes a row under its server; it is shown open and LOADED, as
+    Finder opens the share it connects to -- the click on the computer was asking for
+    its pictures. Linux's gio does not say where it mounted, so there the server's only
+    share is taken, and with several the user picks one in the tree.
+*/
+    refreshNetwork();
+    if (!ok) return;
+    const QModelIndex sv = fsFilter->mapFromSource(fsRoots->serverIndex(serverName));
+    if (sv.isValid()) setExpanded(sv, true);
+    QString target = path;
+    if (target.isEmpty() && sv.isValid() && model()->rowCount(sv) == 1)
+        target = modelIndexOf(model()->index(0, 0, sv)).data(QFileSystemModel::FilePathRole)
+                     .toString();
+    if (!target.isEmpty()) select(target, "", "FSTree::onNetworkConnected");
+}
+
+QModelIndex FSTree::viewIndexOf(const QModelIndex &modelIndex) const
+{
+    return fsFilter->mapFromSource(fsRoots->mapFromSource(modelIndex));
+}
+
+QModelIndex FSTree::viewIndexOf(const QString &folderPath) const
+{
+    return viewIndexOf(fsModel->index(folderPath));
+}
+
+QModelIndex FSTree::modelIndexOf(const QModelIndex &viewIndex) const
+{
+    return fsRoots->mapToSource(fsFilter->mapToSource(viewIndex));
 }
 
 bool FSTree::createFolder(QString parentFolder)
@@ -739,9 +1114,9 @@ bool FSTree::createFolder(QString parentFolder)
 
     // show the new folder
     refreshModel();
-    QModelIndex parentIdx = fsFilter->mapFromSource(fsModel->index(parentFolder));
+    QModelIndex parentIdx = viewIndexOf(parentFolder);
     if (parentIdx.isValid()) expand(parentIdx);
-    QModelIndex newIdx = fsFilter->mapFromSource(fsModel->index(newPath));
+    QModelIndex newIdx = viewIndexOf(newPath);
     if (newIdx.isValid()) scrollTo(newIdx, QAbstractItemView::EnsureVisible);
 
     emit status(false, "Created folder " + newPath, "FSTree::createFolder");
@@ -771,7 +1146,7 @@ bool FSTree::isAnyExpanded() const
 
 int FSTree::imageCount(QString path)
 {
-    QModelIndex idx0 = fsFilter->mapFromSource(fsModel->index(path));
+    QModelIndex idx0 = viewIndexOf(path);
     int row = idx0.row();
     int col = fsModel->imageCountColumn;
     QModelIndex par = idx0.parent();
@@ -806,7 +1181,7 @@ void FSTree::updateCount()
             visualIndex.row(), countCol, visualIndex.parent());
 
         if (countIndex.isValid()) {
-            QModelIndex srcIndex = fsFilter->mapToSource(countIndex);
+            QModelIndex srcIndex = modelIndexOf(countIndex);
             emit fsModel->dataChanged(srcIndex, srcIndex, { Qt::DisplayRole });
         }
 
@@ -895,7 +1270,15 @@ QStringList FSTree::visibleFolderPaths() const
         QModelIndex idx = indexAt(QPoint(0, y));
         if (!idx.isValid()) break;
         const QString p = idx.data(QFileSystemModel::FilePathRole).toString();
-        if (!p.isEmpty() && !paths.contains(p)) paths << p;
+        /*  NOT A FOLDER ON A NETWORK SHARE. Qt's FSEvents engine stats its watched
+            folders again on every event under them, holding its lock throughout --
+            over SMB a round trip each, so it kept the lock for seconds at a time and
+            removePaths, on the GUI thread, waited on it: the beachball sampled on
+            2026-12-16 (FSTree::updateWatchedFolders -> QFseventsFileSystemWatcherEngine
+            ::removePaths -> lockInternal, while its queue sat in checkDir -> stat).
+            FSEvents does not see changes made on the server anyway; Refresh does. */
+        if (!p.isEmpty() && !paths.contains(p) && !(fsModel && fsModel->isSlowPath(p)))
+            paths << p;
         const int rh = rowHeight(idx);
         if (rh <= 0) break;             // guard against a zero-height row (infinite loop)
         y += rh;
@@ -985,7 +1368,7 @@ bool FSTree::addFolderToSelection(const QString &folderPath, bool recurse)
         return false;
     if (recurse) selectRecursively(folderPath);
     else {
-        const QModelIndex index = fsFilter->mapFromSource(fsModel->index(folderPath));
+        const QModelIndex index = viewIndexOf(folderPath);
         selectionModel()->select(index, QItemSelectionModel::Select
                                             | QItemSelectionModel::Rows);
     }
@@ -1045,7 +1428,7 @@ bool FSTree::select(QString folderPath , QString modifier, QString src)
 
     bool recurse = false;
     bool resetDataModel = false;
-    QPersistentModelIndex index = fsFilter->mapFromSource(fsModel->index(folderPath));
+    QPersistentModelIndex index = viewIndexOf(folderPath);
 
     /*  THE HIGHLIGHT IS SET AFTER THE EMIT on all three branches, so a refused change must
         return before touching it -- otherwise the tree would show the folder MW declined to
@@ -1110,7 +1493,7 @@ void FSTree::markFolderOverLimit(const QString& folderPath, bool on)
 
     fsModel->setData(src, on, FSModel::OverLimitRole);  // highlight flag
     delegate->setOverLimitTextColor(overLimitColor);
-    const QModelIndex idx = fsFilter->mapFromSource(src);
+    const QModelIndex idx = viewIndexOf(src);
     if (idx.isValid()) viewport()->update(visualRect(idx));
     fsModel->isMaxRecurse = true;
     /*
@@ -1165,7 +1548,7 @@ void FSTree::selectRecursively(QString folderPath, bool toggle)
         fsModel->isMaxRecurse = true;
         fsModel->maxRecursedRoots.append(folderPath);
         markFolderOverLimit(folderPath, true);
-        QPersistentModelIndex index = fsFilter->mapFromSource(fsModel->index(folderPath));
+        QPersistentModelIndex index = viewIndexOf(folderPath);
         selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
         setShowImageCount(true);
         return;
@@ -1185,13 +1568,13 @@ void FSTree::selectRecursively(QString folderPath, bool toggle)
 
         QString dPath = fi.absoluteFilePath();
         recursedFolders.append(dPath);
-        QPersistentModelIndex index = fsFilter->mapFromSource(fsModel->index(dPath));
+        QPersistentModelIndex index = viewIndexOf(dPath);
         selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
     }
 
     for (const QString &path : recursedFolders) {
 
-        QModelIndex index = fsFilter->mapFromSource(fsModel->index(path));
+        QModelIndex index = viewIndexOf(path);
         if (toggle)
             selectionModel()->select(index, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
         else
@@ -1373,7 +1756,7 @@ void FSTree::syncSelectionToFolders(const QStringList &folderPaths)
 
     QModelIndex first;
     for (const QString &folderPath : folderPaths) {
-        const QModelIndex idx = fsFilter->mapFromSource(fsModel->index(folderPath));
+        const QModelIndex idx = viewIndexOf(folderPath);
         if (!idx.isValid()) continue;
         if (!first.isValid()) first = idx;
         sm->select(idx, QItemSelectionModel::Select | QItemSelectionModel::Rows);
@@ -1551,6 +1934,18 @@ void FSTree::updateContentWidth()
 
 void FSTree::onItemExpanded(const QModelIndex &index)
 {
+    /*  A network computer opened with nothing connected: opening it is asking for its
+        shares. Closed again -- it has no rows until the connection makes one. */
+    {
+        const QString server = serverAt(index);
+        if (!server.isEmpty()) {
+            if (model()->rowCount(index) == 0) {
+                QTreeView::setExpanded(index, false);
+                connectToServer(server);
+            }
+            return;
+        }
+    }
     if (index.data(FSModel::OverLimitRole).toBool()) {
         /*
         qDebug() << "Blocking manual expansion of OverLimit item:"
@@ -1708,6 +2103,21 @@ void FSTree::mousePressEvent(QMouseEvent *event)
             pressWasExpander = true;
         }
         return;
+    }
+
+    /*  A NETWORK COMPUTER is not a folder: a click connects to it when nothing of its is
+        connected, and otherwise opens or closes it. Never a folder selection, and the
+        release is swallowed so QTreeView does not select it either. */
+    {
+        const QString server = serverAt(index0);
+        if (!server.isEmpty()) {
+            if (event->button() == Qt::LeftButton) {
+                if (model()->rowCount(index0) == 0) connectToServer(server);
+                else setExpanded(index0, !isExpanded(index0));
+            }
+            pressWasExpander = true;
+            return;
+        }
     }
 
     if (ms < 500) {
@@ -1887,7 +2297,7 @@ void FSTree::mousePressEvent(QMouseEvent *event)
                 return;
             }
         }
-        QModelIndex index = fsFilter->mapFromSource(fsModel->index(dPath));
+        QModelIndex index = viewIndexOf(dPath);
         selectionModel()->select(index, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
         prevIdx = index;
     }
@@ -1913,7 +2323,7 @@ void FSTree::mousePressEvent(QMouseEvent *event)
             resetDataModel = false;
             if (!emitFolderSelectionChange(path, G::FolderOp::Add, resetDataModel, isRecurse))
                 break;
-            QModelIndex index = fsFilter->mapFromSource(fsModel->index(path));
+            QModelIndex index = viewIndexOf(path);
             selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
         }
         prevIdx = index;
@@ -2061,6 +2471,12 @@ void FSTree::dropEvent(QDropEvent *event)
     }
 
     QString dropDir = indexAt(event->position().toPoint()).data(QFileSystemModel::FilePathRole).toString();
+    /*  Not a folder -- a network computer's row (File/fsroots.h) or the space below the
+        last row: there is nowhere to put the files. */
+    if (dropDir.isEmpty()) {
+        event->ignore();
+        return;
+    }
 
     // START MIRRORED CODE SECTION
     // This code section is mirrored in BookMarks::dropEvent.::dropEvent.

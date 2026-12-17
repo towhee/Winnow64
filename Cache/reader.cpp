@@ -7,6 +7,8 @@
 #include "Metadata/versions.h"
 #include "Utilities/versionkey.h"
 #include "Cache/mountsnapshot.h"
+#include "Utilities/cloudroots.h"
+#include "Utilities/cloudthumbs.h"
 
 Reader::Reader(int id, DataModel *dm, ImageCache *imageCache,
                FrameDecoder *frameDecoder): QObject(nullptr)
@@ -136,13 +138,29 @@ bool Reader::readMetadata()
 
         Default off (G::useIndexMetadata): this changes the contract between the
         loader and the decoder. */
-    if (G::useIndexMetadata && !abort) {
+    /*  A CLOUD PLACEHOLDER asks the index whatever G::useIndexMetadata says: it is the
+        only source that does not download the file. */
+    if ((G::useIndexMetadata || inCloud) && !abort) {
         isMetaLoaded = readMetadataFromIndex(fileInfo);
     }
 
-    if (!isMetaLoaded && !abort)
+    if (!isMetaLoaded && !abort && !inCloud)
         isMetaLoaded = metadata->loadImageMetadata(fileInfo, dmRow, instance, true, true, false, true, "Reader::readMetadata");
     if (abort) return false;
+
+    /*  Not in the index and not on this machine: the row keeps the file facts the
+        folder load gave it (name, size, dates) and nothing else until it is downloaded.
+        clearMetadata, so the struct sent below is this file's and not the previous
+        row's. MetaFailed marks it attempted -- MetaRead does not ask again -- and the
+        download re-reads it (MW::refreshStaleRows). Not a failure: nothing is logged. */
+    if (!isMetaLoaded && inCloud) {
+        metadata->clearMetadata();
+        metadata->m.fPath = fPath;
+        metadata->m.size = fileInfo.size();
+        metadata->m.ext = fileInfo.suffix().toLower();
+        metadata->m.type = metadata->m.ext;
+        metadata->m.video = metadata->videoFormats.contains(metadata->m.ext);
+    }
 
     #ifdef TIMER
     t2 = t.restart();
@@ -179,7 +197,7 @@ bool Reader::readMetadata()
     t3 = t.restart();
     #endif
 
-    if (!isMetaLoaded) {
+    if (!isMetaLoaded && !inCloud) {
         status = Status::MetaFailed;
         QString msg = "Failed to load metadata.";
         G::issueDedup("Warning", msg, "Reader::readMetadata", dmRow, fPath);
@@ -237,8 +255,9 @@ void Reader::readIcon()
         return;
     } // */
 
-    // video (an unreachable one gets the placeholder below: FrameDecoder cannot open it)
-    if (isVideo && !unreachable) {
+    /*  video (an unreachable one gets the placeholder below: FrameDecoder cannot open it;
+        nor may it open a cloud placeholder, which would download the whole video) */
+    if (isVideo && !unreachable && !inCloud) {
         if (G::renderVideoThumb) {
             /*
             qDebug() << "Reader::readIcon"
@@ -257,7 +276,7 @@ void Reader::readIcon()
         developed preview -- never the path-keyed thumbnail cache, which holds the
         master's. See readVersionIcon. */
     const bool isVersion = VersionKey::isVersion(fPath);
-    if (isVersion) loadedIcon = readVersionIcon(image);
+    if (isVersion && !inCloud) loadedIcon = readVersionIcon(image);
 
     /*  THE INDEX FIRST. This is what the whole thumbnail cache is for: a hit
         replaces opening the file, walking to its embedded preview's segment and
@@ -300,7 +319,7 @@ void Reader::readIcon()
             orientation from the model on an icon-only read) makes it a MISS, the
             icon is rebuilt by loadThumb below, and the put REPLACES the row. A
             developed thumb may be cropped to any shape, so it is not judged. */
-        if (fromThumbCache && m && !m->developEdited && !unreachable
+        if (fromThumbCache && m && !m->developEdited && !unreachable && !inCloud
             && StaleThumb::isChecked(QFileInfo(fPath).suffix())
             && StaleThumb::cachedIsStale(image.size(), m->width, m->height,
                                          m->orientation, m->rotationDegrees)
@@ -332,12 +351,21 @@ void Reader::readIcon()
         merely unplugged. The placeholder says what is true instead, and as a real
         icon it stops MetaRead asking again. MW::applyAvailability drops it when the
         drive returns (DataModel::takePlaceholderIcon), so the real one is read then. */
-    if (unreachable && !loadedIcon) {
-        const bool offline = !MountSnapshot::take().isPathMounted(fPath);
+    /*  A CLOUD PLACEHOLDER likewise: a thumbnail cached before it was evicted is served
+        above (the stat is local), and otherwise the tile says it is in the cloud.
+        Opening the file to read its embedded preview would download all of it. */
+    if ((unreachable || inCloud) && !loadedIcon) {
+        Placeholder kind = Placeholder::InCloud;
+        if (!inCloud) kind = MountSnapshot::take().isPathMounted(fPath) ? Placeholder::Missing
+                                                                        : Placeholder::Offline;
         dm->notePlaceholderIcon(fPath);
         dm->queuedReaderEvents.fetch_add(1, std::memory_order_relaxed);
-        emit setIcon(dmRow, unreachablePlaceholder(offline), instance,
-                     "Reader::unreachable", fPath);
+        emit setIcon(dmRow, unreachablePlaceholder(kind), instance,
+                     inCloud ? "Reader::inCloud" : "Reader::unreachable", fPath);
+        /*  ...and the provider's own thumbnail asked for, which replaces the tile when
+            it arrives -- the file is not touched (Utilities/cloudthumbs.h). */
+        if (inCloud)
+            CloudThumbs::instance().request(fPath, VersionKey::sourceOf(fPath), instance);
         return;
     }
 
@@ -492,6 +520,18 @@ void Reader::readIcon()
         if (!image.isNull()) return;
     }
 
+    /*  STOPPED, NOT BROKEN. The thumbnail needed the whole file from a network share and
+        the user stopped the read (Esc, File/netfetch.h). The tile says so, and as a real
+        icon it stops MetaRead asking again; selecting the image reads it (MW::
+        updateNetForeground drops the tile, DataModel::takePlaceholderIcon). */
+    if (thumb->lastNetStopped && !abort) {
+        dm->notePlaceholderIcon(fPath);
+        dm->queuedReaderEvents.fetch_add(1, std::memory_order_relaxed);
+        emit setIcon(dmRow, unreachablePlaceholder(Placeholder::Stopped), instance,
+                     "Reader::netStopped", fPath);
+        return;
+    }
+
     // failed to load icon, load error icon
     QImage im = QImage(":/images/error_image256.png");
     dm->queuedReaderEvents.fetch_add(1, std::memory_order_relaxed);
@@ -511,7 +551,7 @@ void Reader::readIcon()
     }
 }
 
-QImage Reader::unreachablePlaceholder(bool offline)
+QImage Reader::unreachablePlaceholder(Placeholder kind)
 {
 /*
     The icon of an image whose file cannot be reached and whose thumbnail the index
@@ -535,7 +575,17 @@ QImage Reader::unreachablePlaceholder(bool offline)
                                          G::offlineColor);
     static const QImage missingIm = make(QObject::tr("File not found"),
                                          QColor(200, 120, 120));
-    return offline ? offlineIm : missingIm;
+    static const QImage cloudIm = make(QObject::tr("In cloud\nnot downloaded"),
+                                       G::cloudColor);
+    static const QImage stoppedIm = make(QObject::tr("Not read\nselect to read"),
+                                         G::offlineColor);
+    switch (kind) {
+    case Placeholder::Offline: return offlineIm;
+    case Placeholder::InCloud: return cloudIm;
+    case Placeholder::Stopped: return stoppedIm;
+    case Placeholder::Missing: break;
+    }
+    return missingIm;
 }
 
 bool Reader::readVersionIcon(QImage &image)
@@ -615,6 +665,18 @@ void Reader::read(int dmRow, QString filePath, int instance,
         rowSrcSize = dm->index(liveRow, G::ByteSizeColumn).data().toLongLong();
         rowSrcMtime = dm->index(liveRow, G::ModifiedColumn).data()
                           .toDateTime().toSecsSinceEpoch();
+    }
+    /*  ONE MORE STAT, FOR EVERY TASK: is it a cloud placeholder? Opening one downloads
+        it -- a folder of raw files would pull gigabytes and hold every reader thread
+        until it arrived. A version's file is its master's. The folder load marks the
+        rows it can see are placeholders (DataModel::addFileDataForRow); one reached
+        another way -- a symlink into a cloud drive, a file evicted since -- is marked
+        here, so its badge, tooltip and the Availability filter tell the truth. */
+    inCloud = !unreachable && CloudRoots::isDataless(VersionKey::sourceOf(filePath));
+    if (inCloud && dm->index(liveRow, G::AvailabilityColumn).data().toInt()
+                       != int(Catalog::Availability::InCloud)) {
+        emit setValKey(filePath, G::AvailabilityColumn,
+                       int(Catalog::Availability::InCloud), instance, "Reader::read");
     }
 
     if (isDebug)

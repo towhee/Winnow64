@@ -928,6 +928,7 @@ Q_NAMESPACE
     extern QColor sidecarColor;                     // thumb: has a sidecar
     extern QColor offlineColor;                     // thumb: volume not mounted
     extern QColor missingColor;                     // thumb: file gone
+    extern QColor cloudColor;                       // thumb + Folders: in a cloud drive
     extern QColor duplicateColor;                   // thumb number badge: duplicate
     extern QColor duplicateOkColor;                 // thumb number badge: okayed
     extern QColor viewportLightColor;               // thumb: zoom viewport rectangle, outer

@@ -9,6 +9,7 @@
 #include "Utilities/utilities.h"
 
 #include "Cache/mountsnapshot.h"
+#include "Utilities/cloudroots.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -299,6 +300,7 @@ void CatalogScanner::indexFiles(const QStringList &paths)
     for (CatalogRow row : std::as_const(candidates)) {
         if (closing.load(std::memory_order_relaxed)) break;
         if (!stale.contains(row.path)) continue;
+        if (CloudRoots::isDataless(row.path)) continue;     // see the scan loop
         if (parseInto(row)) batch.append(row);
         else unreadableBatch.append(stampOnly(row.path));
         if (batch.size() >= kCommitRows || unreadableBatch.size() >= kCommitRows) flush();
@@ -508,6 +510,15 @@ void CatalogScanner::scan(const CatalogScope &scope)
            phases is what this split avoids. A file removed since Checking is simply
            passed over -- the next scan's reconcile demotes its row. */
         CatalogRow row = stampOnly(path);
+        /*  A CLOUD PLACEHOLDER (Utilities/cloudroots.h) is passed over, not parsed: the
+            parse would download it -- every raw in a cloud folder, on a background scan
+            -- and a refused parse would stamp it Unreadable, which it is not. It stays
+            out of date, so the first scan after it is downloaded indexes it. */
+        if (row.srcSize > 0 && CloudRoots::isDataless(path)) {
+            G::issueDedup("Comment", "Not indexed: in the cloud, not downloaded.",
+                          "CatalogScanner::scan", -1, path);
+            continue;
+        }
         if (row.srcSize > 0) {
             parseTimer.start();
             const bool ok = parseInto(row);

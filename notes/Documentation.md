@@ -339,6 +339,8 @@
     - [9.8.6 Output](#986-output)
   - [9.9 Horizontal Scroll in Folders, Filters and Keywords](#99-horizontal-scroll-in-folders-filters-and-keywords)
   - [9.10 Thumbnail Drag Rules](#910-thumbnail-drag-rules)
+  - [9.11 Cloud Drives (iCloud Drive, OneDrive, Dropbox)](#911-cloud-drives-icloud-drive-onedrive-dropbox)
+  - [9.12 Network Computers in Folders](#912-network-computers-in-folders)
 - [10 Raw Decoding](#10-raw-decoding)
   - [10.1 Pipeline](#101-pipeline)
     - [10.1.1 Why the Decode Stops at Camera-Native](#1011-why-the-decode-stops-at-camera-native)
@@ -505,6 +507,7 @@
     - [11.18.5 The Model Path (LaMa)](#11185-the-model-path-lama)
     - [11.18.6 What Was Tried](#11186-what-was-tried)
     - [11.18.7 Inpaint Engines: Fast and Best Removed](#11187-inpaint-engines-fast-and-best-removed)
+    - [11.18.8 The Inpaint Cache](#11188-the-inpaint-cache)
   - [11.19 Develop Alerts and the Greyed Panel (Severity Rows, Disabled States)](#1119-develop-alerts-and-the-greyed-panel-severity-rows-disabled-states)
     - [11.19.1 Alert Rows](#11191-alert-rows)
     - [11.19.2 Greying the Panel](#11192-greying-the-panel)
@@ -2283,6 +2286,7 @@ In Library scope the Filters panel's Folders category has a row per DRIVE above 
 - FolderTree::volumeRootOf (`Utilities/foldertree.h`) names the drive FROM THE PATH TEXT, not the mount table, so an ejected catalogued drive still groups under its own name. macOS: /Volumes/<name>, otherwise "/". Windows: "X:/" or //server/share. Linux: /media/<user>/<name>, /run/media/<user>/<name>, /mnt/<name>, otherwise "/". A volume mounted somewhere unconventional groups under "/": a wrong label, never a wrong filter.
 - The label is QStorageInfo::displayName when the drive is mounted, otherwise the root's last part (Filters::driveLabel). Windows shows "Name (D:)". A nameless "/" is "System drive". The boot drive sorts first, then the rest by name. The tooltip says when the drive is not mounted.
 - An anchor that IS a drive root (a whole drive catalogued) is the drive's row, named as the drive. There is no second level.
+- A folder in a cloud drive is filed under a row for the provider ("OneDrive"), not the boot drive: Filters::driveRootOf. See [9.11 Cloud Drives](#911-cloud-drives-icloud-drive-onedrive-dropbox).
 - Built in Filters::addFolderItems, with the same build-detached, attach-once scheme as the folders. A drive's count is the sum of its folders. Drive rows are always open.
 
 A DRIVE ROW IS NOT A FILTER ITEM. The boot drive's root is "/", which is in FolderTree::ancestry of every path, /Volumes/Yukon/... included, so a filter on "/" would include every drive. So the row has no value (data(1) is empty), no checkbox and a DriveRole marker (Filters::isDriveItem). Filters::itemsInCategory walks through it without returning it, which keeps it out of every query, count, save and restore loop. isFilterItem is false for it, so folderDropTarget refuses a drop on it.
@@ -5275,6 +5279,123 @@ A thumbnail drag (IconView::startDrag) follows one rule: ONLY WHAT A WINNOW TARG
 
 Key files: Views/iconview.cpp, Utilities/dragintent.h, Utilities/mac.mm, File/fstree.cpp, File/bookmarks.cpp.
 
+### 9.11 Cloud Drives (iCloud Drive, OneDrive, Dropbox)
+
+The Folders tree lists each cloud drive as a top-level row beside "/", with a drawn cloud glyph in G::cloudColor and the provider's own name ("iCloud Drive", "OneDrive", "OneDrive - Contoso", "Dropbox", "Google Drive"). Network computers (Finder's "Network" locations) are not covered: a mounted share already shows under /Volumes.
+
+**Where they are.** Utilities/cloudroots.h (CloudRoots::roots, cached, mutex-guarded) finds them. They are ordinary local folders, but on macOS under the hidden ~/Library, which FSFilter hides, so without this they could not be reached at all.
+
+```
+  macOS    ~/Library/Mobile Documents/com~apple~CloudDocs     iCloud Drive
+           ~/Library/CloudStorage/<Provider>-<account>        OneDrive, Dropbox, Google Drive, Box ...
+  Windows  %OneDriveConsumer%, %OneDriveCommercial%, %OneDrive%
+           %USERPROFILE%\iCloudDrive, Dropbox's info.json (personal and business)
+  Linux    none (no provider uses placeholders there): an explicit empty branch
+```
+
+Two roots that would get the same name get " (account)" appended. The list is found again on FSTree::refreshModel and whenever the application becomes active (createFSTree), so a provider installed or signed into while Winnow runs appears.
+
+**The tree (File/fsroots.h).** QFileSystemModel has one top-level row ("/") and the view shows its children; a QSortFilterProxyModel cannot re-parent rows. So a QAbstractProxyModel, FSRoots, sits between them: FSModel -> FSRoots -> FSFilter -> view. It adds one synthetic top-level row per root, whose children are the root node's children; the root's row in its real place (the "duplicate") reports no children and FSFilter drops it (CloudDuplicateRole), as it accepts every synthetic row (CloudRootRole) despite the hidden ancestor. A synthetic index carries the root node's internal pointer with bit 0 set. Every source signal is forwarded, with a root node re-addressed to its synthetic row; synthetic rows are removed BEFORE the source removes their nodes. FSFilter::lessThan keeps the top level in source order (/ first, then the roots). FSTree's mapping goes through viewIndexOf(path) and modelIndexOf(viewIndex), so select, scroll, counts and bookmarks reach a cloud folder. A bookmark on a root shows the root's name. tst_fsroots runs the chain under QAbstractItemModelTester.
+
+**The danger: placeholders.** With "Optimize Mac Storage" / Files On-Demand a file is LISTED but its bytes are in the cloud (on Quark 2026-12-16: OneDrive 17 of 259 files, iCloud 135 of 287). stat, QFileInfo and QDirIterator do not fetch it (measured: 27 placeholders untouched by a stat of each); OPENING or READING it downloads it, blocking the reading thread for as long as that takes. Every read path in Winnow checked QFileInfo::exists, which is true for a placeholder, so browsing a cloud folder would have downloaded all of it. CloudRoots::isDataless is the test: macOS st_flags & SF_DATALESS; Windows FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN or OFFLINE; Linux false.
+
+**IN CLOUD is an availability state** (Catalog::Availability::InCloud = 4, label "In cloud", computed and never stored, like Offline; see [17.8 Availability (Offline Is Not Missing)](#178-availability-offline-is-not-missing)). Set at folder load (DataModel::addFileDataForRow, one extra stat for files inside a root), by the Reader as it reaches the row, and by Catalog::availabilityOf (after Missing, before Unreadable) for Library rows. It is the Filters Availability item "In cloud", the table column, a light blue dot on the thumbnail (tooltip "In OneDrive, not downloaded ... Open it in the loupe to download it."), and "In cloud: n" in the status bar (MW::countInCloudRows after a load, and every applyAvailability). The same badge change made Unreadable its own branch: it used to draw and describe itself as Missing.
+
+**BROWSING NEVER DOWNLOADS.** Every path that would open a placeholder checks first:
+
+- Reader: metadata from the index only (loaded when inCloud even with index metadata off); a miss leaves the row MetaFailed with name, size and type, no warning. Icons: a ThumbCache hit is served, otherwise the "In cloud / not downloaded" placeholder tile (Reader::unreachablePlaceholder). Video frames, version icons and the stale-thumb check are skipped.
+- Metadata::loadImageMetadata returns false (logged as a Comment), which covers InfoView and every other caller; parseSidecar and readDevThumb skip a placeholder sidecar.
+- ImageDecoder: a placeholder is served its devPreview if it has one, else Status::InCloud, which ImageCache treats as terminal until invalidated -- neighbour prefetch never downloads.
+- Catalog scan: a placeholder is passed over (an issue Comment), not parsed -- a parse would download it and a refusal would stamp it Unreadable. It stays out of date, so the first scan after it arrives indexes it.
+- THE PROVIDER'S THUMBNAIL (Utilities/cloudthumbs.h). A placeholder with no ThumbCache hit gets the In cloud tile at once, and CloudThumbs asks the system for the provider's own thumbnail, which replaces the tile when it arrives (DataModel::setDevelopIcon, MW::createFSTree). macOS: QLThumbnailGenerator with LowQualityThumbnail only (Thumbnail would let a local generator open the file). Measured on Quark 2026-12-16 with iCloud Drive and OneDrive placeholders: JPG, NEF, DNG and HEIC returned a real 256 px picture, every file still dataless afterwards; first request 0.6-4.4 s, repeats 7-27 ms; one HEIC had none (QLThumbnailError 3) and was not downloaded either. Windows: IShellItemImageFactory with SIIGBF_THUMBNAILONLY, UNMEASURED on a placeholder. Up to 4 requests at once, oldest first; a request for an older load is dropped; a key with no provider thumbnail is not asked again in that load. NOT stored in ThumbCache (a download changes neither size nor date, so it would stand in for Winnow's own forever); the key stays in the placeholder set, so a download drops it and the real one is read.
+- Duplicates: left out of the hashing batch, because a failed decode is stored for good as failedHash(). Keyword Audit: no picture this run, nothing stored. StaleThumb::jpegFrameSize / fileIsStale: never opened. Developed-preview builds: skipped.
+- Rotation and the other edits that need the file are blocked for a selection that is entirely away, with the reason "the image is in the cloud and not downloaded -- open it to download it" when it is all In cloud. isFileReachable treats In cloud as unreachable.
+- RATING, COLOR LABEL AND KEYWORDS ARE ALLOWED: they write only the sidecar (MW::isSidecarWritable, used by applyClassification and the keyword edits). Two conditions. The row's metadata must have loaded (from the index): otherwise its keywords read empty, and a keyword write would make the sidecar hide the image's own. And the sidecar must not itself be a placeholder, because opening one downloads it on the GUI thread. A row failing either is skipped and counted in unreachableEditText. The Ratings and Labels menus are enabled when any selected In cloud row has loaded metadata. Embedding into the file ("Permit image file modification") is skipped for a placeholder in writeXMP, writeItemsToSidecar and writeKeywordsToSidecar, so the edit lands in the sidecar instead. One gap: a NOT-LOADED placeholder whose sidecar is stripped (metadataembedded) takes a rating that is ignored on read.
+
+**OPENING DOWNLOADS (File/clouddownload.h).** The image put in the loupe (MW::fileSelectionChange when the loupe could not load it, MW::loupeDisplay on the way in from Grid or Table) or opened in Develop (MW::ensureDevelopWork, which then returns) is queued with CloudDownload::fetchIfInCloud. One file at a time, on a thread of its own, by reading it to the end in 4 MB chunks (each read blocks until the provider has delivered those bytes), then confirming it is no longer dataless. Requests queue; a repeat is ignored; one that failed is not tried again for 15 s (a Develop render asks on every tick).
+
+- ANNOUNCED. While the downloading image is the one on screen (setWatched, from fileSelectionChange), a popup (showPopupNow, held) names it, its provider, its size, the bytes so far and the seconds, updated every 500 ms; after 30 s with no bytes it adds "Nothing has arrived for n s. Check the network connection." Moving to another image takes the popup down and lets the download finish quietly. The loupe's chip says "Thumbnail - downloading from OneDrive"; Develop's hint "Downloading from OneDrive".
+- A FAILURE IS TOLD: a 6 s popup with the reason, the chip and the Develop hint say "could not download from ...: reason", and an issue Warning is logged.
+- ON SUCCESS (CloudDownload::finished, connected in MW::createFSTree) it becomes an ordinary file: applyAvailability Present, refreshStaleRows (metadata and thumbnail read again, from the file), imageCache->invalidate (clears the terminal InCloud verdict so the cache decodes it and the loupe shows it), and in Develop the render starts over.
+- The popup is reset LAST, after the finished handler has started the load.
+
+**The cloud watch** (a 3 s timer in createFSTree). The provider moves files without telling anyone: "Download Now" in Finder, or eviction to free space. The rows on screen that are inside a root are stat'd (nothing when none is visible, at most 500): one that has arrived becomes Present and is read again, exactly as after a download; one that has been evicted becomes In cloud, so nothing opens it (its thumbnail stays). ScrollVerify cannot do this: it runs only on Library scopes, and only for loaded Present rows.
+
+**Slow listings are announced.** DataModel::addFolder, before listing a folder in a cloud root or on a network volume (VolumeInfo::kindOf == Network), shows "Reading <folder> from <provider> ..." in the central message, unthrottled, so a listing the provider has to fetch names its cause. A listing over 1 s is logged as a Comment. FSModel::hasChildren answers true for a dataless directory inside a root without listing it.
+
+**In the Library's Filters, Folders** files a cloud folder under a drive row named for its provider ("OneDrive"), not under the boot drive it sits on (Filters::driveRootOf, driveLabel; CloudRoots::rootOf). The row is never offline and offers no Eject; its tooltip says it is a cloud drive. tst_filters cloudFoldersGroupUnderTheirProvider (skipped on a machine with no cloud drive).
+
+Status (2026-12-16): tst_fsroots, tst_cloudroots pass (scratchpad build); tst_filters and tst_catalog extended, not run; untested in-app on all platforms.
+
+Key files: Utilities/cloudroots.*, Utilities/cloudthumbs.* (+ cloudthumbs_mac.mm), File/fsroots.*, File/clouddownload.*, File/fstree.cpp, Cache/reader.cpp, Cache/imagedecoder.cpp, Cache/catalog.cpp, Datamodel/filters.cpp, Main/initialize.cpp (createFSTree), Main/mainwindow.cpp.
+
+### 9.12 Network Computers in Folders
+
+Finder's "Network" computers (Boson, MacBookProRetina, a NAS) are rows in the Folders tree, after the cloud drives, each holding its CONNECTED SHARES:
+
+```
+  /
+  iCloud Drive
+  Boson                 a network computer (server row)
+  MacBookProRetina
+    Pictures            a connected share = /Volumes/Pictures
+```
+
+**Finding them (Utilities/netservers.h).** Bonjour, the source of Finder's list: every Mac with File Sharing on, and most NAS boxes, advertise _smb._tcp. Browsed continuously from FSTree::createModel (NetServers::start), so a computer that sleeps or wakes leaves or arrives (serversChanged -> FSTree::refreshNetwork). This computer's own advertisement is left out (isThisComputer). A name seen on several interfaces is counted, and goes when the last one does.
+
+```
+  macOS    dns_sd DNSServiceBrowse, drained by a QSocketNotifier (netservers_mac.mm)
+  Windows  DnsServiceBrowse (windns.h, Windows 10 1809+); TTL 0 = goodbye
+  Linux    avahi-browse -p -r -k _smb._tcp, kept running; none if avahi-utils is missing
+```
+
+**Connected shares** are read from the system each time (NetServers::shares): macOS and Linux network filesystems in the mount table (smbfs, afpfs, cifs, smb3, nfs, webdav) and Linux gvfs folders under /run/user/<uid>/gvfs; Windows WNetOpenEnum(RESOURCE_CONNECTED). Each is attributed to a server by its host (parseMountSource, parseGvfsName), matched to a Bonjour name by matchKey ("MacBook-Pro-Retina.local" = "MacBookProRetina"). A share whose host no Bonjour name matches (a NAS reached by IP) makes a server row of its own. Refreshed on a mount change (MW::onVolumesChanged), on app activation, and after a connection. Measured on Quark 2026-12-16: /Volumes/Pictures (smbfs, "//...@MacBookProRetina._smb._tcp.local/Pictures") -> MacBookProRetina / Pictures; Quark recognized as this computer.
+
+**The rows (File/fsroots.h, setNetwork).** A server row has nothing in the source behind it (mapToSource is invalid); its internal id is (stable id << 3) | 2, so a computer that leaves does not re-point the persistent indexes of the rows after it. A connected share is a synthetic root, exactly like a cloud root, parented by its server; its row under /Volumes becomes the hidden duplicate. FSFilter always shows server rows (NetServerRole). A drop on a server row is refused (no folder).
+
+**Connecting.** A click on a computer with nothing connected, or expanding it, connects (FSTree::connectToServer -> NetServers::connectTo). The system does the sign-in, so Winnow never sees a password:
+
+- macOS: NetFSMountURLAsync on smb://<name>._smb._tcp.local with kNAUIOptionAllowUI: the sign-in window (or the keychain) and the share list Finder's "Connect As" shows. The share mounts in /Volumes.
+- Windows: NetShareEnum lists the disk shares; access denied signs in to \\host\IPC$ with WNetAddConnection3 CONNECT_INTERACTIVE | CONNECT_PROMPT (the Windows credential dialog); a share is chosen in a list when there are several, then connected. The host is <name>.local (spaces to dashes), which Windows resolves by mDNS. UNTESTED.
+- Linux: gio (gvfs): `gio list smb://host/` for the shares, a list to choose from, `gio mount smb://host/share`; when the guest attempt is refused, a name/domain/password dialog answers gio's questions on its stdin. UNTESTED.
+
+ANNOUNCED: a held popup "Connecting to <name> ... Sign in and choose a shared folder if asked." from the start until it ends, reset LAST; a failure is a 6 s popup with the reason and an issue Warning; a cancel is silent. On success the server opens and the share is selected and LOADED (FSTree::onNetworkConnected), as Finder opens the share it connects to. A folder listing on a network volume already announces itself ([9.11](#911-cloud-drives-icloud-drive-onedrive-dropbox), "Slow listings are announced").
+
+**Speed on a share: never a stat per file on the GUI thread.** Over SMB every stat is a round trip, ~7 ms, and is not cached (a second pass is as slow). Measured 2026-12-16, Quark reading MacBookProRetina's Pictures (142 folders; "Big Folder renamed" holds 3,034 images):
+
+```
+  per-file stat (lstat, QFileInfo::size), 3,034 files      21,000 ms
+  QDirIterator AllDirs|Hidden, one folder (stats each)      25,000 ms
+  the same over all 142 folders = old FSModel::hasChildren 151,000 ms  <- the beachball
+  QDir::entryList, names only                                1,260 ms
+  readdir (d_type), one folder                                 353 ms
+  getattrlistbulk: names + size + dates + flags                305 ms
+```
+
+What is done about it:
+- **Expand arrows** (FSModel::hasChildren): for a path under a connected share (setSlowRoots, from FSTree::refreshNetwork; UNC paths always) the answer is read on a 4-thread pool and cached; the arrow shows until then, and childrenKnown (coalesced 150 ms) re-lays the view out so the arrows of leaf folders go. All 142 folders answer in about 2 s, with the window live. Everywhere, the answer is FSModel::hasSubfolder: readdir's d_type / FindFirstFileEx with FindExSearchLimitToDirectories, no stat per entry (local folders gain too).
+- **Folder watching** (FSTree::visibleFolderPaths): share folders are never put in FSTree's QFileSystemWatcher. Qt's FSEvents engine stats its watched folders again on every event under them, holding its lock; over SMB that held it for seconds, and removePaths on the GUI thread waited -- the second beachball, sampled 2026-12-16 (updateWatchedFolders -> removePaths -> lockInternal; engine queue in checkDir -> stat). FSEvents does not report server-side changes anyway; Refresh does.
+- **Image counts** (ImageCounter): one per folder at a time (it was one more thread per repaint while a count was out); "…" until it lands; on a share counted from the names alone (FSModel::entryNames), so a zero-byte file there is counted.
+- **Listing a share folder's subfolders** is QFileSystemModel's own thread, which stats every entry (~20 s for 3,000 images). FSModel::fetchMore says when one starts; after 0.5 s FSTree::onListingTick shows "Reading the folders in X on <computer> ... n s" until directoryLoaded (reset LAST); after 120 s it gives up with a popup and an issue Warning.
+- **Loading a share folder** (DataModel::addFolder, GUI thread): a network folder is read with DirListing::read (Utilities/dirlisting.h; getattrlistbulk / FindFirstFileEx; Linux readdir + stat, no faster) and its sizes, dates, permissions and sidecar presence go to addFileDataForRow as facts -- no stat at all except for a legacy or case-mismatched sidecar name. 3,034 images: ~0.4 s instead of ~1 minute. tst_dirlisting pins it against QDir::Files and QFileInfo.
+
+- **TIFFs are never memory-mapped** (every read-only TIFFOpen in ImageFormats/Tiff uses "rm"). A mapped page that cannot be read is SIGBUS, not an error: Winnow crashed in libtiff DumpModeDecode reading a 266 MB TIFF from the share (2026-12-16). No local cost: a 299 MB TIFF decodes in ~25 ms either way (warm).
+
+**Large files on a slow share (File/netfetch.h).** MacBookProRetina's Pictures delivers 3-11 MB/s; the "2017-10-14_Focus stack" TIFFs are 272 MB, 16-bit uncompressed, with NO embedded thumbnail, so each thumbnail is a whole-file read (24-34 s alone). MetaRead ran all 11 at once (readerCount = cores - 2), each at <1 MB/s, so none finished for minutes; 11 cells stayed blank with no word why and some reads failed (2026-12-16). Now a read that needs the WHOLE of a file of 8 MB or more on a network volume asks NetFetch::fetch first:
+
+- WHO ASKS: Thumb::netReady (Thumb::loadFromTiff for a TIFF with no thumbnail, Thumb::loadFromEntireFile), and ImageDecoder::load before it opens the file (not a raw read through its embedded preview; a sensor decode or a DNG does ask).
+- HOW: the file is read to the end in 2 MB chunks and the bytes thrown away; the system keeps them, so the decoder reads from memory next (260 MB in 20 ms right after, measured). A file read in the last 5 minutes is not read again (one read 40 minutes earlier took its full 27 s: the system had let it go).
+- SLOTS: the image the loupe shows (MW::updateNetForeground: the current image while LoupeTab is up) has one to itself; the rest share two. No background read starts while the loupe image waits or reads, and one already reading PAUSES between chunks. One read per file; a second caller waits for it.
+- TOLD: the loupe image: a held popup from 0.5 s, "Reading X from <computer> / n of m MB, s / Press Esc to stop", reset LAST; the chip says reading / waiting / stopped / failed. The others: the status-bar row "Reading from network" (files done of the burst; tooltip: how many reading and waiting, MB). Failures: a popup (the loupe image at once, the rest gathered 1.5 s) and an issue Warning. The loupe watchdog and checkBlankRows skip a file NetFetch is reading.
+- STOPPABLE AT ANY TIME, with Esc (MW::keyReleaseEvent, first in the chain): NetFetch::cancelAll, CloudDownload::cancel (a cloud download is stoppable now too) and FSTree::cancelListings (closes share folders still listing). A loading folder stops too. Every read ends at its next chunk; what the user sees stops AT ONCE even when a read() is stuck in a network stall (one returned 5 s later, measured). After Esc nothing new starts in the background: the thumbnails not read show "Not read / select to read" (Reader::Placeholder::Stopped), the decoder's verdict is Status::Cancelled, terminal in ImageCache::okToDecode. Selecting an image (or opening the loupe on it) asks for it again: NetFetch::allow, ImageCache::invalidate, the tile dropped and the row re-read (MW::updateNetForeground). A new folder forgets every stop (NetFetch::allow("") after DataModel::clearDataModel). Moving to another image ends the old image's foreground read (Aborted, not stopped).
+- Measured on the share, scratchpad probe 2026-12-16: 2 background reading + 1 waiting; the loupe image started beside them and both background reads froze at their next chunk; after Esc nothing was visible at once and every thread had returned within 0.1-5 s; a new background read after Esc was refused in 17 ms.
+
+Not covered: disconnecting (Eject in Finder, or unmount); Windows computers that do not advertise Bonjour (they appear once a share is connected); AFP-only servers.
+
+Status (2026-12-16): tst_fsroots (server rows, under QAbstractItemModelTester) and tst_netservers (parsers) pass in a scratchpad build; untested in-app on all platforms.
+
+Key files: Utilities/netservers.* (+ netservers_mac.mm, netserversparse.cpp), Utilities/dirlisting.*, File/fsroots.*, File/fstree.cpp, Datamodel/datamodel.cpp (addFolder).
+
 ## 10 Raw Decoding
 
 Full-sensor raw decoding (demosaic), modelled on LibRaw and validated against it. It is separate from the embedded-JPG preview path: a raw file still shows its embedded JPG when no sensor decoder exists for its format (or the decode fails), and whenever G::useRaw is off. Which engine renders a raw (Winnow or Apple Core Image) is in [10.9 Raw Renderers (Winnow and Apple)](#109-raw-renderers-winnow-and-apple).
@@ -7573,9 +7694,23 @@ What is left of them:
 - Settings and cache. At startup (MW::createDevelopDock) Develop/Replace/inpaintEngine is removed, and so is the kept-fill cache <CacheLocation>/Fills, which nothing else writes.
 - Downloaded models. Never deleted automatically (ModelStore's rule for retired models). ModelStore::orphans() now also lists every unclaimed file inside a model subdirectory (any extension, by relative path), so Help > Manage AI Models shows the ~6 GB of rorem-mixed-fp16/ files under "Unused - safe to delete", and its delete removes the emptied subdirectory too. Tests: tst_modelstore orphansInSubdirectoriesAreDetected; tst_modelmasks retiredInpaintEnginesReadAsInpaint.
 
-Timing. MW applySpots writes an Info line to the issue log for each full-size render that heals spots: "Inpaint timing: <LaMa|MI-GAN>, <n> spot(s), <W>x<H> frame, <ms> ms" (every spot kind, not only Inpaint, since one engine call heals them all). Only full-size renders log (the render's fullRes flag passed in as logTiming); interactive proxy renders do not, so slider drags do not flood the log.
+Timing. MW applySpots writes an Info line to the issue log for each full-size render that heals spots: "Inpaint timing: <LaMa|MI-GAN>, <n> spot(s), <W>x<H> frame, <ms> ms (model: <r> run(s) <ms> ms, <c> cached, <x> refused)" (every spot kind, not only Inpaint, since one engine call heals them all). The total covers all of applySpots, including the 16-bit <-> 8-bit frame conversions; the parenthesis splits out the LaMa inferences and the model fills the Inpaint cache served or refused (LamaFill::Stats, [11.18.8](#11188-the-inpaint-cache)). Only full-size renders log (the render's fullRes flag passed in as logTiming); interactive proxy renders do not, so slider drags do not flood the log.
 
 Processing popup. A heal that runs past 3 s in an interactive render is announced in G::popup as "Processing <tool>" (ReplacePanel::modeName of the spot being healed: Spot, Heal, Clone, Fill or Inpaint; updated when the heal moves to a spot of another kind). No progress bar, by decision (2026-12-05): spot and chunk counts do not track time -- one Inpaint inference can outlast all the other spots -- so a bar would mislead. ReplaceAnnouncer (mainwindow.cpp, beside applySpots) is built under g_spotHealMutex; it posts start / kind change / finish to the GUI thread (queued invokeMethod on qApp), start arms the 3 s timer, finish resets the popup LAST, and a generation number keeps a stale timer or post from touching a later heal. LamaFill::apply reports each spot's kind through its optional onSpot callback. Only the proxy and settle renders of the loupe image announce (AnnounceReplaceScope sets a thread_local around their developCompositeStack); export, previews and thumbnails heal silently. The popup is not shown outside Develop mode, and does not take over a popup another long operation holds open (openAndNoTimeout). applySpots names the first enabled spot's tool BEFORE calling the engine: LamaFill::apply's first callback comes only after its setup (loading the Inpaint model can take seconds on first use), and a popup raised in that gap said "Processing Spot" (seen 2026-12-05). It is also all MI-GAN (G::useLamaSpotFill off) reports, having no callback.
+
+#### 11.18.8 The Inpaint Cache
+
+Added 2026-12-16 (user request: "editing an image with inpainting is too slow"). The heals run on the DEVELOPED frame, so every develop rebuild -- each proxy tick of a slider drag and every settle render -- healed every spot again, and an Inpaint area ran LaMa every time. One Inpaint stroke on a 50 MP raw (2026-12-15_0040.arw) logged 4-10 s per full-size render although the stroke had not changed.
+
+Utilities/inference/modelfillcache.h (header-only) keeps the model's RAW output for each model heal: the net-res 512x512 fill, the net-res input it was computed from, and the context tile. healOne looks it up before inferring. Everything after the model -- the Poisson level fix, the grain match, the feathered composite -- still runs on the current pixels, so only the inference is skipped.
+
+- Retarget, not reuse. A cached fill was generated under the develop state of its first render. ModelFillCache::retarget fits a per-channel tone curve from the cached input to the current input over the tile's KEPT pixels (64 bins of 4 levels, non-decreasing, least-squares slope past the ends) and maps the cached fill through it; the kept region is set to the current input, as the model itself composites it. Exposure, white balance, tone curves and contrast are tone changes, and the Poisson step pins the level to the current boundary anyway.
+- Refusal. If the content under the tile MOVED (a lens correction), a mask edge crosses it, or a large local-contrast change hit it, the fit leaves a residual. Measured on a sigma-1.5 blur (so grain, sharpening and noise reduction do not count), a mean residual above 3 levels in any channel refuses the hit: the model runs and its output REPLACES the entry, so the next tick of the same drag retargets from the new reference. A refusal costs the old speed, never a wrong fill.
+- Identity. An input equal byte for byte to the cached one (a re-settle, an unrelated panel, an export of what is on the loupe) uses the fill untouched, so the result equals a fresh inference.
+- Key (built in LamaFill::apply): the pinned-source key (image path with its version suffix, frame size, qHash of the spot's paramsJson, plus the chunk for a chunked fallback) + "|m|" + a hash of every enabled spot healed BEFORE it. Heals accumulate, so editing or deleting an earlier spot re-infers the later ones; adding a spot on top does not. Proxy and full-res renders pin separately (different frame size), as does a rotation. The cached tile rect must match too.
+- Store: process-lifetime, byte-budgeted LRU (96 MB, ~24 entries of 3.9 MB: a dozen Inpaint areas at both proxy and full size), mutex-guarded (the heals already run under g_spotHealMutex). Not on disk: the first render of an Inpaint area after launch still infers.
+- Known difference: a fill retargeted from an older develop state is close to, not equal to, a fresh inference under the new one (LaMa is not a tone-linear function of its input). After a restart, a fresh inference may differ slightly from what was shown before.
+- Tests: tst_modelfillcache (unchanged input untouched, a gain + gamma change mapped within 3 levels, a 7 x 5 px shift refused, sigma-3 noise accepted, mismatched shapes refused, LRU budget). Untested in-app as of 2026-12-16.
 
 ### 11.19 Develop Alerts and the Greyed Panel (Severity Rows, Disabled States)
 
@@ -11043,6 +11178,8 @@ G::AvailabilityColumn carries the state per row, and the icon delegate paints a 
 Availability is also a Filters category and is re-verified as rows scroll in; see [18.5.1 Availability as a Filter (One Spelling, Two Places)](#1851-availability-as-a-filter-one-spelling-two-places) and [17.12 Verifying a Hydrated Row (Scroll-In Stat)](#1712-verifying-a-hydrated-row-scroll-in-stat).
 
 The category is ALWAYS SHOWN, disabled when there is nothing to choose. It used to be HIDDEN while every loaded row was Present, which answered a question the user never got to ask ("can Winnow tell me which of these files it cannot open?"), and a category that appears and disappears with the data is one nobody learns is there. Greyed with its items still visible says the same thing in the place the user is already looking. The enable test: any value that is not Present, so a scope in which every row is offline still counts.
+
+A fifth, IN CLOUD, marks a file in a cloud drive whose bytes are not on this computer; see [9.11 Cloud Drives (iCloud Drive, OneDrive, Dropbox)](#911-cloud-drives-icloud-drive-onedrive-dropbox).
 
 A fourth value, UNREADABLE, marks a catalogued file the parser could not read (a stub row): Catalog::availabilityOf asks the volume first, then live, then the flag, ordered by what the user can act on ("cannot be parsed" only means something once the file is known to be there). Checking it shows exactly which files they are ([17.20.8 Twenty Images the Scan Could Never Catalogue](#17208-twenty-images-the-scan-could-never-catalogue)).
 

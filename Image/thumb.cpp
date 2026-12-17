@@ -8,6 +8,7 @@
 #include "Metadata/versions.h"
 #include "Cache/thumbcache.h"
 #include "Main/global.h"
+#include "File/netfetch.h"
 
 #ifdef Q_OS_MAC
 // Defined in Image/thumb_mac.mm — fast HEIC/JPEG/TIFF thumbnail via ImageIO.
@@ -228,6 +229,37 @@ void Thumb::loadFromVideo(QString &fPath, int dmRow)
     emit setValKey(fPath, G::IconLoadedColumn, true, dm->instance, "Thumb::loadFromVideo");
 }
 
+bool Thumb::netReady(const QString &fPath)
+{
+/*
+    A thumbnail made from the whole image -- a TIFF with none of its own, a PNG -- reads
+    the whole file. On a network share that is the link's speed (a 272 MB TIFF: ~30 s
+    at 9 MB/s), and every reader doing it at once made none of them finish. NetFetch
+    reads it once, two at a time, with progress in the status bar, stoppable by Esc;
+    the decode after it reads from memory. A local or small file returns at once.
+*/
+    if (lastNetStopped) return false;       // stopped already in this loadThumb
+    QString err;
+    const int want = instance;
+    const NetFetch::Result r = NetFetch::instance().fetch(fPath, [this, want] {
+        return abort || G::stop || want != G::dmInstance.load();
+    }, &err);
+    switch (r) {
+    case NetFetch::Result::Ok:
+        return true;
+    case NetFetch::Result::Cancelled:
+        lastNetStopped = true;
+        return false;
+    case NetFetch::Result::Failed:
+        G::issueDedup("Warning", "Could not read the file from the network: " + err,
+                      "Thumb::netReady", dmRow, fPath);
+        return false;
+    case NetFetch::Result::Aborted:
+        break;
+    }
+    return false;
+}
+
 Thumb::Status Thumb::loadFromEntireFile(QString &fPath, QImage &image, int row,
                                         QSize knownFull)
 {
@@ -248,6 +280,7 @@ Thumb::Status Thumb::loadFromEntireFile(QString &fPath, QImage &image, int row,
         return Status::Open;
     }
 
+    if (!netReady(fPath)) return Status::Fail;
     QImageReader qReader(fPath);
     qReader.setAutoTransform(false);
     const QSize srcSize = qReader.size();
@@ -389,6 +422,7 @@ Thumb::Status Thumb::loadFromTiff(QString &fPath, QImage &image, int dmRow,
 
     // if no thumbnail then sample full image
     if (m.isEmbeddedThumbMissing) {
+        if (!netReady(fPath)) return Status::Fail;
         if (!tiff.readSample(fPath, &image, G::maxIconSize, m.offsetFull)) {
             QString errMsg = "Could not sample the TIFF: " + Tiff::takeLibTiffError();
             G::issue("Error", errMsg, "Thumb::loadFromTiff", dmRow, fPath);
@@ -750,6 +784,7 @@ bool Thumb::loadThumb(QString &fPath, int dmRow , QImage &image, int instance,
     setBusy();
     abort = false;
     lastWasDevThumb = false;
+    lastNetStopped = false;
     this->dmRow = dmRow;
 
     if (G::instanceClash(instance, "Thumb::loadThumb")) {

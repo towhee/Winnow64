@@ -886,6 +886,9 @@ private:
     bool folderDrives = false;          // see setFolderDrives
     /* A drive row's label: the volume's name, or its root's last part. */
     QString driveLabel(const QString &root) const;
+    /*  The drive row a folder is filed under: its cloud drive's root when it is in one
+        (iCloud Drive, OneDrive ...: Utilities/cloudroots.h), else FolderTree::volumeRootOf. */
+    static QString driveRootOf(const QString &path);
     QStringList videoFormats;           // see setVideoFormats
     /*  File types as a two-level tree: Images / Videos, then the types. */
     void addTypeItems(const QMap<QString, int> &itemMap, QTreeWidgetItem *category);

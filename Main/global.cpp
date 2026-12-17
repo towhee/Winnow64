@@ -186,6 +186,7 @@ QColor thumbDevPreviewColor;
 QColor sidecarColor;
 QColor offlineColor;
 QColor missingColor;
+QColor cloudColor;
 QColor duplicateColor;
 QColor duplicateOkColor;
 QColor viewportLightColor;
