@@ -1099,4 +1099,107 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
     return applied;
 }
 
+bool FillMask(cv::Mat &rgb, const cv::Mat &hole, const std::function<bool()> &aborted,
+              const std::function<void(int, int)> &progress, QString *why)
+{
+    auto fail = [why](const QString &w) { if (why) *why = w; return false; };
+    if (rgb.empty() || rgb.type() != CV_8UC3 || hole.size() != rgb.size()
+        || hole.type() != CV_8U) return fail("nothing to fill");
+    const int W = rgb.cols, H = rgb.rows;
+    const cv::Rect box = cv::boundingRect(hole);
+    if (box.area() == 0) return true;
+    InferenceSession *s = SharedSession();
+    if (!s) return fail("the fill model (LaMa) is not available");
+    const auto ins = s->InputNames();
+    const std::string imgName = ins.size() > 0 ? ins[0] : "image";
+    const std::string maskName = ins.size() > 1 ? ins[1] : "mask";
+    const std::string outName = s->OutputNames().empty() ? "output" : s->OutputNames()[0];
+
+    /* Tiles of the net's size (or the image's, when smaller), a quarter overlapping
+       each neighbor, over the holes' box. */
+    const int tw = std::min(kNet, W), th = std::min(kNet, H);
+    const int ramp = std::max(8, std::min(tw, th) / 8);
+    const int sx = std::max(1, tw - 2 * ramp), sy = std::max(1, th - 2 * ramp);
+    std::vector<int> xs, ys;
+    for (int x = box.x - ramp;; x += sx) {
+        xs.push_back(std::clamp(x, 0, W - tw));
+        if (x + tw >= box.br().x + ramp || xs.back() == W - tw) break;
+    }
+    for (int y = box.y - ramp;; y += sy) {
+        ys.push_back(std::clamp(y, 0, H - th));
+        if (y + th >= box.br().y + ramp || ys.back() == H - th) break;
+    }
+    struct Tile { cv::Rect r; double holeShare; };
+    std::vector<Tile> tiles;
+    for (int y : ys)
+        for (int x : xs) {
+            const cv::Rect r(x, y, tw, th);
+            const int n = cv::countNonZero(hole(r));
+            if (n > 0) tiles.push_back({r, double(n) / r.area()});
+        }
+    /* The tiles with the most picture first: their fills then give the deeper tiles
+       context. */
+    std::stable_sort(tiles.begin(), tiles.end(),
+                     [](const Tile &a, const Tile &b) { return a.holeShare < b.holeShare; });
+
+    cv::Mat work = rgb.clone();
+    cv::Mat open = hole.clone();                // still to settle
+    cv::Mat acc(H, W, CV_32FC3, cv::Scalar::all(0)), wacc(H, W, CV_32F, cv::Scalar(0));
+    for (std::size_t k = 0; k < tiles.size(); ++k) {
+        if (aborted && aborted()) return fail("stopped");
+        if (progress) progress(int(k), int(tiles.size()));
+        const cv::Rect r = tiles[k].r;
+        cv::Mat hard;
+        open(r).convertTo(hard, CV_32F, 1.0 / 255.0);
+        if (cv::countNonZero(hard) == 0) continue;
+        /* A hard hole edge seams: grown 3 px for the model, kept to the hole after. */
+        cv::dilate(hard, hard, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(7, 7)));
+        cv::Mat imgN, holeN, model;
+        cv::resize(work(r), imgN, cv::Size(kNet, kNet), 0, 0, cv::INTER_AREA);
+        cv::resize(hard, holeN, cv::Size(kNet, kNet), 0, 0, cv::INTER_LINEAR);
+        cv::threshold(holeN, holeN, 0.01, 1.0, cv::THRESH_BINARY);
+        if (!runModel(imgN, holeN, s, imgName, maskName, outName, model))
+            return fail("the fill model did not run");
+        if (model.size() != r.size()) cv::resize(model, model, r.size(), 0, 0, cv::INTER_CUBIC);
+        /* Windowed into the sums, only over the hole; the image's own edges are not
+           ramped (nothing beyond them blends in). */
+        for (int y = 0; y < r.height; ++y) {
+            const int Y = r.y + y;
+            const double wy = std::min({1.0, r.y > 0 ? (y + 0.5) / ramp : 1.0,
+                                        r.br().y < H ? (r.height - y - 0.5) / ramp : 1.0});
+            const cv::Vec3f *m = model.ptr<cv::Vec3f>(y);
+            const uchar *h = hole.ptr<uchar>(Y) + r.x;
+            cv::Vec3f *a = acc.ptr<cv::Vec3f>(Y) + r.x;
+            float *wa = wacc.ptr<float>(Y) + r.x;
+            for (int x = 0; x < r.width; ++x) {
+                if (!h[x]) continue;
+                const double wx = std::min({1.0, r.x > 0 ? (x + 0.5) / ramp : 1.0,
+                                            r.br().x < W ? (r.width - x - 0.5) / ramp : 1.0});
+                const float w = float(std::max(1e-3, wx * wy));
+                a[x] += m[x] * w;
+                wa[x] += w;
+            }
+        }
+        /* The tile's fill so far into the working image; its core settles. */
+        const cv::Rect core(r.x + (r.x > 0 ? ramp : 0), r.y + (r.y > 0 ? ramp : 0),
+                            r.width - (r.x > 0 ? ramp : 0) - (r.br().x < W ? ramp : 0),
+                            r.height - (r.y > 0 ? ramp : 0) - (r.br().y < H ? ramp : 0));
+        for (int y = r.y; y < r.br().y; ++y) {
+            const uchar *h = hole.ptr<uchar>(y);
+            const cv::Vec3f *a = acc.ptr<cv::Vec3f>(y);
+            const float *wa = wacc.ptr<float>(y);
+            cv::Vec3b *o = work.ptr<cv::Vec3b>(y);
+            uchar *op = open.ptr<uchar>(y);
+            for (int x = r.x; x < r.br().x; ++x) {
+                if (!h[x] || wa[x] <= 0) continue;
+                for (int c = 0; c < 3; ++c) o[x][c] = cv::saturate_cast<uchar>(a[x][c] / wa[x]);
+                if (core.contains(cv::Point(x, y))) op[x] = 0;
+            }
+        }
+    }
+    if (progress) progress(int(tiles.size()), int(tiles.size()));
+    work.copyTo(rgb);
+    return true;
+}
+
 } // namespace LamaFill

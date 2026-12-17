@@ -91,6 +91,7 @@ class TitleBarStrip;
 #include "Embellish/embel.h"
 #include "Export/imageexporter.h"
 #include "ImageMerge/hdrmergejob.h"
+#include "ImageMerge/panomergejob.h"
 #include "Export/exportpresets.h"
 
 #include "Cache/cachedata.h"
@@ -2230,7 +2231,7 @@ private:
     QAction *reportHueCountAction;
     QAction *meanStackAction;
     QAction *focusStackAction;
-    /* Tools > Image Merge (ImageMerge/): HDR is built; Panorama and HDR Panorama are
+    /* Tools > Merge (ImageMerge/): HDR is built; Panorama and HDR Panorama are
        listed, disabled with the reason, until they are. */
     QAction *hdrMergeAction;
     QAction *panoMergeAction;
@@ -4652,6 +4653,13 @@ private:
     void hdrMergeFromSelection();
     void onHdrMergeStage(int cell, int cells, const QString &what);
     void onHdrMergeFinished(const HdrMergeJob::Result &result);
+    PanoMergeJob *panoMergeJob = nullptr;
+    void panoMergeFromSelection();
+    void onPanoMergeStage(int cell, int cells, const QString &what);
+    void onPanoMergeFinished(const PanoMergeJob::Result &result);
+    bool mergeRunning() const;
+    /* The new file into the folder view or the catalog, then msg (HDR and Panorama). */
+    void mergeJoined(const QString &out, const QString &msg);
     bool askFocusStackGrouping(bool &autoGroup);
     void groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
                           bool autoGroup);

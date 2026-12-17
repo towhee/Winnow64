@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Merge: HDR and Panorama</h1>
+
+<p>Tools &gt; Merge makes one image from several. The same menu is in the thumbnail
+right-click menu. Select the frames first: two or more raw files from one camera.</p>
+
+<p>The merged file is a DNG saved beside the first frame. It develops like any raw
+file, in Winnow or in Lightroom.</p>
+
+<p>The merge runs in the background once you click
+<span class="highlight">Merge</span>. Its progress is in the status bar's Merge row;
+hover over the row to see what it is doing. Press <span class="highlight">Esc</span>
+to stop it; nothing is written.</p>
+
+<h2>HDR</h2>
+
+<p>Merges a bracket (the same view at different exposures) into one file with the
+shadows of the brightest frame and the highlights of the darkest.</p>
+
+<p><span class="highlight">Reference</span> is the frame the others are matched to;
+Auto takes the middle exposure.</p>
+
+<p><span class="highlight">Align the frames</span> finds and corrects a frame that
+moved, as in a handheld bracket. It is safe to leave on for a tripod.</p>
+
+<p><span class="highlight">Format</span>: DNG develops as a raw. JPEG XL is a
+standalone 16-bit floating-point file with the white balance applied.</p>
+
+<h2>Panorama</h2>
+
+<p>Stitches overlapping frames into one wide picture. Turn the camera about its own
+center between frames, and overlap each frame with the next by a third or so.</p>
+
+<p>When the dialog opens, Winnow reads every frame and works out where each one
+looked. That takes a few seconds a frame, and the preview area says what it is
+doing. Then it shows a preview of the panorama. The preview changes as you change
+the options.</p>
+
+<p>A frame that overlaps no other is left out, and the dialog names it. If the frames
+cannot be joined at all, the preview area says why.</p>
+
+<p><span class="highlight">Projection</span> is how the view is laid flat:</p>
+
+<p><span class="highlight">Spherical</span> suits the widest and tallest panoramas,
+including a full 360&deg;.</p>
+
+<p><span class="highlight">Cylindrical</span> keeps verticals straight. It suits wide
+panoramas of modest height.</p>
+
+<p><span class="highlight">Perspective</span> keeps every straight line straight, but
+stretches the edges. It suits narrower panoramas and architecture.</p>
+
+<p><span class="highlight">Auto</span> picks from the panorama's field of view and
+names its pick. Hover over it to see why. A projection that cannot show the frames is
+greyed out, with the reason in its tooltip.</p>
+
+<p><span class="highlight">Auto Crop</span> crops to the largest rectangle that is all
+picture. The preview shows the crop with the outside dimmed. The crop is a Develop
+crop, so the whole merge stays in the file and the crop can be changed in the
+Transform panel.</p>
+
+<p><span class="highlight">Fill Edges</span> paints the empty corners and edges of the
+canvas, so you can keep the panorama uncropped. It uses the inpainting model, which is
+downloaded the first time (about 200 MB). Large empty areas fill softly.</p>
+
+<p><span class="highlight">Auto Settings</span> applies Develop's Auto tone to the
+finished panorama. The preview shows the merge before it.</p>
+
+<p><span class="highlight">Size</span> is the panorama's size in pixels, after the
+crop. A panorama is kept within 65,000 pixels a side and 512 megapixels; a larger one
+is scaled to fit, and the dialog says so.</p>
+
+<p>The frames' lens profile corrections are applied before the stitch, so the
+panorama's Lens panel has profile corrections turned off.</p>
+
+</body>
+</html>

@@ -182,7 +182,7 @@ build_core() {
     # libtiff's exported config, which references an undefined CMath::CMath target.
     build opencv "opencv-$OPENCV_VER" \
         -DCMAKE_SYSTEM_NAME=Darwin "${cv_cpu[@]}" \
-        -DBUILD_SHARED_LIBS=OFF -DBUILD_LIST=core,imgproc,imgcodecs,video,dnn,photo \
+        -DBUILD_SHARED_LIBS=OFF -DBUILD_LIST=core,imgproc,imgcodecs,video,dnn,photo,features2d,flann \
         -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_DOCS=OFF \
         -DBUILD_opencv_apps=OFF -DBUILD_JAVA=OFF -DWITH_PYTHON=OFF \
         -DBUILD_opencv_python3=OFF -DBUILD_opencv_python2=OFF \

@@ -5,6 +5,8 @@
 #include <QVector>
 #include <QPointF>
 #include <functional>
+
+#include <opencv2/core.hpp>
 #include "Develop/editstack.h"        // FillSpot
 
 /*
@@ -71,6 +73,18 @@ struct Stats {
 bool apply(QImage &img, const QVector<FillSpot> &spots,
            const QString &cachePath = QString(), const Progress &onSpot = {},
            Stats *stats = nullptr);
+
+/*
+    FILL A MASK (Tools > Merge > Panorama's Fill Edges): every pixel of rgb (CV_8UC3, RGB
+    order) where hole (CV_8U) is nonzero, by LaMa at its native 512 px, in tiles walked
+    over the holes: the tiles with the most picture in them first, each tile's settled
+    core then counting as picture for the tiles after it, overlaps blended with linear
+    windows. The known pixels are left as they are. False (why set) when the model is
+    missing or does not run, or on aborted(); rgb is then unchanged. progress(done, of)
+    per tile. Thread-safe, any thread.
+*/
+bool FillMask(cv::Mat &rgb, const cv::Mat &hole, const std::function<bool()> &aborted = {},
+              const std::function<void(int, int)> &progress = {}, QString *why = nullptr);
 
 /* The source a Heal/Clone spot (paramsJson without "src") was healed from by a render
    of cachePath, as a normalized offset (dx of the width, dy of the height). False until

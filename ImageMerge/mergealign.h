@@ -10,17 +10,21 @@
 /*
     WHETHER A BRACKET'S FRAME MOVED, and putting it back (ImageMerge, HDR).
 
-    The test is greycard's (greycard-engine/src/merge/mod.rs check_moved): a rigid fit
-    (shift and turn, what a hand adds) on the band both frames hold (HdrMerge::fitPlanes),
-    taken only past HdrMerge::kMoved px, and believed only where the picture has
-    structure every way (HdrMerge::condition) and the move fits clearly better than none
-    (HdrMerge::residual). A still frame of a flat horizon otherwise reads motion along it
-    from its noise.
+    The test is greycard's (greycard-engine/src/merge/mod.rs check_moved): a fit on the
+    band both frames hold (HdrMerge::fitPlanes), taken only past HdrMerge::kMoved px, and
+    believed only where the picture has structure every way (HdrMerge::condition) and
+    the move fits clearly better than none (HdrMerge::residual). A still frame of a flat
+    horizon otherwise reads motion along it from its noise.
 
-    The fit itself is OpenCV's ECC (findTransformECC, MOTION_EUCLIDEAN) coarse to fine
-    on the log of the planes, in place of greycard's own Lucas-Kanade pyramid
-    (greycard-core/src/register.rs): Winnow links OpenCV's video module already for the
-    focus stack's alignment.
+    The fit itself is OpenCV's ECC (findTransformECC) on the log of the planes, in place
+    of greycard's own Lucas-Kanade pyramid (greycard-core/src/register.rs): first RIGID
+    (MOTION_EUCLIDEAN, shift and turn) at 800 px, which converges over a handheld
+    bracket's hundreds of pixels; then a HOMOGRAPHY from there at 800 and 2400 px. A
+    camera held by hand tilts as well as shifts, and a tilt is a keystone no shift and
+    turn can follow: greycard's rigid test, measured on a 1/100 s handheld ISO bracket
+    (2026-12-17), left every frame 50-100 px off at the corners -- ghosted edges where
+    Lightroom's merge was sharp. A homography that strays far from the rigid fit (a
+    scene too plain to pin perspective) falls back to the rigid one.
 */
 namespace MergeAlign {
 
@@ -28,8 +32,8 @@ struct Result {
     bool fitted = false;        // the fit converged
     bool believed = false;      // ... and the move is real: resample by warp
     double moved = 0.0;         // the largest corner displacement, full-res px
-    cv::Matx23d warp = cv::Matx23d(1, 0, 0, 0, 1, 0);   // reference -> frame coords
-    std::string note;           // why not believed, for the issue log
+    cv::Matx33d warp = cv::Matx33d::eye();   // homography, reference -> frame coords
+    std::string note;           // the fit used, or why not believed, for the issue log
 };
 
 /* Did frame (interleaved camera RGB, w x h, exposure e relative to the reference)
@@ -41,7 +45,7 @@ Result checkMoved(const float *reference, const float *frame, int w, int h, doub
    brightest; outside the frame NaN. mask is rebuilt with HdrMerge::clipMask against
    clip, grown by the kernel's reach as well. */
 void resample(std::vector<float> &rgb, std::vector<uint8_t> &mask, int w, int h,
-              const cv::Matx23d &warp, const float clip[3]);
+              const cv::Matx33d &warp, const float clip[3]);
 
 } // namespace MergeAlign
 

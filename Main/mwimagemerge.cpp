@@ -1,5 +1,6 @@
 #include "Main/mainwindow.h"
 #include "ImageMerge/hdrmergedlg.h"
+#include "ImageMerge/panomergedlg.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "Utilities/versionkey.h"
 #include "Utilities/fileops.h"
@@ -7,18 +8,26 @@
 #include <cmath>
 
 /*
-    TOOLS > IMAGE MERGE (notes/Documentation.md "Image Merge"). HDR is built: the dialog
+    TOOLS > MERGE (notes/Documentation.md "Image Merge"). HDR is built: the dialog
     (ImageMerge/hdrmergedlg.h) collects the choices and closes on Merge; the merge runs on
     HdrMergeJob's thread and reports in the status bar's Merge row; the result joins the
-    folder (or the catalog) like an export. Panorama and HDR Panorama are listed in the
-    menu, disabled with their reason.
+    folder (or the catalog) like an export. Panorama is built the same way
+    (ImageMerge/panomergedlg.h, PanoMergeJob), its dialog analyzing the frames and
+    previewing the merge before it runs. HDR Panorama is listed, disabled with its
+    reason.
 */
+
+bool MW::mergeRunning() const
+{
+    return (hdrMergeJob && hdrMergeJob->isRunning())
+           || (panoMergeJob && panoMergeJob->isRunning());
+}
 
 void MW::hdrMergeFromSelection()
 {
     if (G::isLogger) G::log("MW::hdrMergeFromSelection");
 
-    if (hdrMergeJob && hdrMergeJob->isRunning()) {
+    if (mergeRunning()) {
         G::popup->showPopup(tr("A merge is already running: its progress is in the "
                                "status bar."), 2500);
         return;
@@ -160,16 +169,26 @@ void MW::onHdrMergeFinished(const HdrMergeJob::Result &r)
                    .arg(r.aligned).arg(r.aligned == 1 ? "" : "s");
     if (!r.warnings.isEmpty()) msg += "\n" + r.warnings.join("\n");
 
+    mergeJoined(r.out, msg);
+}
+
+void MW::mergeJoined(const QString &out, const QString &msg)
+{
+    auto endRow = [this]() {
+        if (!progress || progressMergeRow < 0) return;
+        progress->clearProgress(progressMergeRow);
+        progress->setRowToolTip(progressMergeRow, QString());
+    };
     /* The new file joins what is loaded, as an export does (MW::onExportFinished): the
        catalog decides in the Library, the folder view elsewhere. */
-    FileOps::onCreated({r.out});
+    FileOps::onCreated({out});
     if (progress && progressMergeRow >= 0)
         progress->setRowToolTip(progressMergeRow,
                                 G::scope == G::Scope::Catalog
                                     ? tr("Merged: updating the catalog")
                                     : tr("Merged: updating the folder view"));
     if (G::scope == G::Scope::Catalog) {
-        catalogCreatedPending << r.out;
+        catalogCreatedPending << out;
         catalogCreatedFilesThen([this, endRow, msg]() {
             fsTree->updateCount();
             bookmarks->updateCount();
@@ -178,10 +197,124 @@ void MW::onHdrMergeFinished(const HdrMergeJob::Result &r)
         });
         return;
     }
-    const QString folder = QFileInfo(r.out).absolutePath();
-    if (dm && dm->isFolderLoaded(folder)) insertFiles({r.out});
+    const QString folder = QFileInfo(out).absolutePath();
+    if (dm && dm->isFolderLoaded(folder)) insertFiles({out});
     fsTree->updateCount();
     bookmarks->updateCount();
     endRow();
     G::popup->showPopup(msg, 4000);
+}
+
+void MW::panoMergeFromSelection()
+{
+    if (G::isLogger) G::log("MW::panoMergeFromSelection");
+
+    if (mergeRunning()) {
+        G::popup->showPopup(tr("A merge is already running: its progress is in the "
+                               "status bar."), 2500);
+        return;
+    }
+    QStringList selected;
+    if (!dm->getSelectionOrPicks(selected)) selected.clear();
+    /* A version (virtual copy) is its master's file: the merge reads pixels. */
+    QStringList paths;
+    for (const QString &k : std::as_const(selected)) {
+        const QString p = VersionKey::sourceOf(k);
+        if (!paths.contains(p)) paths << p;
+    }
+    if (paths.size() < 2) {
+        G::popup->showPopup(tr("Select two or more overlapping raw frames to merge."), 2500);
+        return;
+    }
+    QStringList notRaw;
+    for (const QString &p : std::as_const(paths))
+        if (!RawFormat::HasSensorDecoder(QFileInfo(p).suffix().toLower()))
+            notRaw << QFileInfo(p).fileName();
+    if (!notRaw.isEmpty()) {
+        G::popup->showPopup(tr("A panorama merge reads raw frames, and these are not raw "
+                               "files Winnow decodes: %1").arg(notRaw.join(", ")), 4000);
+        return;
+    }
+    /* In capture order: the frame in the middle of the sweep describes the DNG. */
+    std::stable_sort(paths.begin(), paths.end(), [this](const QString &a, const QString &b) {
+        const int ra = dm->rowFromKey(a), rb = dm->rowFromKey(b);
+        const QDateTime ta = ra >= 0 ? dm->index(ra, G::CreatedColumn).data().toDateTime()
+                                     : QDateTime();
+        const QDateTime tb = rb >= 0 ? dm->index(rb, G::CreatedColumn).data().toDateTime()
+                                     : QDateTime();
+        return ta.isValid() && tb.isValid() && ta < tb;
+    });
+
+    PanoMerge::Settings st;
+    st.projection = settings->value("panoMergeProjection", -1).toInt();
+    st.autoCrop = settings->value("panoMergeAutoCrop", true).toBool();
+    st.fillEdges = settings->value("panoMergeFillEdges", false).toBool();
+    st.autoSettings = settings->value("panoMergeAutoSettings", false).toBool();
+    PanoMergeDlg dlg(paths, PanoMergeJob::DefaultOutput(paths), st, this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    st = dlg.settings();
+    writeSetting("panoMergeProjection", st.projection);
+    writeSetting("panoMergeAutoCrop", st.autoCrop);
+    writeSetting("panoMergeFillEdges", st.fillEdges);
+    writeSetting("panoMergeAutoSettings", st.autoSettings);
+
+    if (!panoMergeJob) {
+        panoMergeJob = new PanoMergeJob(this);
+        connect(panoMergeJob, &PanoMergeJob::stage, this, &MW::onPanoMergeStage,
+                Qt::QueuedConnection);
+        connect(panoMergeJob, &PanoMergeJob::finished, this, &MW::onPanoMergeFinished);
+    }
+    PanoMergeJob::Options o;
+    o.paths = paths;
+    o.model = dlg.model();
+    o.settings = st;
+    o.out = dlg.outPath();
+    if (!panoMergeJob->start(o)) return;
+    onPanoMergeStage(0, PanoMergeJob::kCells, tr("Starting"));
+    enableSelectionDependentMenus();
+    G::popup->showPopup(tr("Merging the panorama: the progress is in the status bar, and "
+                           "Esc stops it."), 2500);
+}
+
+void MW::onPanoMergeStage(int cell, int cells, const QString &what)
+{
+    if (!progress || progressMergeRow < 0) return;
+    progress->setRowToolTip(progressMergeRow, tr("Panorama merge: %1\nEsc to stop").arg(what));
+    progress->updateProgress(progressMergeRow, cell, cells + 1);
+}
+
+void MW::onPanoMergeFinished(const PanoMergeJob::Result &r)
+{
+    if (G::isLogger) G::log("MW::onPanoMergeFinished", r.ok ? r.out : r.error);
+    if (PanoMergeJob::reportTime)
+        for (const QString &line : r.timings) qDebug().noquote() << line;
+    enableSelectionDependentMenus();
+    auto endRow = [this]() {
+        if (!progress || progressMergeRow < 0) return;
+        progress->clearProgress(progressMergeRow);
+        progress->setRowToolTip(progressMergeRow, QString());
+    };
+    if (r.aborted) {
+        endRow();
+        G::popup->showPopup(tr("The panorama merge was stopped: nothing was written."), 2500);
+        return;
+    }
+    if (!r.ok) {
+        endRow();
+        G::issue("Warning", "Panorama merge failed: " + r.error, "MW::onPanoMergeFinished");
+        G::popup->showPopup(tr("The panorama merge failed: %1").arg(r.error), 5000);
+        return;
+    }
+    for (const QString &w : r.warnings)
+        G::issue("Info", "Panorama merge: " + w, "MW::onPanoMergeFinished", -1, r.out);
+    /* The recipe before the file joins: its crop, Auto Settings and lens correction off
+       are there when the panorama is first shown. */
+    if (!r.recipe.isEmpty()) Metadata::writeDevelopSidecar(r.out, r.recipe, QString());
+
+    QString msg = tr("Merged %1 of %2 frames into %3 (%4, %5 x %6 px, %7 s)")
+                      .arg(r.used).arg(r.frames).arg(QFileInfo(r.out).fileName())
+                      .arg(r.projection).arg(r.width).arg(r.height)
+                      .arg(r.seconds, 0, 'f', 1);
+    if (!r.warnings.isEmpty()) msg += "\n" + r.warnings.join("\n");
+    mergeJoined(r.out, msg);
 }

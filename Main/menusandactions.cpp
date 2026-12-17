@@ -1747,9 +1747,9 @@ void MW::createUtilActions()
     connect(copyFocusStackWinnetPathAction, &QAction::triggered,
             this, &MW::copyFocusStackWinnetPath);
 
-    /* Image Merge actions (Tools > Image Merge, Main/mwimagemerge.cpp). Panorama and
-       HDR Panorama are listed for discoverability and stay disabled, with the reason as
-       their tooltip, until the panorama merge is built. */
+    /* Image Merge actions (Tools > Merge, Main/mwimagemerge.cpp). HDR Panorama is
+       listed for discoverability and stays disabled, with the reason as its tooltip,
+       until it is built. */
     hdrMergeAction = new QAction(tr("HDR..."), this);
     hdrMergeAction->setObjectName("hdrMerge");
     hdrMergeAction->setToolTip(tr("Merge a bracket of raw frames into one high dynamic "
@@ -1757,13 +1757,13 @@ void MW::createUtilActions()
     addAction(hdrMergeAction);
     connect(hdrMergeAction, &QAction::triggered, this, &MW::hdrMergeFromSelection);
 
-    const QString panoReason = tr("not built yet: the HDR merge comes first");
     panoMergeAction = new QAction(tr("Panorama..."), this);
     panoMergeAction->setObjectName("panoMerge");
-    panoMergeAction->setToolTip(tr("Panorama merge: %1").arg(panoReason));
-    panoMergeAction->setProperty("disabledReason", panoReason);
-    panoMergeAction->setEnabled(false);
+    panoMergeAction->setToolTip(tr("Stitch overlapping raw frames into one panorama DNG"));
     addAction(panoMergeAction);
+    connect(panoMergeAction, &QAction::triggered, this, &MW::panoMergeFromSelection);
+
+    const QString panoReason = tr("not built yet: the panorama merge comes first");
 
     hdrPanoMergeAction = new QAction(tr("HDR Panorama..."), this);
     hdrPanoMergeAction->setObjectName("hdrPanoMerge");
@@ -3394,8 +3394,7 @@ void MW::createUtilMenu()
     utilGroupAct->setMenu(utilMenu);
 
     utilMenu->addAction(embelGroupAct);
-    utilMenu->addAction(focusStackGroupAct);
-    utilMenu->addAction(imageMergeGroupAct);
+    utilMenu->addAction(imageMergeGroupAct);     // Merge: Focus Stack, HDR, panoramas
     utilMenu->addSeparator();
     utilMenu->addAction(meanStackAction);
     utilMenu->addAction(findDuplicatesAction);
@@ -3935,7 +3934,7 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(syncFiltersFolderAction);
     thumbViewActions->append(openWithGroupAct);
     thumbViewActions->append(embelExportGroupAct);
-    thumbViewActions->append(focusStackAction);
+    thumbViewActions->append(imageMergeGroupAct);   // Merge (Tools > Merge)
 
     thumbViewActions->append(separatorAction2);
     thumbViewActions->append(ratingBadgeVisibleAction);
@@ -4013,8 +4012,13 @@ void MW::createImageMergeMenu()
 {
     imageMergeMenu = new QMenu(this);
     imageMergeMenu->setToolTipsVisible(true);     // the disabled items' reason
-    imageMergeGroupAct = new QAction(tr("Image Merge"), this);
+    /* "Merge": every tool that makes one image of several -- the focus stack (its own
+       submenu, created first by createFocusStackMenu), then HDR and the panoramas. Under
+       Tools and in the thumbnail right-click menu. */
+    imageMergeGroupAct = new QAction(tr("Merge"), this);
     imageMergeGroupAct->setMenu(imageMergeMenu);
+    imageMergeMenu->addAction(focusStackGroupAct);
+    imageMergeMenu->addSeparator();
     imageMergeMenu->addAction(hdrMergeAction);
     imageMergeMenu->addAction(panoMergeAction);
     imageMergeMenu->addAction(hdrPanoMergeAction);
@@ -4355,8 +4359,10 @@ void MW::enableSelectionDependentMenus()
     gate(meanStackAction, has2Selected, need2Sel);
     gate(focusStackAction, has2Selected, need2Sel);
     {
-        const bool merging = hdrMergeJob && hdrMergeJob->isRunning();
+        const bool merging = mergeRunning();
         gate(hdrMergeAction, has2Selected && !merging,
+             merging ? QString("a merge is running") : need2Sel);
+        gate(panoMergeAction, has2Selected && !merging,
              merging ? QString("a merge is running") : need2Sel);
     }
 

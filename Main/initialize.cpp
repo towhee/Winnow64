@@ -1725,7 +1725,7 @@ void MW::createStatusBar()
     progressExportRow = progress->addRow("Export", 2, G::progressExportColor,
                                          Progress::Fill::FromStart);
     progress->setRowText(progressExportRow, "Exporting");
-    /* An Image Merge (Tools > Image Merge, HdrMergeJob): each frame's decode and merge,
+    /* An Image Merge (Tools > Merge, HdrMergeJob): each frame's decode and merge,
        then the preview and the write. The stage is the tooltip (MW::onHdrMergeStage).
        Olive, the Focus Stack row's: a merge is that tool's sibling, and the two rarely
        run together. */

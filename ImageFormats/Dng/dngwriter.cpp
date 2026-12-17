@@ -151,7 +151,7 @@ enum : quint16 {
     WhiteLevel = 50717, ColorMatrix1 = 50721, AsShotNeutral = 50728,
     BaselineExposure = 50730, CalibrationIlluminant1 = 50778, PreviewColorSpace = 50970,
     NoiseProfile = 51041, TileWidth = 322, TileLength = 323, TileOffsets = 324,
-    TileByteCounts = 325
+    TileByteCounts = 325, XMLPacket = 700
 };
 
 
@@ -222,6 +222,8 @@ struct Layout {
     quint32 thumbAt = 0, thumbLen = 0;
     quint32 previewAt = 0, previewLen = 0;
     QSize thumb, preview;
+    int maskRows = 0;                       // rows per mask strip; 0 = no mask
+    std::vector<quint32> maskOffs, maskLens;
 };
 
 /* The TIFF header and every IFD for lin laid out as l says. Its size depends only on
@@ -230,6 +232,7 @@ QByteArray header(const Linear &lin, const Layout &l)
 {
     const int W = lin.width, H = lin.height;
     const bool hasThumb = l.thumbLen > 0, hasPreview = l.previewLen > 0;
+    const bool hasMask = l.maskRows > 0;
 
     /* IFD 0: the thumbnail and the DNG tags. */
     Ifd ifd0;
@@ -259,6 +262,7 @@ QByteArray header(const Linear &lin, const Layout &l)
                                    double(lin.asShotNeutral[2])});
     ifd0.srationals(BaselineExposure, {double(lin.baselineExposure)});
     ifd0.shorts(CalibrationIlluminant1, {21});      // D65
+    if (!lin.xmp.isEmpty()) ifd0.raw(XMLPacket, BYTE, quint32(lin.xmp.size()), lin.xmp);
 
     /* SubIFD 1: the Linear Raw image. */
     Ifd rawIfd;
@@ -286,7 +290,23 @@ QByteArray header(const Linear &lin, const Layout &l)
     if (lin.hasNoiseProfile && lin.noiseProfile[0] > 0.0)
         rawIfd.doubles(NoiseProfile, {lin.noiseProfile[0], lin.noiseProfile[1]});
 
-    /* SubIFD 2: the full-size preview. */
+    /* SubIFD 2: the transparency mask (DNG 1.4), Deflate strips. */
+    Ifd maskIfd;
+    if (hasMask) {
+        maskIfd.longOne(NewSubfileType, 4);
+        maskIfd.longOne(ImageWidth, quint32(W));
+        maskIfd.longOne(ImageLength, quint32(H));
+        maskIfd.shorts(BitsPerSample, {8});
+        maskIfd.shorts(Compression, {8});
+        maskIfd.shorts(Photometric, {4});
+        maskIfd.shorts(SamplesPerPixel, {1});
+        maskIfd.shorts(PlanarConfig, {1});
+        maskIfd.longs(StripOffsets, l.maskOffs);
+        maskIfd.longOne(RowsPerStripTag, quint32(l.maskRows));
+        maskIfd.longs(StripByteCounts, l.maskLens);
+    }
+
+    /* SubIFD 3: the full-size preview. */
     Ifd prevIfd;
     if (hasPreview) {
         previewIfd(prevIfd, l.preview, l.previewAt, l.previewLen);
@@ -297,14 +317,18 @@ QByteArray header(const Linear &lin, const Layout &l)
 
     /* The pointers' COUNTS are fixed before their values are, so the sizes below are
        final whatever the values. */
-    ifd0.longs(SubIFDs, hasPreview ? std::vector<quint32>{0, 0} : std::vector<quint32>{0});
+    const int subs = 1 + (hasMask ? 1 : 0) + (hasPreview ? 1 : 0);
+    ifd0.longs(SubIFDs, std::vector<quint32>(std::size_t(subs), 0));
     ifd0.longOne(ExifIfd, 0);
     const quint32 at0 = 8;
     const quint32 atRaw = at0 + ifd0.size();
-    const quint32 atPrev = atRaw + rawIfd.size();
+    const quint32 atMask = atRaw + rawIfd.size();
+    const quint32 atPrev = atMask + (hasMask ? maskIfd.size() : 0);
     const quint32 atExif = atPrev + (hasPreview ? prevIfd.size() : 0);
-    ifd0.longs(SubIFDs, hasPreview ? std::vector<quint32>{atRaw, atPrev}
-                                   : std::vector<quint32>{atRaw});
+    std::vector<quint32> sub{atRaw};
+    if (hasMask) sub.push_back(atMask);
+    if (hasPreview) sub.push_back(atPrev);
+    ifd0.longs(SubIFDs, sub);
     ifd0.longOne(ExifIfd, atExif);
 
     QByteArray out;
@@ -313,6 +337,7 @@ QByteArray header(const Linear &lin, const Layout &l)
     put32(out, at0);
     out.append(ifd0.write(at0));
     out.append(rawIfd.write(atRaw));
+    if (hasMask) out.append(maskIfd.write(atMask));
     if (hasPreview) out.append(prevIfd.write(atPrev));
     out.append(exif.write(atExif));
     return out;
@@ -323,9 +348,21 @@ QByteArray header(const Linear &lin, const Layout &l)
 void halves(const Linear &lin, int x0, int y0, int cols, int rows, int tw, int th,
             std::vector<float> &f, std::vector<qfloat16> &h)
 {
-    f.resize(std::size_t(tw) * th * 3);
-    h.resize(f.size());
+    h.resize(std::size_t(tw) * th * 3);
     const int W = lin.width;
+    if (lin.half) {
+        for (int y = 0; y < th; ++y) {
+            const uint16_t *src = lin.half + (std::size_t(y0 + std::min(y, rows - 1)) * W
+                                              + x0) * 3;
+            qfloat16 *dst = h.data() + std::size_t(y) * tw * 3;
+            if (tw == cols) std::memcpy(dst, src, std::size_t(cols) * 6);
+            else
+                for (int x = 0; x < tw; ++x)
+                    std::memcpy(dst + x * 3, src + std::size_t(std::min(x, cols - 1)) * 3, 6);
+        }
+        return;
+    }
+    f.resize(h.size());
     for (int y = 0; y < th; ++y) {
         const float *src = lin.rgb + (std::size_t(y0 + std::min(y, rows - 1)) * W + x0) * 3;
         float *dst = f.data() + std::size_t(y) * tw * 3;
@@ -406,7 +443,7 @@ bool WriteLinear(const QString &path, const Linear &lin, QString *err,
 {
     auto fail = [err](const QString &m) { if (err) *err = m; return false; };
     const int W = lin.width, H = lin.height;
-    if (W <= 0 || H <= 0 || !lin.rgb) return fail("nothing to write");
+    if (W <= 0 || H <= 0 || (!lin.rgb && !lin.half)) return fail("nothing to write");
     QElapsedTimer t;
     t.start();
 
@@ -424,6 +461,12 @@ bool WriteLinear(const QString &path, const Linear &lin, QString *err,
         const std::size_t n = std::size_t((H + l.segH - 1) / l.segH);
         l.offs.assign(n, 0);
         l.lens.assign(n, 0);
+    }
+    if (lin.mask) {
+        l.maskRows = std::max(1, (1 << 20) / W);
+        const std::size_t n = std::size_t((H + l.maskRows - 1) / l.maskRows);
+        l.maskOffs.assign(n, 0);
+        l.maskLens.assign(n, 0);
     }
     if (quint64(W) * H * 6 + 256ull * 1024 * 1024 > 0xFFFFFFFFull)
         return fail("the image is too large for a TIFF file (over 4 GB)");
@@ -451,6 +494,7 @@ bool WriteLinear(const QString &path, const Linear &lin, QString *err,
     if (f.write(QByteArray(int(reserve), '\0')) != reserve)
         return abandon("write failed: " + f.errorString());
     auto put = [&](const char *data, qint64 n, std::size_t seg) -> bool {
+        if (f.pos() > qint64(0xFFFFFFFFll)) return false;
         l.offs[seg] = quint32(f.pos());
         l.lens[seg] = quint32(n);
         if (f.write(data, n) != n) return false;
@@ -515,6 +559,31 @@ bool WriteLinear(const QString &path, const Linear &lin, QString *err,
         }
     }
     const double imageMs = t.nsecsElapsed() / 1e6;
+
+    /* The transparency mask: Deflate strips of ~1 MB of bytes, mostly runs. */
+    if (lin.mask) {
+        const int strips = int(l.maskOffs.size());
+        std::vector<QByteArray> enc(static_cast<std::size_t>(strips));
+        cv::parallel_for_(cv::Range(0, strips), [&](const cv::Range &rg) {
+            for (int s = rg.start; s < rg.end; ++s) {
+                const int y0 = s * l.maskRows, rows = std::min(l.maskRows, H - y0);
+                /* qCompress is a 4-byte length, then a zlib stream: TIFF's Deflate. */
+                const QByteArray z = qCompress(
+                    reinterpret_cast<const uchar *>(lin.mask + std::size_t(y0) * W),
+                    qsizetype(rows) * W, 6);
+                if (z.size() > 4) enc[std::size_t(s)] = z.mid(4);
+            }
+        });
+        for (int s = 0; s < strips; ++s) {
+            const QByteArray &b = enc[std::size_t(s)];
+            if (b.isEmpty()) return abandon("the transparency mask could not be compressed");
+            if (f.pos() > qint64(0xFFFFFFFFll)) return abandon("the file passed 4 GB");
+            l.maskOffs[std::size_t(s)] = quint32(f.pos());
+            l.maskLens[std::size_t(s)] = quint32(b.size());
+            if (f.write(b) != b.size()) return abandon("write failed: " + f.errorString());
+            if (f.pos() & 1) f.write("\0", 1);
+        }
+    }
 
     /* The previews, which the caller may still be rendering on another thread. */
     QElapsedTimer wait;

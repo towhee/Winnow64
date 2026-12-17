@@ -623,6 +623,15 @@ winnow_add_unit_test(tst_hdrmerge unit/tst_hdrmerge.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Dng/dngjxl.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/tiffwalk.cpp)
 winnow_test_link_opencv(tst_hdrmerge PRIVATE opencv_core opencv_imgproc opencv_video)
+# tst_panorama: Tools > Merge > Panorama (ImageMerge/pano*): projections, the camera
+# solve (SIFT features, RANSAC homographies, bundle adjustment, straightening) on
+# pinhole views of a synthetic world of known rotation and focal, the field of view and
+# the auto projection rule.
+winnow_add_unit_test(tst_panorama unit/tst_panorama.cpp
+    ${CMAKE_SOURCE_DIR}/ImageMerge/panocompose.cpp
+    ${CMAKE_SOURCE_DIR}/ImageMerge/panogeometry.cpp)
+winnow_test_link_opencv(tst_panorama PRIVATE opencv_core opencv_imgproc opencv_features2d
+    opencv_flann)
 # tst_heicboxes compiles the HEIC container walk plus the closure it reads Exif with
 # (ifd + exif + gps + metareport). It pins the two box-header defects that made every
 # iPhone HEIC look unreadable: a largesize (size == 1) mdat treated as "rest of file",

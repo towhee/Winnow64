@@ -13,7 +13,7 @@ class QLineEdit;
 class QPushButton;
 
 /*
-    Tools > Image Merge > HDR...: the frames the merge will read, with what their EXIF
+    Tools > Merge > HDR...: the frames the merge will read, with what their EXIF
     says of their exposure; which frame the others are put on (Auto = the middle
     exposure); whether to align them; the format (DNG or JPEG XL) and the file to
     write. Closes on Merge: the merge runs in the background and reports in the status

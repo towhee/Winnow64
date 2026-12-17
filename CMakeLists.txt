@@ -268,11 +268,17 @@ set(WINNOW_SOURCES
     Image/stack.cpp
     Image/thumb.cpp
 
-    # ImageMerge (Tools > Image Merge)
+    # ImageMerge (Tools > Merge)
     ImageMerge/hdrmerge.cpp
     ImageMerge/hdrmergedlg.cpp
     ImageMerge/hdrmergejob.cpp
     ImageMerge/mergealign.cpp
+    ImageMerge/mergeframe.cpp
+    ImageMerge/panocompose.cpp
+    ImageMerge/panofill.cpp
+    ImageMerge/panogeometry.cpp
+    ImageMerge/panomerge.cpp
+    ImageMerge/panomergedlg.cpp
 
     # ImageFormats
     ImageFormats/Canon/canon.cpp
@@ -760,6 +766,15 @@ set(WINNOW_HEADERS
     ImageMerge/hdrmergedlg.h
     ImageMerge/hdrmergejob.h
     ImageMerge/mergealign.h
+    ImageMerge/mergeframe.h
+    ImageMerge/panocompose.h
+    ImageMerge/panofill.h
+    ImageMerge/panogeometry.h
+    ImageMerge/panomerge.h
+    ImageMerge/panomergedlg.h
+    ImageMerge/panomergejob.h
+    ImageMerge/panoprojection.h
+    ImageMerge/panorectangle.h
 
     ImageFormats/Canon/canon.h
     ImageFormats/Canon/crxcodec.h
@@ -1269,6 +1284,8 @@ if(APPLE)
         opencv_video
         opencv_dnn
         opencv_photo        # cv::seamlessClone (LamaFill Poisson heal correction)
+        opencv_features2d   # cv::SIFT (Tools > Merge > Panorama features)
+        opencv_flann        # features2d's dependency
     )
     target_include_directories(Winnow PRIVATE
         ${OPENCV_PREFIX}/include/opencv4)
@@ -1731,7 +1748,7 @@ endif()
 # =============================================================================
 if(UNIX AND NOT APPLE)
     find_package(OpenCV 4 REQUIRED COMPONENTS
-        core imgproc imgcodecs video dnn photo)
+        core imgproc imgcodecs video dnn photo features2d flann)
     set(WINNOW_OPENCV_PREFIX "${OpenCV_INSTALL_PATH}"
         CACHE INTERNAL "OpenCV prefix for tests")
     target_link_libraries(Winnow PRIVATE ${OpenCV_LIBS})

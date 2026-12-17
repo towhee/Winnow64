@@ -6,6 +6,7 @@
 #include <QSize>
 #include <QString>
 
+#include <cstdint>
 #include <functional>
 
 /*
@@ -20,10 +21,16 @@
                    JPEG XL tiles (DNG 1.7, Compression 52546, 512 px, what Lightroom's
                    merges use) or, in a build without libjxl, uncompressed strips
                    (DNG 1.4)
-        SubIFD 2   a full-size JPEG preview (NewSubfileType 1), sRGB -- what Browse shows
+        SubIFD 2   when Linear::mask is set, a transparency mask (NewSubfileType 4,
+                   Photometric 4, 8 bits, Deflate strips): which pixels of the image are
+                   picture (a panorama's canvas is a rectangle; Lightroom reads the mask
+                   and shows the rest as empty)
+        SubIFD 3   a full-size JPEG preview (NewSubfileType 1), sRGB -- what Browse shows
                    (DNG::parse takes the largest JPEG as the preview, the smallest as the
                    thumbnail)
         Exif IFD   the reference frame's exposure, lens and capture time
+        XMP        IFD 0's XMLPacket (tag 700) when Linear::xmp is set (a panorama's
+                   non-destructive crop, as Lightroom stores it)
 
     Half float, not 16-bit integer: a merge's range is many stops, and linear integer
     samples give about one stop a bit; a half keeps 11 bits of precision down to 2^-14 and
@@ -73,6 +80,14 @@ struct Linear {
     /* Camera-native RGB, interleaved; written times scale (white = 1 in the file). */
     const float *rgb = nullptr;
     float scale = 1.0f;
+    /* Or the samples already as half floats (IEEE binary16 bits, native order), scaled:
+       written as they are, scale ignored. A panorama's canvas is held so (6 bytes a
+       pixel instead of 12). */
+    const uint16_t *half = nullptr;
+    /* The transparency mask, width x height bytes (0 = not picture), or null. */
+    const uint8_t *mask = nullptr;
+    /* An XMP packet for IFD 0, or empty. */
+    QByteArray xmp;
     /* Lossless JPEG XL tiles when the build has libjxl, else uncompressed strips. */
     bool compress = true;
 

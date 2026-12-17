@@ -10,7 +10,7 @@
 class QThread;
 
 /*
-    TOOLS > IMAGE MERGE > HDR...: one bracket merged off the GUI thread into a Linear Raw
+    TOOLS > MERGE > HDR...: one bracket merged off the GUI thread into a Linear Raw
     DNG beside its first frame. The order is greycard's (greycard-engine/src/merge/mod.rs
     hdr_of), with Winnow's raw decoder in place of greycard's stage walk:
 

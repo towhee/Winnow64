@@ -2,14 +2,16 @@ WHAT'S NEW
 - Handling mounted drives in the library.
 - Fit inside dimensions when exporting.
 - Inpainting now cached to improve subesquent edit performance.
+- Merge HDR.
 
 
 
 BUGS / TO DO
 - Panos
-- HDR
+- Panos and HDR from non raw sources.
+- Adobe boundary patent??
 - Scan folder context menu in Filters, plus auto scan whenever a folder is filtered
-- Fix DNG issues
+- Fix DNG issues ie /Users/roryhill/Temp/Photos_to_be_curated/2026/202611/2026-11-21_748 Walema/2026-11-21_0001-HDR_GC.dng
 - Add an isCurated flag, and badges and preference
 - After clear filters scroll to selected
 - Content credentials

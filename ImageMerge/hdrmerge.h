@@ -7,7 +7,7 @@
 #include <vector>
 
 /*
-    THE HDR MERGE OF A BRACKET, in camera space (Tools > Image Merge > HDR...).
+    THE HDR MERGE OF A BRACKET, in camera space (Tools > Merge > HDR...).
 
     Ported from greycard's merge (greycard-core/src/merge/mod.rs, jessolmstead/greycard,
     GPL-3.0-or-later; see THIRD_PARTY_NOTICES.md). The orchestration -- decode, align,

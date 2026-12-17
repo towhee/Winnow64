@@ -23,8 +23,11 @@
 #include <QFloat16>
 #include <QTemporaryDir>
 
+#include <opencv2/imgproc.hpp>
+
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <vector>
@@ -112,7 +115,9 @@ private slots:
     void noiseProfileIsALine();
     void alignFindsAMove();
     void alignLeavesAStillFrame();
+    void alignFollowsAKeystone();
     void dngRoundTrip();
+    void dngHalfMaskAndXmp();
     void dngJxlRoundTrip();
     void exifTiffForJxl();
 };
@@ -276,9 +281,17 @@ void TestHdrMerge::alignFindsAMove()
     QVERIFY2(r.fitted, r.note.c_str());
     QVERIFY2(r.believed, r.note.c_str());
     /* warp maps reference coordinates into the frame: a frame shifted by (+3.4, -2.1)
-       holds reference pixel x at x + 3.4. */
-    QVERIFY2(std::abs(r.warp(0, 2) - 3.4) < 0.15 && std::abs(r.warp(1, 2) + 2.1) < 0.15,
-             qPrintable(QString("found %1, %2").arg(r.warp(0, 2)).arg(r.warp(1, 2))));
+       holds reference pixel x at x + 3.4 -- at the centre and at every corner. */
+    for (const auto &[x, y] : {std::pair{W / 2.0, H / 2.0}, std::pair{0.0, 0.0},
+                               std::pair{double(W), 0.0}, std::pair{0.0, double(H)},
+                               std::pair{double(W), double(H)}}) {
+        const double d = r.warp(2, 0) * x + r.warp(2, 1) * y + r.warp(2, 2);
+        const double fx = (r.warp(0, 0) * x + r.warp(0, 1) * y + r.warp(0, 2)) / d;
+        const double fy = (r.warp(1, 0) * x + r.warp(1, 1) * y + r.warp(1, 2)) / d;
+        QVERIFY2(std::abs(fx - x - 3.4) < 0.25 && std::abs(fy - y + 2.1) < 0.25,
+                 qPrintable(QString("(%1, %2) found at (%3, %4)").arg(x).arg(y).arg(fx)
+                                .arg(fy)));
+    }
     std::vector<float> back = moved;
     std::vector<uint8_t> mask;
     MergeAlign::resample(back, mask, W, H, r.warp, kWhite);
@@ -298,6 +311,52 @@ void TestHdrMerge::alignLeavesAStillFrame()
     const std::vector<float> still = shoot(s, 16.0, 1.0f, 41);
     const MergeAlign::Result r = MergeAlign::checkMoved(ref.data(), still.data(), W, H, 0.25);
     QVERIFY(!r.believed);
+}
+
+/* A tilted camera: the frame is the reference under a homography (a shift, a turn, a
+   scale that differs across the frame, its corners moving 3-5 px each in different
+   directions, which no shift and turn follows). Every corner is found to under half a
+   pixel, and put back the frame lines up. */
+void TestHdrMerge::alignFollowsAKeystone()
+{
+    const cv::Matx33d truth(1.010, -0.004, 5.0,
+                            0.006, 1.004, -3.0,
+                            1.6e-5, 9e-6, 1.0);         // reference -> frame
+    const std::vector<float> s = scene();
+    const std::vector<float> ref = shoot(s, 64.0, 1.0f, 50);
+    std::vector<float> shot = shoot(s, 64.0 * 4, 1.0f, 51);
+    std::vector<float> moved(shot.size());
+    {
+        const cv::Mat src(H, W, CV_32FC3, shot.data());
+        cv::Mat dst(H, W, CV_32FC3, moved.data());
+        /* dst(truth * p) = src(p): the frame holds reference pixel p at truth * p */
+        cv::warpPerspective(src, dst, cv::Mat(truth), dst.size(), cv::INTER_CUBIC,
+                            cv::BORDER_REPLICATE);
+    }
+    const MergeAlign::Result r = MergeAlign::checkMoved(ref.data(), moved.data(), W, H, 4.0);
+    QVERIFY2(r.fitted && r.believed, r.note.c_str());
+    auto map = [](const cv::Matx33d &t, double x, double y) {
+        const double d = t(2, 0) * x + t(2, 1) * y + t(2, 2);
+        return std::pair{(t(0, 0) * x + t(0, 1) * y + t(0, 2)) / d,
+                         (t(1, 0) * x + t(1, 1) * y + t(1, 2)) / d};
+    };
+    double worst = 0.0;
+    for (double x : {0.0, double(W)})
+        for (double y : {0.0, double(H)}) {
+            const auto [ax, ay] = map(r.warp, x, y);
+            const auto [tx, ty] = map(truth, x, y);
+            worst = std::max(worst, std::hypot(ax - tx, ay - ty));
+        }
+    QVERIFY2(worst < 0.5, qPrintable(QString("corner off by %1 px (%2)").arg(worst)
+                                         .arg(QString::fromStdString(r.note))));
+    std::vector<float> back = moved;
+    std::vector<uint8_t> mask;
+    MergeAlign::resample(back, mask, W, H, r.warp, kWhite);
+    const auto rm = HdrMerge::clipMask(ref.data(), W, H, kWhite);
+    const HdrMerge::Measured m = HdrMerge::refineExposure(ref.data(), rm.data(), back.data(),
+                                                          mask.data(), std::size_t(W) * H);
+    QVERIFY(m.valid);
+    QVERIFY(std::abs(m.ratio / 4.0 - 1.0) < 0.01);
 }
 
 void TestHdrMerge::dngRoundTrip()
@@ -384,6 +443,90 @@ void TestHdrMerge::dngRoundTrip()
         }
     }
     QCOMPARE(worst, 0.0);
+}
+
+/* A panorama's DNG (ImageMerge/panomergejob.cpp): the canvas handed over as halves
+   already scaled, its transparency mask (a SubIFD of Deflate strips between the image and
+   the preview) and Lightroom's crop in an XMP packet in IFD 0. */
+void TestHdrMerge::dngHalfMaskAndXmp()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath("pano.dng");
+    const int w = 700, h = 450;
+    std::vector<qfloat16> half(std::size_t(w) * h * 3);
+    std::vector<uint8_t> mask(std::size_t(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            for (int c = 0; c < 3; ++c)
+                half[(std::size_t(y) * w + x) * 3 + c] = qfloat16(0.001f * float((x + y + c) % 997));
+            /* An elliptic picture in its rectangle. */
+            const double ex = (x - w / 2.0) / (w / 2.0), ey = (y - h / 2.0) / (h / 2.0);
+            mask[std::size_t(y) * w + x] = ex * ex + ey * ey <= 1.0 ? 255 : 0;
+        }
+    const QByteArray xmp("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><crs:HasCrop>True"
+                         "</crs:HasCrop></x:xmpmeta>");
+    QImage preview(w, h, QImage::Format_RGB888);
+    preview.fill(Qt::darkCyan);
+    DngWriter::Linear lin;
+    lin.width = w;
+    lin.height = h;
+    lin.half = reinterpret_cast<const uint16_t *>(half.data());
+    lin.scale = 99.0f;                              // ignored for halves
+    lin.mask = mask.data();
+    lin.xmp = xmp;
+    lin.preview = preview;
+    lin.compress = false;
+    QString err;
+    QVERIFY2(DngWriter::WriteLinear(path, lin, &err), qPrintable(err));
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    TiffWalk::Reader r;
+    QVERIFY(r.init(&file));
+    TiffWalk::Ifd ifd0, raw, msk, prev;
+    QList<quint32> subs, none;
+    quint32 next = 0;
+    QVERIFY(r.readIfd(r.firstIfd(), ifd0, subs, next));
+    QCOMPARE(subs.size(), 3);
+    QCOMPARE(r.bytes(ifd0[700]), xmp);
+    QVERIFY(r.readIfd(subs[0], raw, none, next));
+    QVERIFY(r.readIfd(subs[1], msk, none, next));
+    QVERIFY(r.readIfd(subs[2], prev, none, next));
+    QCOMPARE(int(r.scalar(raw[254])), 0);
+    QCOMPARE(int(r.scalar(msk[254])), 4);                              // transparency
+    QCOMPARE(int(r.scalar(msk[262])), 4);
+    QCOMPARE(int(r.scalar(msk[259])), 8);                              // Deflate
+    QCOMPARE(int(r.scalar(prev[254])), 1);
+
+    /* The halves as handed over. */
+    {
+        const QVector<quint32> offs = r.u32s(raw[273]), lens = r.u32s(raw[279]);
+        QByteArray all;
+        for (int s = 0; s < offs.size(); ++s) {
+            file.seek(offs[s]);
+            all.append(file.read(lens[s]));
+        }
+        QCOMPARE(all.size(), int(half.size() * 2));
+        QVERIFY(std::memcmp(all.constData(), half.data(), half.size() * 2) == 0);
+    }
+    /* The mask, inflated strip by strip. */
+    {
+        const QVector<quint32> offs = r.u32s(msk[273]), lens = r.u32s(msk[279]);
+        const int rps = int(r.scalar(msk[278]));
+        QByteArray all;
+        for (int s = 0; s < offs.size(); ++s) {
+            file.seek(offs[s]);
+            const int rows = std::min(rps, h - s * rps);
+            QByteArray z;
+            const quint32 n = quint32(rows * w);
+            z.append(char(n >> 24)).append(char(n >> 16)).append(char(n >> 8)).append(char(n));
+            z.append(file.read(lens[s]));
+            all.append(qUncompress(z));
+        }
+        QCOMPARE(all.size(), int(mask.size()));
+        QVERIFY(std::memcmp(all.constData(), mask.data(), mask.size()) == 0);
+    }
 }
 
 /* The compressed form: lossless JPEG XL tiles (DNG 1.7), partial tiles at the right and

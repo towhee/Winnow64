@@ -1027,7 +1027,16 @@
   - [23.6 Progress, Stopping and the Result](#236-progress-stopping-and-the-result)
   - [23.7 Memory and Time](#237-memory-and-time)
   - [23.8 Tests](#238-tests)
-  - [23.9 Not Built Yet](#239-not-built-yet)
+  - [23.9 Panorama](#239-panorama)
+    - [23.9.1 The Dialog](#2391-the-dialog)
+    - [23.9.2 Analysis: Features and Cameras](#2392-analysis-features-and-cameras)
+    - [23.9.3 Choosing the Projection](#2393-choosing-the-projection)
+    - [23.9.4 Gains, Seams and the Blend](#2394-gains-seams-and-the-blend)
+    - [23.9.5 Auto Crop, Fill Edges, Auto Settings](#2395-auto-crop-fill-edges-auto-settings)
+    - [23.9.6 The Panorama DNG](#2396-the-panorama-dng)
+    - [23.9.7 Memory, Time and Progress](#2397-memory-time-and-progress)
+    - [23.9.8 Panorama Tests](#2398-panorama-tests)
+  - [23.10 Not Built Yet](#2310-not-built-yet)
 
 ## 1 About This Document
 
@@ -13146,13 +13155,13 @@ The duplicate number badge on a thumbnail (G::duplicateColor) is G::unfiledKeywo
 
 ## 23 Image Merge
 
-Tools > Image Merge, after Focus Stack: HDR... is built (2026-12-17); Panorama... and HDR Panorama... are listed and disabled, their reason in the tooltip ("not built yet: the HDR merge comes first"). Code: ImageMerge/ (hdrmerge, mergealign, hdrmergejob, hdrmergedlg), ImageFormats/Dng/dngwriter, Main/mwimagemerge.cpp.
+Tools > Merge (renamed from "Image Merge" 2026-12-17) holds every tool that makes one image of several: the Focus Stack submenu (Run focus stack, Copy Winnet path; moved here from its own Tools entry), a separator, then HDR..., Panorama... and HDR Panorama.... The same Merge menu is in the thumbnail right-click menu, in place of the old lone "Run focus stack" item (MW::createImageMergeMenu, MW::createThumbViewContextMenu). HDR... and Panorama... are built (2026-12-17; Panorama untested in-app); HDR Panorama... is listed and disabled, its reason in the tooltip ("not built yet: the panorama merge comes first"). Code: ImageMerge/ (hdrmerge, mergealign, mergeframe, hdrmergejob, hdrmergedlg; pano*: panoprojection, panogeometry, panocompose, panorectangle, panofill, panomerge, panomergejob, panomergedlg), ImageFormats/Dng/dngwriter, Main/mwimagemerge.cpp.
 
 The HDR merge is ported from greycard (jessolmstead/greycard @0a02ea7, GPL-3.0-or-later; credited in THIRD_PARTY_NOTICES.md): its arithmetic is crates/greycard-core/src/merge/mod.rs, its order and movement test crates/greycard-engine/src/merge/mod.rs (hdr_of, check_moved). This replaces the November plan to port LightCraft's merge.
 
 ### 23.1 The Menu
 
-hdrMergeAction ("HDR...") is gated in MW::enableSelectionDependentMenus: at least two selected, and no merge running ("a merge is running"). MW::hdrMergeFromSelection takes the selection or picks, maps versions to their master file (a merge reads pixels, not recipes), refuses non-raw files with a popup naming them, orders the frames by capture time and opens HdrMergeDlg: the frames with their exposure and EV above the darkest (from the datamodel), Reference (Auto = the middle exposure), Align the frames (setting hdrMergeAlign, default on), Save as (default "<first>-HDR.dng" beside the first frame, -HDR-2... when taken). Format (setting hdrMergeFormat, "dng" or "jxl", default dng; JPEG XL disabled with a tooltip reason in a build without libjxl): changing it swaps the name's extension (HdrMergeDlg::outPath replaces a .dng/.jxl ending with the format's). Merge is disabled with an inline reason when the name is empty, has a separator, exists, or the folder is not writable. The dialog closes on Merge. Layout (2026-12-17): the table's columns fit their contents (each its widest cell or title, two spaces before the right-aligned EV, EV's title centered, a faint line under every row but the last); it is at least as tall as its rows up to 10 (then a scroll bar) and never taller than all its rows, so no empty rows show; the dialog is resizable, 600 px wide to start (wider if the table needs it), a taller dialog shows more rows; a 12 px gap before the form; the folder is the Save as field's tooltip; the button row has "Esc stops merge" at its left.
+hdrMergeAction ("HDR...") and panoMergeAction ("Panorama...") are gated in MW::enableSelectionDependentMenus: at least two selected, and no merge of either kind running (MW::mergeRunning; "a merge is running"). Esc stops whichever runs. MW::hdrMergeFromSelection takes the selection or picks, maps versions to their master file (a merge reads pixels, not recipes), refuses non-raw files with a popup naming them, orders the frames by capture time and opens HdrMergeDlg: the frames with their exposure and EV above the darkest (from the datamodel), Reference (Auto = the middle exposure), Align the frames (setting hdrMergeAlign, default on), Save as (default "<first>-HDR.dng" beside the first frame, -HDR-2... when taken). Format (setting hdrMergeFormat, "dng" or "jxl", default dng; JPEG XL disabled with a tooltip reason in a build without libjxl): changing it swaps the name's extension (HdrMergeDlg::outPath replaces a .dng/.jxl ending with the format's). Merge is disabled with an inline reason when the name is empty, has a separator, exists, or the folder is not writable. The dialog closes on Merge. Layout (2026-12-17): the table's columns fit their contents (each its widest cell or title, two spaces before the right-aligned EV, EV's title centered, a faint line under every row but the last); it is at least as tall as its rows up to 10 (then a scroll bar) and never taller than all its rows, so no empty rows show; the dialog is resizable, 600 px wide to start (wider if the table needs it), a taller dialog shows more rows; a 12 px gap before the form; the folder is the Save as field's tooltip; the button row has "Esc stops merge" at its left.
 
 ### 23.2 HDR: What Runs, in Order
 
@@ -13175,11 +13184,13 @@ ImageMerge/hdrmerge.h, Qt-free. A frame comes in as camera RGB in its own sensor
 
 ### 23.4 Alignment
 
-ImageMerge/mergealign.h. greycard's test, OpenCV's fit. fitPlanes holds both luminance planes to the band both frames hold (so a clip edge does not read as motion); findTransformECC MOTION_EUCLIDEAN on their log, on two levels, 800 px then 2400 px long edge (the planes are shrunk to 2400 px at once, so no full-resolution plane is held through the fit); a coarse fit under 0.5 px that does not fit clearly better than none (residual over 0.9 of unmoved) is a still frame and the fine level is not run; the warp maps reference coordinates into the frame (warpAffine with WARP_INVERSE_MAP). A move is taken only past kMoved (0.1 px at a corner), and believed only when the structure tensor's condition (read on the 2400 px plane) is at least 0.05 (not a lone horizon) and the moved-back residual is under 0.9 of the unmoved one. A believed frame is resampled with Lanczos-4, held to its own range, NaN outside, and its mask rebuilt grown by 3 more pixels. A resampled frame's noise is not paired (resampling smooths it). Each decision goes to the issue log (Info).
+ImageMerge/mergealign.h. greycard's test, OpenCV's fit. fitPlanes holds both luminance planes to the band both frames hold (so a clip edge does not read as motion); findTransformECC on their log: first MOTION_EUCLIDEAN (shift and turn) at 800 px long edge from a standing start, which converges over a handheld bracket's hundreds of pixels; a coarse rigid fit under 0.5 px that does not fit clearly better than none (residual over 0.9 of unmoved) is a still frame and nothing more runs; otherwise MOTION_HOMOGRAPHY from the rigid fit at 800 px, then at 2400 px (the planes are shrunk to 2400 px at once, so no full-resolution plane is held through the fit). A homography whose corners land more than 8% of the diagonal from the rigid fit's is taken as having run away on a plain scene, and the rigid fit stands. WHY A HOMOGRAPHY (2026-12-17): the user found Lightroom's merge of the 0001-0006 bracket (ILCE-1M2, 32 mm, 1/100 s handheld, ISO 100-2500) sharper. Measured: each frame moved 140-215 px and changed scale by 0.5-1.5%, differently across and down (a tilt: keystone); the rigid fit left the corners 50-100 px off and the merge ghosted (a door hinge four or five times over, about 30 px apart). With the homography, on the same frames decoded by LibRaw: residual 0.05-0.07 against 0.22-0.41 unaligned, the hinge single and sharp; the fit took 0.6-2.8 s a frame. the warp maps reference coordinates into the frame (a 3 x 3 homography; warpPerspective with WARP_INVERSE_MAP). A move is taken only past kMoved (0.1 px at a corner), and believed only when the structure tensor's condition (read on the 2400 px plane) is at least 0.05 (not a lone horizon) and the moved-back residual is under 0.9 of the unmoved one. A believed frame is resampled with Lanczos-4 (warpPerspective), held to its own range, NaN outside, and its mask rebuilt grown by 3 more pixels. A resampled frame's noise is not paired (resampling smooths it). Each decision goes to the issue log (Info), an aligned frame with the fit used (homography, homography (coarse), rigid, or rigid (the homography strayed)) and its residuals.
 
 ### 23.5 The Linear DNG
 
 ImageFormats/Dng/dngwriter.h, Winnow's first DNG writer. Little-endian. IFD 0: 256 px JPEG thumbnail (NewSubfileType 1) plus DNGVersion/BackwardVersion 1.7 (1.4 when uncompressed), UniqueCameraModel, ColorMatrix1 (the decode's XYZ->camera, CalibrationIlluminant1 D65), AsShotNeutral (asShotMul[1]/asShotMul[c]), BaselineExposure (Develop::BaselineEv of the reference's body + log2 headroom), Orientation (the reference's original), Make/Model/Artist/Copyright, ImageDescription, Exif IFD (exposure, f-number, ISO, focal length, lens, DateTimeOriginal and CreateDate). SubIFD 1: Linear Raw (34892), 3 x 16-bit HALF FLOAT (SampleFormat 3), LOSSLESS JPEG XL tiles (Compression 52546, 512 px, libjxl effort 2, DngJxl::EncodeHalfLossless; the edge tiles padded by replication) -- or uncompressed ~1 MB strips in a build without libjxl -- WhiteLevel 1, NoiseProfile. SubIFD 2: full-size JPEG preview (q90, PreviewColorSpace sRGB) -- the largest JPEG, so DNG::parse makes it the Browse preview. The header room is reserved first and the IFDs written last, once every offset is known, so the previews (Linear::previews, asked only after the image is on disk) can still be rendering while the image is encoded. Written as "<name>.part" and renamed.
+
+For the panorama (2026-12-17) Linear gained: `half` (the samples already as halves, written as they are, scale ignored: the canvas is held so), `mask` (a transparency mask SubIFD after the raw one: NewSubfileType 4, PhotometricInterpretation 4, 8 bits, Deflate (Compression 8; qCompress minus its 4-byte length prefix, as Windows has no zlib to link), ~1 MB strips; 0 = not picture) and `xmp` (IFD 0 XMLPacket, tag 700). The SubIFD order is raw, mask, preview.
 
 Why half float: linear integers give about one stop a bit, too little for a merge's range; a half keeps 11 bits down to 2^-14 (Lightroom's merges are half float too). Stored divided by the headroom so white is 1.
 
@@ -13210,10 +13221,69 @@ Performance (2026-12-17):
 
 tests/unit/tst_hdrmerge.cpp (13 cases, ~1.3 s; the JPEG XL file itself is pinned by tst_jxl linearHalfRoundTrip): EXIF exposure and the middle; the clip mask's growth, sensorClip and NaN; a 4% shutter error measured to 0.5%; a -2/0/+2 EV bracket merges within 5% of the scene and with under a quarter of the reference's shadow MSE, the pair noise fit within 2x; the all-clipped fill, holdTo and headroom; the NoiseProfile line; a (3.4, -2.1) px move found to 0.15 px and put back; a still frame not moved; the DNG read back through TiffWalk, uncompressed (tags, JPEG previews, half samples exact) and as lossless JPEG XL tiles (DNG 1.7, 2 x 2 tiles with partial edges, the writer's scale, the deferred previews; every tile decoded by DngJxl to the very halves written). tst_hdrmerge links libjxl like tst_jxl. exifTiffForJxl reads DngWriter::ExifTiff back: IFD 0's orientation, the Exif IFD's ISO, IFD 1's thumbnail bytes at its offset.
 
-### 23.9 Not Built Yet
+### 23.9 Panorama
 
-- Panorama and HDR Panorama (features, RANSAC, bundle adjustment, seams, multi-band blend: greycard's merge/pano.rs, features.rs, seam.rs, blend.rs, with tiled blending to fit 24 GB).
+Tools > Merge > Panorama... (2026-12-17, untested in-app): Winnow's own stitcher, after Lightroom Classic's Panorama Merge. The algorithms are from the literature and open stitchers (Brown & Lowe 2007 "Automatic Panoramic Image Stitching using Invariant Features"; Szeliski's focal from a homography; Burt & Adelson's multi-band blend; enblend's nearest-feature seams; Hugin's and LightCraft's projection rule; Gortler's push-pull); the code is Winnow's, not a port. OpenCV supplies only SIFT detection/description and FLANN (features2d + flann, added to the link lists: Homebrew list, Linux COMPONENTS, packaging/macos/build_mac_deps.sh BUILD_LIST -- the static Mac deps must be rebuilt before a release links; Windows opencv_world to be checked for cv::SIFT).
+
+MW::panoMergeFromSelection: selection or picks, versions to masters, non-raw refused by popup, at least two, sorted by capture time (the middle used frame is the reference that describes the DNG). Settings: panoMergeProjection (-1 Auto), panoMergeAutoCrop (default on), panoMergeFillEdges, panoMergeAutoSettings. The dialog's analysis is handed to PanoMergeJob, so nothing is decoded twice for the geometry.
+
+#### 23.9.1 The Dialog
+
+PanoMergeDlg (resizable, 1100 x 640 to start): the preview on the left (PanoPreviewView: the image, Auto Crop's rectangle outlined and the outside dimmed, or a message), on the right the frames line (n of m used, the ones left out named), Projection (Auto (X) with its reason as the item tooltip; Spherical / Cylindrical / Perspective, each disabled with its reason when Pano::Feasible refuses it), Auto Crop, Fill Edges (unticks when the LaMa download is declined: ModelStore::ensure), Auto Settings, Size (the cropped size, plus the cap note and a Fill Edges failure), Save as ("<first>-Pano.dng", -Pano-2... when taken). Merge is disabled with an inline reason while analyzing, when the frames cannot be merged, when the plan fails, or on a bad name. The analysis runs on a thread as the dialog opens, its stage and count shown in the preview ("Reading X.ARW 3 of 6", then the solver's steps); a failure is said in the preview. Every change re-renders the preview on a thread at PanoMerge::kPreviewEdge (1400 px) under a busy cursor; changes during a render coalesce into one more. Closing waits for the threads (abort flag).
+
+#### 23.9.2 Analysis: Features and Cameras
+
+PanoMerge::Analyze: metadata (one make/model, raw only), then each frame decoded (MergeFrame::Decode, one ahead on its own thread), made into an ANALYSIS COPY (MergeFrame::Shrunk, 1600 px long edge, turned to its EXIF orientation and lens corrected through MergeFrame::View: LensDb::resolve, distortion + TCA + vignetting at output scale 1), its features found, and the frame let go. MergeFrame (mergeframe.h, extracted from hdrmergejob.cpp, which now uses it) never turns or corrects a frame's pixels: a View maps a display pixel to where it lies in the decode, so the blend's one resample includes the turn and the lens.
+
+PanoGeometry (Qt-free):
+1. SIFT on a log-luminance 8-bit copy (a darker frame matches a lighter one), up to 4000 features, `enable_precise_upscale` on: the default upscale biases every keypoint by +0.25 px, which measured as a 0.065 degree rotation error.
+2. Candidates: each pair matched on its 600 strongest (brute force); each frame keeps its 6 best partners.
+3. Pairs: FLANN k-d tree, Lowe's ratio 0.75 both ways, Winnow's own 4-point DLT RANSAC homography (Hartley-normalized); kept when inliers > 8 + 0.3 x matches and at least 16 (Brown & Lowe).
+4. Focal: EXIF focal length x the body's crop factor (LensDb camera table) on the 43.3 mm diagonal; else the median of Szeliski's estimate over the pairs.
+5. Rotations from the maximum spanning tree on inliers.
+6. Levenberg-Marquardt bundle adjustment on ray residuals (px at the focal), Huber (2 px) by IRLS, numeric Jacobian per block; rotations, one shared focal, and one shared radial k1 when no lens profile corrected the frames.
+7. Straightening (Brown & Lowe's wave correction) and the heading turned so the widest gap is behind.
+Frames that join no pair are dropped and named (Lightroom fails the merge).
+
+#### 23.9.3 Choosing the Projection
+
+Pano::MeasureFov over the used cameras' border rays gives hfov, vfov, the farthest ray off axis and whether it wraps 360. Auto (Pano::AutoPick): Perspective when hfov and vfov are both under 100 degrees; else Cylindrical when vfov is under 100; else Spherical. Refused (Pano::Feasible, the reason shown): Perspective when it wraps, hfov >= 150 or a ray is >= 80 degrees off axis; Cylindrical when vfov >= 150. Lightroom removed its own Auto in 6.5 because it always picked Spherical. The thresholds are constants in panoprojection.h, to be tuned against Lightroom's merges of the user's sets. The canvas scale is the mean focal in px (the center keeps the frames' resolution); past 65,000 px a side or 512 MP (Lightroom's limits) it is scaled to fit, with a note, rather than refused.
+
+#### 23.9.4 Gains, Seams and the Blend
+
+PanoCompose (Qt-free). FindSeams on the analysis copies at ~2 MP: per-frame gains (median log ratio of each overlap, least squares, a weak prior toward 1; then normalized so the largest is 1 and BaselineExposure carries the stops), initial labels by the nearest-feature transform (the frame a pixel lies deepest inside), then each overlapping pair's border moved to a dynamic-programming minimum-cost path through the overlap (cost = the frames' disagreement), so seams run round what moved.
+
+Blend: Burt & Adelson multi-band in log2 of the linear camera values (bands = clamp(round(log2(0.01 x short side)), 1, 8)), in TILES (3072 core, margin 4 << bands); a frame is loaded (decoded) when the first tile needs it and released after its last. Each frame is resampled by Lanczos-4 cv::remap on maps sampled every 8 px through camera, inverse projection and View (per-channel maps when the lens has TCA), times its gain and vignetting gain. Invalid pixels are filled by a LOCAL push-pull (pyramid to bands + 2 levels, exact 2 x 2 sums, the top level's gaps from the nearest held cell) before the pyramids, so a tile's result does not depend on the tile: the tiled blend equals the whole blend to 1e-3 (measured: an INTER_AREA pyramid and a top-level mean left 4e-3 at tile edges).
+
+#### 23.9.5 Auto Crop, Fill Edges, Auto Settings
+
+Auto Crop (PanoRectangle::AutoCrop): the largest axis-aligned rectangle of picture by the histogram-and-stack maximal rectangle on the coverage shrunk to 1500 px (a pixel counts only when all picture), pulled in by one of those pixels, back to full size inward. Non-destructive, as Lightroom: EditStack::Geometry crop in the Winnow sidecar and crs:Crop* in the DNG's XMP.
+
+Without Fill Edges the outside is filled smooth (PanoFill::Smooth: 16 px block means, push-pull) -- calmer than Lightroom's edge stretch, compresses to almost nothing, and the transparency mask says it is not picture. Fill Edges (PanoFill::FillEdges; Lightroom's uses Content-Aware Fill): the canvas is block-averaged so the deepest gap is at most 192 px (and the side at most 6144), white balanced and gamma 2.2 encoded to 8 bits from the brightest known 0.5%, and LaMa paints the gaps through the new LamaFill::FillMask (512 px tiles a quarter overlapping, walked from the tiles with the most picture so their fills become later tiles' context, linear-window blended, the hole grown 3 px for the model). Only the model's TEXTURE is kept -- its ratio to the 8-bit encoding of the smooth fill, applied to the float smooth fill -- so the round trip adds no banding or tone drift; sensor grain measured beside the gaps (MAD of each pixel's log against its four neighbors) is added, correlated a little and mostly shared by the channels, and the mask becomes all picture (no mask SubIFD). A failure (model missing or failing) falls back to the smooth fill with a warning.
+
+Auto Settings: AutoTone::ApplyPresetAutos (tone only) on the DNG preview's 4096 px copy, cut to the crop, written into the sidecar recipe.
+
+The recipe (always written, MW::onPanoMergeFinished before the file joins the view): lensProfile 0 and removeCA 0 (the frames were corrected before the stitch; a radial CA fit about the panorama's center would be wrong), the crop, and the Auto tone sliders.
+
+#### 23.9.6 The Panorama DNG
+
+DngWriter Linear Raw half floats (lossless JPEG XL tiles), the reference frame's camera color (ColorMatrix1, AsShotNeutral), BaselineExposure = the body's + log2 of the largest gain, its EXIF (exposure, lens, dates), Orientation 1, the coverage as the transparency mask SubIFD unless Fill Edges filled it, and an XMP packet: aux:IsMergedPanorama, and with Auto Crop crs:HasCrop / CropTop / CropLeft / CropBottom / CropRight / CropAngle 0 / AlreadyApplied False (Lightroom's form). The preview (4096 px, the uncropped canvas, Winnow's default rendering) renders on its own thread while the image is written. Winnow does not yet honor the transparency mask when it reads (it shows the smooth fill).
+
+#### 23.9.7 Memory, Time and Progress
+
+Held: the analysis copies (1600 px, 12 bytes a pixel each), the half canvas + mask (7 bytes a canvas pixel: 512 MP is 3.6 GB), one tile's pyramids, and the frames overlapping the tile being blended. A canvas that cannot be allocated fails with "not enough memory for a W x H px panorama". Progress is PanoMergeJob::kCells (1000) permille in the status bar's Merge row (analysis 0-300 when headless, seams, the blend to 850 per tile, Fill Edges to 900, Auto Settings, the write to 1000), the stage as tooltip; Esc stops between tiles and inside a decode. [PanoTime] lines (PanoMergeJob::reportTime, default ON): analysis, seams, blend, auto crop, fill or smooth, auto settings, write and the image's encode, total. Targets (unmeasured): under 60 s and 8 GB for the 0007-0011 set.
+
+#### 23.9.8 Panorama Tests
+
+tests/unit/tst_panorama.cpp (16 cases, ~7 s; links panocompose + panogeometry): projections round trip; focal from a known homography; RANSAC under 50% outliers; a synthetic row (an 8192 px world rendered into pinhole views, yaws -24/0/24) solved with and without EXIF focal (rotations to 0.05 degrees, seams under 0.25 px, focal within 0.5%); a foreign frame dropped; a rolled row straightened; FOV and the Auto rule; push-pull fills; known gains recovered within 2%; the blend matches the world within 3%; the tiled blend equals the whole blend within 1e-3; the maximal rectangle equals brute force on 40 random masks; Auto Crop on a wavy 6000 x 2000 mask lies all inside the picture. tst_hdrmerge dngHalfMaskAndXmp reads the half input, the mask SubIFD (inflated) and the XMP back. Not tested headlessly: LamaFill::FillMask and PanoFill (need the model and the app), the job and the dialog.
+
+### 23.10 Not Built Yet
+
+- Boundary Warp (Lightroom's slider): waits on the user's decision about Adobe's patent US 9,978,120.
+- HDR Panorama.
+- JPEG/TIFF frames for the panorama (raw only, as HDR).
+- Honoring a DNG's transparency mask when Winnow reads it.
 - Deghosting (greycard's merge/ghost.rs: what moved in the scene taken from the reference alone).
 - Lens and CA correction before the merge (greycard fits CA on the reference and applies it to every frame).
 - Reading Deflate-compressed float DNGs (greycard's and Lightroom's older merges), and the recipe tag that lets a merge be made again.
-- A help page (Docs/) for Image Merge.
+- Help: Docs/mergehelp.html covers HDR and Panorama (2026-12-17).

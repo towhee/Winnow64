@@ -1,6 +1,7 @@
 #include "ImageMerge/hdrmergejob.h"
 #include "ImageMerge/hdrmerge.h"
 #include "ImageMerge/mergealign.h"
+#include "ImageMerge/mergeframe.h"
 
 #include "Main/global.h"
 #include "Metadata/metadata.h"
@@ -10,9 +11,7 @@
 #include "Develop/develop.h"
 #include "Develop/editparams.h"
 #include "Develop/outputtransform.h"
-#include "Develop/rawrender.h"
 #include "Develop/workingimage.h"
-#include "Develop/workingimagecache.h"
 #include "Main/winnow_version.h"
 
 #include <QElapsedTimer>
@@ -33,128 +32,22 @@ bool HdrMergeJob::reportTime = true;
 
 namespace {
 
-/* One decoded frame: its camera-native pixels and color, moved out of the decode. */
-struct Decoded {
-    std::vector<float> rgb;
-    CameraColor cam;
-    int width = 0, height = 0;
-};
+using MergeFrame::Background;
+using MergeFrame::Decoded;
+using MergeFrame::Prefetch;
 
-/*
-    path's camera-native base, as Develop decodes it (RawFormat::Decode, the Winnow
-    engine at the Raw panel's Faster/Better quality), with no recipe: no raw denoise --
-    the merge's own averaging is the denoise, and a denoised frame's noise would mislead
-    the weights. Passed as an Assess run only to skip the identity render into a QImage
-    nobody looks at (a full-size copy and an output transform per frame); at the current
-    quality, with no denoise asked, an Assess decode is otherwise the plain decode.
-*/
 bool decodeFrame(const QString &path, const ImageMetadata &m, Decoded &out, QString &why,
                  const QAtomicInt *abort, bool &cached)
 {
-    const QFileInfo info(path);
-    /* A base Develop already holds (WorkingImageCache) is this decode's result: the
-       cached base is the CLEAN one (no raw denoise, no develop; RawFormat::Decode), filed
-       under the engine and the quality. An untagged entry -- the embedded-preview
-       stand-in -- is not. Copied, not moved: Develop may still be using it. */
-    cached = false;
-    {
-        const RawRender::Choice winnow;
-        const QString tag = winnow.tag();
-        const std::shared_ptr<const WorkingImage> hit =
-            WorkingImageCache::instance().get(path, tag);
-        if (hit && hit->isValid() && hit->sceneReferred && hit->rawRenderTag == tag
-            && hit->space == ColorSpaceMath::ColorSpace::CameraNative && hit->cam.valid) {
-            out.width = hit->width;
-            out.height = hit->height;
-            out.cam = hit->cam;
-            out.rgb = hit->rgb;
-            cached = true;
-            return true;
-        }
-    }
-    std::unique_ptr<RawFormat> rawFormat = RawFormat::Create(info.suffix().toLower());
-    if (!rawFormat) { why = info.fileName() + " is not a raw file"; return false; }
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        why = "cannot open " + info.fileName() + ": " + file.errorString();
-        return false;
-    }
-    QImage unused;
-    std::shared_ptr<const WorkingImage> work;
-    const RawRender::Choice winnow;                 // the in-house engine
-    RawFormat::AssessRun baseOnly;
-    baseOnly.quality = RawRender::quality();
-    const bool ok = rawFormat->Decode(file, m, unused, nullptr, abort, &work, false, {},
-                                      nullptr, nullptr, &winnow, &baseOnly);
-    file.close();
-    if (abort && abort->loadAcquire()) { why = "stopped"; return false; }
-    if (!ok || !work || !work->isValid()) {
-        why = "cannot decode " + info.fileName() +
-              (rawFormat->lastError().isEmpty() ? QString() : ": " + rawFormat->lastError());
-        return false;
-    }
-    if (work->space != ColorSpaceMath::ColorSpace::CameraNative || !work->cam.valid) {
-        why = info.fileName() + " did not decode to camera color";
-        return false;
-    }
-    out.width = work->width;
-    out.height = work->height;
-    out.cam = work->cam;
-    /* The decode's base is ours alone (an Assess decode publishes nothing to any cache),
-       so its pixels are moved out rather than copied: 300 MB a 24 MP frame. */
-    if (work.use_count() == 1)
-        out.rgb = std::move(std::const_pointer_cast<WorkingImage>(work)->rgb);
-    else
-        out.rgb = work->rgb;
-    return true;
+    return MergeFrame::Decode(path, m, out, why, abort, cached);
 }
 
-QString shortName(const QString &path) { return QFileInfo(path).fileName(); }
+QString shortName(const QString &path) { return MergeFrame::ShortName(path); }
 
-/* fn on its own thread, with the stack a raw decoder wants (a pool thread's 512 KB is
-   not enough). wait() joins it; the destructor does too, so an early return from Run
-   never leaves a thread writing into freed memory. */
-class Background
-{
-public:
-    explicit Background(std::function<void()> fn)
-    {
-        thread = QThread::create(std::move(fn));
-        thread->setStackSize(8 * 1024 * 1024);
-        thread->start(QThread::LowPriority);
-    }
-    ~Background() { wait(); delete thread; }
-    Background(const Background &) = delete;
-    Background &operator=(const Background &) = delete;
-    void wait() { if (thread) thread->wait(); }
-private:
-    QThread *thread = nullptr;
-};
-
-/* One frame decoded ahead, on its own thread, while the one before it merges. */
-struct Prefetch {
-    Decoded frame;
-    QString why;
-    bool ok = false;
-    bool cached = false;
-    double ms = 0.0;
-    std::unique_ptr<Background> run;
-};
-
-/* Starts p's decode of path. p must stay put until p.run is joined. */
 void startDecode(Prefetch &p, const QString &path, const ImageMetadata &m,
                  const QAtomicInt *abort)
 {
-    p.frame = Decoded();
-    p.why.clear();
-    p.ok = p.cached = false;
-    p.ms = 0.0;
-    p.run = std::make_unique<Background>([&p, path, &m, abort]() {
-        QElapsedTimer t;
-        t.start();
-        p.ok = decodeFrame(path, m, p.frame, p.why, abort, p.cached);
-        p.ms = t.nsecsElapsed() / 1e6;
-    });
+    MergeFrame::StartDecode(p, path, m, abort);
 }
 
 } // namespace
@@ -380,8 +273,9 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
                 resampled = true;
                 ++r.aligned;
                 G::issue("Info", QString("HDR merge: %1 had moved %2 px and was aligned "
-                                         "to the reference")
-                                     .arg(name).arg(a.moved, 0, 'f', 2),
+                                         "to the reference (%3)")
+                                     .arg(name).arg(a.moved, 0, 'f', 2)
+                                     .arg(QString::fromStdString(a.note)),
                          "HdrMergeJob::Run", -1, o.paths.at(k));
                 timed("resample " + name);
             }
