@@ -55,6 +55,15 @@ struct Stats {
     qint64 modelMs = 0;
     int modelCached = 0;
     int modelRefused = 0;
+
+    /* Where the rest of apply() goes, ms, summed over spots: the frame to RGB888 and
+       back, each spot's coverage raster, and for MODEL heals the tile prep (cut, hole,
+       resize to the net), the cache retarget, the level correction (Poisson), the
+       upscale + feather, the grain match and the composite. Clone heals (Spot / Heal /
+       Clone / Fill) are counted whole in cloneMs. */
+    qint64 toRgbMs = 0, fromRgbMs = 0, rasterMs = 0;
+    qint64 tileMs = 0, retargetMs = 0, correctMs = 0, upscaleMs = 0, grainMs = 0,
+           compositeMs = 0, cloneMs = 0;
 };
 
 /* cachePath also keys the Inpaint cache: a model fill is inferred once per spot and

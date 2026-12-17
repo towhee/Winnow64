@@ -1,6 +1,10 @@
 # Plan: Replace Heals on the Source (Before Develop)
 
-Status: PLAN, decisions taken 2026-12-16 (section 5). Nothing below is implemented.
+Status: PARKED 2026-12-16 (user). Decisions were taken (section 5) and P0 measured (section
+4), then the plan was parked: the interim Inpaint cache (modelfillcache.h) cut the heal per
+settle from ~1.4 s to ~0.17 s, so speed no longer justifies the change. Revisit if a mask
+that still includes a removed object, or heals missing from the Detail 1:1 preview,
+matter in practice. Nothing below is implemented.
 
 ## 1. Goal
 
@@ -126,6 +130,24 @@ P0 Measure (small). Use the new "Inpaint timing" split on 0040.arw to confirm wh
    "Lens timing" (full-size corrections only) and "Mask timing" (per build). To collect:
    open 0040.arw in Develop, let it settle, drag a slider and let it settle twice, then
    build a Subject and a Sky mask. Paste the matching lines here with the conclusions.
+
+   P0 RESULTS (2026-12-16 18:58, 0040.arw, 5784x8672, one Inpaint stroke):
+   - First full-size render: 1414 ms in applySpots, of which LaMa 1187 ms (1 run).
+   - Later settles, with the interim Inpaint cache: 157-195 ms, 1 cached, 0 refused
+     (four settles across slider changes). So the cache cut the heal per settle ~8x and
+     never refused. The ~160 ms left is the non-model work: most likely the full-frame
+     16-bit <-> 8-bit conversions (not split yet), plus Poisson, grain and composite.
+   - The earlier 4-10 s log lines for the same image were NOT reproduced (1.4 s now
+     with nothing cached). Unexplained: build type, or the CoreML session, at the time?
+   - Masks: Subject 601 ms (guide 13 ms, model 476 ms); Model Foliage (EoMT) 445 ms.
+     Sky not measured.
+   - No "Lens timing" line: lens correction is not active on this image, so the cost
+     behind decision 4 is still unmeasured.
+
+   CONCLUSION: the speed problem that motivated this plan is mostly solved by the
+   interim cache. Going ahead now rests on the non-speed benefits (masks see heals,
+   Detail ROI shows heals, proxy == full-size). User PARKED the plan (2026-12-16); next
+   was splitting the remaining ~160 ms.
 
 P1 Pure pieces, header-only + unit tests (tst_healstage):
    - orientation mapping of strokes and src offsets, all four orientations (+ mirror);

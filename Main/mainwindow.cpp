@@ -13231,14 +13231,26 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
         else
             MiganFill::apply(target, spots);
     };
+    /* 16-bit frame -> 8-bit and back (the deep path below), outside the engine. */
+    qint64 deepInMs = 0, deepOutMs = 0;
     auto logTimingNow = [&]() {
         if (!logTiming || spots.isEmpty()) return;
+        const LamaFill::Stats &st = stats;
+        const QString split =
+            QString("16-bit in %1, RGB888 in %2, raster %3, clone %4, tile %5, retarget %6, "
+                    "correct %7, upscale %8, grain %9, ")
+                .arg(deepInMs).arg(st.toRgbMs).arg(st.rasterMs).arg(st.cloneMs)
+                .arg(st.tileMs).arg(st.retargetMs).arg(st.correctMs).arg(st.upscaleMs)
+                .arg(st.grainMs)
+            + QString("composite %1, RGB888 out %2, 16-bit out %3")
+                .arg(st.compositeMs).arg(st.fromRgbMs).arg(deepOutMs);
         G::issue("Info", QString("Inpaint timing: %1, %2 spot(s), %3x%4 frame, %5 ms "
                                  "(model: %6 run(s) %7 ms, %8 cached, %9 refused)")
                  .arg(G::useLamaSpotFill ? "LaMa" : "MI-GAN").arg(spots.size())
                  .arg(img.width()).arg(img.height()).arg(total.elapsed())
                  .arg(stats.modelRuns).arg(stats.modelMs).arg(stats.modelCached)
-                 .arg(stats.modelRefused),
+                 .arg(stats.modelRefused)
+                 + " [ms: " + split + "]",
                  "applySpots", -1, fPath);
     };
 
@@ -13247,10 +13259,14 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
                       img.format() == QImage::Format_RGBA64_Premultiplied;
     if (!deep) { heal(img); logTimingNow(); return; }
 
+    QElapsedTimer deepT;
+    deepT.start();
     const QImage before = img.convertToFormat(QImage::Format_ARGB32);
     QImage after = before;
     after.detach();                       // heal() mutates in place; keep `before` intact
+    deepInMs = deepT.elapsed();
     heal(after);
+    deepT.restart();
     after = after.convertToFormat(QImage::Format_ARGB32);
     if (after.size() != before.size()) {   // engine resized: shouldn't happen, take as-is
         img = after;
@@ -13272,6 +13288,7 @@ void applySpots(QImage &img, const QVector<FillSpot> &spots, const QString &fPat
             d[x * 4 + 2] = quint16(qBlue(a[x])  * 257);
         }
     }
+    deepOutMs = deepT.elapsed();
     logTimingNow();
 }
 

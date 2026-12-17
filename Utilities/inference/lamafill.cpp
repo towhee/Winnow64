@@ -772,6 +772,11 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
     const int W = full.cols, H = full.rows;
     const int cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
     const int half = std::max(bx1 - bx0, by1 - by0) / 2;
+    QElapsedTimer stepT;                     // the Stats split (lamafill.h)
+    stepT.start();
+    auto lap = [&stepT, stats](qint64 LamaFill::Stats::*field) {
+        if (stats) stats->*field += stepT.restart();
+    };
 
     /* Square context tile ~= 4x the spot, capped to the image, clamped in-bounds. Never
        smaller than the net: a small hole then runs at NATIVE resolution with more
@@ -798,6 +803,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
     cv::Mat hard;
     cv::threshold(holeN, hard, 0.05, 1.0, cv::THRESH_BINARY);
     cv::dilate(hard, hard, cv::getStructuringElement(cv::MORPH_ELLIPSE, {7, 7}));
+    lap(&LamaFill::Stats::tileMs);
 
     /* The model's raw output (net-res, 0..255): from the cache when an earlier render
        of this heal left one that retargets to the current pixels, else inferred and
@@ -815,6 +821,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
             model.release();
         }
     }
+    lap(&LamaFill::Stats::retargetMs);
     if (model.empty()) {
         QElapsedTimer inferT; inferT.start();
         if (!runModel(imgN, hard, s, imgName, maskName, outName, model)) return false;
@@ -826,6 +833,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
             e->model = model.clone();
             ModelFillCache::instance().put(cacheKey, std::move(e));
         }
+        stepT.restart();                     // counted in modelMs
     }
 
     /* Raw model fill (0..255) and the original tile as 32FC3, then optional correction
@@ -833,6 +841,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
     cv::Mat orig;
     imgN.convertTo(orig, CV_32FC3);
     cv::Mat fill = applyFillCorrection(model, orig, hard, G::spotFillCorrectMode);
+    lap(&LamaFill::Stats::correctMs);
 
     /* net-res healed patch = original in keep, corrected fill in hole. */
     cv::Mat healN(kNet, kNet, CV_8UC3);
@@ -858,6 +867,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
     holeHard8.convertTo(holeHard8, CV_8U);
     if (cv::countNonZero(holeHard8) >= 1)
         cv::GaussianBlur(alpha, alpha, cv::Size(), featherFromHole(holeHard8) / 2.0);
+    lap(&LamaFill::Stats::upscaleMs);
 
     /* Grain match at FULL tile resolution (not net-res) so the quilted grain is
        per-pixel fine grain, not the coarse blobs a large net->tile upscale would smear it
@@ -870,6 +880,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
         applyGrainMatch(healF, origF, alpha);
         healF.convertTo(heal, CV_8UC3);
     }
+    lap(&LamaFill::Stats::grainMs);
 
     cv::Mat dst = full(roi);
     for (int y = 0; y < t; ++y) {
@@ -882,6 +893,7 @@ bool healOne(cv::Mat &full, const FillSpotGeom::Coverage &cov, int bx0, int by0,
                 d[x][c] = cv::saturate_cast<uchar>(d[x][c] * (1.0f - aa) + hp[x][c] * aa);
         }
     }
+    lap(&LamaFill::Stats::compositeMs);
     return true;
 }
 
@@ -919,9 +931,12 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
     if (!any) return false;
 
     const int W = img.width(), H = img.height();
+    QElapsedTimer applyT;                    // the Stats split (lamafill.h)
+    applyT.start();
     QImage work = img.convertToFormat(QImage::Format_RGB888);
     work.detach();                                       // writable, unshared
     cv::Mat full(H, W, CV_8UC3, work.bits(), work.bytesPerLine());
+    if (stats) stats->toRgbMs += applyT.elapsed();
 
     const auto ins = modelOk ? s->InputNames() : std::vector<std::string>();
     const std::string imgName  = ins.size() > 0 ? ins[0] : "image";
@@ -942,7 +957,9 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
         const size_t prior = priorHash;
         priorHash = qHashMulti(priorHash, sp.paramsJson);
         if (onSpot) onSpot(p.kind);
+        applyT.restart();
         FillSpotGeom::rasterize(p, W, H, cov);
+        if (stats) stats->rasterMs += applyT.restart();  // applyT now times the clone heals
         if (cov.empty()) continue;                       // empty coverage
         const int bx0 = cov.bx0, by0 = cov.by0, bx1 = cov.bx1, by1 = cov.by1;
         /* The spot's kind picks the engine (Replace panel mode): Spot/Fill heal by
@@ -1054,6 +1071,8 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
                          << "clone +" << nModel << "model chunks";  // TEMP
             }
         }
+        if (stats) stats->cloneMs += applyT.elapsed();  // model chunks inside are double-
+                                                        // counted here; none for Inpaint
         if (done) {
             applied = true;
             ++healed;
@@ -1067,7 +1086,9 @@ bool apply(QImage &img, const QVector<FillSpot> &spots, const QString &cachePath
         ++healed;
     }
 
+    applyT.restart();
     if (applied) img = work.convertToFormat(img.format());
+    if (stats) stats->fromRgbMs += applyT.elapsed();
     if (G::isLogger || G::isFlowLogger) {
         static const char *kMode[] = {"none", "Poisson", "low-freq", "harmonic"};
         const int mi = qBound(0, G::spotFillCorrectMode, 3);
