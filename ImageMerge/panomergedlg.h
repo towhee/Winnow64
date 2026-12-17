@@ -12,6 +12,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QSlider;
 class QThread;
 class PanoPreviewView;
 
@@ -20,10 +21,12 @@ class PanoPreviewView;
     are analyzed on a thread (each decoded, its features found, the cameras solved), the
     stage named in the preview area. Then a preview of the merge, rebuilt on a thread at
     every change: the projection (Auto names its pick and why; one that cannot show these
-    frames is disabled with the reason), Auto Crop (the crop shown, the outside dimmed),
-    Fill Edges (LaMa; downloaded on first use) and Auto Settings (applied to the result,
-    not the preview). A failure is said in the preview area. Closes on Merge: the merge
-    runs from this analysis in the background (MW::panoMergeFromSelection).
+    frames is disabled with the reason), Boundary Warp (0-100), Auto Crop (the crop
+    shown, the outside dimmed), Fill Edges (LaMa; downloaded on first use) and Auto
+    Settings (applied to the result, not the preview), the format (DNG, JPEG XL, or a
+    rendered TIFF / PNG / JPEG) and a help button (Docs/panoramamergehelp.html). A
+    failure is said in the preview area. Closes on Merge: the merge runs from this
+    analysis in the background (MW::panoMergeFromSelection).
 */
 class PanoMergeDlg : public QDialog
 {
@@ -56,11 +59,15 @@ private:
 
     PanoPreviewView *view;
     QComboBox *projCombo;
+    QSlider *warpSlider;
+    QLineEdit *warpValue;
     QCheckBox *cropChk;
     QCheckBox *fillChk;
     QCheckBox *autoChk;
     QLabel *sizeLabel;
     QLabel *framesLabel;
+    QComboBox *formatCombo;
+    QLabel *formatNote;
     QLineEdit *nameEdit;
     QLabel *reason;
     QPushButton *mergeBtn;

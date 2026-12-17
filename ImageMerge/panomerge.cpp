@@ -13,6 +13,10 @@
 #include "Develop/lensdb.h"
 #include "Develop/outputtransform.h"
 #include "Develop/workingimage.h"
+#include "Develop/workingimagecache.h"
+#include "Export/exportsettings.h"
+#include "Export/imageexporter.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "Main/winnow_version.h"
 
 #include <QElapsedTimer>
@@ -128,6 +132,17 @@ QByteArray PanoXmp(const QRectF &crop, bool cropped)
                  .arg(crop.bottom(), 0, 'f', 6).arg(crop.right(), 0, 'f', 6);
     s += "   />\n </rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>";
     return s.toUtf8();
+}
+
+/* Boundary Warp as the blend's output -> canvas map, or null at 0. warp is kept alive
+   by the caller. */
+PanoCompose::Warp WarpFor(const PanoRectangle::BoundaryWarp &warp, int amount, int W, int H)
+{
+    if (amount <= 0 || warp.empty()) return {};
+    const double t = std::clamp(amount, 0, 100) / 100.0;
+    return [&warp, t, W, H](double x, double y, double &cx, double &cy) {
+        warp.map(x, y, W, H, t, cx, cy);
+    };
 }
 
 QString Name(Pano::Projection p) { return QString::fromLatin1(Pano::ProjectionName(p)); }
@@ -313,7 +328,10 @@ bool RenderPreview(const Model &m, const Plan &p, const PanoCompose::Seams &seam
     PanoCompose::Options o;
     o.aborted = aborted;
     std::string err;
-    const bool ok = PanoCompose::Blend(canvas, W, H, {}, layers, seams, o,
+    PanoRectangle::BoundaryWarp bw;
+    if (s.boundaryWarp > 0) bw = PanoRectangle::SolveBoundaryWarp(seams.coverage);
+    const bool ok = PanoCompose::Blend(canvas, W, H, WarpFor(bw, s.boundaryWarp, W, H), layers,
+                                       seams, o,
         [&](const cv::Rect &r, const cv::Mat &rgb, const cv::Mat &mk) {
             for (int y = 0; y < r.height; ++y) {
                 qFloatToFloat16(reinterpret_cast<qfloat16 *>(
@@ -364,14 +382,14 @@ bool RenderPreview(const Model &m, const Plan &p, const PanoCompose::Seams &seam
 
 } // namespace PanoMerge
 
-QString PanoMergeJob::DefaultOutput(const QStringList &paths)
+QString PanoMergeJob::DefaultOutput(const QStringList &paths, const QString &ext)
 {
     if (paths.isEmpty()) return QString();
     const QFileInfo first(paths.first());
     const QString base = first.absolutePath() + "/" + first.completeBaseName() + "-Pano";
-    QString out = base + ".dng";
+    QString out = base + "." + ext;
     for (int i = 2; QFileInfo::exists(out) && i < 1000; ++i)
-        out = base + "-" + QString::number(i) + ".dng";
+        out = base + "-" + QString::number(i) + "." + ext;
     return out;
 }
 
@@ -524,7 +542,14 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
              QString("Blending %1 x %2 px, tile %3 of %4").arg(W).arg(H).arg(done + 1).arg(of));
     };
     std::string err;
-    const bool blended = PanoCompose::Blend(plan.canvas, W, H, {}, layers, seams, bo,
+    PanoRectangle::BoundaryWarp bw;
+    if (o.settings.boundaryWarp > 0) {
+        bw = PanoRectangle::SolveBoundaryWarp(seams.coverage);
+        timed("boundary warp");
+    }
+    const bool blended = PanoCompose::Blend(plan.canvas, W, H,
+                                            WarpFor(bw, o.settings.boundaryWarp, W, H), layers,
+                                            seams, bo,
         [&](const cv::Rect &rc, const cv::Mat &rgb, const cv::Mat &mk) {
             cv::parallel_for_(cv::Range(0, rc.height), [&](const cv::Range &rows) {
                 for (int y = rows.start; y < rows.end; ++y) {
@@ -644,6 +669,141 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
     lin.description = QString("%1 panorama of %2 frames").arg(r.projection).arg(r.used);
     lin.compress = DngWriter::CanCompress();
 
+    auto done = [&]() {
+        step(kCells, "Done");
+        r.ok = true;
+        r.seconds = total.elapsed() / 1000.0;
+        r.timings << QString("[PanoTime] total %1 ms, %2 of %3 frames, %4 %5 x %6, %7")
+                         .arg(total.elapsed()).arg(r.used).arg(r.frames).arg(r.projection)
+                         .arg(W).arg(H).arg(o.settings.format);
+        return r;
+    };
+    /* A region of the half canvas as camera-native floats, for the formats that are not
+       written from the halves. */
+    auto floatsOf = [&half, W](const cv::Rect &rc, std::vector<float> &out) {
+        out.resize(std::size_t(rc.area()) * 3);
+        cv::parallel_for_(cv::Range(0, rc.height), [&](const cv::Range &rows) {
+            for (int y = rows.start; y < rows.end; ++y)
+                qFloatFromFloat16(out.data() + std::size_t(y) * rc.width * 3,
+                                  reinterpret_cast<const qfloat16 *>(
+                                      half.data() + (std::size_t(rc.y + y) * W + rc.x) * 3),
+                                  qsizetype(rc.width) * 3);
+        });
+    };
+
+    /* JPEG XL, as the HDR merge writes it: scene-linear Rec.2020 half floats, white
+       balanced as shot at the body's baseline (+ the gains' stops), lossless, an Exif
+       box with a 512 px thumbnail. The whole canvas: the crop and Auto Settings stay in
+       the recipe, as for the DNG. */
+    if (o.settings.format == "jxl") {
+        static_assert(ColorSpaceMath::kWorking == ColorSpaceMath::ColorSpace::LinearRec2020,
+                      "the JPEG XL primaries below name the working space");
+        step(950, "Writing " + MergeFrame::ShortName(o.out));
+        QByteArray exif;
+        {
+            QImage thumb;
+            if (Render(small, pw, ph, ref.cam, baseEv, thumb)) {
+                const DngWriter::Previews pv = DngWriter::EncodePreviews(thumb, thumb);
+                exif = DngWriter::ExifTiff(lin, pv.thumbJpg, pv.thumbSize);
+            }
+            else exif = DngWriter::ExifTiff(lin, QByteArray(), QSize());
+        }
+        WorkingImage wi;
+        try { floatsOf(cv::Rect(0, 0, W, H), wi.rgb); }
+        catch (const std::bad_alloc &) {
+            return failed(QString("not enough memory to write a %1 x %2 px JPEG XL")
+                              .arg(W).arg(H));
+        }
+        std::vector<uint16_t>().swap(half);
+        wi.width = W;
+        wi.height = H;
+        wi.cam = ref.cam;
+        wi.cam.hasBaselineExposure = true;
+        wi.cam.baselineExposure = baseEv;
+        wi.space = ColorSpaceMath::ColorSpace::CameraNative;
+        wi.sceneReferred = true;
+        Develop::ToWorkingSpace(wi);
+        QString err;
+        const bool wrote = Jxl::EncodeLinearHalf(o.out, wi.rgb.data(), W, H, 1.0f,
+                                                 Jxl::Primaries::Rec2020, 1,
+                                                 DngWriter::kJxlEffort, exif, &err);
+        timed("write");
+        if (!wrote) return failed("cannot write " + MergeFrame::ShortName(o.out) + ": " + err);
+        r.timings << QString("[PanoTime]   JPEG XL lossless half float, %1 MB")
+                         .arg(QFileInfo(o.out).size() / 1048576.0, 0, 'f', 1);
+        return done();
+    }
+
+    /* TIFF, PNG, JPEG: RENDERED, as an export -- the crop cut out, the recipe (Auto
+       Settings, lens correction off) developed by Winnow's pipeline at full size, sRGB;
+       16 bits for TIFF and PNG, whose pixels outside the picture are transparent; the
+       reference frame's tags copied on (ExifTool, as Export's Copy metadata). Nothing is
+       left in a recipe: other apps would not read it. */
+    if (o.settings.rendered()) {
+        step(950, "Rendering " + MergeFrame::ShortName(o.out));
+        const bool deep = o.settings.format != "jpg";
+        WorkingImage wi;
+        try { floatsOf(crop, wi.rgb); }
+        catch (const std::bad_alloc &) {
+            return failed(QString("not enough memory to render a %1 x %2 px panorama")
+                              .arg(crop.width).arg(crop.height));
+        }
+        wi.width = crop.width;
+        wi.height = crop.height;
+        wi.cam = ref.cam;
+        wi.cam.hasBaselineExposure = true;
+        wi.cam.baselineExposure = baseEv;
+        wi.space = ColorSpaceMath::ColorSpace::CameraNative;
+        wi.sceneReferred = true;
+        const EditParams ep = recipe.activeScope().params;
+        WorkingImageCache::AttachProfile(wi, ep);
+        QImage img;
+        const bool renderedOk = WorkingImageCache::render(
+            wi, ep, img, nullptr,
+            deep ? WorkingImageCache::OutDepth::Sixteen : WorkingImageCache::OutDepth::Eight,
+            OutputTransform::Space::sRGB);
+        wi = WorkingImage();
+        timed("render");
+        if (!renderedOk || img.isNull())
+            return failed("the panorama could not be rendered for " +
+                          MergeFrame::ShortName(o.out));
+        if (deep && !opaque) {
+            /* Transparent where no frame reached (the crop may leave none). */
+            img = img.convertToFormat(QImage::Format_RGBA64);
+            bool any = false;
+            for (int y = 0; y < crop.height; ++y) {
+                QRgba64 *px = reinterpret_cast<QRgba64 *>(img.scanLine(y));
+                const uint8_t *mk = mask.data() + std::size_t(crop.y + y) * W + crop.x;
+                for (int x = 0; x < crop.width; ++x)
+                    if (!mk[x]) { px[x].setAlpha(0); any = true; }
+            }
+            if (!any) img = img.convertToFormat(QImage::Format_RGBX64);
+        }
+        step(975, "Writing " + MergeFrame::ShortName(o.out));
+        ExportSettings es;
+        es.format = o.settings.format;
+        es.bitDepth = deep ? 16 : 8;
+        es.quality = 92;
+        es.tiffCompression = 1;                         // LZW
+        es.space = OutputSpace::sRGB;
+        es.copyMetadata = true;
+        es.embedThumbnail = true;
+        if (!ImageExporter::save(img, o.out, es))
+            return failed("cannot write " + MergeFrame::ShortName(o.out) +
+                          " (the issue log says why)");
+        timed("write");
+        ImageExporter::copySourceMetadata(ref.path, o.out, img, es);
+        timed("metadata");
+        r.width = crop.width;
+        r.height = crop.height;
+        r.crop = QRectF(0, 0, 1, 1);
+        r.recipe.clear();
+        r.timings << QString("[PanoTime]   %1 %2-bit, %3 MB").arg(o.settings.format)
+                         .arg(es.bitDepth)
+                         .arg(QFileInfo(o.out).size() / 1048576.0, 0, 'f', 1);
+        return done();
+    }
+
     DngWriter::Previews previews;
     bool previewOk = true;
     const CameraColor cam = ref.cam;
@@ -673,11 +833,5 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
     if (!previewOk)
         r.warnings << "the preview could not be rendered: Browse will show the panorama "
                       "only once it is decoded";
-    step(kCells, "Done");
-    r.ok = true;
-    r.seconds = total.elapsed() / 1000.0;
-    r.timings << QString("[PanoTime] total %1 ms, %2 of %3 frames, %4 %5 x %6")
-                     .arg(total.elapsed()).arg(r.used).arg(r.frames).arg(r.projection)
-                     .arg(W).arg(H);
-    return r;
+    return done();
 }

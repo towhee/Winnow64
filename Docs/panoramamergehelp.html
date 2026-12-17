@@ -5,37 +5,14 @@
 </head>
 <body>
 
-<h1>Merge: HDR and Panorama</h1>
+<h1>Panorama Merge</h1>
 
-<p>Tools &gt; Merge makes one image from several. The same menu is in the thumbnail
-right-click menu. Select the frames first: two or more raw files from one camera.</p>
+<p>Tools &gt; Merge &gt; Panorama... stitches overlapping frames into one wide picture.
+The same Merge menu is in the thumbnail right-click menu.</p>
 
-<p>The merged file is a DNG saved beside the first frame. It develops like any raw
-file, in Winnow or in Lightroom.</p>
-
-<p>The merge runs in the background once you click
-<span class="highlight">Merge</span>. Its progress is in the status bar's Merge row;
-hover over the row to see what it is doing. Press <span class="highlight">Esc</span>
-to stop it; nothing is written.</p>
-
-<h2>HDR</h2>
-
-<p>Merges a bracket (the same view at different exposures) into one file with the
-shadows of the brightest frame and the highlights of the darkest.</p>
-
-<p><span class="highlight">Reference</span> is the frame the others are matched to;
-Auto takes the middle exposure.</p>
-
-<p><span class="highlight">Align the frames</span> finds and corrects a frame that
-moved, as in a handheld bracket. It is safe to leave on for a tripod.</p>
-
-<p><span class="highlight">Format</span>: DNG develops as a raw. JPEG XL is a
-standalone 16-bit floating-point file with the white balance applied.</p>
-
-<h2>Panorama</h2>
-
-<p>Stitches overlapping frames into one wide picture. Turn the camera about its own
-center between frames, and overlap each frame with the next by a third or so.</p>
+<p>Select the frames first: two or more raw files from one camera. Turn the camera
+about its own center between frames, and overlap each frame with the next by a third
+or so. The panorama is saved beside the first frame.</p>
 
 <p>When the dialog opens, Winnow reads every frame and works out where each one
 looked. That takes a few seconds a frame, and the preview area says what it is
@@ -60,6 +37,11 @@ stretches the edges. It suits narrower panoramas and architecture.</p>
 names its pick. Hover over it to see why. A projection that cannot show the frames is
 greyed out, with the reason in its tooltip.</p>
 
+<p><span class="highlight">Boundary Warp</span> bends the panorama so its ragged edges
+reach the rectangle, keeping more of the picture than a crop would. 0 is no warp, 100
+fills the rectangle. Straight lines near the edges may bend, and the corners stretch
+the most. The preview updates when you let go of the slider.</p>
+
 <p><span class="highlight">Auto Crop</span> crops to the largest rectangle that is all
 picture. The preview shows the crop with the outside dimmed. The crop is a Develop
 crop, so the whole merge stays in the file and the crop can be changed in the
@@ -76,8 +58,34 @@ finished panorama. The preview shows the merge before it.</p>
 crop. A panorama is kept within 65,000 pixels a side and 512 megapixels; a larger one
 is scaled to fit, and the dialog says so.</p>
 
+<p><span class="highlight">Format</span> is the kind of file to save:</p>
+
+<p><span class="highlight">DNG</span> develops as a raw, in Winnow or Lightroom. The
+crop and Auto Settings stay editable.</p>
+
+<p><span class="highlight">JPEG XL</span> is 16-bit floating point with the white
+balance applied, lossless. The crop and Auto Settings stay editable in Winnow.</p>
+
+<p><span class="highlight">TIFF</span> and <span class="highlight">PNG</span> are
+rendered 16-bit files, ready for any app: the crop and Auto Settings are applied, and
+any area with no picture is transparent.</p>
+
+<p><span class="highlight">JPEG</span> is a rendered 8-bit file, with the crop and Auto
+Settings applied.</p>
+
+<p>Rendered files carry the camera details of the middle frame. Rendering a large
+panorama takes extra time and memory.</p>
+
+<p>The <span class="highlight">?</span> button at the bottom left of the dialog opens
+this page.</p>
+
 <p>The frames' lens profile corrections are applied before the stitch, so the
-panorama's Lens panel has profile corrections turned off.</p>
+panorama's Lens panel has profile corrections turned off (DNG and JPEG XL).</p>
+
+<p>The merge runs in the background once you click
+<span class="highlight">Merge</span>. Its progress is in the status bar's Merge row;
+hover over the row to see what it is doing. Press <span class="highlight">Esc</span>
+to stop it; nothing is written.</p>
 
 </body>
 </html>

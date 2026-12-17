@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>HDR Merge</h1>
+
+<p>Tools &gt; Merge &gt; HDR... merges a bracket (the same view at different
+exposures) into one file with the shadows of the brightest frame and the highlights of
+the darkest. The same Merge menu is in the thumbnail right-click menu.</p>
+
+<p>Select the frames first: two or more raw files from one camera. The merged file is
+saved beside the first frame.</p>
+
+<p><span class="highlight">Reference</span> is the frame the others are matched to;
+its color and brightness are the merge's. Auto takes the middle exposure.</p>
+
+<p><span class="highlight">Align the frames</span> finds and corrects a frame that
+moved, as in a handheld bracket. A frame that did not move is left untouched, so it is
+safe to leave on for a tripod. It adds about a second a frame.</p>
+
+<p><span class="highlight">Format</span> is the kind of file to save:</p>
+
+<p><span class="highlight">DNG</span> develops as a raw, in Winnow or Lightroom, with
+the camera's own color and white balance.</p>
+
+<p><span class="highlight">JPEG XL</span> is a standalone 16-bit floating-point file
+with the white balance applied, lossless. Winnow develops it with its full range; other
+apps open it as an HDR image.</p>
+
+<p>The merge runs in the background once you click
+<span class="highlight">Merge</span>. Its progress is in the status bar's Merge row;
+hover over the row to see what it is doing. Press <span class="highlight">Esc</span>
+to stop it; nothing is written.</p>
+
+</body>
+</html>

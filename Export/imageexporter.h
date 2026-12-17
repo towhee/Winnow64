@@ -136,6 +136,14 @@ public:
        -- the files ExportSettings::CameraPreview applies to. */
     bool isRaw(const QString &fPath) const;
 
+    /* ANY THREAD (static, handed their settings). Encode img to dstPath in settings'
+       format, depth and space; copy srcPath's tags (and a thumbnail) onto it by
+       ExifTool. Also used by Tools > Merge > Panorama for its rendered formats. */
+    static bool   save(const QImage &img, const QString &dstPath,
+                       const ExportSettings &settings);
+    static void   copySourceMetadata(const QString &srcPath, const QString &dstPath,
+                                     const QImage &img, const ExportSettings &settings);
+
 public slots:
     /* Stop after the image currently in flight, and drop any queued batches. Safe to
        call when not running. */
@@ -184,10 +192,6 @@ private:
        used to freeze the GUI (a 50 MP q100 JPEG plus an ExifTool rewrite of it). */
     static QImage resized(const QImage &src, const ExportSettings &settings,
                           double cropAspect);
-    static bool   save(const QImage &img, const QString &dstPath,
-                       const ExportSettings &settings);
-    static void   copySourceMetadata(const QString &srcPath, const QString &dstPath,
-                                     const QImage &img, const ExportSettings &settings);
 
     DataModel *dm;
     Metadata  *metadata;

@@ -254,7 +254,8 @@
         <file>Docs/pictureshelp.html</file>
         <file>Docs/cachinghelp.html</file>
         <file>Docs/focusstackingtipshelp.html</file>
-        <file>Docs/mergehelp.html</file>
+        <file>Docs/hdrmergehelp.html</file>
+        <file>Docs/panoramamergehelp.html</file>
         <file>images/icon16/ellipsis.png</file>
         <file>Docs/develophelp.html</file>
         <file>Docs/developversionshelp.html</file>

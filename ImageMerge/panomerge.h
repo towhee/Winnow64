@@ -30,7 +30,9 @@
     (panoprojection.h; Auto picks by the field of view), the gains and seams
     (PanoCompose::FindSeams on the copies), then the full-resolution blend in tiles, each
     frame decoded again when the first tile needs it and let go after the last. The canvas
-    is half floats (6 bytes a pixel) and a coverage byte. Auto Crop finds the largest
+    is half floats (6 bytes a pixel) and a coverage byte. Boundary Warp, when set, bends the
+    picture toward the canvas's rectangle (PanoRectangle::BoundaryWarp, solved on the
+    seams' coverage, applied as the blend's output -> canvas map). Auto Crop finds the largest
     rectangle of picture (PanoRectangle); the outside is filled smooth, or by Fill Edges
     (PanoFill, LaMa). The DNG is a Linear Raw of the reference frame's camera, with the
     coverage as its transparency mask (none when Fill Edges made it all picture) and the

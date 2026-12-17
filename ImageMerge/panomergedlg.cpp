@@ -2,6 +2,10 @@
 #include "ImageMerge/panomerge.h"
 #include "Main/global.h"
 #include "Utilities/modelstore.h"
+#include "Utilities/htmlwindow.h"
+#include "PropertyEditor/propertywidgets.h"   // Slider
+#include "Export/exportsettings.h"
+#include "ImageFormats/Jxl/jxl.h"
 #ifdef Q_OS_WIN
 #include "Utilities/win.h"
 #endif
@@ -19,6 +23,9 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QSlider>
+#include <QIntValidator>
+#include <QKeyEvent>
 #include <QStandardItemModel>
 #include <QThread>
 #include <QVBoxLayout>
@@ -87,6 +94,26 @@ private:
     QString message;
 };
 
+/* Return in a value field commits the value and stops there: in a dialog it would also
+   press the default button (Merge). */
+class ReturnCommits : public QObject
+{
+public:
+    using QObject::QObject;
+protected:
+    bool eventFilter(QObject *obj, QEvent *e) override
+    {
+        if (e->type() == QEvent::KeyPress) {
+            const int k = static_cast<QKeyEvent *>(e)->key();
+            if (k == Qt::Key_Return || k == Qt::Key_Enter) {
+                if (auto *le = qobject_cast<QLineEdit *>(obj)) emit le->editingFinished();
+                return true;
+            }
+        }
+        return QObject::eventFilter(obj, e);
+    }
+};
+
 PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
                            const PanoMerge::Settings &s, QWidget *parent)
     : QDialog(parent), paths(paths_)
@@ -114,6 +141,61 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
         "every straight line stays straight, but the edges stretch; for narrower "
         "panoramas, architecture. Auto picks by the panorama's field of view."));
 
+    /* Boundary Warp: the slider moves freely; the preview follows on release (or a
+       key step), so a drag is not a queue of renders. */
+    /* Winnow's slider (PropertyEditor's Slider: a click jumps the knob, the arrow keys
+       nudge it) in the Develop and Replace panels' style: a thin groove, a round grey
+       knob that turns Apple blue with focus or under the pointer. */
+    warpSlider = new Slider(Qt::Horizontal, 1);
+    warpSlider->setRange(0, 100);
+    warpSlider->setSingleStep(1);
+    warpSlider->setPageStep(10);
+    warpSlider->setFocusPolicy(Qt::StrongFocus);
+    warpSlider->setStyleSheet(
+        "QSlider { background: transparent; }"
+        "QSlider::groove:horizontal { background: " + G::disabledColor.name() + ";"
+            " border: none; height: 3px; }"
+        "QSlider::handle:horizontal { background: gray; width: 14px; margin: -6px 0;"
+            " height: 8px; border-radius: 7px; }"
+        "QSlider::handle:focus, QSlider::handle:hover { background: "
+            + G::appleBlue.name() + "; }"
+        "QSlider::groove:horizontal:disabled { background: #4b4b4b; }"
+        "QSlider::handle:horizontal:disabled { background: #5a5a5a; }");
+    warpSlider->setValue(std::clamp(s.boundaryWarp, 0, 100));
+    /* The value, editable as the Develop sliders' is (SliderEditor): borderless, right
+       aligned, 0-100; Return or leaving the field moves the slider. Named so typed
+       digits are not taken as Winnow's shortcuts (MW::focusChange). */
+    warpValue = new QLineEdit(QString::number(warpSlider->value()));
+    warpValue->setObjectName("DisableGoActions");
+    warpValue->setValidator(new QIntValidator(0, 100, warpValue));
+    warpValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    warpValue->setFixedWidth(warpValue->fontMetrics().horizontalAdvance("1000") + 8);
+    warpValue->setStyleSheet("QLineEdit {background: transparent; border:none;}"
+                             "QLineEdit:focus {border-bottom: 1px solid "
+                             + G::appleBlue.name() + ";}"
+                             "QLineEdit:disabled {color:" + G::disabledColor.name() + ";}");
+    warpValue->installEventFilter(new ReturnCommits(warpValue));
+    connect(warpValue, &QLineEdit::editingFinished, this, [this]() {
+        const int v = std::clamp(warpValue->text().toInt(), 0, 100);
+        warpValue->setText(QString::number(v));
+        warpSlider->setValue(v);            // the preview follows (valueChanged)
+    });
+    const QString warpTip = tr("Bend the panorama so its ragged edges reach the "
+                               "rectangle, keeping more of the picture than a crop. 0 is "
+                               "no warp; 100 fills the rectangle. Straight lines near "
+                               "the edges may bend.");
+    warpSlider->setToolTip(warpTip);
+    warpValue->setToolTip(warpTip);
+    auto *warpRow = new QHBoxLayout;
+    warpRow->setContentsMargins(0, 0, 0, 0);
+    warpRow->addWidget(warpSlider, 1);
+    warpRow->addWidget(warpValue);
+    connect(warpSlider, &QSlider::valueChanged, this, [this](int v) {
+        warpValue->setText(QString::number(v));
+        if (!warpSlider->isSliderDown()) requestPreview();
+    });
+    connect(warpSlider, &QSlider::sliderReleased, this, &PanoMergeDlg::requestPreview);
+
     cropChk = new QCheckBox(tr("Auto Crop"));
     cropChk->setChecked(s.autoCrop);
     cropChk->setToolTip(tr("Crop to the largest rectangle that is all picture. The crop "
@@ -135,22 +217,92 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
     sizeLabel->setEnabled(false);
     sizeLabel->setWordWrap(true);
 
-    nameEdit = new QLineEdit(QFileInfo(defaultOut).fileName());
+    /* The file type. Short names in the box; what each keeps is the note below it. */
+    formatCombo = new QComboBox;
+    struct Fmt { const char *key, *name, *note; };
+    static const Fmt kFormats[] = {
+        {"dng", QT_TR_NOOP("DNG"), QT_TR_NOOP(
+             "Develops as a raw, in Winnow or Lightroom. The crop and Auto Settings stay "
+             "editable.")},
+        {"jxl", QT_TR_NOOP("JPEG XL"), QT_TR_NOOP(
+             "16-bit floating point with the white balance applied, lossless. The crop "
+             "and Auto Settings stay editable in Winnow.")},
+        {"tif", QT_TR_NOOP("TIFF"), QT_TR_NOOP(
+             "16-bit, rendered: the crop and Auto Settings applied, transparent where "
+             "there is no picture.")},
+        {"png", QT_TR_NOOP("PNG"), QT_TR_NOOP(
+             "16-bit, rendered: the crop and Auto Settings applied, transparent where "
+             "there is no picture.")},
+        {"jpg", QT_TR_NOOP("JPEG"), QT_TR_NOOP(
+             "8-bit, rendered: the crop and Auto Settings applied.")},
+    };
+    QStringList writable;
+    for (const ExportFormat &f : ExportFormats::available()) writable << f.key;
+    for (const Fmt &f : kFormats) {
+        formatCombo->addItem(tr(f.name), QString::fromLatin1(f.key));
+        formatCombo->setItemData(formatCombo->count() - 1, tr(f.note), Qt::ToolTipRole);
+    }
+    if (auto *fm = qobject_cast<QStandardItemModel *>(formatCombo->model())) {
+        for (int i = 0; i < formatCombo->count(); ++i) {
+            const QString key = formatCombo->itemData(i).toString();
+            QString why;
+            if (key == "jxl" && !Jxl::Available())
+                why = tr("This build of Winnow has no JPEG XL library.");
+            else if ((key == "tif" || key == "png" || key == "jpg") && !writable.contains(key))
+                why = tr("This build of Winnow cannot write this format.");
+            if (!why.isEmpty()) {
+                fm->item(i)->setEnabled(false);
+                fm->item(i)->setToolTip(why);
+            }
+        }
+    }
+    {
+        const int at = formatCombo->findData(s.format);
+        formatCombo->setCurrentIndex(at >= 0 && formatCombo->model()->index(at, 0).flags()
+                                                    & Qt::ItemIsEnabled ? at : 0);
+    }
+    formatNote = new QLabel;
+    formatNote->setWordWrap(true);
+    formatNote->setEnabled(false);
+    /* Wraps to the column; never widens it (the column's width is set below). */
+    formatNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto showNote = [this]() {
+        formatNote->setText(formatCombo->currentData(Qt::ToolTipRole).toString());
+    };
+    showNote();
+
+    nameEdit = new QLineEdit(QFileInfo(defaultOut).completeBaseName() + "." +
+                             formatCombo->currentData().toString());
     nameEdit->setToolTip(tr("Saved in %1").arg(QDir::toNativeSeparators(folder)));
 
     auto *form = new QFormLayout;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setVerticalSpacing(10);
     form->addRow(tr("Projection:"), projCombo);
+    form->addRow(tr("Boundary Warp:"), warpRow);
     form->addRow(QString(), cropChk);
     form->addRow(QString(), fillChk);
     form->addRow(QString(), autoChk);
     form->addRow(tr("Size:"), sizeLabel);
+    form->addRow(tr("Format:"), formatCombo);
+    form->addRow(QString(), formatNote);
     form->addRow(tr("Save as:"), nameEdit);
 
     reason = new QLabel;
     reason->setWordWrap(true);
     reason->setEnabled(false);
 
+    /* Help, at the left of the button row (as Window > Workspace's dialog has it). */
+    auto *helpBtn = new QPushButton("?");
+    helpBtn->setToolTip(tr("How the panorama merge works"));
+    helpBtn->setStyleSheet("background-color: " + G::helpColor.name() + ";");
+    helpBtn->setAutoDefault(false);
+    helpBtn->setFixedWidth(helpBtn->sizeHint().height() * 2);
+    connect(helpBtn, &QPushButton::clicked, this, [this]() {
+        const QRect r(mapToGlobal(QPoint(0, 0)), size());
+        new HtmlWindow("Winnow - Panorama Merge", ":/Docs/panoramamergehelp.html",
+                       QSize(800, 700), r, this);
+    });
     auto *escNote = new QLabel(tr("Esc stops merge"));
     escNote->setEnabled(false);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
@@ -159,6 +311,12 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(nameEdit, &QLineEdit::textChanged, this, &PanoMergeDlg::validate);
+    /* A new format swaps the name's extension and the note, then re-checks the name. */
+    connect(formatCombo, &QComboBox::currentIndexChanged, this, [this, showNote]() {
+        showNote();
+        nameEdit->setText(QFileInfo(outPath()).fileName());
+        validate();
+    });
     connect(projCombo, &QComboBox::currentIndexChanged, this, &PanoMergeDlg::requestPreview);
     connect(cropChk, &QCheckBox::toggled, this, &PanoMergeDlg::requestPreview);
     connect(fillChk, &QCheckBox::toggled, this, [this](bool on) {
@@ -173,7 +331,12 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
         requestPreview();
     });
 
-    auto *side = new QVBoxLayout;
+    /* The controls' column. The preview keeps the size it has at a 1100 px dialog; the
+       175 px more of the 1275 px dialog all go to this column, so the projection names,
+       the Save as field and the notes have room. */
+    auto *sidePanel = new QWidget;
+    auto *side = new QVBoxLayout(sidePanel);
+    side->setContentsMargins(0, 0, 0, 0);
     side->addWidget(framesLabel);
     side->addSpacing(8);
     side->addLayout(form);
@@ -182,9 +345,11 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
     auto *body = new QHBoxLayout;
     body->addWidget(view, 1);
     body->addSpacing(12);
-    body->addLayout(side, 0);
+    body->addWidget(sidePanel, 0);
 
     auto *buttonRow = new QHBoxLayout;
+    buttonRow->addWidget(helpBtn);
+    buttonRow->addSpacing(12);
     buttonRow->addWidget(escNote);
     buttonRow->addStretch(1);
     buttonRow->addWidget(buttons);
@@ -192,7 +357,15 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
     auto *lay = new QVBoxLayout(this);
     lay->addLayout(body, 1);
     lay->addLayout(buttonRow);
-    resize(1100, 640);
+    /* The column's width at the old 1100 px dialog, before the combo widens. */
+    const int sideW = sidePanel->sizeHint().width() + 175;
+    /* Every item of the projection list fits, "Auto (Cylindrical)" included. */
+    projCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    projCombo->setItemText(0, tr("Auto (Cylindrical)"));
+    projCombo->setMinimumWidth(projCombo->sizeHint().width() + 24);
+    projCombo->setItemText(0, tr("Auto"));
+    sidePanel->setFixedWidth(std::max(sideW, sidePanel->sizeHint().width()));
+    resize(1275, 640);
     validate();
 
 #ifdef Q_OS_WIN
@@ -266,9 +439,11 @@ PanoMerge::Settings PanoMergeDlg::settings() const
 {
     PanoMerge::Settings s;
     s.projection = projCombo->currentIndex() - 1;
+    s.boundaryWarp = warpSlider->value();
     s.autoCrop = cropChk->isChecked();
     s.fillEdges = fillChk->isChecked();
     s.autoSettings = autoChk->isChecked();
+    s.format = formatCombo->currentData().toString();
     return s;
 }
 
@@ -334,10 +509,15 @@ void PanoMergeDlg::startPreview()
 
 QString PanoMergeDlg::outPath() const
 {
+    /* The format's extension, in place of any of the formats' that the name ends with. */
     QString name = nameEdit->text().trimmed();
-    if (name.endsWith(".dng", Qt::CaseInsensitive)) name.chop(4);
+    for (const char *e : {".dng", ".jxl", ".tif", ".tiff", ".png", ".jpg", ".jpeg"})
+        if (name.endsWith(QLatin1String(e), Qt::CaseInsensitive)) {
+            name.chop(int(qstrlen(e)));
+            break;
+        }
     if (name.isEmpty()) return QString();
-    return QDir(folder).filePath(name + ".dng");
+    return QDir(folder).filePath(name + "." + formatCombo->currentData().toString());
 }
 
 void PanoMergeDlg::validate()

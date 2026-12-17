@@ -264,6 +264,7 @@ private slots:
     void tiledBlendEqualsWhole();
     void largestRectangleIsMaximal();
     void autoCropInsidePicture();
+    void boundaryWarpFillsTheRectangle();
 };
 
 void TestPanorama::projectionsRoundTrip()
@@ -580,6 +581,73 @@ void TestPanorama::autoCropInsidePicture()
     QCOMPARE(cv::countNonZero(m(r)), r.area());
     QVERIFY2(r.height > H - 2 * 200 - 2 * 90 - 20, qPrintable(QString::number(r.height)));
     QVERIFY(r.width > W - 60);
+}
+
+/* Boundary Warp on a ragged pano-shaped mask: at full strength nearly every output pixel
+   lands in the picture, no grid cell folds, and at zero it is the identity. */
+void TestPanorama::boundaryWarpFillsTheRectangle()
+{
+    const int W = 2400, H = 800;
+    cv::Mat m(H, W, CV_8U, cv::Scalar(0));
+    std::vector<cv::Point> poly;
+    for (int x = 0; x < W; x += 20)
+        poly.push_back({x, int(60 + 50 * std::sin(x / 300.0) + 30 * std::cos(x / 90.0))});
+    for (int y = 0; y < H; y += 20) poly.push_back({W - 1 - int(40 + 30 * std::sin(y / 70.0)), y});
+    for (int x = W - 1; x >= 0; x -= 20)
+        poly.push_back({x, H - 1 - int(70 + 60 * std::cos(x / 250.0))});
+    for (int y = H - 1; y >= 0; y -= 20) poly.push_back({int(30 + 25 * std::sin(y / 60.0)), y});
+    cv::fillPoly(m, std::vector<std::vector<cv::Point>>{poly}, cv::Scalar(255));
+    const PanoRectangle::BoundaryWarp w = PanoRectangle::SolveBoundaryWarp(m);
+    QVERIFY(!w.empty());
+
+    auto share = [&](double t) {
+        int in = 0, n = 0;
+        for (int y = 0; y < H; y += 4)
+            for (int x = 0; x < W; x += 4) {
+                double cx, cy;
+                w.map(x, y, W, H, t, cx, cy);
+                const int ix = int(std::lround(cx)), iy = int(std::lround(cy));
+                ++n;
+                if (ix >= 0 && iy >= 0 && ix < W && iy < H && m.at<uchar>(iy, ix)) ++in;
+            }
+        return double(in) / n;
+    };
+    const double before = share(0.0), after = share(1.0);
+    QVERIFY2(after > 0.995, qPrintable(QString("%1 -> %2").arg(before).arg(after)));
+    QVERIFY(before < 0.95);
+    double cx, cy;
+    w.map(1234, 321, W, H, 0.0, cx, cy);
+    QVERIFY(cx == 1234 && cy == 321);
+
+    /* No fold: every cell's quad keeps its orientation (positive signed area), and no
+       cell is squeezed to a sliver. */
+    const int gw = w.dx.cols, gh = w.dx.rows;
+    auto at = [&](int a, int b, cv::Point2d &p) {
+        w.map(double(a) / (gw - 1) * (W - 1), double(b) / (gh - 1) * (H - 1), W, H, 1.0,
+              p.x, p.y);
+    };
+    const double cellArea = double(W - 1) / (gw - 1) * double(H - 1) / (gh - 1);
+    double worst = 1e9;
+    int wi = -1, wj = -1, strong = 0, cells = 0;
+    for (int j = 0; j + 1 < gh; ++j)
+        for (int i = 0; i + 1 < gw; ++i) {
+            cv::Point2d q[4];
+            at(i, j, q[0]);
+            at(i + 1, j, q[1]);
+            at(i + 1, j + 1, q[2]);
+            at(i, j + 1, q[3]);
+            double a = 0;
+            for (int k = 0; k < 4; ++k) a += q[k].x * q[(k + 1) % 4].y - q[(k + 1) % 4].x * q[k].y;
+            a /= 2 * cellArea;
+            ++cells;
+            if (a < 1.0 / 16) ++strong;                 // magnified over 4x across
+            if (a < worst) { worst = a; wi = i; wj = j; }
+        }
+    if (qEnvironmentVariableIsSet("PANO_NOTES"))
+        qDebug() << "worst cell" << worst << wi << wj << "strong" << strong << "of" << cells;
+    QVERIFY2(worst > 0, qPrintable(QString("cell %1 %2 folded").arg(wi).arg(wj)));
+    QVERIFY2(strong < cells / 200, qPrintable(QString("%1 of %2 cells magnified over 4x")
+                                                  .arg(strong).arg(cells)));
 }
 
 QTEST_GUILESS_MAIN(TestPanorama)

@@ -23,6 +23,11 @@
   nothing" result is told to the user (popup, or an inline reason in the panel), never
   only written to the issue log. It is unacceptable for the user not to know what is
   happening.
+- **UI never crowded:** give every dialog, column, field and combo room for its whole
+  content, and match Winnow's existing dialogs and panels (HdrMergeDlg, Develop
+  sections, PanelEditor). Combos fit their longest item, edits fill their column, form
+  rows have spacing, and dialogs open at a size where nothing wraps or truncates. When in
+  doubt, make it bigger. The user has asked for this repeatedly.
 - Context: Running on Macbook Pro 24 GB.
 - **Tests:** Qt Test + CTest under `tests/`. Build then
   `ctest --test-dir build/<preset> --output-on-failure`. See `tests/README.md`.

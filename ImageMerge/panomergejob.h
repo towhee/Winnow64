@@ -23,9 +23,16 @@ using ModelPtr = std::shared_ptr<const Model>;
 /* The dialog's choices. */
 struct Settings {
     int projection = -1;                // -1 Auto, else int(Pano::Projection)
+    int boundaryWarp = 0;               // 0..100 (PanoRectangle::BoundaryWarp)
     bool autoCrop = true;
     bool fillEdges = false;
     bool autoSettings = false;
+    /* The file: "dng" (Linear Raw, develops as a raw), "jxl" (scene-linear half floats,
+       white balance applied) -- both keep the crop and Auto Settings as a recipe -- or
+       a RENDERED "tif" / "png" (16-bit, transparent outside the picture) / "jpg", the
+       crop and Auto Settings baked in, Winnow's rendering in sRGB. */
+    QString format = "dng";
+    bool rendered() const { return format == "tif" || format == "png" || format == "jpg"; }
 };
 
 } // namespace PanoMerge
@@ -69,8 +76,8 @@ public:
     void abort() { abortFlag.storeRelease(1); }
 
     static constexpr int kCells = 1000;
-    /* "<first frame's name>-Pano.dng" beside it, or -Pano-2... when taken. */
-    static QString DefaultOutput(const QStringList &paths);
+    /* "<first frame's name>-Pano.<ext>" beside it, or -Pano-2... when taken. */
+    static QString DefaultOutput(const QStringList &paths, const QString &ext = "dng");
     static bool reportTime;
 
 signals:

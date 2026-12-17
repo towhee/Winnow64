@@ -3394,9 +3394,8 @@ void MW::createUtilMenu()
     utilGroupAct->setMenu(utilMenu);
 
     utilMenu->addAction(embelGroupAct);
-    utilMenu->addAction(imageMergeGroupAct);     // Merge: Focus Stack, HDR, panoramas
+    utilMenu->addAction(imageMergeGroupAct);     // Merge: Focus/Mean Stack, HDR, panoramas
     utilMenu->addSeparator();
-    utilMenu->addAction(meanStackAction);
     utilMenu->addAction(findDuplicatesAction);
     utilMenu->addAction(mediaReadSpeedAction);
     // utilMenu->addAction(reportHueCountAction);
@@ -4013,11 +4012,12 @@ void MW::createImageMergeMenu()
     imageMergeMenu = new QMenu(this);
     imageMergeMenu->setToolTipsVisible(true);     // the disabled items' reason
     /* "Merge": every tool that makes one image of several -- the focus stack (its own
-       submenu, created first by createFocusStackMenu), then HDR and the panoramas. Under
-       Tools and in the thumbnail right-click menu. */
+       submenu, created first by createFocusStackMenu) and the mean stack, then HDR and
+       the panoramas. Under Tools and in the thumbnail right-click menu. */
     imageMergeGroupAct = new QAction(tr("Merge"), this);
     imageMergeGroupAct->setMenu(imageMergeMenu);
     imageMergeMenu->addAction(focusStackGroupAct);
+    imageMergeMenu->addAction(meanStackAction);
     imageMergeMenu->addSeparator();
     imageMergeMenu->addAction(hdrMergeAction);
     imageMergeMenu->addAction(panoMergeAction);

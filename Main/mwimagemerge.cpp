@@ -247,13 +247,17 @@ void MW::panoMergeFromSelection()
 
     PanoMerge::Settings st;
     st.projection = settings->value("panoMergeProjection", -1).toInt();
+    st.boundaryWarp = settings->value("panoMergeBoundaryWarp", 0).toInt();
+    st.format = settings->value("panoMergeFormat", "dng").toString();
     st.autoCrop = settings->value("panoMergeAutoCrop", true).toBool();
     st.fillEdges = settings->value("panoMergeFillEdges", false).toBool();
     st.autoSettings = settings->value("panoMergeAutoSettings", false).toBool();
-    PanoMergeDlg dlg(paths, PanoMergeJob::DefaultOutput(paths), st, this);
+    PanoMergeDlg dlg(paths, PanoMergeJob::DefaultOutput(paths, st.format), st, this);
     if (dlg.exec() != QDialog::Accepted) return;
     st = dlg.settings();
     writeSetting("panoMergeProjection", st.projection);
+    writeSetting("panoMergeBoundaryWarp", st.boundaryWarp);
+    writeSetting("panoMergeFormat", st.format);
     writeSetting("panoMergeAutoCrop", st.autoCrop);
     writeSetting("panoMergeFillEdges", st.fillEdges);
     writeSetting("panoMergeAutoSettings", st.autoSettings);

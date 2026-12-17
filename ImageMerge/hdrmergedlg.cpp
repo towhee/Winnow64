@@ -1,6 +1,7 @@
 #include "ImageMerge/hdrmergedlg.h"
 #include "Main/global.h"
 #include "ImageFormats/Jxl/jxl.h"
+#include "Utilities/htmlwindow.h"
 #ifdef Q_OS_WIN
 #include "Utilities/win.h"
 #endif
@@ -165,6 +166,18 @@ HdrMergeDlg::HdrMergeDlg(const QList<Frame> &frames_, const QString &defaultOut,
     reason->setEnabled(false);
 
     /* The button row: how to stop a merge, left; Cancel and Merge, right. */
+    /* Help, at the left of the button row (as the Panorama Merge and Window >
+       Workspace dialogs have it). */
+    auto *helpBtn = new QPushButton("?");
+    helpBtn->setToolTip(tr("How the HDR merge works"));
+    helpBtn->setStyleSheet("background-color: " + G::helpColor.name() + ";");
+    helpBtn->setAutoDefault(false);
+    helpBtn->setFixedWidth(helpBtn->sizeHint().height() * 2);
+    connect(helpBtn, &QPushButton::clicked, this, [this]() {
+        const QRect r(mapToGlobal(QPoint(0, 0)), size());
+        new HtmlWindow("Winnow - HDR Merge", ":/Docs/hdrmergehelp.html", QSize(800, 700), r,
+                       this);
+    });
     auto *escNote = new QLabel(tr("Esc stops merge"));
     escNote->setEnabled(false);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
@@ -179,6 +192,8 @@ HdrMergeDlg::HdrMergeDlg(const QList<Frame> &frames_, const QString &defaultOut,
         validate();
     });
     auto *buttonRow = new QHBoxLayout;
+    buttonRow->addWidget(helpBtn);
+    buttonRow->addSpacing(12);
     buttonRow->addWidget(escNote);
     buttonRow->addStretch(1);
     buttonRow->addWidget(buttons);
