@@ -1018,6 +1018,16 @@
     - [22.7.3 Issue Line Layout](#2273-issue-line-layout)
     - [22.7.4 Where Failures Are Logged](#2274-where-failures-are-logged)
   - [22.8 Colors Report](#228-colors-report)
+- [23 Image Merge](#23-image-merge)
+  - [23.1 The Menu](#231-the-menu)
+  - [23.2 HDR: What Runs, in Order](#232-hdr-what-runs-in-order)
+  - [23.3 The Merge Arithmetic](#233-the-merge-arithmetic)
+  - [23.4 Alignment](#234-alignment)
+  - [23.5 The Linear DNG](#235-the-linear-dng)
+  - [23.6 Progress, Stopping and the Result](#236-progress-stopping-and-the-result)
+  - [23.7 Memory and Time](#237-memory-and-time)
+  - [23.8 Tests](#238-tests)
+  - [23.9 Not Built Yet](#239-not-built-yet)
 
 ## 1 About This Document
 
@@ -13132,3 +13142,66 @@ Help > Diagnostics > Colors diagnostics (MW::diagnosticsColors, Main/diagnostics
 The table is a static list that mirrors the `extern QColor` declarations in Main/global.h. A new color there must be added to it too.
 
 The duplicate number badge on a thumbnail (G::duplicateColor) is G::unfiledKeywordColor (#9a5a5a, dull red) since 2026-12-15. It was bright red #ff1e1e.
+
+## 23 Image Merge
+
+Tools > Image Merge, after Focus Stack: HDR... is built (2026-12-17); Panorama... and HDR Panorama... are listed and disabled, their reason in the tooltip ("not built yet: the HDR merge comes first"). Code: ImageMerge/ (hdrmerge, mergealign, hdrmergejob, hdrmergedlg), ImageFormats/Dng/dngwriter, Main/mwimagemerge.cpp.
+
+The HDR merge is ported from greycard (jessolmstead/greycard @0a02ea7, GPL-3.0-or-later; credited in THIRD_PARTY_NOTICES.md): its arithmetic is crates/greycard-core/src/merge/mod.rs, its order and movement test crates/greycard-engine/src/merge/mod.rs (hdr_of, check_moved). This replaces the November plan to port LightCraft's merge.
+
+### 23.1 The Menu
+
+hdrMergeAction ("HDR...") is gated in MW::enableSelectionDependentMenus: at least two selected, and no merge running ("a merge is running"). MW::hdrMergeFromSelection takes the selection or picks, maps versions to their master file (a merge reads pixels, not recipes), refuses non-raw files with a popup naming them, orders the frames by capture time and opens HdrMergeDlg: the frames with their exposure and EV above the darkest (from the datamodel), Reference (Auto = the middle exposure), Align the frames (setting hdrMergeAlign, default on), Save as (default "<first>-HDR.dng" beside the first frame, -HDR-2... when taken). Merge is disabled with an inline reason when the name is empty, has a separator, exists, or the folder is not writable. The dialog closes on Merge.
+
+### 23.2 HDR: What Runs, in Order
+
+HdrMergeJob::Run on its own QThread (8 MB stack, low priority):
+
+1. Metadata for every frame (Metadata::loadImageMetadata): EXIF exposure = shutter x ISO / f^2. All frames from one make and model, or it fails. Reference = the dialog's or HdrMerge::middle (the darker of the middle two of an even count). Darkest by EXIF goes last.
+2. The reference is decoded: RawFormat::Decode's camera-native base, Winnow engine, the Raw panel's Faster/Better quality, no recipe (so no raw denoise: the merge's averaging is the denoise, and a denoised frame's noise would mislead the weights). An AssessRun is passed only to skip the identity render into a QImage (with no denoise asked, an Assess decode is otherwise the plain decode). The pixels are moved out of the decode's shared_ptr (sole owner), not copied.
+3. Each other frame, one at a time: decode; clip mask; exposure measured against the reference; with Align on, the movement test and a resample when believed (then measured again); its noise paired with the reference's when not resampled; the reference added just before the darkest frame; the frame added; the darkest fills what every frame clipped. The frame is then let go.
+4. The sums finish to the merge (reference scale), held to the darkest frame's brightest over its exposure; the headroom (brightest white-balanced sample, gains normalized to the smallest = 1) and the NoiseProfile are fit; the preview is rendered once at full size (Develop::ToWorkingSpace with the body's baseline exposure, then OutputTransform with EditParams::kDefaultViewTransform, Winnow's default rendering of a raw); the merge is divided by the headroom and written.
+
+### 23.3 The Merge Arithmetic
+
+ImageMerge/hdrmerge.h, Qt-free. A frame comes in as camera RGB in its own sensor units (1 = the declared white, no white balance, no clamp).
+
+- clipMask: a pixel is clipped when any channel is at or over kClip (0.97) of THAT CHANNEL's clip, or not finite; grown by kGrow (2, the demosaic's reach). The channel's clip is CameraColor::sensorClip, new 2026-12-17: HighlightOpposed::MeasureLevels' pile-up on the mosaic, stamped by RawFormat::Decode's Bayer clean base before the highlight rebuild erases the pile-up. 1 where not measured (X-Trans, Linear Raw, Apple). Without it a camera that saturates below its white merges its clipped plateau as real light (LightCraft's hard-edged bokeh contours, measured 2026-11-21).
+- refineExposure: the median luminance ratio over pixels neither frame clipped and both hold between kLow (0.01) and kKnee (0.7), every 7th pixel; needs 1000 samples, else the EXIF ratio (warned) or a failure. Shutters miss their marks by a few percent; a merge on the marks shows banding where the weights hand over.
+- PairNoise: frame/e minus the reference cancels the scene; median squared green differences per half-stop bin give variances, fit to one shot and read term. Noise::assumed() until enough pairs. A frame's noise is the sensor's at its ISO ratio (shot x r, read x r^2).
+- Accumulator: weight e^2 / variance(luma) per pixel, the same for all three channels (a pixel's color comes from the same frames as its brightness). fillClipped marks all-clipped pixels with weight -1 and the darkest frame's own (highlight-rebuilt) value.
+- holdTo, headroom, noiseProfile (a grid search for the line with the smallest worst-case ratio to the true, stepped, variance curve).
+
+### 23.4 Alignment
+
+ImageMerge/mergealign.h. greycard's test, OpenCV's fit. fitPlanes holds both luminance planes to the band both frames hold (so a clip edge does not read as motion); findTransformECC MOTION_EUCLIDEAN on their log, coarse to fine (800 px, then 1600, capped at 2400 px long edge); the warp maps reference coordinates into the frame (warpAffine with WARP_INVERSE_MAP). A move is taken only past kMoved (0.1 px at a corner), and believed only when the structure tensor's condition is at least 0.05 (not a lone horizon) and the moved-back residual is under 0.9 of the unmoved one. A believed frame is resampled with Lanczos-4, held to its own range, NaN outside, and its mask rebuilt grown by 3 more pixels. A resampled frame's noise is not paired (resampling smooths it). Each decision goes to the issue log (Info).
+
+### 23.5 The Linear DNG
+
+ImageFormats/Dng/dngwriter.h, Winnow's first DNG writer. Little-endian. IFD 0: 256 px JPEG thumbnail (NewSubfileType 1) plus DNGVersion/BackwardVersion 1.4, UniqueCameraModel, ColorMatrix1 (the decode's XYZ->camera, CalibrationIlluminant1 D65), AsShotNeutral (asShotMul[1]/asShotMul[c]), BaselineExposure (Develop::BaselineEv of the reference's body + log2 headroom), Orientation (the reference's original), Make/Model/Artist/Copyright, ImageDescription, Exif IFD (exposure, f-number, ISO, focal length, lens, DateTimeOriginal and CreateDate). SubIFD 1: Linear Raw (34892), 3 x 16-bit HALF FLOAT (SampleFormat 3), uncompressed ~1 MB strips, WhiteLevel 1, NoiseProfile. SubIFD 2: full-size JPEG preview (q90, PreviewColorSpace sRGB) -- the largest JPEG, so DNG::parse makes it the Browse preview. Written as "<name>.part" and renamed.
+
+Why half float: linear integers give about one stop a bit, too little for a merge's range; a half keeps 11 bits down to 2^-14 (Lightroom's merges are half float too). Stored divided by the headroom so white is 1.
+
+DngRaw::UnpackLinear now reads SampleFormat 3 (16 or 32-bit, uncompressed only) through ImageFormats/Dng/dngfloat.h (shared with the test), white 1 unless WhiteLevel says otherwise, values NOT held to 1 (integer samples still are). Deflate-compressed float (Lightroom's older merges, predictor 34894/34895) is still refused, with its reason.
+
+### 23.6 Progress, Stopping and the Result
+
+The status-bar Merge row (MW::progressMergeRow, label "Merging", the Focus Stack row's olive): 2 x frames + 1 cells (reference decode; decode + merge per other frame; preview; write) plus one for the folder/catalog update; the stage is the tooltip, with "Esc to stop". Esc (MW::keyReleaseEvent, after focus stacking) calls HdrMergeJob::abort: polled between stages and inside the decode; nothing is written. finished() is emitted on the GUI thread once the thread has ended, so isRunning() is already false in MW::onHdrMergeFinished. The result: FileOps::onCreated, then the catalog (Library: catalogCreatedFilesThen) or insertFiles when the folder is loaded, as an export; a popup with frames, seconds, headroom stops, aligned frames and warnings. A failure is a popup and a Warning issue; a stop is a popup.
+
+[MergeTime] lines (HdrMergeJob::reportTime, default ON) print each stage's milliseconds per frame: metadata, decode, measure, fit, resample, merge, finish, preview, write.
+
+### 23.7 Memory and Time
+
+Held at once: reference + mask, one frame + mask, sums (4 floats a pixel), about 40 bytes a pixel (1 GB at 24 MP) whatever the bracket length, plus one decode's working set. Then the finished merge, a copy for the preview and the preview QImage. Time is dominated by the decodes (one per frame, serial) and, with Align on, the ECC fit (~0.3-1 s a frame); not yet measured on real brackets.
+
+### 23.8 Tests
+
+tests/unit/tst_hdrmerge.cpp (11 cases, ~1.2 s): EXIF exposure and the middle; the clip mask's growth, sensorClip and NaN; a 4% shutter error measured to 0.5%; a -2/0/+2 EV bracket merges within 5% of the scene and with under a quarter of the reference's shadow MSE, the pair noise fit within 2x; the all-clipped fill, holdTo and headroom; the NoiseProfile line; a (3.4, -2.1) px move found to 0.15 px and put back; a still frame not moved; the DNG read back through TiffWalk (tags, JPEG previews, half samples exact).
+
+### 23.9 Not Built Yet
+
+- Panorama and HDR Panorama (features, RANSAC, bundle adjustment, seams, multi-band blend: greycard's merge/pano.rs, features.rs, seam.rs, blend.rs, with tiled blending to fit 24 GB).
+- Deghosting (greycard's merge/ghost.rs: what moved in the scene taken from the reference alone).
+- Lens and CA correction before the merge (greycard fits CA on the reference and applies it to every frame).
+- Compression of the float samples (Deflate + floating-point predictor), and the recipe tag that lets a merge be made again.
+- A help page (Docs/) for Image Merge.

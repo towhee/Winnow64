@@ -2027,6 +2027,11 @@ void MW::keyReleaseEvent(QKeyEvent *event)
         }
         // abort focus stacking
         else if (fsPipeline) emit abortFocusStack();
+        // stop an image merge (Tools > Image Merge; the run is in the status bar)
+        else if (hdrMergeJob && hdrMergeJob->isRunning()) {
+            hdrMergeJob->abort();
+            G::popup->showPopup("Stopping the merge", 1500);
+        }
         // exit full screen mode
         else if (fullScreenAction->isChecked()) escapeFullScreen();
         // FSTree or Bookmarks disabled

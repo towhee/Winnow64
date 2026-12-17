@@ -268,6 +268,12 @@ set(WINNOW_SOURCES
     Image/stack.cpp
     Image/thumb.cpp
 
+    # ImageMerge (Tools > Image Merge)
+    ImageMerge/hdrmerge.cpp
+    ImageMerge/hdrmergedlg.cpp
+    ImageMerge/hdrmergejob.cpp
+    ImageMerge/mergealign.cpp
+
     # ImageFormats
     ImageFormats/Canon/canon.cpp
     ImageFormats/Canon/canoncr3.cpp
@@ -277,6 +283,7 @@ set(WINNOW_SOURCES
     ImageFormats/Dcp/dcpwriter.cpp
     ImageFormats/Dng/dng.cpp
     ImageFormats/Dng/dngjxl.cpp
+    ImageFormats/Dng/dngwriter.cpp
     ImageFormats/Fuji/fuji.cpp
     ImageFormats/Fuji/fujicompressed.cpp
     ImageFormats/Heic/heic.cpp
@@ -380,6 +387,7 @@ set(WINNOW_SOURCES
     Main/mwundo.cpp
     Main/mwfileundo.cpp
     Main/mwstalethumbs.cpp
+    Main/mwimagemerge.cpp
     Main/mwcollections.cpp
     Main/mwplaces.cpp
     Main/mwduplicates.cpp
@@ -748,6 +756,11 @@ set(WINNOW_HEADERS
     Image/thumb.h
     Image/stalethumb.h
 
+    ImageMerge/hdrmerge.h
+    ImageMerge/hdrmergedlg.h
+    ImageMerge/hdrmergejob.h
+    ImageMerge/mergealign.h
+
     ImageFormats/Canon/canon.h
     ImageFormats/Canon/crxcodec.h
     ImageFormats/Canon/canoncr3.h
@@ -755,6 +768,8 @@ set(WINNOW_HEADERS
     ImageFormats/Dcp/dcpwriter.h
     ImageFormats/Dng/dng.h
     ImageFormats/Dng/dngjxl.h
+    ImageFormats/Dng/dngfloat.h
+    ImageFormats/Dng/dngwriter.h
     ImageFormats/Fuji/fuji.h
     ImageFormats/Fuji/fujicompressed.h
     ImageFormats/Heic/heic.h

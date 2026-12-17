@@ -1,13 +1,14 @@
 WHAT'S NEW
 - Handling mounted drives in the library.
 - Fit inside dimensions when exporting.
+- Inpainting now cached to improve subesquent edit performance.
+
 
 
 BUGS / TO DO
 - Panos
 - HDR
-- Cache inpaints to make develop rebuilds much faster
-- Scan folder context menu in Filters
+- Scan folder context menu in Filters, plus auto scan whenever a folder is filtered
 - Add an isCurated flag, and badges and preference
 - After clear filters scroll to selected
 - Content credentials

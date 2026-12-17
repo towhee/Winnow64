@@ -128,6 +128,16 @@ struct CameraColor {
     std::shared_ptr<const GainTableMap> gainMap;
     bool  hasBaselineExposure = false;
     float baselineExposure = 0.0f;
+
+    /*
+        WHERE EACH CHANNEL SATURATED, as a share of the declared white (1 = the white):
+        HighlightOpposed::MeasureLevels' pile-up on the mosaic, stamped by the Winnow
+        engine's Bayer decode before the highlight rebuild erases the pile-up. 1 where
+        the decode did not measure (X-Trans, Linear Raw, Apple). Read by the HDR merge
+        (ImageMerge/hdrmerge.h clipMask): a camera that saturates below its white would
+        otherwise merge its clipped plateau as real light.
+    */
+    float sensorClip[3] = {1.0f, 1.0f, 1.0f};
 };
 
 struct WorkingImage {

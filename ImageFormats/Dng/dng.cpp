@@ -6,6 +6,7 @@
 #include "ImageFormats/Raw/losslessjpeg.h"
 #include "ImageFormats/Raw/rawimage.h"
 #include "ImageFormats/Dng/dngjxl.h"
+#include "ImageFormats/Dng/dngfloat.h"
 #include "ImageFormats/Dcp/dcp.h"
 #include "Develop/gaintablemap.h"
 #include <opencv2/core.hpp>
@@ -859,13 +860,27 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
     const int fmt = lin.contains(SampleFormat) ? int(r.scalar(lin[SampleFormat])) : 1;
     if (W <= 0 || H <= 0) return fail("bad geometry.");
     if (spp != 3) return fail(QString("%1 samples per pixel (only 3).").arg(spp));
-    if (fmt != 1) return fail("floating-point samples are not supported.");
-    if (bps <= 0 || bps > 16) return fail(QString("%1 bits per sample.").arg(bps));
+    /* FLOATING-POINT SAMPLES (SampleFormat 3, DNG 1.4): 16-bit half or 32-bit float,
+       uncompressed -- what Winnow's own merges write (ImageFormats/Dng/dngwriter.h).
+       Their white is 1 unless WhiteLevel says otherwise, and values over it are real
+       (a merge's headroom), so they are not held to 1 below. Deflate-compressed float
+       (Lightroom's older merges, predictor 34894/34895) is not read yet. */
+    const bool isFloat = fmt == 3;
+    if (fmt != 1 && !isFloat)
+        return fail(QString("sample format %1 is not supported.").arg(fmt));
+    if (isFloat && (comp != COMP_NONE || (bps != 16 && bps != 32)))
+        return fail(QString("%1-bit floating-point samples, compression %2, are not "
+                            "supported (uncompressed 16 or 32-bit only).")
+                        .arg(bps).arg(comp));
+    if (!isFloat && (bps <= 0 || bps > 16))
+        return fail(QString("%1 bits per sample.").arg(bps));
     if (comp == COMP_JXL && !DngJxl::Available())
         return fail("JPEG XL compressed, and this build has no libjxl.");
     if (comp != COMP_NONE && comp != COMP_LJPEG && comp != COMP_JXL)
         return fail(QString("unsupported compression %1.").arg(comp));
-    if (comp == COMP_NONE && bps != 16) return fail("uncompressed, but not 16-bit.");
+    if (comp == COMP_NONE && !isFloat && bps != 16)
+        return fail("uncompressed, but not 16-bit.");
+    const int bytesPerSample = isFloat ? bps / 8 : 2;
 
     QVector<Seg> segs;
     int segW, segH;
@@ -873,7 +888,7 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
     if (!segments(r, lin, W, H, segs, segW, segH, err)) return fail(err);
 
     /* Levels, per sample. */
-    const double maxVal = double((1u << bps) - 1);
+    const double maxVal = isFloat ? 1.0 : double((1u << bps) - 1);
     double black[3] = {0, 0, 0}, white[3] = {maxVal, maxVal, maxVal};
     if (lin.contains(BlackLevel)) {
         const QVector<double> bl = r.reals(lin[BlackLevel]);
@@ -954,12 +969,15 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
             }
             else {
                 tw = segW;
-                th = qMin(segH, int(size / (size_t(segW) * 6)));
+                th = qMin(segH, int(size / (size_t(segW) * 3 * bytesPerSample)));
                 f.resize(size_t(tw) * th * 3);
-                for (size_t k = 0; k < f.size(); ++k) {
-                    const uchar *q = data + k * 2;
-                    f[k] = float(big ? (q[0] << 8 | q[1]) : (q[1] << 8 | q[0]));
-                }
+                if (isFloat)
+                    DngFloat::Samples(data, f.size(), bps, big, f.data());
+                else
+                    for (size_t k = 0; k < f.size(); ++k) {
+                        const uchar *q = data + k * 2;
+                        f[k] = float(big ? (q[0] << 8 | q[1]) : (q[1] << 8 | q[0]));
+                    }
             }
             if (!ok || tw <= 0 || th <= 0) {
                 std::lock_guard<std::mutex> lock(errMutex);
@@ -979,7 +997,9 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
                         v = float(table[idx]);
                     }
                     const int c = x % 3;
-                    dst[x] = qBound(0.0f, (v - offset[c]) * scale[c], 1.0f);
+                    const float lin = (v - offset[c]) * scale[c];
+                    dst[x] = isFloat ? (std::isfinite(lin) ? std::max(lin, 0.0f) : 0.0f)
+                                     : qBound(0.0f, lin, 1.0f);
                 }
             }
         }

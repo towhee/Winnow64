@@ -621,6 +621,10 @@ bool RawFormat::Decode(QFile &file, const ImageMetadata &m, QImage &out,
             }
             if (hl) opposedFade(*work, hlStats, hlFillIn);   // blown highlights rebuilt
             else RawColor::ReconstructHighlights(*work);   // ...not Bayer: LightCraft's
+            /* Where each channel saturated, measured before the rebuild (CameraColor::
+               sensorClip): ToCameraNative has just reset cam. */
+            if (hl)
+                for (int c = 0; c < 3; ++c) work->cam.sensorClip[c] = hlStats.level[c];
             hl.reset();
             dt.cleanColorMs = lap();
             /* The camera profile a render may later select is found by MODEL, and nothing

@@ -151,6 +151,14 @@ OpenCV and ONNX Runtime pull these in, and they ship inside the macOS applicatio
   `sam3people.cpp` (`crates/greycard-ai/src/subject.rs`, `sky.rs`, `landscape.rs`,
   `sam.rs`, `sam3.rs`), from greycard @59c2826. Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
   [GPL-3.0](LICENSE).
+  Also the HDR merge (Tools > Image Merge > HDR, 2026-12-17), from greycard @0a02ea7:
+  the merge arithmetic in `ImageMerge/hdrmerge.cpp` (`crates/greycard-core/src/merge/mod.rs`:
+  the measured exposure, the clip mask, the inverse-variance accumulator and its
+  all-clipped fill, the pair noise fit, the headroom and the NoiseProfile fit), the
+  movement test in `ImageMerge/mergealign.cpp` and the merge's order in
+  `ImageMerge/hdrmergejob.cpp` (`crates/greycard-engine/src/merge/mod.rs`, `check_moved`
+  and `hdr_of`). Copyright Jess Olmstead. GPL-3.0-or-later, used here under GPL-3.0:
+  [GPL-3.0](LICENSE).
   Also the float-mosaic demosaics (Better uses Dual AMaZE; adopted 2026-11-30), from greycard's Rust ports @6986f89
   (`crates/greycard-core/src/develop/rcd.rs`, `amaze.rs`, `vng4.rs`, `dual.rs`): RCD in
   `ImageFormats/Raw/demosaicrcd.cpp`, AMaZE in `ImageFormats/Raw/demosaicamaze.cpp`, and

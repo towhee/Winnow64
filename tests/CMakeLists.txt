@@ -612,6 +612,15 @@ target_link_libraries(tst_gamutop PRIVATE winnow_test_color)
 winnow_add_unit_test(tst_cameramatch  unit/tst_cameramatch.cpp
     ${CMAKE_SOURCE_DIR}/Develop/CameraMatch/cameramatch.cpp)
 target_link_libraries(tst_cameramatch PRIVATE winnow_test_develop)
+# tst_hdrmerge: Tools > Image Merge > HDR (ImageMerge/): the measured exposure, the
+# merge's weights and its all-clipped fill on synthetic brackets, a camera's real clip,
+# alignment of a moved frame, and the Linear DNG writer read back through TiffWalk.
+winnow_add_unit_test(tst_hdrmerge unit/tst_hdrmerge.cpp
+    ${CMAKE_SOURCE_DIR}/ImageMerge/hdrmerge.cpp
+    ${CMAKE_SOURCE_DIR}/ImageMerge/mergealign.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Dng/dngwriter.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/tiffwalk.cpp)
+winnow_test_link_opencv(tst_hdrmerge PRIVATE opencv_core opencv_imgproc opencv_video)
 # tst_heicboxes compiles the HEIC container walk plus the closure it reads Exif with
 # (ifd + exif + gps + metareport). It pins the two box-header defects that made every
 # iPhone HEIC look unreadable: a largesize (size == 1) mdat treated as "rest of file",

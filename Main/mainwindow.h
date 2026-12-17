@@ -90,6 +90,7 @@ class TitleBarStrip;
 #include "Embellish/embelcompose.h"
 #include "Embellish/embel.h"
 #include "Export/imageexporter.h"
+#include "ImageMerge/hdrmergejob.h"
 #include "Export/exportpresets.h"
 
 #include "Cache/cachedata.h"
@@ -2229,6 +2230,11 @@ private:
     QAction *reportHueCountAction;
     QAction *meanStackAction;
     QAction *focusStackAction;
+    /* Tools > Image Merge (ImageMerge/): HDR is built; Panorama and HDR Panorama are
+       listed, disabled with the reason, until they are. */
+    QAction *hdrMergeAction;
+    QAction *panoMergeAction;
+    QAction *hdrPanoMergeAction;
     QAction *copyFocusStackWinnetPathAction;
     QAction *exitAction;
 
@@ -2643,6 +2649,8 @@ private:
     QAction *developGroupAct;
     QAction *embelGroupAct;
     QAction *focusStackGroupAct;
+    QMenu *imageMergeMenu;
+    QAction *imageMergeGroupAct;
     QAction *viewGroupAct;
     QAction *windowGroupAct;
     QAction *helpGroupAct;
@@ -2721,6 +2729,8 @@ private:
     int progressCatalogLoadRow = -1;
     /* An export run (ImageExporter): the dialog closes on Export and reports here. */
     int progressExportRow = -1;
+    /* An Image Merge run (HdrMergeJob): decode, merge, preview, write. */
+    int progressMergeRow = -1;
     /* The Library duplicates check (Cache/duplicates.h). */
     int progressDuplicatesRow = -1;
     int progressEditRow = -1;           // EditProgress: rating/label/keyword writes
@@ -4316,6 +4326,7 @@ private:
     void createInfoViewContextMenu();
     void createThumbViewContextMenu();
     void createFocusStackMenu();
+    void createImageMergeMenu();
     void createEmbellishMenu();
 
     void createTableView();
@@ -4635,6 +4646,12 @@ private:
     bool fs8bit = true;
     bool fsLocalAlign = false;      // focus stack tile flow after ECC (FocusStack/fslocalalign.h)
     void focusStackFromSelection();
+
+    // Image Merge (Main/mwimagemerge.cpp, ImageMerge/)
+    HdrMergeJob *hdrMergeJob = nullptr;
+    void hdrMergeFromSelection();
+    void onHdrMergeStage(int cell, int cells, const QString &what);
+    void onHdrMergeFinished(const HdrMergeJob::Result &result);
     bool askFocusStackGrouping(bool &autoGroup);
     void groupFocusStacks(QList<QStringList> &groups, const QStringList &paths,
                           bool autoGroup);

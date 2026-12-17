@@ -1747,6 +1747,31 @@ void MW::createUtilActions()
     connect(copyFocusStackWinnetPathAction, &QAction::triggered,
             this, &MW::copyFocusStackWinnetPath);
 
+    /* Image Merge actions (Tools > Image Merge, Main/mwimagemerge.cpp). Panorama and
+       HDR Panorama are listed for discoverability and stay disabled, with the reason as
+       their tooltip, until the panorama merge is built. */
+    hdrMergeAction = new QAction(tr("HDR..."), this);
+    hdrMergeAction->setObjectName("hdrMerge");
+    hdrMergeAction->setToolTip(tr("Merge a bracket of raw frames into one high dynamic "
+                                  "range DNG"));
+    addAction(hdrMergeAction);
+    connect(hdrMergeAction, &QAction::triggered, this, &MW::hdrMergeFromSelection);
+
+    const QString panoReason = tr("not built yet: the HDR merge comes first");
+    panoMergeAction = new QAction(tr("Panorama..."), this);
+    panoMergeAction->setObjectName("panoMerge");
+    panoMergeAction->setToolTip(tr("Panorama merge: %1").arg(panoReason));
+    panoMergeAction->setProperty("disabledReason", panoReason);
+    panoMergeAction->setEnabled(false);
+    addAction(panoMergeAction);
+
+    hdrPanoMergeAction = new QAction(tr("HDR Panorama..."), this);
+    hdrPanoMergeAction->setObjectName("hdrPanoMerge");
+    hdrPanoMergeAction->setToolTip(tr("HDR panorama merge: %1").arg(panoReason));
+    hdrPanoMergeAction->setProperty("disabledReason", panoReason);
+    hdrPanoMergeAction->setEnabled(false);
+    addAction(hdrPanoMergeAction);
+
     mediaReadSpeedAction = new QAction(tr("Media read speed"), this);
     mediaReadSpeedAction->setObjectName("mediaReadSpeed");
     mediaReadSpeedAction->setShortcutVisibleInContextMenu(true);
@@ -2884,6 +2909,7 @@ void MW::createMenus()
     createSortMenu();
     createEmbellishMenu();
     createFocusStackMenu();
+    createImageMergeMenu();
     createDevelopMenu();
     createUtilMenu();
     createViewMenu();
@@ -3369,6 +3395,7 @@ void MW::createUtilMenu()
 
     utilMenu->addAction(embelGroupAct);
     utilMenu->addAction(focusStackGroupAct);
+    utilMenu->addAction(imageMergeGroupAct);
     utilMenu->addSeparator();
     utilMenu->addAction(meanStackAction);
     utilMenu->addAction(findDuplicatesAction);
@@ -3982,6 +4009,17 @@ void MW::createFocusStackMenu()
     focusStackMenu->addAction(copyFocusStackWinnetPathAction);
 }
 
+void MW::createImageMergeMenu()
+{
+    imageMergeMenu = new QMenu(this);
+    imageMergeMenu->setToolTipsVisible(true);     // the disabled items' reason
+    imageMergeGroupAct = new QAction(tr("Image Merge"), this);
+    imageMergeGroupAct->setMenu(imageMergeMenu);
+    imageMergeMenu->addAction(hdrMergeAction);
+    imageMergeMenu->addAction(panoMergeAction);
+    imageMergeMenu->addAction(hdrPanoMergeAction);
+}
+
 void MW::createEmbellishMenu()
 {
     embelMenu = new QMenu(this);
@@ -4316,6 +4354,11 @@ void MW::enableSelectionDependentMenus()
     gate(findDuplicatesAction, dmHasRows, needFolder);
     gate(meanStackAction, has2Selected, need2Sel);
     gate(focusStackAction, has2Selected, need2Sel);
+    {
+        const bool merging = hdrMergeJob && hdrMergeJob->isRunning();
+        gate(hdrMergeAction, has2Selected && !merging,
+             merging ? QString("a merge is running") : need2Sel);
+    }
 
     // Go menu
     /* The Go menu itself stays enabled: "Go to Folder..." is a way IN to a folder, so it
