@@ -12452,9 +12452,15 @@ std::shared_ptr<const WorkingImage> lensCorrectedSource(
     const bool doCA = g.wantsRemoveCA(G::autoRemoveCA, src->sceneReferred) && !profileTca;
     const bool doFringe = g.wantsDefringe();
     if (!lp.on && !doCA && !doFringe) return src;
+    /* Timing (notes/HealOnSourcePlan.md P0): what a full-frame correction costs, by
+       stage, to the issue log -- only for a full-size frame actually corrected (a cache
+       miss), so slider drags and proxy ticks log nothing. */
+    QElapsedTimer lensClock;
+    lensClock.start();
     LensCorrect::CACoeffs ca;
     if (doCA) ca = caCoeffsFor(fPath, fullForEstimate ? fullForEstimate : src.get());
     if (!lp.on && !ca.any() && !doFringe) return src;
+    const qint64 caEstimateMs = lensClock.restart();
 
     const QString key = QString("%1|%2x%3|ca=%4,%5|fr=%6,%7|lp=%8")
                             .arg(fPath).arg(src->width).arg(src->height)
@@ -12470,15 +12476,18 @@ std::shared_ptr<const WorkingImage> lensCorrectedSource(
 
     /* The profile resamples src straight into the new buffer, so src is not copied
        first only to be overwritten. */
+    lensClock.restart();                         // the cache lookup is not counted
     std::shared_ptr<WorkingImage> out;
     if (lp.on) {
         out = std::make_shared<WorkingImage>();
         applyLensProfile(*src, *out, lp);
     }
     else out = std::make_shared<WorkingImage>(*src);
+    const qint64 profileMs = lensClock.restart();      // the profile, or the plain copy
     const int w = out->width, h = out->height;
     cv::Mat m(h, w, CV_32FC3, out->rgb.data());
     if (ca.any()) LensCorrect::applyCA(m, ca);
+    const qint64 caMs = lensClock.restart();
 
     if (doFringe) {
         const cv::Matx33d M = workingFromImage(*out);
@@ -12516,6 +12525,15 @@ std::shared_ptr<const WorkingImage> lensCorrectedSource(
             }
         });
     }
+
+    const qint64 fringeMs = lensClock.elapsed();
+    if (size_t(w) * size_t(h) > size_t(8) * 1000 * 1000)
+        G::issue("Info", QString("Lens timing: %1x%2 frame, %3 %4 ms, CA %5 ms (estimate "
+                                 "%6 ms), defringe %7 ms, total %8 ms")
+                 .arg(w).arg(h).arg(lp.on ? "profile" : "copy").arg(profileMs)
+                 .arg(caMs).arg(caEstimateMs).arg(fringeMs)
+                 .arg(caEstimateMs + profileMs + caMs + fringeMs),
+                 "lensCorrectedSource", -1, fPath);
 
     std::shared_ptr<const WorkingImage> res = out;
     QMutexLocker lk(&g_lensMutex);
@@ -14307,6 +14325,21 @@ void MW::developParamsChange()
     developFullResTimer->start(kDevelopSettleMs);
 }
 
+namespace {
+/* Timing (notes/HealOnSourcePlan.md P0): what one model-mask build (or the range
+   reference) costs, to the issue log (Info), split into the GUIDE (downscale + lens +
+   Global develop) and the MODEL (inference; a first build also loads it, inside the
+   total). -1 = not measured separately. Builds only: a cached mask logs nothing. */
+void logMaskTiming(const QString &kind, const QString &fPath, qint64 totalMs,
+                   qint64 guideMs = -1, qint64 modelMs = -1)
+{
+    QString s = QString("Mask timing: %1, total %2 ms").arg(kind).arg(totalMs);
+    if (guideMs >= 0) s += QString(", guide %1 ms").arg(guideMs);
+    if (modelMs >= 0) s += QString(", model %1 ms").arg(modelMs);
+    G::issue("Info", s, "MW::ensureMask", -1, fPath);
+}
+} // namespace
+
 void MW::ensureRangeRef(const QString &fPath, const WorkingImage &work,
                         const EditParams &base, int degrees)
 {
@@ -14334,6 +14367,8 @@ void MW::ensureRangeRef(const QString &fPath, const WorkingImage &work,
        any component's signature -- the one thing the fold-prefix cache cannot see. */
     maskFoldCacheClear();
 
+    QElapsedTimer rangeClock;
+    rangeClock.start();
     WorkingImage lowRes = WorkingImageCache::downscaled(work, 1024);
     correctGuideForLens(lowRes, fPath, base);
     int fw = lowRes.width, fh = lowRes.height;
@@ -14343,6 +14378,7 @@ void MW::ensureRangeRef(const QString &fPath, const WorkingImage &work,
     const EditParams refBase = guideParams(base);
     const QImage img = developComposite(lowRes, refBase, degrees, /*fullRes*/true, fw, fh);
     if (img.isNull()) return;
+    const qint64 rangeGuideMs = rangeClock.elapsed();
     const QImage rgb = img.convertToFormat(QImage::Format_ARGB32);
 
     auto r = std::make_shared<RangeMask::RangeRef>();
@@ -14361,6 +14397,7 @@ void MW::ensureRangeRef(const QString &fPath, const WorkingImage &work,
     RangeMask::putRef(fPath, r);
     developRangeRefPath = fPath;
     developRangeRefBaseKey = key;
+    logMaskTiming("Range reference", fPath, rangeClock.elapsed(), rangeGuideMs);
 }
 
 void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
@@ -14423,12 +14460,15 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
         return;
     }
 
+    QElapsedTimer subjectStep;
+    subjectStep.start();
     WorkingImage lowRes = WorkingImageCache::downscaled(work, 1024);
     correctGuideForLens(lowRes, fPath, base);
     int fw = lowRes.width, fh = lowRes.height;
     if (degrees == 90 || degrees == 270) std::swap(fw, fh);
     const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
                                         fw, fh);
+    const qint64 subjectGuideMs = subjectStep.restart();
     if (img.isNull()) {
         AiMaskProbe::note(probeTag + QString("NULL guide composite (work %1x%2 sceneRef=%3)")
                           .arg(work.width).arg(work.height).arg(work.sceneReferred));
@@ -14440,6 +14480,7 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
 
     auto r = std::make_shared<SubjectMask::SubjectRef>();
     const bool ok = subjectPredictor->predict(img, r->cov, r->w, r->h);
+    const qint64 subjectModelMs = subjectStep.elapsed();
     endBusy();
     if (!ok || !r->valid()) {
         AiMaskProbe::note(probeTag + QString("PREDICT FAILED ok=%1 ref %2x%3 cov=%4")
@@ -14452,6 +14493,7 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
     r->markEmpty();                 // "(null)" in the Submasks list when nothing was found
     SubjectMask::putRef(fPath, r);
     developSubjectRefPath = fPath;
+    logMaskTiming("Subject", fPath, probeClock.elapsed(), subjectGuideMs, subjectModelMs);
     AiMaskProbe::note(probeTag + QString("BUILT %1x%2 noSubject=%3 noBackground=%4 deg=%5 "
                                          "sceneRef=%6 %7 ms (store now %8)")
                       .arg(r->w).arg(r->h).arg(r->noSubject).arg(r->noBackground)
@@ -14485,6 +14527,8 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
     }
     const QString probeTag = "sky " + QFileInfo(fPath).fileName() + ": ";   // aimaskprobe.h
     const QString noticeKey = "sky|" + fPath;
+    QElapsedTimer skyClock;
+    skyClock.start();
 
     if (!skyPredictor) {                    // downloaded on demand -- see ensureSubjectMask
         const QString skyPath = ModelStore::path(ModelStore::Model::SkySeg);
@@ -14510,6 +14554,8 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
     }
 
     constexpr int kSkyMatteLongEdge = 4096;
+    QElapsedTimer skyStep;
+    skyStep.start();
     WorkingImage lowRes = WorkingImageCache::downscaled(work, kSkyMatteLongEdge);
     correctGuideForLens(lowRes, fPath, base);
     int fw = lowRes.width, fh = lowRes.height;
@@ -14519,8 +14565,10 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
                                         fw, fh);
+    const qint64 skyGuideMs = skyStep.restart();
     auto r = std::make_shared<SkyMask::SkyRef>();
     const bool ok = !img.isNull() && skyPredictor->predict(img, r->cov, r->w, r->h);
+    const qint64 skyModelMs = skyStep.elapsed();
     QGuiApplication::restoreOverrideCursor();
     if (G::popup) G::popup->reset();
     if (!ok || !r->valid()) {
@@ -14535,6 +14583,7 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
     r->markEmpty();                 // "(null)" in the Submasks list when no sky was found
     SkyMask::putRef(fPath, r);
     developSkyRefPath = fPath;
+    logMaskTiming("Sky", fPath, skyClock.elapsed(), skyGuideMs, skyModelMs);
     AiMaskProbe::note(probeTag + QString("BUILT %1x%2 noSky=%3 deg=%4")
                       .arg(r->w).arg(r->h).arg(r->noSky).arg(degrees));
     QTimer::singleShot(0, this, [this]{       // queued, as ensureSubjectMask
@@ -14560,6 +14609,8 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
     }
     const QString probeTag = "depth " + QFileInfo(fPath).fileName() + ": ";  // aimaskprobe.h
     const QString noticeKey = "depth|" + fPath;
+    QElapsedTimer depthClock;
+    depthClock.start();
 
     const QString modelPath = ModelStore::path(ModelStore::Model::DepthAnything);
     if (!depthPredictor && modelPath.isEmpty()) {   // downloaded on demand -- see ensureSubjectMask
@@ -14592,12 +14643,15 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
         return;
     }
 
+    QElapsedTimer depthStep;
+    depthStep.start();
     WorkingImage lowRes = WorkingImageCache::downscaled(work, 1024);
     correctGuideForLens(lowRes, fPath, base);
     int fw = lowRes.width, fh = lowRes.height;
     if (degrees == 90 || degrees == 270) std::swap(fw, fh);
     const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
                                         fw, fh);
+    const qint64 depthGuideMs = depthStep.restart();
     if (img.isNull()) {
         AiMaskProbe::note(probeTag + "NULL guide composite");
         endBusy();
@@ -14608,6 +14662,7 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
 
     auto r = std::make_shared<DepthMask::DepthRef>();
     const bool ok = depthPredictor->predict(img, r->depth, r->w, r->h);
+    const qint64 depthModelMs = depthStep.elapsed();
     endBusy();
     if (!ok || !r->valid()) {
         AiMaskProbe::note(probeTag + QString("PREDICT FAILED ok=%1 ref %2x%3")
@@ -14618,6 +14673,7 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
 
     DepthMask::putRef(fPath, r);
     developDepthRefPath = fPath;
+    logMaskTiming("Depth", fPath, depthClock.elapsed(), depthGuideMs, depthModelMs);
     AiMaskProbe::note(probeTag + QString("BUILT %1x%2 deg=%3").arg(r->w).arg(r->h).arg(degrees));
 }
 
@@ -14895,6 +14951,8 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
     const int longEdge = std::clamp(q > 1e-6 ? int(std::lround(kEncode / q)) : kEncode,
                                     kEncode, std::min(kMaxGuideLong, std::max(nativeLong, kEncode)));
 
+    QElapsedTimer encClock;
+    encClock.start();
     WorkingImage lowRes = WorkingImageCache::downscaled(work, longEdge);
     correctGuideForLens(lowRes, fPath, base);
     gw = lowRes.width; gh = lowRes.height;
@@ -14912,11 +14970,15 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
     const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
                                         gw, gh);
     if (img.isNull()) return fail("the image could not be prepared for the model.");
+    const qint64 encGuideMs = encClock.elapsed();
     const QImage encoded = crop == QRect(0, 0, gw, gh) ? img : img.copy(crop);
     const bool okEnc = sam21 ? sam21Predictor->setImage(encoded)
                              : objectMaskPredictor->setImage(encoded);
     endBusy();
     if (!okEnc) return fail("the model could not read the image.");
+    /* The encode only: the per-stroke decode is cheap and not logged. */
+    logMaskTiming(sam21 ? "Object encode (SAM 2.1)" : "Object encode (SAM 2)", fPath,
+                  encClock.elapsed(), encGuideMs, encClock.elapsed() - encGuideMs);
 
     cachedPath = fPath;
     cachedRoi = roi;
@@ -15369,6 +15431,9 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     modelMaskDegrees.insert(refKey, degrees);
     G::log("MW::ensureModelMask", QString("%1: %2x%3 in %4 ms %5")
            .arg(ModelMask::label(paramsJson)).arg(w).arg(h).arg(clock.elapsed()).arg(note));
+    /* Total only: the guide is built inside the per-model branches, and a part served
+       from the image's cached answer (another BiRefNet / EoMT part) costs no inference. */
+    logMaskTiming("Model " + ModelMask::label(paramsJson), fPath, clock.elapsed());
     /* Nothing selected -- a gate refused the part, or the model simply found none --
        reads as a mask that does nothing, so say which. */
     if (note.startsWith("refused"))
