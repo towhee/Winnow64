@@ -1,6 +1,8 @@
 #include "ImageFormats/Jxl/jxl.h"
 
 #include <QFile>
+#include <QFileInfo>
+#include <QFloat16>
 #include <QFuture>
 #include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
@@ -113,6 +115,28 @@ void fillInfo(const JxlBasicInfo &b, Info &info)
     info.previewWidth = b.have_preview ? int(b.preview.xsize) : 0;
     info.previewHeight = b.have_preview ? int(b.preview.ysize) : 0;
     info.isAnimated = b.have_animation;
+    info.isFloat = b.exponent_bits_per_sample > 0;
+}
+
+/* The file's own encoding: linear, and on which primaries (D65 white only). */
+void readLinearity(JxlDecoder *dec, Info &info)
+{
+    info.isLinear = false;
+    info.primaries = Primaries::Unknown;
+    if (info.colorChannels != 3 || info.isXyb) return;
+    JxlColorEncoding ce;
+    if (JxlDecoderGetColorAsEncodedProfile(dec, JXL_COLOR_PROFILE_TARGET_ORIGINAL, &ce)
+        != JXL_DEC_SUCCESS)
+        return;                                 // an ICC profile, not an enum encoding
+    if (ce.color_space != JXL_COLOR_SPACE_RGB || ce.white_point != JXL_WHITE_POINT_D65)
+        return;
+    info.isLinear = ce.transfer_function == JXL_TRANSFER_FUNCTION_LINEAR;
+    switch (ce.primaries) {
+    case JXL_PRIMARIES_SRGB: info.primaries = Primaries::sRGB; break;
+    case JXL_PRIMARIES_P3:   info.primaries = Primaries::P3; break;
+    case JXL_PRIMARIES_2100: info.primaries = Primaries::Rec2020; break;
+    default: break;
+    }
 }
 
 /*
@@ -289,6 +313,7 @@ bool ReadInfo(QFile &file, Info &info, QString *err)
             fillInfo(b, info);
         }
         else if (st == JXL_DEC_COLOR_ENCODING) {
+            readLinearity(dec.d, info);
             setupColor(dec.d, info);
             return info.width > 0 && info.height > 0
                        ? true : fail(err, "the codestream has no size");
@@ -377,6 +402,194 @@ bool Decode(const QString &fPath, QImage &image, bool keepDepth, bool threaded,
             return fail(err, "JPEG XL decode error");
         }
     }
+}
+
+bool IsSceneLinear(const Info &info)
+{
+    return info.isFloat && !info.isXyb && info.isLinear && info.colorChannels == 3
+           && info.primaries != Primaries::Unknown && !info.isAnimated;
+}
+
+bool DecodeLinear(const QString &fPath, std::vector<float> &rgb, Info &info, QString *err)
+{
+    rgb.clear();
+    info = Info();
+    QFile file(fPath);
+    if (!file.open(QIODevice::ReadOnly)) return fail(err, "could not open the file");
+    Decoder dec;
+    if (!dec.d) return fail(err, "JxlDecoderCreate failed");
+    if (JxlDecoderSubscribeEvents(dec.d, JXL_DEC_BASIC_INFO | JXL_DEC_COLOR_ENCODING
+                                         | JXL_DEC_FULL_IMAGE) != JXL_DEC_SUCCESS)
+        return fail(err, "JxlDecoderSubscribeEvents failed");
+    JxlDecoderSetKeepOrientation(dec.d, JXL_TRUE);
+    if (QThreadPool::globalInstance()->maxThreadCount() > 1)
+        JxlDecoderSetParallelRunner(dec.d, poolRunner, nullptr);
+
+    /* No preferred profile: a lossless file decodes to its own samples, linear here. */
+    const JxlPixelFormat fmt { 3, JXL_TYPE_FLOAT, JXL_NATIVE_ENDIAN, 0 };
+    Feeder feed(dec.d, file);
+    if (!feed.start()) return fail(err, "could not read the file");
+    for (;;) {
+        const JxlDecoderStatus st = JxlDecoderProcessInput(dec.d);
+        if (st == JXL_DEC_BASIC_INFO) {
+            JxlBasicInfo b;
+            if (JxlDecoderGetBasicInfo(dec.d, &b) != JXL_DEC_SUCCESS)
+                return fail(err, "JxlDecoderGetBasicInfo failed");
+            fillInfo(b, info);
+            if (info.width <= 0 || info.height <= 0)
+                return fail(err, "the codestream has no size");
+        }
+        else if (st == JXL_DEC_COLOR_ENCODING) {
+            readLinearity(dec.d, info);
+            if (!IsSceneLinear(info))
+                return fail(err, "not a scene-linear (linear floating-point RGB) file");
+        }
+        else if (st == JXL_DEC_NEED_IMAGE_OUT_BUFFER) {
+            size_t bytes = 0;
+            if (JxlDecoderImageOutBufferSize(dec.d, &fmt, &bytes) != JXL_DEC_SUCCESS)
+                return fail(err, "JxlDecoderImageOutBufferSize failed");
+            if (bytes != size_t(info.width) * size_t(info.height) * 3 * sizeof(float))
+                return fail(err, "unexpected output buffer size");
+            try { rgb.resize(bytes / sizeof(float)); }
+            catch (const std::bad_alloc &) {
+                return fail(err, QString("not enough memory for a %1 x %2 image")
+                                     .arg(info.width).arg(info.height));
+            }
+            if (JxlDecoderSetImageOutBuffer(dec.d, &fmt, rgb.data(), bytes)
+                    != JXL_DEC_SUCCESS)
+                return fail(err, "JxlDecoderSetImageOutBuffer failed");
+        }
+        else if (st == JXL_DEC_FULL_IMAGE || st == JXL_DEC_SUCCESS) {
+            if (rgb.empty()) return fail(err, "no image in the codestream");
+            return true;
+        }
+        else if (st == JXL_DEC_NEED_MORE_INPUT) {
+            if (!feed.more()) {
+                rgb.clear();
+                return fail(err, "the file is truncated");
+            }
+        }
+        else {
+            rgb.clear();
+            return fail(err, "JPEG XL decode error");
+        }
+    }
+}
+
+bool EncodeLinearHalf(const QString &path, const float *rgb, int w, int h, float scale,
+                      Primaries primaries, int orientation, int effort,
+                      const QByteArray &exifTiff, QString *err)
+{
+    if (!rgb || w <= 0 || h <= 0) return fail(err, "no image");
+    if (primaries == Primaries::Unknown) return fail(err, "no primaries");
+
+    /* The halves, converted on the pool a band of rows at a time. */
+    const size_t n = size_t(w) * size_t(h) * 3;
+    std::vector<qfloat16> half;
+    try { half.resize(n); }
+    catch (const std::bad_alloc &) { return fail(err, "not enough memory"); }
+    {
+        const int bands = qMax(1, QThreadPool::globalInstance()->maxThreadCount() * 4);
+        const size_t per = (size_t(h) + size_t(bands) - 1) / size_t(bands);
+        QList<QFuture<void>> futures;
+        for (size_t y0 = 0; y0 < size_t(h); y0 += per) {
+            const size_t y1 = qMin(size_t(h), y0 + per);
+            futures.append(QtConcurrent::run(QThreadPool::globalInstance(),
+                                             [&, y0, y1]() {
+                std::vector<float> row(size_t(w) * 3);
+                for (size_t y = y0; y < y1; ++y) {
+                    const float *src = rgb + y * size_t(w) * 3;
+                    for (size_t i = 0; i < row.size(); ++i) row[i] = src[i] * scale;
+                    qFloatToFloat16(half.data() + y * size_t(w) * 3, row.data(),
+                                    qsizetype(row.size()));
+                }
+            }));
+        }
+        for (QFuture<void> &f : futures) f.waitForFinished();
+    }
+
+    struct Encoder {
+        JxlEncoder *e = JxlEncoderCreate(nullptr);
+        ~Encoder() { if (e) JxlEncoderDestroy(e); }
+    } enc;
+    if (!enc.e) return fail(err, "JxlEncoderCreate failed");
+    if (QThreadPool::globalInstance()->maxThreadCount() > 1)
+        JxlEncoderSetParallelRunner(enc.e, poolRunner, nullptr);
+    JxlEncoderUseContainer(enc.e, JXL_TRUE);        // for the Exif box
+
+    JxlBasicInfo bi;
+    JxlEncoderInitBasicInfo(&bi);
+    bi.xsize = uint32_t(w);
+    bi.ysize = uint32_t(h);
+    bi.bits_per_sample = 16;
+    bi.exponent_bits_per_sample = 5;                // binary16
+    bi.num_color_channels = 3;
+    bi.uses_original_profile = JXL_TRUE;            // lossless: no XYB
+    bi.orientation = JxlOrientation(orientation >= 1 && orientation <= 8 ? orientation : 1);
+    if (JxlEncoderSetBasicInfo(enc.e, &bi) != JXL_ENC_SUCCESS)
+        return fail(err, "JxlEncoderSetBasicInfo failed");
+    JxlColorEncoding ce;
+    JxlColorEncodingSetToLinearSRGB(&ce, JXL_FALSE);
+    ce.primaries = primaries == Primaries::P3      ? JXL_PRIMARIES_P3
+                 : primaries == Primaries::Rec2020 ? JXL_PRIMARIES_2100
+                                                   : JXL_PRIMARIES_SRGB;
+    if (JxlEncoderSetColorEncoding(enc.e, &ce) != JXL_ENC_SUCCESS)
+        return fail(err, "JxlEncoderSetColorEncoding failed");
+
+    if (!exifTiff.isEmpty()) {
+        /* The Exif box: a 4-byte offset to the TIFF header (0), then the TIFF. */
+        QByteArray box(4, '\0');
+        box.append(exifTiff);
+        if (JxlEncoderUseBoxes(enc.e) != JXL_ENC_SUCCESS
+            || JxlEncoderAddBox(enc.e, "Exif", reinterpret_cast<const uint8_t *>(
+                                    box.constData()), size_t(box.size()), JXL_FALSE)
+                   != JXL_ENC_SUCCESS)
+            return fail(err, "JxlEncoderAddBox (Exif) failed");
+        JxlEncoderCloseBoxes(enc.e);
+    }
+
+    JxlEncoderFrameSettings *fs = JxlEncoderFrameSettingsCreate(enc.e, nullptr);
+    if (!fs || JxlEncoderSetFrameLossless(fs, JXL_TRUE) != JXL_ENC_SUCCESS)
+        return fail(err, "JxlEncoderSetFrameLossless failed");
+    JxlEncoderFrameSettingsSetOption(fs, JXL_ENC_FRAME_SETTING_EFFORT, qBound(1, effort, 9));
+    const JxlPixelFormat pf { 3, JXL_TYPE_FLOAT16, JXL_NATIVE_ENDIAN, 0 };
+    if (JxlEncoderAddImageFrame(fs, &pf, half.data(), n * sizeof(qfloat16))
+        != JXL_ENC_SUCCESS)
+        return fail(err, QString("JxlEncoderAddImageFrame failed (error %1)")
+                             .arg(int(JxlEncoderGetError(enc.e))));
+    JxlEncoderCloseInput(enc.e);
+
+    const QString part = path + ".part";
+    QFile::remove(part);
+    QFile file(part);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return fail(err, "could not create " + QFileInfo(part).fileName() + ": " +
+                             file.errorString());
+    auto abandon = [&](const QString &m) {
+        file.close();
+        QFile::remove(part);
+        return fail(err, m);
+    };
+    std::vector<uint8_t> chunk(4 << 20);
+    for (;;) {
+        uint8_t *next = chunk.data();
+        size_t avail = chunk.size();
+        const JxlEncoderStatus st = JxlEncoderProcessOutput(enc.e, &next, &avail);
+        const qint64 got = qint64(next - chunk.data());
+        if (got > 0 && file.write(reinterpret_cast<const char *>(chunk.data()), got) != got)
+            return abandon("could not write the file: " + file.errorString());
+        if (st == JXL_ENC_NEED_MORE_OUTPUT) continue;
+        if (st == JXL_ENC_SUCCESS) break;
+        return abandon(QString("JPEG XL encode error %1").arg(int(JxlEncoderGetError(enc.e))));
+    }
+    if (!file.flush()) return abandon("could not write the file: " + file.errorString());
+    file.close();
+    QFile::remove(path);
+    if (!QFile::rename(part, path)) {
+        QFile::remove(part);
+        return fail(err, "cannot rename the written file to " + QFileInfo(path).fileName());
+    }
+    return true;
 }
 
 bool DecodeThumb(const QString &fPath, int longSide, QImage &image, ThumbSource &source,
@@ -704,6 +917,21 @@ bool DecompressBrob(const QByteArray &, QByteArray &type, QByteArray &out, QStri
 {
     type.clear();
     out.clear();
+    return fail(err, kNoJxl);
+}
+
+bool IsSceneLinear(const Info &) { return false; }
+
+bool DecodeLinear(const QString &, std::vector<float> &rgb, Info &info, QString *err)
+{
+    rgb.clear();
+    info = Info();
+    return fail(err, kNoJxl);
+}
+
+bool EncodeLinearHalf(const QString &, const float *, int, int, float, Primaries, int, int,
+                      const QByteArray &, QString *err)
+{
     return fail(err, kNoJxl);
 }
 

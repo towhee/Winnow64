@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QString>
 #include <functional>
+#include <vector>
 
 class QFile;
 class IFD;
@@ -43,6 +44,9 @@ namespace Jxl {
 
 bool Available();
 
+/* A linear file's primaries (D65 white), for a SCENE-LINEAR file (IsSceneLinear). */
+enum class Primaries { Unknown, sRGB, P3, Rec2020 };
+
 struct Info {
     int width = 0;              // stored (unoriented) size
     int height = 0;
@@ -56,7 +60,43 @@ struct Info {
     int previewHeight = 0;
     bool isAnimated = false;
     QByteArray icc;             // profile of the decoded pixels; empty = gray/unknown
+    /* Floating-point samples (exponent bits > 0), and the file's own encoding when it
+       is linear with known primaries and a D65 white: what IsSceneLinear reads. */
+    bool isFloat = false;
+    bool isLinear = false;
+    Primaries primaries = Primaries::Unknown;
 };
+
+/*
+    SCENE-LINEAR FILES -- a floating-point, lossless (not XYB), RGB file stored LINEAR on
+    sRGB, P3 or Rec.2020 primaries with a D65 white: what Winnow's HDR merge writes as
+    JPEG XL (ImageMerge/hdrmergejob.h). Such a file is not a picture but scene data, its
+    values above 1 real, so ImageDecoder takes it to Develop as scene-referred floats
+    (DecodeLinear + InputTransform::FromLinear) rather than through the 8-bit decode,
+    which would clip it. Its thumbnail is the Exif box's IFD1 JPEG, which the merge
+    renders; without one DecodeThumb falls back to the 8-bit decode, linear and clipped.
+*/
+bool IsSceneLinear(const Info &info);
+
+/* The whole image as interleaved float RGB, the file's own values (no color
+   conversion), in stored orientation. info is filled from the header. Fails unless the
+   file IsSceneLinear. */
+bool DecodeLinear(const QString &fPath, std::vector<float> &rgb, Info &info,
+                  QString *err = nullptr);
+
+/*
+    WRITE A SCENE-LINEAR FILE: w x h interleaved float RGB times scale, stored as 16-bit
+    HALF FLOATS, LOSSLESS (every half reads back bit for bit), linear on `primaries`
+    (D65). orientation (EXIF 1-8) goes in the codestream; the pixels stay as stored.
+    exifTiff, when not empty, is a TIFF block written as an uncompressed Exif box ahead
+    of the codestream, so its IFD1 thumbnail is usable in place (Thumb::loadFromJxl).
+    effort is libjxl's 1..9 (the merge uses 2; see DngJxl::EncodeHalfLossless). The
+    encode runs on the global QThreadPool. Written as "<path>.part" and renamed: a
+    failure leaves no file.
+*/
+bool EncodeLinearHalf(const QString &path, const float *rgb, int w, int h, float scale,
+                      Primaries primaries, int orientation, int effort,
+                      const QByteArray &exifTiff, QString *err = nullptr);
 
 /* The codestream header and color profile: reads only as far into the file as they
    reach. */

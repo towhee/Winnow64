@@ -33,6 +33,7 @@
 #include "ImageMerge/mergealign.h"
 #include "ImageFormats/Dng/dngwriter.h"
 #include "ImageFormats/Dng/dngfloat.h"
+#include "ImageFormats/Dng/dngjxl.h"
 #include "ImageFormats/Raw/tiffwalk.h"
 
 namespace {
@@ -112,6 +113,8 @@ private slots:
     void alignFindsAMove();
     void alignLeavesAStillFrame();
     void dngRoundTrip();
+    void dngJxlRoundTrip();
+    void exifTiffForJxl();
 };
 
 void TestHdrMerge::exifExposureAndMiddle()
@@ -327,6 +330,7 @@ void TestHdrMerge::dngRoundTrip()
     lin.exposureTime = 0.01;
     lin.iso = 400;
     lin.preview = preview;
+    lin.compress = false;
     QString err;
     QVERIFY2(DngWriter::WriteLinear(path, lin, &err), qPrintable(err));
     QVERIFY(!QFileInfo::exists(path + ".part"));
@@ -380,6 +384,133 @@ void TestHdrMerge::dngRoundTrip()
         }
     }
     QCOMPARE(worst, 0.0);
+}
+
+/* The compressed form: lossless JPEG XL tiles (DNG 1.7), partial tiles at the right and
+   bottom edges, the writer's scale applied, and the previews asked for only after the
+   image is written. Every tile decodes to the very halves written. */
+void TestHdrMerge::dngJxlRoundTrip()
+{
+    if (!DngWriter::CanCompress()) QSKIP("built without libjxl");
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath("merge-HDR.dng");
+    const int w = DngWriter::kTile + 188, h = DngWriter::kTile + 18;    // 2 x 2 tiles
+    std::vector<float> rgb(std::size_t(w) * h * 3);
+    for (std::size_t i = 0; i < rgb.size(); ++i)
+        rgb[i] = float(std::exp2(-16.0 + 17.0 * double(i % 9973) / 9973.0));
+
+    DngWriter::Linear lin;
+    lin.width = w;
+    lin.height = h;
+    lin.rgb = rgb.data();
+    lin.scale = 0.5f;
+    lin.compress = true;
+    bool asked = false;
+    lin.previews = [&asked, w, h]() {
+        asked = true;
+        QImage img(w, h, QImage::Format_RGB888);
+        img.fill(Qt::darkCyan);
+        return DngWriter::EncodePreviews(img);
+    };
+    QString err;
+    DngWriter::WriteStats ws;
+    QVERIFY2(DngWriter::WriteLinear(path, lin, &err, {}, &ws), qPrintable(err));
+    QVERIFY(asked);
+    QVERIFY(ws.compressed);
+    QVERIFY(ws.bytes < qint64(w) * h * 6);          // smaller than the halves
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    TiffWalk::Reader r;
+    QVERIFY(r.init(&file));
+    TiffWalk::Ifd ifd0, raw, prev;
+    QList<quint32> subs, none;
+    quint32 next = 0;
+    QVERIFY(r.readIfd(r.firstIfd(), ifd0, subs, next));
+    QCOMPARE(subs.size(), 2);
+    QCOMPARE(int(r.u32s(ifd0[50706]).value(1)), 7);                    // DNG 1.7
+    file.seek(r.scalar(ifd0[273]));
+    QCOMPARE(file.read(2), QByteArray("\xFF\xD8", 2));               // the thumb
+    QVERIFY(r.readIfd(subs[0], raw, none, next));
+    QVERIFY(r.readIfd(subs[1], prev, none, next));
+    QCOMPARE(int(r.scalar(raw[259])), 52546);                          // JPEG XL
+    QCOMPARE(int(r.scalar(raw[322])), DngWriter::kTile);
+    QCOMPARE(int(r.scalar(prev[256])), w);
+    file.seek(r.scalar(prev[273]));
+    QCOMPARE(file.read(2), QByteArray("\xFF\xD8", 2));
+
+    const QVector<quint32> offs = r.u32s(raw[324]);
+    const QVector<quint32> lens = r.u32s(raw[325]);
+    const int T = DngWriter::kTile, across = (w + T - 1) / T;
+    QCOMPARE(offs.size(), across * ((h + T - 1) / T));
+    double worst = 0.0;
+    for (int t = 0; t < offs.size(); ++t) {
+        file.seek(offs[t]);
+        const QByteArray b = file.read(lens[t]);
+        std::vector<float> got;
+        int tw = 0, th = 0;
+        QVERIFY2(DngJxl::Decode(reinterpret_cast<const uint8_t *>(b.constData()),
+                                std::size_t(b.size()), 3, got, tw, th, &err),
+                 qPrintable(err));
+        QCOMPARE(tw, T);
+        QCOMPARE(th, T);
+        const int x0 = (t % across) * T, y0 = (t / across) * T;
+        for (int y = 0; y < std::min(T, h - y0); ++y)
+            for (int x = 0; x < std::min(T, w - x0); ++x)
+                for (int c = 0; c < 3; ++c) {
+                    const float src = rgb[(std::size_t(y0 + y) * w + x0 + x) * 3 + c];
+                    const float want = float(qfloat16(src * 0.5f));
+                    const float g = got[(std::size_t(y) * T + x) * 3 + c];
+                    worst = std::max(worst, double(std::abs(g - want)));
+                }
+    }
+    QCOMPARE(worst, 0.0);
+}
+
+/* The Exif block of the merge's JPEG XL (DngWriter::ExifTiff): IFD 0's camera and
+   orientation, the Exif IFD's exposure, and IFD 1's JPEG thumbnail where its offset
+   says, as Jxl::ParseMetadata and Thumb::loadFromJxl read them. */
+void TestHdrMerge::exifTiffForJxl()
+{
+    DngWriter::Linear lin;
+    lin.make = "Sony";
+    lin.model = "ILCE-7RM5";
+    lin.orientation = 8;
+    lin.exposureTime = 0.01;
+    lin.iso = 200;
+    QImage thumb(512, 341, QImage::Format_RGB888);
+    thumb.fill(Qt::darkCyan);
+    const DngWriter::Previews pv = DngWriter::EncodePreviews(thumb, thumb);
+    QCOMPARE(pv.thumbSize, QSize(512, 341));
+    const QByteArray tiff = DngWriter::ExifTiff(lin, pv.thumbJpg, pv.thumbSize);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile file(dir.filePath("exif.tif"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(tiff);
+    file.close();
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    TiffWalk::Reader r;
+    QVERIFY(r.init(&file));
+    TiffWalk::Ifd ifd0, exif, ifd1;
+    QList<quint32> subs;
+    quint32 next = 0, none = 0;
+    QVERIFY(r.readIfd(r.firstIfd(), ifd0, subs, next));
+    QCOMPARE(int(r.scalar(ifd0[274])), 8);
+    QVERIFY(ifd0.contains(271));
+    QVERIFY(r.readIfd(r.scalar(ifd0[34665]), exif, subs, none));
+    QCOMPARE(int(r.scalar(exif[34855])), 200);
+    QVERIFY(next != 0);
+    QVERIFY(r.readIfd(next, ifd1, subs, none));
+    const quint32 at = r.scalar(ifd1[513]), len = r.scalar(ifd1[514]);
+    QCOMPARE(qsizetype(len), pv.thumbJpg.size());
+    QCOMPARE(tiff.mid(at, len), pv.thumbJpg);
+
+    /* no thumbnail: no IFD 1 */
+    const QByteArray bare = DngWriter::ExifTiff(lin, QByteArray(), QSize());
+    QVERIFY(bare.size() < tiff.size() - pv.thumbJpg.size());
 }
 
 QTEST_MAIN(TestHdrMerge)

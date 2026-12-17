@@ -35,6 +35,17 @@ bool Available();
 bool Decode(const uint8_t *data, size_t size, int channels,
             std::vector<float> &out, int &width, int &height, QString *err = nullptr);
 
+/*
+    ENCODE one tile for a DNG (ImageFormats/Dng/dngwriter.h): w x h interleaved RGB half
+    floats (IEEE binary16, native order), LOSSLESS -- every half comes back bit for bit --
+    as a bare codestream (no container), linear, the samples stored as given. effort is
+    libjxl's 1..9; 2 is the merge's choice (measured 2026-12-17 on an 8672 x 5784 HDR
+    merge: 50% of uncompressed, 0.22 s for all 512 px tiles in parallel; effort 1 52% in
+    0.04 s, effort 3 50% in 0.38 s). Single-threaded per call, like Decode.
+*/
+bool EncodeHalfLossless(const uint16_t *rgb, int w, int h, int effort,
+                        std::vector<uint8_t> &out, QString *err = nullptr);
+
 } // namespace DngJxl
 
 #endif // DNGJXL_H

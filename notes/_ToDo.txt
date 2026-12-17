@@ -9,6 +9,7 @@ BUGS / TO DO
 - Panos
 - HDR
 - Scan folder context menu in Filters, plus auto scan whenever a folder is filtered
+- Fix DNG issues
 - Add an isCurated flag, and badges and preference
 - After clear filters scroll to selected
 - Content credentials

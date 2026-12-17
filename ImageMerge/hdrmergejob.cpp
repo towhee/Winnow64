@@ -6,11 +6,13 @@
 #include "Metadata/metadata.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Dng/dngwriter.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "Develop/develop.h"
 #include "Develop/editparams.h"
 #include "Develop/outputtransform.h"
 #include "Develop/rawrender.h"
 #include "Develop/workingimage.h"
+#include "Develop/workingimagecache.h"
 #include "Main/winnow_version.h"
 
 #include <QElapsedTimer>
@@ -20,10 +22,12 @@
 #include <QThread>
 
 #include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 
 bool HdrMergeJob::reportTime = true;
 
@@ -45,9 +49,29 @@ struct Decoded {
     quality, with no denoise asked, an Assess decode is otherwise the plain decode.
 */
 bool decodeFrame(const QString &path, const ImageMetadata &m, Decoded &out, QString &why,
-                 const QAtomicInt *abort)
+                 const QAtomicInt *abort, bool &cached)
 {
     const QFileInfo info(path);
+    /* A base Develop already holds (WorkingImageCache) is this decode's result: the
+       cached base is the CLEAN one (no raw denoise, no develop; RawFormat::Decode), filed
+       under the engine and the quality. An untagged entry -- the embedded-preview
+       stand-in -- is not. Copied, not moved: Develop may still be using it. */
+    cached = false;
+    {
+        const RawRender::Choice winnow;
+        const QString tag = winnow.tag();
+        const std::shared_ptr<const WorkingImage> hit =
+            WorkingImageCache::instance().get(path, tag);
+        if (hit && hit->isValid() && hit->sceneReferred && hit->rawRenderTag == tag
+            && hit->space == ColorSpaceMath::ColorSpace::CameraNative && hit->cam.valid) {
+            out.width = hit->width;
+            out.height = hit->height;
+            out.cam = hit->cam;
+            out.rgb = hit->rgb;
+            cached = true;
+            return true;
+        }
+    }
     std::unique_ptr<RawFormat> rawFormat = RawFormat::Create(info.suffix().toLower());
     if (!rawFormat) { why = info.fileName() + " is not a raw file"; return false; }
     QFile file(path);
@@ -87,6 +111,52 @@ bool decodeFrame(const QString &path, const ImageMetadata &m, Decoded &out, QStr
 
 QString shortName(const QString &path) { return QFileInfo(path).fileName(); }
 
+/* fn on its own thread, with the stack a raw decoder wants (a pool thread's 512 KB is
+   not enough). wait() joins it; the destructor does too, so an early return from Run
+   never leaves a thread writing into freed memory. */
+class Background
+{
+public:
+    explicit Background(std::function<void()> fn)
+    {
+        thread = QThread::create(std::move(fn));
+        thread->setStackSize(8 * 1024 * 1024);
+        thread->start(QThread::LowPriority);
+    }
+    ~Background() { wait(); delete thread; }
+    Background(const Background &) = delete;
+    Background &operator=(const Background &) = delete;
+    void wait() { if (thread) thread->wait(); }
+private:
+    QThread *thread = nullptr;
+};
+
+/* One frame decoded ahead, on its own thread, while the one before it merges. */
+struct Prefetch {
+    Decoded frame;
+    QString why;
+    bool ok = false;
+    bool cached = false;
+    double ms = 0.0;
+    std::unique_ptr<Background> run;
+};
+
+/* Starts p's decode of path. p must stay put until p.run is joined. */
+void startDecode(Prefetch &p, const QString &path, const ImageMetadata &m,
+                 const QAtomicInt *abort)
+{
+    p.frame = Decoded();
+    p.why.clear();
+    p.ok = p.cached = false;
+    p.ms = 0.0;
+    p.run = std::make_unique<Background>([&p, path, &m, abort]() {
+        QElapsedTimer t;
+        t.start();
+        p.ok = decodeFrame(path, m, p.frame, p.why, abort, p.cached);
+        p.ms = t.nsecsElapsed() / 1e6;
+    });
+}
+
 } // namespace
 
 HdrMergeJob::HdrMergeJob(QObject *parent) : QObject(parent)
@@ -102,14 +172,15 @@ HdrMergeJob::~HdrMergeJob()
     }
 }
 
-QString HdrMergeJob::DefaultOutput(const QStringList &paths)
+QString HdrMergeJob::DefaultOutput(const QStringList &paths, Format format)
 {
     if (paths.isEmpty()) return QString();
     const QFileInfo first(paths.first());
     const QString base = first.absolutePath() + "/" + first.completeBaseName() + "-HDR";
-    QString out = base + ".dng";
+    const QString ext = "." + Extension(format);
+    QString out = base + ext;
     for (int i = 2; QFileInfo::exists(out) && i < 1000; ++i)
-        out = base + "-" + QString::number(i) + ".dng";
+        out = base + "-" + QString::number(i) + ext;
     return out;
 }
 
@@ -208,15 +279,28 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
     }
     timed("metadata");
 
-    /* 2. The reference, decoded first and held. */
+    /* The order the rest go in: the darkest last. */
+    std::vector<int> order;
+    for (int k = 0; k < of; ++k) if (k != ref) order.push_back(k);
+    std::stable_sort(order.begin(), order.end(),
+                     [darkest](int a, int b) { return (a == darkest) < (b == darkest); });
+
+    /* 2. The reference, decoded first and held -- with the first other frame decoding
+       beside it. Every decode after is started as the frame before it is taken, so a
+       decode (mostly disk and the demosaic) overlaps the merge of the frame before
+       (mostly the exposure's median, the fit and the sums). One frame more is held for
+       it: 12 bytes a pixel. */
+    Prefetch ahead;
+    startDecode(ahead, o.paths.at(order.front()), meta[std::size_t(order.front())], abort);
     int cell = 0;
     step(cell, "Reading " + shortName(o.paths.at(ref)) + " (reference)");
     Decoded rf;
     QString why;
-    if (!decodeFrame(o.paths.at(ref), meta[std::size_t(ref)], rf, why, abort))
+    bool refCached = false;
+    if (!decodeFrame(o.paths.at(ref), meta[std::size_t(ref)], rf, why, abort, refCached))
         return aborted() ? stopped() : failed(why);
     ++cell;
-    timed("decode " + shortName(o.paths.at(ref)));
+    timed("decode " + shortName(o.paths.at(ref)) + (refCached ? " (cached)" : ""));
     const int w = rf.width, h = rf.height;
     const std::size_t n = std::size_t(w) * std::size_t(h);
     r.width = w;
@@ -245,22 +329,29 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
     };
 
     /* 3. The rest, the darkest last. */
-    std::vector<int> order;
-    for (int k = 0; k < of; ++k) if (k != ref) order.push_back(k);
-    std::stable_sort(order.begin(), order.end(),
-                     [darkest](int a, int b) { return (a == darkest) < (b == darkest); });
     std::vector<double> exposures(std::size_t(of), 1.0);
     float top = 1.0f;
     std::size_t allClipped = 0;
-    for (int k : order) {
+    for (std::size_t at = 0; at < order.size(); ++at) {
+        const int k = order[at];
         if (aborted()) return stopped();
         const QString name = shortName(o.paths.at(k));
         step(cell, "Reading " + name);
-        Decoded f;
-        if (!decodeFrame(o.paths.at(k), meta[std::size_t(k)], f, why, abort))
-            return aborted() ? stopped() : failed(why);
+        ahead.run->wait();
+        if (!ahead.ok) return aborted() ? stopped() : failed(ahead.why);
+        Decoded f = std::move(ahead.frame);
+        const bool cachedFrame = ahead.cached;
+        const double decodeMs = ahead.ms;
+        ahead.run.reset();
+        if (at + 1 < order.size()) {
+            const int next = order[at + 1];
+            startDecode(ahead, o.paths.at(next), meta[std::size_t(next)], abort);
+        }
         ++cell;
-        timed("decode " + name);
+        r.timings << QString("[MergeTime] decode %1 %2 ms on its thread%3")
+                         .arg(name).arg(decodeMs, 0, 'f', 0)
+                         .arg(cachedFrame ? " (cached)" : "");
+        timed("wait for " + name);
         if (f.width != w || f.height != h)
             return failed(QString("%1 is %2 x %3 and the reference %4 x %5: an HDR merge "
                                   "needs frames of one size")
@@ -337,7 +428,7 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
     if (aborted()) return stopped();
 
     /* 4. Finish, preview, write. */
-    step(cell, "Rendering the preview");
+    step(cell, "Finishing the merge");
     std::vector<float> image = acc.finish();
     const double eMin = *std::min_element(exposures.begin(), exposures.end());
     const std::size_t held = HdrMerge::holdTo(image, float(double(top) / std::min(eMin, 1.0)));
@@ -356,40 +447,8 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
     const std::array<double, 2> profile = HdrMerge::noiseProfile(frames, hr);
     timed("finish");
 
-    /* The preview: Winnow's default rendering of the merge, as the DNG will render when
-       opened -- the body's baseline exposure, stage 0, the default view transform. */
+    /* The file's description, the reference frame's: both formats carry it. */
     const float baseEv = Develop::BaselineEv(cam, nullptr);
-    QImage preview;
-    {
-        WorkingImage wi;
-        wi.width = w;
-        wi.height = h;
-        wi.rgb = image;
-        wi.cam = cam;
-        wi.cam.hasBaselineExposure = true;
-        wi.cam.baselineExposure = baseEv;
-        wi.space = ColorSpaceMath::ColorSpace::CameraNative;
-        wi.sceneReferred = true;
-        Develop::ToWorkingSpace(wi);
-        OutputTransform output;
-        if (!output.ToImage(wi, preview, OutputTransform::Space::sRGB,
-                            OutputTransform::ViewFromInt(EditParams::kDefaultViewTransform)))
-            r.warnings << "the preview could not be rendered: Browse will show the merge "
-                          "only once it is decoded";
-    }
-    ++cell;
-    timed("preview");
-    if (aborted()) return stopped();
-
-    step(cell, "Writing " + shortName(o.out));
-    {
-        const float inv = 1.0f / hr;
-        cv::parallel_for_(cv::Range(0, h), [&](const cv::Range &rg) {
-            for (std::size_t i = std::size_t(rg.start) * w * 3;
-                 i < std::size_t(rg.end) * w * 3; ++i)
-                image[i] *= inv;
-        });
-    }
     const ImageMetadata &m = meta[std::size_t(ref)];
     DngWriter::Linear lin;
     lin.width = w;
@@ -419,12 +478,133 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
     lin.software = QString("Winnow %1").arg(WINNOW_VERSION);
     lin.description = QString("HDR merge of %1 frames, %2 the reference")
                           .arg(of).arg(shortName(o.paths.at(ref)));
-    lin.preview = preview;
-    QString err;
-    const bool wrote = DngWriter::WriteLinear(o.out, lin, &err);
-    ++cell;
-    timed("write");
-    if (!wrote) return failed("cannot write " + shortName(o.out) + ": " + err);
+
+    if (o.format == Format::Jxl) {
+        /* JPEG XL: the merge as SCENE-LINEAR Rec.2020 (Develop's working space), white
+           balanced as shot and at the body's baseline exposure -- what Develop's stage 0
+           makes of the camera data, so the file opens at the default rendering's
+           brightness and its highlights are the values above 1. Stored lossless as
+           half floats; a 512 px rendering of it is the Exif thumbnail. */
+        static_assert(ColorSpaceMath::kWorking == ColorSpaceMath::ColorSpace::LinearRec2020,
+                      "the JPEG XL primaries below name the working space");
+        step(cell, "Rendering the thumbnail of " + shortName(o.out));
+        WorkingImage wi;
+        wi.width = w;
+        wi.height = h;
+        wi.rgb = std::move(image);
+        wi.cam = cam;
+        wi.cam.hasBaselineExposure = true;
+        wi.cam.baselineExposure = baseEv;
+        wi.space = ColorSpaceMath::ColorSpace::CameraNative;
+        wi.sceneReferred = true;
+        Develop::ToWorkingSpace(wi);
+        QByteArray exif;
+        {
+            const double s = std::min(1.0, 512.0 / std::max(w, h));
+            const int tw = std::max(1, int(std::lround(w * s)));
+            const int th = std::max(1, int(std::lround(h * s)));
+            WorkingImage small;
+            small.width = tw;
+            small.height = th;
+            small.rgb.resize(std::size_t(tw) * th * 3);
+            cv::Mat dst(th, tw, CV_32FC3, small.rgb.data());
+            cv::resize(cv::Mat(h, w, CV_32FC3, wi.rgb.data()), dst, dst.size(), 0, 0,
+                       cv::INTER_AREA);
+            small.cam = wi.cam;
+            small.space = wi.space;
+            small.sceneReferred = true;
+            QImage thumb;
+            OutputTransform output;
+            if (output.ToImage(small, thumb, OutputTransform::Space::sRGB,
+                               OutputTransform::ViewFromInt(
+                                   EditParams::kDefaultViewTransform))) {
+                const DngWriter::Previews pv = DngWriter::EncodePreviews(thumb, thumb);
+                exif = DngWriter::ExifTiff(lin, pv.thumbJpg, pv.thumbSize);
+            }
+            else {
+                exif = DngWriter::ExifTiff(lin, QByteArray(), QSize());
+                r.warnings << "the thumbnail could not be rendered: Browse will show the "
+                              "merge only once it is decoded";
+            }
+        }
+        ++cell;
+        timed("thumbnail");
+        if (aborted()) return stopped();
+        step(cell, "Writing " + shortName(o.out));
+        QString err;
+        const bool wrote = Jxl::EncodeLinearHalf(o.out, wi.rgb.data(), w, h, 1.0f,
+                                                 Jxl::Primaries::Rec2020, lin.orientation,
+                                                 DngWriter::kJxlEffort, exif, &err);
+        ++cell;
+        timed("write");
+        if (!wrote) return failed("cannot write " + shortName(o.out) + ": " + err);
+        r.timings << QString("[MergeTime]   JPEG XL lossless half float, %1 MB")
+                         .arg(QFileInfo(o.out).size() / 1048576.0, 0, 'f', 1);
+    }
+    else {
+        /* The preview: Winnow's default rendering of the merge, as the DNG will render
+           when opened -- the body's baseline exposure, stage 0, the default view
+           transform. It renders, and its JPEGs encode, on their own thread WHILE the image
+           is compressed and written: the writer asks for them only once the image is on
+           disk. Both read `image` and neither writes it (the writer scales as it
+           converts). */
+        DngWriter::Previews previews;
+        bool previewOk = true;
+        double previewMs = 0.0;
+        auto renderPreview = [&previews, &previewOk, &previewMs, &image, &cam, baseEv, w,
+                              h]() {
+            QElapsedTimer t;
+            t.start();
+            QImage preview;
+            {
+                WorkingImage wi;
+                wi.width = w;
+                wi.height = h;
+                wi.rgb = image;
+                wi.cam = cam;
+                wi.cam.hasBaselineExposure = true;
+                wi.cam.baselineExposure = baseEv;
+                wi.space = ColorSpaceMath::ColorSpace::CameraNative;
+                wi.sceneReferred = true;
+                Develop::ToWorkingSpace(wi);
+                OutputTransform output;
+                previewOk = output.ToImage(wi, preview, OutputTransform::Space::sRGB,
+                                           OutputTransform::ViewFromInt(
+                                               EditParams::kDefaultViewTransform));
+            }
+            if (previewOk) previews = DngWriter::EncodePreviews(preview);
+            previewMs = t.nsecsElapsed() / 1e6;
+        };
+        std::optional<Background> previewRun;
+        previewRun.emplace(renderPreview);
+        if (aborted()) return stopped();
+
+        step(cell, "Writing " + shortName(o.out));
+        lin.scale = 1.0f / hr;                          // white at 1 in the file
+        lin.compress = DngWriter::CanCompress();
+        const int previewCell = cell + 1;
+        lin.previews = [&previewRun, &previews, &step, previewCell, &o]() {
+            step(previewCell, "Finishing the preview of " + shortName(o.out));
+            previewRun->wait();
+            return previews;
+        };
+        QString err;
+        DngWriter::WriteStats ws;
+        const bool wrote = DngWriter::WriteLinear(o.out, lin, &err, {}, &ws);
+        previewRun.reset();                             // joined, whatever happened
+        cell += 2;
+        timed("write");
+        r.timings << QString("[MergeTime]   image %1 ms (%2, %3 MB), preview %4 ms on its "
+                             "thread, waited %5 ms for it")
+                         .arg(ws.imageMs, 0, 'f', 0)
+                         .arg(ws.compressed ? "JPEG XL lossless" : "uncompressed")
+                         .arg(ws.bytes / 1048576.0, 0, 'f', 1)
+                         .arg(previewMs, 0, 'f', 0).arg(ws.previewWaitMs, 0, 'f', 0);
+        if (!wrote) return failed("cannot write " + shortName(o.out) + ": " + err);
+        if (!previewOk)
+            r.warnings << "the preview could not be rendered: Browse will show the merge "
+                          "only once it is decoded";
+}
     step(cell, "Done");
 
     r.ok = true;

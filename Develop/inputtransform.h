@@ -28,6 +28,18 @@ class InputTransform
 {
 public:
     bool FromImage(const QImage &in, WorkingImage &out, const QByteArray &icc = QByteArray());
+
+    /*
+        SCENE-LINEAR input (a floating-point JPEG XL, Jxl::IsSceneLinear): rgb is already
+        linear on `space`'s primaries, its values above 1 real. Taken over (moved), taken
+        to the working space when it is not already there, and described as the ICC
+        branch above describes a file: a synthetic camera that IS the working space
+        (asShotMul 1, camToWorking identity), so the absolute white balance reads its
+        as-shot white as D65. sceneReferred, so it renders like a raw: the default view
+        transform tone-maps it, and nothing is clipped before Develop.
+    */
+    bool FromLinear(std::vector<float> &&rgb, int width, int height,
+                    ColorSpaceMath::ColorSpace space, WorkingImage &out);
 };
 
 #endif // INPUTTRANSFORM_H

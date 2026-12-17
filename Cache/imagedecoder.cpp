@@ -1070,11 +1070,64 @@ bool ImageDecoder::load()
         non-raw image to RGB888 before Develop sees it, and colorManage to ARGB32 for
         display (a 16-bit TIFF loses its depth at the same two places), so a deep decode
         would only double the memory. Jxl::Decode's keepDepth is there for when the
-        non-raw Develop input takes 16 bits. */
+        non-raw Develop input takes 16 bits. A scene-linear float file is the exception:
+        see below. */
     else if (ext == "jxl") {
         imFile.close();
         QString why;
-        if (!Jxl::Decode(fPath, image, /*keepDepth*/ false, /*threaded*/ true, &why)) {
+        /* A SCENE-LINEAR file (Jxl::IsSceneLinear: linear half or float samples, e.g. an
+           HDR merge) is scene data, its values above 1 real: the 8-bit decode below would
+           clip it. It goes to a scene-referred WorkingImage (cached, as a raw's base is)
+           and renders through Develop like a raw -- the saved recipe in Develop or for an
+           independent caller, the default rendering (Auto view transform) in Preview. */
+        Jxl::Info jinfo;
+        bool sceneLinear = false;
+        {
+            QFile f(fPath);
+            sceneLinear = f.open(QIODevice::ReadOnly) && Jxl::ReadInfo(f, jinfo)
+                          && Jxl::IsSceneLinear(jinfo);
+        }
+        if (sceneLinear) {
+            std::shared_ptr<const WorkingImage> work =
+                WorkingImageCache::instance().get(fPath, renderChoice().tag());
+            if (!work || !work->sceneReferred) {
+                std::vector<float> rgb;
+                Jxl::Info di;
+                if (!Jxl::DecodeLinear(fPath, rgb, di, &why)) {
+                    errMsg = "Could not read the JPEG XL image: " + why;
+                    G::issue("Warning", errMsg, "ImageDecoder::load", sfRow, fPath);
+                    status = Status::Invalid;
+                    return false;
+                }
+                const ColorSpaceMath::ColorSpace space =
+                    di.primaries == Jxl::Primaries::P3
+                        ? ColorSpaceMath::ColorSpace::LinearP3
+                    : di.primaries == Jxl::Primaries::Rec2020
+                        ? ColorSpaceMath::ColorSpace::LinearRec2020
+                        : ColorSpaceMath::ColorSpace::LinearSRGB;
+                auto built = std::make_shared<WorkingImage>();
+                InputTransform input;
+                if (!input.FromLinear(std::move(rgb), di.width, di.height, space, *built)) {
+                    errMsg = "Could not read the JPEG XL image: bad scene-linear data";
+                    G::issue("Warning", errMsg, "ImageDecoder::load", sfRow, fPath);
+                    status = Status::Invalid;
+                    return false;
+                }
+                WorkingImageCache::instance().put(fPath, built);
+                work = built;
+            }
+            const EditParams shown = (isIndependent || modeDevelop) ? editParams
+                                                                    : EditParams();
+            if (abort.loadAcquire()) return false;
+            if (!WorkingImageCache::render(*work, shown, image)) {
+                errMsg = "Could not render the scene-linear JPEG XL image";
+                G::issue("Warning", errMsg, "ImageDecoder::load", sfRow, fPath);
+                status = Status::Invalid;
+                return false;
+            }
+            developApplied = true;      // rendered to sRGB through OutputTransform
+        }
+        else if (!Jxl::Decode(fPath, image, /*keepDepth*/ false, /*threaded*/ true, &why)) {
             errMsg = "Could not read the JPEG XL image: " + why;
             G::issue("Warning", errMsg, "ImageDecoder::load", sfRow, fPath);
             status = Status::Invalid;

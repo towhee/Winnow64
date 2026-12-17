@@ -614,11 +614,13 @@ winnow_add_unit_test(tst_cameramatch  unit/tst_cameramatch.cpp
 target_link_libraries(tst_cameramatch PRIVATE winnow_test_develop)
 # tst_hdrmerge: Tools > Image Merge > HDR (ImageMerge/): the measured exposure, the
 # merge's weights and its all-clipped fill on synthetic brackets, a camera's real clip,
-# alignment of a moved frame, and the Linear DNG writer read back through TiffWalk.
+# alignment of a moved frame, and the Linear DNG writer (uncompressed and lossless JPEG XL
+# tiles) read back through TiffWalk and DngJxl.
 winnow_add_unit_test(tst_hdrmerge unit/tst_hdrmerge.cpp
     ${CMAKE_SOURCE_DIR}/ImageMerge/hdrmerge.cpp
     ${CMAKE_SOURCE_DIR}/ImageMerge/mergealign.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Dng/dngwriter.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Dng/dngjxl.cpp
     ${CMAKE_SOURCE_DIR}/ImageFormats/Raw/tiffwalk.cpp)
 winnow_test_link_opencv(tst_hdrmerge PRIVATE opencv_core opencv_imgproc opencv_video)
 # tst_heicboxes compiles the HEIC container walk plus the closure it reads Exif with
@@ -658,18 +660,22 @@ winnow_add_unit_test(tst_jxl unit/tst_jxl.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/exif.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/gps.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/metareport.cpp)
-if(APPLE AND JXL_INCLUDE_DIR AND JXL_LIB)
-    target_link_libraries(tst_jxl PRIVATE ${JXL_LIB} ${_jxl_extra_libs})
-    target_include_directories(tst_jxl PRIVATE ${JXL_INCLUDE_DIR})
-    target_compile_definitions(tst_jxl PRIVATE WINNOW_HAVE_JXL)
-elseif(WIN32 AND EXISTS ${LIB_DIR}/libjxl/lib/jxl.lib)
-    target_link_libraries(tst_jxl PRIVATE ${LIB_DIR}/libjxl/lib/jxl.lib)
-    target_include_directories(tst_jxl PRIVATE ${LIB_DIR}/libjxl/include)
-    target_compile_definitions(tst_jxl PRIVATE WINNOW_HAVE_JXL)
-elseif(UNIX AND NOT APPLE AND TARGET PkgConfig::JXL)
-    target_link_libraries(tst_jxl PRIVATE PkgConfig::JXL)
-    target_compile_definitions(tst_jxl PRIVATE WINNOW_HAVE_JXL)
-endif()
+# libjxl, where the app has it: tst_jxl's standalone files and tst_hdrmerge's JPEG XL
+# DNG tiles (ImageFormats/Dng/dngjxl.cpp).
+foreach(_jt tst_jxl tst_hdrmerge)
+    if(APPLE AND JXL_INCLUDE_DIR AND JXL_LIB)
+        target_link_libraries(${_jt} PRIVATE ${JXL_LIB} ${_jxl_extra_libs})
+        target_include_directories(${_jt} PRIVATE ${JXL_INCLUDE_DIR})
+        target_compile_definitions(${_jt} PRIVATE WINNOW_HAVE_JXL)
+    elseif(WIN32 AND EXISTS ${LIB_DIR}/libjxl/lib/jxl.lib)
+        target_link_libraries(${_jt} PRIVATE ${LIB_DIR}/libjxl/lib/jxl.lib)
+        target_include_directories(${_jt} PRIVATE ${LIB_DIR}/libjxl/include)
+        target_compile_definitions(${_jt} PRIVATE WINNOW_HAVE_JXL)
+    elseif(UNIX AND NOT APPLE AND TARGET PkgConfig::JXL)
+        target_link_libraries(${_jt} PRIVATE PkgConfig::JXL)
+        target_compile_definitions(${_jt} PRIVATE WINNOW_HAVE_JXL)
+    endif()
+endforeach()
 # tst_ifd compiles Metadata/ifd.cpp + metareport.cpp (ifd's link closure).
 winnow_add_unit_test(tst_ifd       unit/tst_ifd.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/ifd.cpp

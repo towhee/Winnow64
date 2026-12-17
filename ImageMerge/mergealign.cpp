@@ -12,27 +12,65 @@ namespace MergeAlign {
 
 namespace {
 
-/* The coarsest level's long edge, and the finest the fit is refined at: past ~2400 px a
-   sub-pixel fit gains nothing a bracket's handheld drift needs, and each level costs
-   about four times the one before. */
+/* The coarse level's long edge, and the fine one's: past ~2400 px a sub-pixel fit gains
+   nothing a bracket's handheld drift needs, and the full-resolution planes of a 50 MP
+   frame are 200 MB each. Two levels, 3x apart: ECC converges from the coarse fit. */
 constexpr int kCoarse = 800;
 constexpr int kFine = 2400;
+/* A coarse fit under this many full-resolution px that does not fit clearly better than
+   none is a still frame: the fine level is not run (most of a tripod bracket's time). */
+constexpr double kStillAtCoarse = 0.5;
 
-/* log2 of plane (w x h), area-shrunk to long edge `side` (or kept). */
-cv::Mat logLevel(const std::vector<float> &plane, int w, int h, int side, double &scale)
+/* plane (w x h) area-shrunk to long edge `side`, or kept. */
+cv::Mat shrink(const cv::Mat &plane, int side)
 {
-    const cv::Mat src(h, w, CV_32F, const_cast<float *>(plane.data()));
+    const double s = double(side) / std::max(plane.cols, plane.rows);
+    if (s >= 1.0) return plane.clone();
     cv::Mat out;
-    scale = std::min(1.0, double(side) / std::max(w, h));
-    if (scale < 1.0)
-        cv::resize(src, out, cv::Size(), scale, scale, cv::INTER_AREA);
-    else
-        out = src.clone();
-    cv::log(cv::max(out, 1e-6f), out);            // natural log: a scale is moot to ECC
+    cv::resize(plane, out, cv::Size(), s, s, cv::INTER_AREA);
     return out;
 }
 
-/* The largest distance any corner of the frame moves under warp. */
+cv::Mat logOf(const cv::Mat &plane)
+{
+    cv::Mat out;
+    cv::log(cv::max(plane, 1e-6f), out);      // natural log: a scale is moot to ECC
+    return out;
+}
+
+/* The RMS difference of two log planes, their mean difference out (an exposure is an
+   offset in the log), over the pixels both hold (finite): HdrMerge::residual's measure
+   on planes already in the log. */
+double logResidual(const cv::Mat &a, const cv::Mat &b)
+{
+    double s = 0, sq = 0;
+    std::size_t n = 0;
+    for (int y = 0; y < a.rows; ++y) {
+        const float *pa = a.ptr<float>(y), *pb = b.ptr<float>(y);
+        for (int x = 0; x < a.cols; ++x) {
+            if (!(std::isfinite(pa[x]) && std::isfinite(pb[x]))) continue;
+            const double d = double(pa[x]) - double(pb[x]);
+            s += d;
+            sq += d * d;
+            ++n;
+        }
+    }
+    if (n == 0) return std::numeric_limits<double>::infinity();
+    const double mean = s / double(n);
+    return std::sqrt(std::max(0.0, sq / double(n) - mean * mean));
+}
+
+/* b moved back by warp (reference -> frame), NaN outside. */
+cv::Mat warpedBack(const cv::Mat &b, const cv::Mat &warp)
+{
+    cv::Mat out;
+    cv::warpAffine(b, out, warp, b.size(), cv::INTER_LINEAR | cv::WARP_INVERSE_MAP,
+                   cv::BORDER_CONSTANT,
+                   cv::Scalar(std::numeric_limits<float>::quiet_NaN()));
+    return out;
+}
+
+/* The largest distance any corner of a w x h frame moves under warp. */
 double cornerDistance(const cv::Matx23d &t, int w, int h)
 {
     const double xs[2] = {0.0, double(w)}, ys[2] = {0.0, double(h)};
@@ -46,67 +84,90 @@ double cornerDistance(const cv::Matx23d &t, int w, int h)
     return most;
 }
 
+/* warp (at a level scale times the full resolution) as a full-resolution transform: the
+   turn is scale-free, the shift is not. */
+cv::Matx23d fullRes(const cv::Mat &warp, double scale)
+{
+    cv::Matx23d t;
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 3; ++j) t(i, j) = double(warp.at<float>(i, j));
+    t(0, 2) /= scale;
+    t(1, 2) /= scale;
+    return t;
+}
+
+bool ecc(const cv::Mat &a, const cv::Mat &b, cv::Mat &warp, bool coarse, std::string &why)
+{
+    try {
+        cv::findTransformECC(a, b, warp, cv::MOTION_EUCLIDEAN,
+                             cv::TermCriteria(cv::TermCriteria::COUNT | cv::TermCriteria::EPS,
+                                              coarse ? 60 : 25, coarse ? 1e-4 : 1e-5),
+                             cv::noArray(), coarse ? 5 : 3);
+        return true;
+    }
+    catch (const cv::Exception &ex) {
+        why = std::string("no fit (") + ex.what() + "); taken as unmoved";
+        return false;
+    }
+}
+
 } // namespace
 
 Result checkMoved(const float *reference, const float *frame, int w, int h, double e)
 {
     Result r;
     const std::size_t n = std::size_t(w) * std::size_t(h);
-    std::vector<float> a, b;
-    HdrMerge::fitPlanes(reference, frame, n, e, a, b);
 
-    /* Coarse to fine: each level starts from the one before, its shift rescaled. */
-    cv::Mat warp = cv::Mat::eye(2, 3, CV_32F);
-    double prevScale = 0.0;
-    const int longEdge = std::max(w, h);
-    for (int side = kCoarse; ; side *= 2) {
-        const int s = std::min(side, std::min(kFine, longEdge));
-        double scale = 1.0;
-        const cv::Mat la = logLevel(a, w, h, s, scale);
-        const cv::Mat lb = logLevel(b, w, h, s, scale);
-        if (prevScale > 0.0) {
-            warp.at<float>(0, 2) *= float(scale / prevScale);
-            warp.at<float>(1, 2) *= float(scale / prevScale);
-        }
-        prevScale = scale;
-        try {
-            const bool coarse = side == kCoarse;
-            cv::findTransformECC(la, lb, warp, cv::MOTION_EUCLIDEAN,
-                                 cv::TermCriteria(cv::TermCriteria::COUNT |
-                                                  cv::TermCriteria::EPS,
-                                                  coarse ? 60 : 25, coarse ? 1e-4 : 1e-5),
-                                 cv::noArray(), coarse ? 5 : 3);
-        }
-        catch (const cv::Exception &ex) {
-            r.note = std::string("no fit (") + ex.what() + "); taken as unmoved";
-            return r;
-        }
-        if (s >= std::min(kFine, longEdge)) break;
+    /* The held planes, shrunk to the fine level at once: the full-resolution planes are
+       let go before the fit. */
+    cv::Mat fineA, fineB;
+    double fineScale = 1.0;
+    {
+        std::vector<float> a, b;
+        HdrMerge::fitPlanes(reference, frame, n, e, a, b);
+        const int side = std::min(kFine, std::max(w, h));
+        fineA = shrink(cv::Mat(h, w, CV_32F, a.data()), side);
+        fineB = shrink(cv::Mat(h, w, CV_32F, b.data()), side);
+        fineScale = double(fineA.cols) / w;
     }
-    /* Back to full resolution: the turn is scale-free, the shift is not. */
-    cv::Matx23d t;
-    for (int i = 0; i < 2; ++i)
-        for (int j = 0; j < 3; ++j) t(i, j) = double(warp.at<float>(i, j));
-    t(0, 2) /= prevScale;
-    t(1, 2) /= prevScale;
+    const bool twoLevels = std::max(fineA.cols, fineA.rows) > kCoarse;
+
+    cv::Mat warp = cv::Mat::eye(2, 3, CV_32F);
+    if (twoLevels) {
+        const cv::Mat coarseA = shrink(fineA, kCoarse), coarseB = shrink(fineB, kCoarse);
+        const double coarseScale = double(coarseA.cols) / w;
+        const cv::Mat la = logOf(coarseA), lb = logOf(coarseB);
+        if (!ecc(la, lb, warp, true, r.note)) return r;
+        /* Still, by the coarse level: a small move that fits no better than none. */
+        const double coarseMove = cornerDistance(fullRes(warp, coarseScale), w, h);
+        if (coarseMove < kStillAtCoarse) {
+            const double before = logResidual(la, lb);
+            const double after = logResidual(la, warpedBack(lb, warp));
+            if (after > HdrMerge::kBetter * before) {
+                r.fitted = true;
+                r.moved = coarseMove;
+                r.note = "still at the coarse level (" + std::to_string(coarseMove) +
+                         " px, no better fit); taken as unmoved";
+                return r;
+            }
+        }
+        warp.at<float>(0, 2) *= float(fineScale / coarseScale);
+        warp.at<float>(1, 2) *= float(fineScale / coarseScale);
+    }
+    const cv::Mat la = logOf(fineA), lb = logOf(fineB);
+    if (!ecc(la, lb, warp, !twoLevels, r.note)) return r;
+    const cv::Matx23d t = fullRes(warp, fineScale);
     r.fitted = true;
     r.warp = t;
     r.moved = cornerDistance(t, w, h);
     if (r.moved <= HdrMerge::kMoved) return r;
 
     /* Believed only on structure every way, and when moved back it fits clearly better
-       than as it stands. */
-    const double cond = HdrMerge::condition(a, w, h);
-    std::vector<float> back(n);
-    {
-        const cv::Mat src(h, w, CV_32F, b.data());
-        cv::Mat dst(h, w, CV_32F, back.data());
-        cv::warpAffine(src, dst, cv::Mat(t), dst.size(),
-                       cv::INTER_LINEAR | cv::WARP_INVERSE_MAP, cv::BORDER_CONSTANT,
-                       cv::Scalar(std::numeric_limits<float>::quiet_NaN()));
-    }
-    const double before = HdrMerge::residual(a, b);
-    const double after = HdrMerge::residual(a, back);
+       than as it stands -- both read at the fine level, where the noise has averaged. */
+    std::vector<float> plane(fineA.begin<float>(), fineA.end<float>());
+    const double cond = HdrMerge::condition(plane, fineA.cols, fineA.rows);
+    const double before = logResidual(la, lb);
+    const double after = logResidual(la, warpedBack(lb, warp));
     if (cond < HdrMerge::kMinCondition || after > HdrMerge::kBetter * before) {
         r.note = "a move of " + std::to_string(r.moved) + " px not believed (structure " +
                  std::to_string(cond) + ", residual " + std::to_string(after) +

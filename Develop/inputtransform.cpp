@@ -167,3 +167,50 @@ bool InputTransform::FromImage(const QImage &in, WorkingImage &out, const QByteA
     }
     return true;
 }
+
+bool InputTransform::FromLinear(std::vector<float> &&rgb, int width, int height,
+                                ColorSpaceMath::ColorSpace space, WorkingImage &out)
+{
+    if (width <= 0 || height <= 0
+        || rgb.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * 3)
+        return false;
+    if (space == ColorSpaceMath::ColorSpace::CameraNative) return false;
+    out.width = width;
+    out.height = height;
+    out.white = 1.0f;
+    out.sceneReferred = true;
+    out.space = ColorSpaceMath::kWorking;
+    out.rgb = std::move(rgb);
+
+    if (space != ColorSpaceMath::kWorking) {
+        float m[3][3];
+        ColorSpaceMath::matrixF(space, ColorSpaceMath::kWorking, m);
+        float *px = out.rgb.data();
+        const int rows = height;
+        const size_t rowLen = static_cast<size_t>(width) * 3;
+        cv::parallel_for_(cv::Range(0, rows), [&](const cv::Range &r) {
+            for (int y = r.start; y < r.end; ++y) {
+                float *p = px + static_cast<size_t>(y) * rowLen;
+                for (size_t i = 0; i < rowLen; i += 3)
+                    ColorSpaceMath::apply(m, p[i], p[i + 1], p[i + 2]);
+            }
+        });
+    }
+
+    const ColorSpaceMath::Matrix3 xyzToWork =
+        ColorSpaceMath::xyzToRgb(ColorSpaceMath::kWorking);
+    out.cam = CameraColor();
+    out.cam.valid = true;
+    for (int i = 0; i < 3; ++i) {
+        out.cam.asShotMul[i] = 1.0f;
+        for (int j = 0; j < 3; ++j) {
+            out.cam.xyzToCam[i][j] = static_cast<float>(xyzToWork.m[i][j]);
+            out.cam.camToWorking[i][j] = i == j ? 1.0f : 0.0f;
+        }
+    }
+    /* Its exposure is the file's: no per-model baseline is added to it. */
+    out.cam.hasBaselineExposure = true;
+    out.cam.baselineExposure = 0.0f;
+    WhiteBalance::resolveAsShot(out.cam);
+    return true;
+}

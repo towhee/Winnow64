@@ -861,16 +861,18 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
     if (W <= 0 || H <= 0) return fail("bad geometry.");
     if (spp != 3) return fail(QString("%1 samples per pixel (only 3).").arg(spp));
     /* FLOATING-POINT SAMPLES (SampleFormat 3, DNG 1.4): 16-bit half or 32-bit float,
-       uncompressed -- what Winnow's own merges write (ImageFormats/Dng/dngwriter.h).
+       uncompressed or JPEG XL tiles (DNG 1.7; a JPEG XL decode of a float codestream
+       returns the values themselves) -- what Winnow's own merges write
+       (ImageFormats/Dng/dngwriter.h).
        Their white is 1 unless WhiteLevel says otherwise, and values over it are real
        (a merge's headroom), so they are not held to 1 below. Deflate-compressed float
        (Lightroom's older merges, predictor 34894/34895) is not read yet. */
     const bool isFloat = fmt == 3;
     if (fmt != 1 && !isFloat)
         return fail(QString("sample format %1 is not supported.").arg(fmt));
-    if (isFloat && (comp != COMP_NONE || (bps != 16 && bps != 32)))
+    if (isFloat && ((comp != COMP_NONE && comp != COMP_JXL) || (bps != 16 && bps != 32)))
         return fail(QString("%1-bit floating-point samples, compression %2, are not "
-                            "supported (uncompressed 16 or 32-bit only).")
+                            "supported (uncompressed or JPEG XL, 16 or 32-bit only).")
                         .arg(bps).arg(comp));
     if (!isFloat && (bps <= 0 || bps > 16))
         return fail(QString("%1 bits per sample.").arg(bps));

@@ -83,10 +83,15 @@ void MW::hdrMergeFromSelection()
     QStringList ordered;
     for (const HdrMergeDlg::Frame &f : std::as_const(frames)) ordered << f.path;
 
-    HdrMergeDlg dlg(frames, HdrMergeJob::DefaultOutput(ordered),
-                    settings->value("hdrMergeAlign", true).toBool(), this);
+    /* The last format chosen: "dng" or "jxl". */
+    const HdrMergeJob::Format format =
+        settings->value("hdrMergeFormat", "dng").toString() == "jxl"
+            ? HdrMergeJob::Format::Jxl : HdrMergeJob::Format::Dng;
+    HdrMergeDlg dlg(frames, HdrMergeJob::DefaultOutput(ordered, format),
+                    settings->value("hdrMergeAlign", true).toBool(), format, this);
     if (dlg.exec() != QDialog::Accepted) return;
     writeSetting("hdrMergeAlign", dlg.align());
+    writeSetting("hdrMergeFormat", HdrMergeJob::Extension(dlg.format()));
 
     if (!hdrMergeJob) {
         hdrMergeJob = new HdrMergeJob(this);
@@ -98,6 +103,7 @@ void MW::hdrMergeFromSelection()
     o.paths = ordered;
     o.reference = dlg.reference();
     o.align = dlg.align();
+    o.format = dlg.format();
     o.out = dlg.outPath();
     if (!hdrMergeJob->start(o)) return;
     onHdrMergeStage(0, HdrMergeJob::Cells(int(ordered.size())), tr("Starting"));

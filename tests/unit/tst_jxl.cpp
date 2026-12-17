@@ -2,6 +2,9 @@
 #include <QBuffer>
 #include <QColorSpace>
 #include <QTemporaryDir>
+#include <QFloat16>
+#include <cmath>
+#include <vector>
 
 #include "ImageFormats/Jxl/jxl.h"
 #include "ImageFormats/Jxl/jxlboxes.h"
@@ -65,6 +68,7 @@ private slots:
     void encodeKeepsAlpha();
     void encodeTagsTheSpace();
     void encodeBadPathLeavesNoFile();
+    void linearHalfRoundTrip();
 
 private:
     static QByteArray be16(quint16 v);
@@ -719,6 +723,74 @@ void tst_jxl::encodeQuality100IsStillLossy()
     QImage back;
     QVERIFY(Jxl::Decode(path, back, false, true, &err));
     QVERIFY(meanAbsDiff8(src, back) < 1.0);
+}
+
+/* The HDR merge's JPEG XL (Jxl::EncodeLinearHalf): scene-linear half floats, values
+   above 1 and below 0 kept bit for bit, the codestream orientation, linear Rec.2020
+   read back as scene-linear, the Exif box ahead of the image data (libjxl puts the
+   codestream's header in a jxlp before it) and untouched; an ordinary lossless 8-bit
+   file is not scene-linear. */
+void tst_jxl::linearHalfRoundTrip()
+{
+    REQUIRE_JXL();
+    QTemporaryDir dir;
+    const QString path = dir.filePath("merge-HDR.jxl");
+    const int w = 301, h = 197;
+    std::vector<float> rgb(size_t(w) * h * 3);
+    for (size_t i = 0; i < rgb.size(); ++i)
+        rgb[i] = float(std::exp2(-14.0 + 19.0 * double(i % 7919) / 7919.0))
+                 * (i % 101 == 0 ? -0.01f : 1.0f);
+    QByteArray tiff("II*\0\x08\0\0\0\0\0\0\0\0\0", 14);   // an empty IFD 0
+    QString err;
+    QVERIFY2(Jxl::EncodeLinearHalf(path, rgb.data(), w, h, 2.0f, Jxl::Primaries::Rec2020,
+                                   6, 2, tiff, &err), qPrintable(err));
+    QVERIFY(!QFileInfo::exists(path + ".part"));
+
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    Jxl::Info info;
+    QVERIFY2(Jxl::ReadInfo(f, info, &err), qPrintable(err));
+    QVERIFY(info.isFloat);
+    QVERIFY(info.isLinear);
+    QCOMPARE(int(info.primaries), int(Jxl::Primaries::Rec2020));
+    QCOMPARE(info.orientation, 6);
+    QVERIFY(Jxl::IsSceneLinear(info));
+    bool ok = false;
+    const QList<JxlBoxes::Box> boxes = JxlBoxes::walk(f, &ok);
+    QVERIFY(ok);
+    int exifAt = -1, codeAt = -1;
+    for (int i = 0; i < boxes.size(); ++i) {
+        if (boxes[i].type == "Exif") exifAt = i;
+        if (boxes[i].type == "jxlc" || boxes[i].type == "jxlp") codeAt = i;   // the last
+    }
+    QString order;
+    for (const JxlBoxes::Box &b : boxes) order += QString::fromLatin1(b.type) + " ";
+    QVERIFY2(exifAt >= 0, qPrintable(order));
+    QVERIFY2(codeAt > exifAt, qPrintable(order));
+    f.seek(boxes[exifAt].payloadOffset);
+    QCOMPARE(f.read(boxes[exifAt].payloadLength), QByteArray(4, '\0') + tiff);
+    f.close();
+
+    std::vector<float> back;
+    Jxl::Info di;
+    QVERIFY2(Jxl::DecodeLinear(path, back, di, &err), qPrintable(err));
+    QCOMPARE(di.width, w);                      // stored orientation
+    QCOMPARE(back.size(), rgb.size());
+    double worst = 0.0;
+    for (size_t i = 0; i < rgb.size(); ++i)
+        worst = std::max(worst, double(std::abs(back[i] - float(qfloat16(rgb[i] * 2.0f)))));
+    QCOMPARE(worst, 0.0);
+
+    /* an 8-bit lossless file is a picture, not scene data */
+    const QString plain = dir.filePath("plain.jxl");
+    QVERIFY(Jxl::Encode(gradient(QImage::Format_RGB32), plain, 90, true, Jxl::Space::sRGB,
+                        &err));
+    QFile pf(plain);
+    QVERIFY(pf.open(QIODevice::ReadOnly));
+    Jxl::Info pi;
+    QVERIFY(Jxl::ReadInfo(pf, pi, &err));
+    QVERIFY(!Jxl::IsSceneLinear(pi));
+    QVERIFY(!Jxl::DecodeLinear(plain, back, pi, &err));
 }
 
 QTEST_MAIN(tst_jxl)
