@@ -784,6 +784,7 @@ set(WINNOW_HEADERS
     ImageFormats/Dng/dng.h
     ImageFormats/Dng/dngjxl.h
     ImageFormats/Dng/dngfloat.h
+    ImageFormats/Dng/dngdeflate.h
     ImageFormats/Dng/dngwriter.h
     ImageFormats/Fuji/fuji.h
     ImageFormats/Fuji/fujicompressed.h

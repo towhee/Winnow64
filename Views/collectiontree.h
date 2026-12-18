@@ -36,7 +36,9 @@ class HoverDelegate;
     the top or bottom quarter of a row it goes BEFORE or AFTER that row, as its sibling,
     which is how the order is changed (a line marks where it will land; after an open
     branch means its first child). Dragged onto the blank space below the rows it goes
-    last at the top level. Thumbnails dragged onto a
+    last at the top level. Dragging (or deleting) one of several SELECTED (checked)
+    collections drags (or deletes) them all, in tree order, as one undo step; a selected collection inside another
+    selected one travels with its parent. Thumbnails dragged onto a
     collection are added to it -- ALWAYS as a CopyAction, on enter, move and drop: a
     MoveAction accepted here would make IconView::startDrag trash the files.
 
@@ -137,10 +139,14 @@ private:
     QList<QTreeWidgetItem *> visibleItems() const;
     void requestFor(QTreeWidgetItem *item, Qt::KeyboardModifiers mods);
     void startNodeDrag(QTreeWidgetItem *item);
+    /*  The nodes a drag from item carries, or a Delete on item removes: every checked
+        node when item is one of several checked, else item alone. Tree order; a node
+        whose ancestor is also included is left out (it goes with that ancestor). */
+    QVector<qint64> groupIdsFor(QTreeWidgetItem *item) const;
     /*  Where a node drag would land: under parent, just before `before` (0 = last).
         line is the insertion marker in viewport coordinates, null for a drop INTO a
         row (that row is highlighted instead). valid is false for a refused drop: into
-        itself or its own subtree, or where it already is. */
+        a dragged node or its own subtree, or (one node) where it already is. */
     struct DropSpot {
         bool valid = false;
         qint64 parent = 0;
@@ -148,9 +154,9 @@ private:
         QTreeWidgetItem *into = nullptr;
         QLine line;
     };
-    DropSpot nodeDropSpot(qint64 id, const QPoint &pos) const;
+    DropSpot nodeDropSpot(const QVector<qint64> &ids, const QPoint &pos) const;
     void showDropSpot(const DropSpot &spot);
-    void deleteNode(qint64 id);
+    void deleteNodes(const QVector<qint64> &ids);
     void resizeColumns();
     void styleItem(QTreeWidgetItem *item);
     QString kindWord(bool plural = false) const;

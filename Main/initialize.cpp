@@ -368,6 +368,10 @@ void MW::createDataModel()
     connect(filters, &Filters::revealFolderRequested, this, &MW::revealInFileBrowser);
     connect(filters, &Filters::moveFolderRequested, this, &MW::moveLibraryFolder);
     connect(filters, &Filters::trashFolderRequested, this, &MW::trashLibraryFolder);
+    connect(filters, &Filters::scanFolderRequested, this, &MW::scanLibraryFolder);
+    filters->catalogScanBlocked = [this](const QString &path) {
+        return catalogScanBlockedReason(path);
+    };
     connect(filters, &Filters::addBookmarkRequested, this, &MW::addBookmark);
     // a Folders drive row's Eject (Filters::addFolderActions)
     connect(filters, &Filters::ejectDriveRequested, this, &MW::ejectUsb);

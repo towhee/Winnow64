@@ -31,6 +31,24 @@ namespace {
     (FSTree, Bookmarks, the Finder) recognises it as something to act on. */
 const char *kNodeMime = "application/x-winnow-collection-node";
 
+/*  The dragged node ids, comma-separated, in tree order. */
+QByteArray encodeNodeIds(const QVector<qint64> &ids)
+{
+    QByteArrayList parts;
+    for (qint64 id : ids) parts << QByteArray::number(id);
+    return parts.join(',');
+}
+
+QVector<qint64> decodeNodeIds(const QByteArray &data)
+{
+    QVector<qint64> ids;
+    for (const QByteArray &part : data.split(',')) {
+        const qint64 id = part.toLongLong();
+        if (id > 0) ids << id;
+    }
+    return ids;
+}
+
 /*  Collections are violet (G::collectionColor), so they read as neither a folder on disk (blue on macOS,
     yellow on Windows) nor the Library row's teal. Queries are amber, and draw their own
     glyph (a magnifier over a list), so a query never reads as a collection -- one holds
@@ -545,30 +563,49 @@ void CollectionTree::keyPressEvent(QKeyEvent *event)
     QTreeWidget::keyPressEvent(event);
 }
 
-void CollectionTree::deleteNode(qint64 id)
+void CollectionTree::deleteNodes(const QVector<qint64> &ids)
 {
-    QTreeWidgetItem *item = itemFor(id);
-    if (!item) return;
+    if (ids.isEmpty()) return;
     std::function<int(QTreeWidgetItem *)> countUnder = [&](QTreeWidgetItem *i) {
         int n = i->childCount();
         for (int c = 0; c < i->childCount(); ++c) n += countUnder(i->child(c));
         return n;
     };
-    const int inside = countUnder(item);
-    /*  A collection is the user's own work and nothing can rebuild it, so deleting one
-        asks. The images themselves are not touched, and the question says so. */
-    QString text = tr("Delete the %1 \"%2\"?").arg(kindWord(), item->text(0));
+    int inside = 0;
+    QStringList names;
+    for (qint64 id : ids) {
+        QTreeWidgetItem *item = itemFor(id);
+        if (!item) continue;
+        inside += countUnder(item);
+        names << "\"" + item->text(0) + "\"";
+    }
+    if (names.isEmpty()) return;
+    const int n = names.size();
+/*
+    A collection is the user's own work and nothing can rebuild it, so deleting one
+    asks -- once for the lot, naming each. The images themselves are not touched, and
+    the question says so.
+*/
+    QString text = n == 1
+        ? tr("Delete the %1 %2?").arg(kindWord(), names.first())
+        : tr("Delete these %1 %2?").arg(n).arg(kindWord(true)) + "\n\n"
+              + names.join("\n");
     if (inside)
-        text += "\n\n" + tr("The %n %1 inside it will be deleted too.", "", inside)
-                             .arg(kindWord(inside != 1));
+        text += "\n\n" + tr("The %n %1 inside %2 will be deleted too.", "", inside)
+                             .arg(kindWord(inside != 1), n == 1 ? tr("it") : tr("them"));
     if (nodeKind == CollectionStore::Kind::Collection)
-        text += "\n\n" + tr("No images are deleted: only the %1 is.").arg(kindWord());
+        text += "\n\n" + tr("No images are deleted: only the %1 %2.")
+                             .arg(kindWord(n != 1), n == 1 ? tr("is") : tr("are"));
     if (MsgBox::question(this, tr("Delete"), text,
                               QMessageBox::Yes | QMessageBox::Cancel,
                               QMessageBox::Cancel) != QMessageBox::Yes)
         return;
-    // a checked node's filter goes with it (Filters::setSetNodes)
-    CollectionStore::instance().remove(id);
+    // one Edit > Undo step for the lot; a checked node's filter goes with it
+    std::optional<UndoMacro> macro;
+    if (n > 1)
+        macro.emplace(UndoManager::app(),
+                      tr("Delete %n %1", "", n).arg(kindWord(true)));
+    for (qint64 id : ids) CollectionStore::instance().remove(id);
 }
 
 void CollectionTree::contextMenuEvent(QContextMenuEvent *event)
@@ -646,9 +683,14 @@ void CollectionTree::contextMenuEvent(QContextMenuEvent *event)
         connect(rename, &QAction::triggered, this, [this, id] {
             if (QTreeWidgetItem *i = itemFor(id)) editItem(i, 0);
         });
-        QAction *del = menu.addAction(tr("Delete %1...").arg(isQuery ? tr("Query")
-                                                                     : tr("Collection")));
-        connect(del, &QAction::triggered, this, [this, id] { deleteNode(id); });
+        /*  On one of several selected nodes, Delete takes them all (groupIdsFor), and
+            says how many. */
+        const QVector<qint64> delIds = groupIdsFor(item);
+        QAction *del = menu.addAction(delIds.size() > 1
+            ? tr("Delete %1 %2...").arg(delIds.size())
+                  .arg(isQuery ? tr("Queries") : tr("Collections"))
+            : tr("Delete %1...").arg(isQuery ? tr("Query") : tr("Collection")));
+        connect(del, &QAction::triggered, this, [this, delIds] { deleteNodes(delIds); });
         if (item->parent()) {
             QAction *top = menu.addAction(tr("Move to Top Level"));
             top->setToolTip(tr("Or drag it onto the blank space below the list."));
@@ -671,47 +713,111 @@ void CollectionTree::contextMenuEvent(QContextMenuEvent *event)
     menu.exec(event->globalPos());
 }
 
-void CollectionTree::startNodeDrag(QTreeWidgetItem *item)
+QVector<qint64> CollectionTree::groupIdsFor(QTreeWidgetItem *item) const
 {
     const qint64 id = idOf(item);
-    if (id <= 0) return;
+    if (id <= 0) return {};
+    if (checkedSet.size() < 2 || !checkedSet.contains(id)) return {id};
+    const QSet<qint64> checked(checkedSet.begin(), checkedSet.end());
+    QVector<qint64> ids;
+    QTreeWidgetItemIterator it(const_cast<CollectionTree *>(this));
+    while (*it) {
+        const qint64 n = idOf(*it);
+        if (checked.contains(n)) {
+            bool ancestorCarried = false;
+            for (QTreeWidgetItem *up = (*it)->parent(); up; up = up->parent())
+                if (checked.contains(idOf(up))) { ancestorCarried = true; break; }
+            if (!ancestorCarried) ids << n;
+        }
+        ++it;
+    }
+    return ids;
+}
+
+void CollectionTree::startNodeDrag(QTreeWidgetItem *item)
+{
+    const QVector<qint64> ids = groupIdsFor(item);
+    if (ids.isEmpty()) return;
     auto *mime = new QMimeData;
-    mime->setData(kNodeMime, QByteArray::number(id));
+    mime->setData(kNodeMime, encodeNodeIds(ids));
     auto *drag = new QDrag(this);
     drag->setMimeData(mime);
-    const QRect r = visualItemRect(item);
-    QPixmap pm(r.size() * devicePixelRatioF());
-    pm.setDevicePixelRatio(devicePixelRatioF());
+/*
+    The drag image: the rows being carried, stacked, the pressed one first. Rows in a
+    collapsed branch have no rect and are skipped; past kMaxRows a "+N more" line
+    stands for the rest.
+*/
+    constexpr int kMaxRows = 6;
+    QList<QRect> rows{visualItemRect(item)};
+    for (qint64 id : ids) {
+        if (rows.size() >= kMaxRows) break;
+        QTreeWidgetItem *i = itemFor(id);
+        if (!i || i == item) continue;
+        const QRect r = visualItemRect(i);
+        if (r.isValid()) rows << r;
+    }
+    const int rowH = rows.first().height();
+    const int more = ids.size() - rows.size();
+    int w = 0;
+    for (const QRect &r : rows) w = qMax(w, r.width());
+    const QSize size(w, rowH * (rows.size() + (more > 0 ? 1 : 0)));
+    const qreal dpr = devicePixelRatioF();
+    QPixmap pm(size * dpr);
+    pm.setDevicePixelRatio(dpr);
     pm.fill(Qt::transparent);
-    viewport()->render(&pm, QPoint(), QRegion(r));
+    for (int i = 0; i < rows.size(); ++i)
+        viewport()->render(&pm, QPoint(0, i * rowH),
+                           QRegion(rows.at(i)));
+    if (more > 0) {
+        QPainter p(&pm);
+        p.setPen(palette().color(QPalette::Text));
+        p.drawText(QRect(indentation(), rows.size() * rowH, w, rowH),
+                   Qt::AlignLeft | Qt::AlignVCenter, tr("+%n more", "", more));
+    }
     drag->setPixmap(pm);
-    drag->setHotSpot(QPoint(16, r.height() / 2));
+    drag->setHotSpot(QPoint(16, rowH / 2));
     drag->exec(Qt::MoveAction);
     showDropSpot(DropSpot());           // a drag that ended elsewhere leaves no marker
 }
 
-CollectionTree::DropSpot CollectionTree::nodeDropSpot(qint64 id, const QPoint &pos) const
+CollectionTree::DropSpot CollectionTree::nodeDropSpot(const QVector<qint64> &ids,
+                                                      const QPoint &pos) const
 {
 /*
     THREE BANDS PER ROW. The top and bottom quarters place the node BEFORE or AFTER the
     row, as its sibling; the middle puts it INTO the row, last among its children. After
     an open branch is its FIRST child, which is where the line below that row visibly
     sits. Below the rows is last at the top level.
+
+    SEVERAL NODES (a drag of the checked set) land together at the spot, in tree order.
+    `before` is never one of them: a row being dragged is skipped for the next sibling
+    that stays put, so dropping just above a dragged row still means "here".
 */
     DropSpot spot;
-    const CollectionStore::Node n = CollectionStore::instance().node(id);
-    if (id <= 0 || n.id == 0 || n.kind != nodeKind) return spot;
+    if (ids.isEmpty()) return spot;
+    CollectionStore &store = CollectionStore::instance();
+    for (qint64 id : ids) {
+        const CollectionStore::Node n = store.node(id);
+        if (id <= 0 || n.id == 0 || n.kind != nodeKind) return spot;
+    }
+    const QSet<qint64> dragged(ids.begin(), ids.end());
 
-    // the sibling after item, skipping the node being dragged; 0 = item is last
-    auto nextAfter = [this, id](QTreeWidgetItem *item) -> qint64 {
+    // item, or the first sibling from item on that is not being dragged; 0 = none
+    auto firstFrom = [this, &dragged](QTreeWidgetItem *item) -> qint64 {
         QTreeWidgetItem *p = item->parent();
         const int count = p ? p->childCount() : topLevelItemCount();
-        for (int i = (p ? p->indexOfChild(item) : indexOfTopLevelItem(item)) + 1;
-             i < count; ++i) {
+        for (int i = p ? p->indexOfChild(item) : indexOfTopLevelItem(item); i < count; ++i) {
             const qint64 sib = idOf(p ? p->child(i) : topLevelItem(i));
-            if (sib != id) return sib;
+            if (!dragged.contains(sib)) return sib;
         }
         return 0;
+    };
+    // the sibling after item, skipping the nodes being dragged; 0 = item is last
+    auto nextAfter = [this, &firstFrom](QTreeWidgetItem *item) -> qint64 {
+        QTreeWidgetItem *p = item->parent();
+        const int i = (p ? p->indexOfChild(item) : indexOfTopLevelItem(item)) + 1;
+        QTreeWidgetItem *next = p ? p->child(i) : topLevelItem(i);
+        return next ? firstFrom(next) : 0;
     };
     const int right = viewport()->width() - 1;
 
@@ -730,15 +836,14 @@ CollectionTree::DropSpot CollectionTree::nodeDropSpot(qint64 id, const QPoint &p
         const int band = qMax(1, r.height() / 4);
         if (pos.y() < r.top() + band) {
             spot.parent = idOf(target->parent());
-            spot.before = idOf(target);
+            spot.before = firstFrom(target);
             spot.line = QLine(r.left(), r.top(), right, r.top());
         }
         else if (pos.y() > r.bottom() - band) {
             const int y = r.bottom() + 1;
             if (target->isExpanded() && target->childCount()) {
                 spot.parent = idOf(target);
-                const qint64 first = idOf(target->child(0));
-                spot.before = first != id ? first : nextAfter(target->child(0));
+                spot.before = firstFrom(target->child(0));
                 spot.line = QLine(r.left() + indentation(), y, right, y);
             }
             else {
@@ -754,11 +859,15 @@ CollectionTree::DropSpot CollectionTree::nodeDropSpot(qint64 id, const QPoint &p
         }
     }
 
-    // not into itself or its own subtree, and not where it already is
-    if (spot.before == id || spot.parent == id) return spot;
-    if (CollectionStore::instance().wouldCycle(id, spot.parent)) return spot;
-    if (QTreeWidgetItem *self = itemFor(id))
-        if (spot.parent == n.parent && spot.before == nextAfter(self)) return spot;
+    // not into a dragged node or its subtree, and (one node) not where it already is
+    for (qint64 id : ids) {
+        if (spot.parent == id || store.wouldCycle(id, spot.parent)) return spot;
+    }
+    if (ids.size() == 1) {
+        if (QTreeWidgetItem *self = itemFor(ids.first()))
+            if (spot.parent == idOf(self->parent()) && spot.before == nextAfter(self))
+                return spot;
+    }
     spot.valid = true;
     return spot;
 }
@@ -813,7 +922,7 @@ void CollectionTree::dragMoveEvent(QDragMoveEvent *event)
     QTreeWidgetItem *target = itemAt(event->position().toPoint());
     const QMimeData *m = event->mimeData();
     if (m->hasFormat(kNodeMime) && event->source() == this) {
-        const DropSpot spot = nodeDropSpot(m->data(kNodeMime).toLongLong(),
+        const DropSpot spot = nodeDropSpot(decodeNodeIds(m->data(kNodeMime)),
                                            event->position().toPoint());
         showDropSpot(spot);
         if (!spot.valid) {
@@ -847,13 +956,20 @@ void CollectionTree::dropEvent(QDropEvent *event)
     const QMimeData *m = event->mimeData();
 
     if (m->hasFormat(kNodeMime) && event->source() == this) {
-        const qint64 id = m->data(kNodeMime).toLongLong();
-        const DropSpot spot = nodeDropSpot(id, event->position().toPoint());
+        const QVector<qint64> ids = decodeNodeIds(m->data(kNodeMime));
+        const DropSpot spot = nodeDropSpot(ids, event->position().toPoint());
         if (!spot.valid) { event->ignore(); return; }
         event->setDropAction(Qt::MoveAction);
         event->accept();
-        if (spot.parent > 0) expanded.insert(spot.parent);  // show where it went
-        CollectionStore::instance().move(id, spot.parent, spot.before);
+        if (spot.parent > 0) expanded.insert(spot.parent);  // show where they went
+        /*  Each lands just before the same sibling (or last), so tree order is kept.
+            One Edit > Undo step for the lot. */
+        std::optional<UndoMacro> macro;
+        if (ids.size() > 1)
+            macro.emplace(UndoManager::app(),
+                          tr("Move %n %1", "", ids.size()).arg(kindWord(true)));
+        for (qint64 id : ids)
+            CollectionStore::instance().move(id, spot.parent, spot.before);
         return;
     }
 

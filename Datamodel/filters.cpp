@@ -417,7 +417,7 @@ Filters::Filters(QWidget *parent) : QTreeWidget(parent)
     connect(this, &QTreeWidget::itemExpanded, this, syncIcon);
     connect(this, &QTreeWidget::itemCollapsed, this, syncIcon);
 
-    filterOnAction = new QAction("Filter on...", this);
+    filterOnAction = new QAction("Add filter category...", this);
     filterOnAction->setToolTip("Add a filter category for any column that does not have "
                                "one, such as Aspect Ratio.\nIt lasts until Winnow quits.");
     connect(filterOnAction, &QAction::triggered, this, &Filters::filterOnRequested);
@@ -796,7 +796,7 @@ QTreeWidgetItem *Filters::addSessionCategory(int column, const QString &name)
     cat->setData(0, G::ColumnRole, column);
     cat->setData(0, SessionRole, true);
     cat->setIcon(0, QIcon(":/images/branch-closed-winnow.png"));
-    cat->setToolTip(0, "Added with Filter on... -- lasts until Winnow quits.\n"
+    cat->setToolTip(0, "Added with Add filter category... -- lasts until Winnow quits.\n"
                        "Right-click to remove it.");
     setCategoryBackground(cat);
     sessionCats << cat;
@@ -2336,7 +2336,7 @@ void Filters::contextMenuEvent(QContextMenuEvent *event)
     auto addRemoveSession = [&](QMenu &menu) -> QAction * {
         if (sessionCat == nullptr) return nullptr;
         QAction *a = menu.addAction("Remove \"" + sessionCat->text(0) + "\" category");
-        a->setToolTip("Take this Filter on... category out of the panel, clearing any "
+        a->setToolTip("Take this added category out of the panel, clearing any "
                       "filter it applies.");
         if (buildingFilters) {
             a->setEnabled(false);
@@ -2430,8 +2430,7 @@ void Filters::contextMenuEvent(QContextMenuEvent *event)
                                         : "Include from last checked to here", 2));
         }
         else {
-            range->setText(label("Include from last checked to here - "
-                                 "check a folder beside it first", 2));
+            range->setText(label("Include from last checked to here", 2));
             range->setEnabled(false);
             range->setToolTip("A range runs from the folder last checked to this one, "
                               "among the folders at this level. Check one of them first.");
@@ -2771,6 +2770,31 @@ Filters::FolderActions Filters::addFolderActions(QMenu &menu, QTreeWidgetItem *i
         fa.trash->setToolTip("Send \"" + name + "\" and everything in it to the " +
                              G::trash + ", and remove its images from the Library.");
     }
+
+    /*  SCAN, Manage Catalog's Scan narrowed to this folder and the folders inside it:
+        new, changed and gone files are brought into the catalog, and nothing outside
+        this branch is walked. A whole drive is fine here -- nothing on disk changes --
+        so only loading, a missing folder, or MW's own reason (a scan already running,
+        a folder outside the scope) greys it. The reason is the tooltip. */
+    menu.addSeparator();
+    fa.scan = menu.addAction("Scan");
+    QString scanTip;
+    if (G::isModifyingDatamodel || G::isLoadRunning || buildingFilters)
+        scanTip = "Wait until the Library has finished loading and its filters are built.";
+    else if (!info.isDir())
+        scanTip = QDir::toNativeSeparators(path) + " is not on disk. If it is on a drive "
+                  "that is not connected, connect the drive first.";
+    else if (catalogScanBlocked)
+        scanTip = catalogScanBlocked(path);
+    if (!scanTip.isEmpty()) {
+        fa.scan->setEnabled(false);
+        fa.scan->setToolTip(scanTip);
+    }
+    else {
+        fa.scan->setToolTip("Scan \"" + name + "\" and the folders inside it for new, "
+                            "changed and removed images, as Manage Catalog's Scan does "
+                            "for the whole catalog.");
+    }
     menu.setToolTipsVisible(true);
     return fa;
 }
@@ -2789,6 +2813,7 @@ bool Filters::runFolderAction(const FolderActions &fa, QAction *chosen)
     else if (chosen == fa.rename) request = &Filters::renameFolderRequested;
     else if (chosen == fa.move)   request = &Filters::moveFolderRequested;
     else if (chosen == fa.trash)  request = &Filters::trashFolderRequested;
+    else if (chosen == fa.scan)   request = &Filters::scanFolderRequested;
     else if (chosen == fa.bookmark) request = &Filters::addBookmarkRequested;
     if (!request) return false;
     const QString path = fa.path;
@@ -2811,7 +2836,6 @@ void Filters::addBookmarkAction(QMenu &menu, FolderActions &fa)
     fa.bookmark = menu.addAction("Add Bookmark " + Utilities::enquote(name));
     if (isBookmarked && isBookmarked(fa.path)) {
         fa.bookmark->setEnabled(false);
-        fa.bookmark->setText(fa.bookmark->text() + " - already bookmarked");
         fa.bookmark->setToolTip("\"" + name + "\" is already in the Bookmarks panel.");
     }
     else if (!info.isDir()) {
@@ -2846,13 +2870,17 @@ void Filters::addFilterActions(QMenu &menu)
     temporary menu, so they survive it.
 */
     if (!menu.isEmpty()) menu.addSeparator();
-    /*  "Filter on..." first. Disabled WITH THE REASON in Catalog scope, where a category
-        is filled from the index, and the index holds only the columns it was built for. */
+    /*  "Add filter category..." first. Disabled WITH THE REASON (the tooltip) in Catalog
+        scope, where a category is filled from the index, and the index holds only the
+        columns it was built for. */
     if (filterOnAction) {
         const bool folders = categoriesFrom == FromDatamodel;
         filterOnAction->setEnabled(folders);
-        filterOnAction->setText(folders ? "Filter on..."
-                                        : "Filter on... - Folders scope only");
+        filterOnAction->setToolTip(folders
+            ? "Add a filter category for any column that does not have one, such as "
+              "Aspect Ratio.\nIt lasts until Winnow quits."
+            : "Only in Folders scope: in the Library a category is filled from the "
+              "catalog, which holds only the columns it was built for.");
         menu.addAction(filterOnAction);
     }
     /*  "Save as a query..." -- greyed WITH THE REASON when nothing a query can hold is
@@ -2861,11 +2889,9 @@ void Filters::addFilterActions(QMenu &menu)
         QStringList notSaved;
         const bool any = !activeFiltersAsQuery(&notSaved).isEmpty();
         saveFiltersAsQueryAction->setEnabled(any);
-        saveFiltersAsQueryAction->setText(
-            any ? "Save as a query..."
-                : notSaved.isEmpty() ? "Save as a query... - no filters set"
-                                     : "Save as a query... - no filters a query can hold");
-        QString tip = "Save every active filter as one query in the Queries panel.";
+        QString tip = any ? "Save every active filter as one query in the Queries panel."
+                    : notSaved.isEmpty() ? "No filters are set, so there is nothing to save."
+                                         : "No filter a query can hold is set.";
         if (!notSaved.isEmpty())
             tip += "\nLeft out (a query has no field for them): " + notSaved.join(", ");
         saveFiltersAsQueryAction->setToolTip(tip);

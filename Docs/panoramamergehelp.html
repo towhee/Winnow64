@@ -10,9 +10,23 @@
 <p>Tools &gt; Merge &gt; Panorama... stitches overlapping frames into one wide picture.
 The same Merge menu is in the thumbnail right-click menu.</p>
 
-<p>Select the frames first: two or more raw files from one camera. Turn the camera
-about its own center between frames, and overlap each frame with the next by a third
-or so. The panorama is saved beside the first frame.</p>
+<p>Select the frames first: two or more raw files from one camera, or two or more
+JPEG, TIFF, PNG or JPEG XL files. Turn the camera about its own center between frames,
+and overlap each frame with the next by a third or so. The panorama is saved beside the
+first frame.</p>
+<p>Merge one kind of file at a time: a selection that mixes raw files with JPEGs (or
+other non-raw files) is turned away.</p>
+<p>JPEG, TIFF and PNG frames already carry the camera's look, so the panorama keeps it:
+it is saved as a rendered TIFF, PNG or JPEG, and DNG and JPEG XL are greyed out in the
+Format list. The frames may come from different cameras or a phone. Their lens
+corrections are not applied again, since the camera has usually made them already.
+16-bit TIFF and PNG files are read at 16 bits. A panorama of Adobe RGB frames is saved
+in Adobe RGB, and one of Display P3 or wider frames in Display P3.</p>
+<p>JPEG XL files saved by the HDR merge are scene data, like a raw, so a panorama of
+those can be saved in any format.</p>
+<p>Frames that are brighter or darker than each other are evened out, but JPEGs whose
+exposure changed between shots may still show a step in the sky. Lock the exposure
+when you shoot, or use raw files.</p>
 
 <p>When the dialog opens, Winnow reads every frame and works out where each one
 looked. That takes a few seconds a frame, and the preview area says what it is
@@ -79,7 +93,7 @@ panorama takes extra time and memory.</p>
 <p>The <span class="highlight">?</span> button at the bottom left of the dialog opens
 this page.</p>
 
-<p>The frames' lens profile corrections are applied before the stitch, so the
+<p>Raw frames' lens profile corrections are applied before the stitch, so the
 panorama's Lens panel has profile corrections turned off (DNG and JPEG XL).</p>
 
 <p>The merge runs in the background once you click

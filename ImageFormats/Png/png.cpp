@@ -260,6 +260,10 @@ bool PNG::parseExifChunk(MetadataParameters &p, ImageMetadata &m,
             m.focalLength = QString::number(x, 'f', 0) + "mm";
         }
 
+        // Focal length in 35 mm film (41989, SHORT, inline)
+        if (ifd->ifdDataHash.contains(41989))
+            m.focalLength35 = int(ifd->ifdDataHash.value(41989).tagValue & 0xFFFF);
+
         // Lens model (42036)
         if (ifd->ifdDataHash.contains(42036)) {
             m.lens = u.getString(p.file,

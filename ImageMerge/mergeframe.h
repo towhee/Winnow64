@@ -19,8 +19,16 @@ class QThread;
     decodes ahead on, and -- for the panorama -- how a pixel of the frame AS THE USER SEES
     IT (turned to its orientation, its lens corrected) is found in the decoded pixels.
 
-    The decode is Develop's camera-native base (RawFormat::Decode, the Winnow engine at
-    the Raw panel's Faster/Better quality), with no recipe: no raw denoise, no develop.
+    A raw's decode is Develop's camera-native base (RawFormat::Decode, the Winnow engine
+    at the Raw panel's Faster/Better quality), with no recipe: no raw denoise, no develop.
+
+    ANY OTHER FILE (JPEG, TIFF, PNG, JPEG XL; the panorama's, not the HDR merge's) is
+    read as Develop reads it: the file's own pixels, in stored orientation, through its
+    embedded profile into the linear working space (InputTransform), at 16 bits a channel
+    when the file has them. Its "camera" is the working space itself
+    (InputTransform::WorkingSpaceCamera), so the merge's camera-native path is the
+    identity for it. It is DISPLAY-REFERRED (sceneReferred false: the camera's tone curve
+    is in it) -- except a scene-linear JPEG XL (an HDR merge), which is scene data.
 
     The pixels are never turned or lens-corrected themselves. A View maps a display pixel
     to where it lies in the decode, so a stage that resamples a frame anyway (the
@@ -29,15 +37,23 @@ class QThread;
 */
 namespace MergeFrame {
 
-/* One decoded frame: its camera-native pixels and color, in the sensor's orientation. */
+/* One decoded frame: its camera-native pixels and color, in the sensor's (stored)
+   orientation. sceneReferred false: a rendered file, its tone curve already in it. */
 struct Decoded {
     std::vector<float> rgb;
     CameraColor cam;
     int width = 0, height = 0;
+    bool sceneReferred = true;
 };
 
+/* A raw file Winnow decodes from its sensor data (ext lower case, no dot). */
+bool IsRaw(const QString &ext);
+/* A file the panorama reads besides raws: JPEG, TIFF, PNG, JPEG XL. */
+bool IsRendered(const QString &ext);
+
 /* path's camera-native base, from WorkingImageCache when Develop already holds it
-   (cached = true; copied, not moved), else decoded. why is set on failure. */
+   (cached = true; copied, not moved), else decoded. A non-raw file (IsRendered) is
+   decoded as described above, never from the cache. why is set on failure. */
 bool Decode(const QString &path, const ImageMetadata &m, Decoded &out, QString &why,
             const QAtomicInt *abort, bool &cached);
 

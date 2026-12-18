@@ -16,7 +16,9 @@
         moved;
       - the DNG reads back: Linear Raw, half-float samples exact to a half, the tags the
         reader uses (BaselineExposure, ColorMatrix1, AsShotNeutral, NoiseProfile), and the
-        JPEG previews where DNG::parse looks for them.
+        JPEG previews where DNG::parse looks for them;
+      - a Deflate strip with a floating-point predictor (greycard's HDR DNGs) or a
+        horizontal one decodes to the exact samples (ImageFormats/Dng/dngdeflate.h).
 */
 
 #include <QtTest>
@@ -36,6 +38,7 @@
 #include "ImageMerge/mergealign.h"
 #include "ImageFormats/Dng/dngwriter.h"
 #include "ImageFormats/Dng/dngfloat.h"
+#include "ImageFormats/Dng/dngdeflate.h"
 #include "ImageFormats/Dng/dngjxl.h"
 #include "ImageFormats/Raw/tiffwalk.h"
 
@@ -120,6 +123,8 @@ private slots:
     void dngHalfMaskAndXmp();
     void dngJxlRoundTrip();
     void exifTiffForJxl();
+    void deflateFloatPredictor();
+    void deflateIntPredictor();
 };
 
 void TestHdrMerge::exifExposureAndMiddle()
@@ -654,6 +659,76 @@ void TestHdrMerge::exifTiffForJxl()
     /* no thumbnail: no IFD 1 */
     const QByteArray bare = DngWriter::ExifTiff(lin, QByteArray(), QSize());
     QVERIFY(bare.size() < tiff.size() - pv.thumbJpg.size());
+}
+
+/* A zlib stream as a DNG holds it: qCompress less its 4-byte length prefix. */
+static QByteArray zlibStream(const QByteArray &raw)
+{
+    return qCompress(raw).mid(4);
+}
+
+void TestHdrMerge::deflateFloatPredictor()
+{
+    /* Half-float RGB rows, encoded as the writer does: planes most significant byte
+       first, then byte differences along the row (Adobe TIFF Tech Note 3), deflated.
+       Little-endian file, as greycard writes it; predictor 3 and DNG's X2. */
+    const int W = 37, H = 5, spp = 3, bps = 2;
+    for (int predictor : {3, 34894}) {
+        const int stride = spp * DngDeflate::PredictorFactor(predictor);
+        std::vector<qfloat16> want(size_t(W) * H * spp);
+        for (size_t k = 0; k < want.size(); ++k)
+            want[k] = qfloat16(float(std::sin(double(k) * 0.37) * 3.0 + 3.1));
+        QByteArray enc;
+        const size_t wc = size_t(W) * spp, rowBytes = wc * bps;
+        for (int y = 0; y < H; ++y) {
+            std::vector<uchar> planes(rowBytes);
+            for (size_t s = 0; s < wc; ++s) {
+                quint16 u;
+                std::memcpy(&u, &want[y * wc + s], 2);
+                planes[s] = uchar(u >> 8);           // most significant plane first
+                planes[wc + s] = uchar(u & 0xff);
+            }
+            for (size_t i = rowBytes - 1; i >= size_t(stride); --i)
+                planes[i] = uchar(planes[i] - planes[i - stride]);
+            enc.append(reinterpret_cast<const char *>(planes.data()), qsizetype(rowBytes));
+        }
+        const QByteArray z = zlibStream(enc);
+        QByteArray dec = DngDeflate::Inflate(reinterpret_cast<const uchar *>(z.constData()),
+                                             size_t(z.size()), rowBytes * H);
+        QCOMPARE(dec.size(), enc.size());
+        DngDeflate::UndoFloatPredictor(reinterpret_cast<uchar *>(dec.data()), H, W, spp,
+                                       bps, predictor);
+        std::vector<float> got(want.size());
+        DngFloat::Samples(reinterpret_cast<const uchar *>(dec.constData()), got.size(), 16,
+                          Q_BYTE_ORDER == Q_BIG_ENDIAN, got.data());
+        for (size_t k = 0; k < got.size(); ++k)
+            QCOMPARE(got[k], float(want[k]));
+    }
+}
+
+void TestHdrMerge::deflateIntPredictor()
+{
+    const int W = 29, H = 3, spp = 3;
+    for (int predictor : {2, 34893}) {
+        const size_t wc = size_t(W) * spp;
+        const size_t stride = size_t(spp) * DngDeflate::PredictorFactor(predictor);
+        std::vector<quint16> want(wc * H), diff(wc * H);
+        for (size_t k = 0; k < want.size(); ++k) want[k] = quint16((k * 2654435761u) >> 7);
+        for (int y = 0; y < H; ++y)
+            for (size_t i = 0; i < wc; ++i)
+                diff[y * wc + i] = i < stride ? want[y * wc + i]
+                    : quint16(want[y * wc + i] - want[y * wc + i - stride]);
+        QByteArray enc(reinterpret_cast<const char *>(diff.data()),
+                       qsizetype(diff.size() * 2));
+        const QByteArray z = zlibStream(enc);
+        QByteArray dec = DngDeflate::Inflate(reinterpret_cast<const uchar *>(z.constData()),
+                                             size_t(z.size()), size_t(enc.size()));
+        QCOMPARE(dec.size(), enc.size());
+        std::vector<quint16> got(want.size());
+        std::memcpy(got.data(), dec.constData(), size_t(dec.size()));
+        DngDeflate::UndoIntPredictor(got.data(), H, W, spp, predictor);
+        QVERIFY(got == want);
+    }
 }
 
 QTEST_MAIN(TestHdrMerge)

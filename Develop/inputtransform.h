@@ -6,7 +6,7 @@
 
 /*
     Non-raw decode -> WorkingImage: the "un-gamma to linear" input step. Takes a decoded
-    display-referred QImage (sRGB, 8-bit) and produces a scene-linear float WorkingImage that
+    display-referred QImage (8 bits a channel, or 16 for a deep file) and produces a scene-linear float WorkingImage that
     the Develop stage can operate on. The symmetric counterpart of OutputTransform; together
     they bracket Develop so every image type is edited in the same linear working space.
 
@@ -40,6 +40,10 @@ public:
     */
     bool FromLinear(std::vector<float> &&rgb, int width, int height,
                     ColorSpaceMath::ColorSpace space, WorkingImage &out);
+
+    /* The synthetic camera of pixels already in the working space: XYZ -> working,
+       asShotMul 1, an identity camToWorking, its as-shot white resolved (D65). */
+    static CameraColor WorkingSpaceCamera();
 };
 
 #endif // INPUTTRANSFORM_H

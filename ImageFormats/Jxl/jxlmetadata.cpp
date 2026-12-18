@@ -114,6 +114,7 @@ void parseExif(MetadataParameters &p, ImageMetadata &m, IFD *ifd, Exif *exif, GP
             m.focalLengthNum = int(x);
             m.focalLength = QString::number(x, 'f', 0) + "mm";
         }
+        if (h.contains(41989)) m.focalLength35 = int(h.value(41989).tagValue & 0xFFFF);
         if (h.contains(42036)) m.lens = str(42036);
     }
 

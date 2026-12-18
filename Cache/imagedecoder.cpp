@@ -1066,12 +1066,12 @@ bool ImageDecoder::load()
     /**************************************************************************/
     /*  JPEG XL: libjxl, on every platform (ImageFormats/Jxl/jxl.h), in stored
         orientation -- rotate() applies the codestream's.
-        EIGHT BITS, EVEN FOR A 16-BIT FILE: InputTransform::FromImage reduces every
-        non-raw image to RGB888 before Develop sees it, and colorManage to ARGB32 for
-        display (a 16-bit TIFF loses its depth at the same two places), so a deep decode
-        would only double the memory. Jxl::Decode's keepDepth is there for when the
-        non-raw Develop input takes 16 bits. A scene-linear float file is the exception:
-        see below. */
+        EIGHT BITS, EVEN FOR A 16-BIT FILE: colorManage reduces every image to ARGB32
+        for display, so for the browse a deep decode would only double the memory.
+        InputTransform::FromImage does keep 16 bits now (a 16-bit TIFF or PNG reaches
+        Develop at 16), so a Develop-mode decode passing keepDepth would be the next step
+        for JPEG XL; the panorama merge already reads it deep (MergeFrame). A
+        scene-linear float file is the exception: see below. */
     else if (ext == "jxl") {
         imFile.close();
         QString why;

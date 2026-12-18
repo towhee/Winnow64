@@ -1,15 +1,19 @@
 #include "ImageMerge/mergeframe.h"
 
+#include "Develop/inputtransform.h"
 #include "Develop/lensdb.h"
 #include "Develop/rawrender.h"
 #include "Develop/workingimagecache.h"
+#include "ImageFormats/Jxl/jxl.h"
 #include "ImageFormats/Raw/rawformat.h"
+#include "ImageFormats/Tiff/tiff.h"
 #include "Metadata/imagemetadata.h"
 
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QImageReader>
 #include <QThread>
 
 #include <opencv2/core.hpp>
@@ -19,6 +23,112 @@
 #include <cmath>
 
 namespace MergeFrame {
+
+bool IsRaw(const QString &ext) { return RawFormat::HasSensorDecoder(ext); }
+
+bool IsRendered(const QString &ext)
+{
+    return ext == "jpg" || ext == "jpeg" || ext == "tif" || ext == "tiff" || ext == "png"
+        || ext == "jxl";
+}
+
+namespace {
+
+/*
+    A rendered file's own pixels, as ImageDecoder::load reads them for Develop: stored
+    orientation (the View turns them), never color-managed for the display, at the file's
+    depth (Tiff::read and Qt's PNG reader keep 16 bits; JPEG XL is asked for it). Then
+    InputTransform through the embedded profile (m.iccBuf, empty = sRGB) to the working
+    space, and the working space as its camera. A scene-linear JPEG XL takes the
+    scene-referred route Develop gives it (Jxl::DecodeLinear, InputTransform::FromLinear).
+*/
+bool DecodeRendered(const QString &path, const ImageMetadata &m, Decoded &out,
+                    QString &why, const QAtomicInt *abort)
+{
+    const QFileInfo info(path);
+    const QString ext = info.suffix().toLower();
+    WorkingImage wi;
+    QImage image;
+    QString err;
+    if (ext == "jxl") {
+        Jxl::Info jinfo;
+        bool sceneLinear = false;
+        {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) {
+                why = "cannot open " + info.fileName() + ": " + f.errorString();
+                return false;
+            }
+            sceneLinear = Jxl::ReadInfo(f, jinfo, &err) && Jxl::IsSceneLinear(jinfo);
+        }
+        if (sceneLinear) {
+            std::vector<float> rgb;
+            Jxl::Info di;
+            if (!Jxl::DecodeLinear(path, rgb, di, &err)) {
+                why = "cannot decode " + info.fileName() + ": " + err;
+                return false;
+            }
+            const ColorSpaceMath::ColorSpace space =
+                di.primaries == Jxl::Primaries::P3 ? ColorSpaceMath::ColorSpace::LinearP3
+                : di.primaries == Jxl::Primaries::Rec2020
+                    ? ColorSpaceMath::ColorSpace::LinearRec2020
+                    : ColorSpaceMath::ColorSpace::LinearSRGB;
+            InputTransform input;
+            if (!input.FromLinear(std::move(rgb), di.width, di.height, space, wi)) {
+                why = info.fileName() + " has bad scene-linear data";
+                return false;
+            }
+        }
+        else if (!Jxl::Decode(path, image, /*keepDepth*/ true, /*threaded*/ true, &err)) {
+            why = "cannot decode " + info.fileName() + (err.isEmpty() ? "" : ": " + err);
+            return false;
+        }
+    }
+    else if (ext == "tif" || ext == "tiff") {
+        Tiff tiff("MergeFrame::Decode");
+        if (!tiff.read(path, &image)) {
+            err = Tiff::takeLibTiffError();
+            why = "cannot decode " + info.fileName() + (err.isEmpty() ? "" : ": " + err);
+            return false;
+        }
+    }
+    else {
+        QImageReader reader(path);
+        reader.setAutoTransform(false);         // the View turns it, as for a raw
+        if (!reader.read(&image)) {
+            why = "cannot decode " + info.fileName() + ": " + reader.errorString();
+            return false;
+        }
+    }
+    if (abort && abort->loadAcquire()) { why = "stopped"; return false; }
+    if (!image.isNull()) {
+        InputTransform input;
+        if (!input.FromImage(image, wi, m.iccBuf)) {
+            why = "cannot read the pixels of " + info.fileName();
+            return false;
+        }
+        image = QImage();
+        /* The pixels are in the working space now whichever branch FromImage took (the
+           sRGB one describes its camera as sRGB, with the matrix ALREADY applied): the
+           merge treats them as camera-native, so their camera is the working space. */
+        wi.cam = InputTransform::WorkingSpaceCamera();
+    }
+    if (!wi.isValid()) {
+        why = "cannot decode " + info.fileName();
+        return false;
+    }
+    out.width = wi.width;
+    out.height = wi.height;
+    out.cam = wi.cam;
+    /* The file's exposure is its own: no per-model baseline is added to it. */
+    out.cam.hasBaselineExposure = true;
+    out.cam.baselineExposure = 0.0f;
+    out.sceneReferred = wi.sceneReferred;
+    out.rgb = std::move(wi.rgb);
+    return true;
+}
+
+} // namespace
 
 /*
     Passed as an Assess run only to skip the identity render into a QImage nobody looks
@@ -31,6 +141,15 @@ bool Decode(const QString &path, const ImageMetadata &m, Decoded &out, QString &
             const QAtomicInt *abort, bool &cached)
 {
     const QFileInfo info(path);
+    out.sceneReferred = true;
+    cached = false;
+    if (!IsRaw(info.suffix().toLower())) {
+        if (!IsRendered(info.suffix().toLower())) {
+            why = info.fileName() + " is not a file a merge can read";
+            return false;
+        }
+        return DecodeRendered(path, m, out, why, abort);
+    }
     /* A base Develop already holds (WorkingImageCache) is this decode's result: the
        cached base is the CLEAN one (no raw denoise, no develop; RawFormat::Decode), filed
        under the engine and the quality. An untagged entry -- the embedded-preview

@@ -239,28 +239,26 @@ PanoMergeDlg::PanoMergeDlg(const QStringList &paths_, const QString &defaultOut,
     QStringList writable;
     for (const ExportFormat &f : ExportFormats::available()) writable << f.key;
     for (const Fmt &f : kFormats) {
-        formatCombo->addItem(tr(f.name), QString::fromLatin1(f.key));
-        formatCombo->setItemData(formatCombo->count() - 1, tr(f.note), Qt::ToolTipRole);
-    }
-    if (auto *fm = qobject_cast<QStandardItemModel *>(formatCombo->model())) {
-        for (int i = 0; i < formatCombo->count(); ++i) {
-            const QString key = formatCombo->itemData(i).toString();
-            QString why;
-            if (key == "jxl" && !Jxl::Available())
-                why = tr("This build of Winnow has no JPEG XL library.");
-            else if ((key == "tif" || key == "png" || key == "jpg") && !writable.contains(key))
-                why = tr("This build of Winnow cannot write this format.");
-            if (!why.isEmpty()) {
-                fm->item(i)->setEnabled(false);
-                fm->item(i)->setToolTip(why);
-            }
-        }
+        const QString key = QString::fromLatin1(f.key);
+        formatCombo->addItem(tr(f.name), key);
+        formatNotes << tr(f.note);
+        QString why;
+        if (key == "jxl" && !Jxl::Available())
+            why = tr("This build of Winnow has no JPEG XL library.");
+        else if ((key == "tif" || key == "png" || key == "jpg") && !writable.contains(key))
+            why = tr("This build of Winnow cannot write this format.");
+        formatUnwritable << why;
     }
     {
         const int at = formatCombo->findData(s.format);
-        formatCombo->setCurrentIndex(at >= 0 && formatCombo->model()->index(at, 0).flags()
-                                                    & Qt::ItemIsEnabled ? at : 0);
+        if (at >= 0) formatCombo->setCurrentIndex(at);
     }
+    /* Raws, or not: a JPEG XL may still prove scene-linear (an HDR merge) when it is
+       decoded, and analyzed() says so. */
+    bool allRaw = true;
+    for (const QString &p : std::as_const(paths))
+        if (!MergeFrame::IsRaw(QFileInfo(p).suffix().toLower())) allRaw = false;
+    updateFormats(allRaw);
     formatNote = new QLabel;
     formatNote->setWordWrap(true);
     formatNote->setEnabled(false);
@@ -414,6 +412,7 @@ void PanoMergeDlg::analyzed(PanoMerge::ModelPtr m, const QString &why)
     }
     analysis = m;
     abortFlag.storeRelease(0);
+    updateFormats(m->sceneReferred);
     QString frames = tr("%1 of %2 frames in the panorama")
                          .arg(m->geo.used.size()).arg(paths.size());
     if (!m->dropped.isEmpty())
@@ -433,6 +432,32 @@ void PanoMergeDlg::analyzed(PanoMerge::ModelPtr m, const QString &why)
         }
     }
     requestPreview();
+}
+
+void PanoMergeDlg::updateFormats(bool sceneData)
+{
+    auto *fm = qobject_cast<QStandardItemModel *>(formatCombo->model());
+    if (!fm) return;
+    for (int i = 0; i < formatCombo->count(); ++i) {
+        const QString key = formatCombo->itemData(i).toString();
+        QString why = formatUnwritable.value(i);
+        if (why.isEmpty() && !sceneData && (key == "dng" || key == "jxl"))
+            why = tr("Needs raw frames: these are JPEG, TIFF or PNG files, whose own tone "
+                     "curve a %1 would apply a second time. Choose TIFF, PNG or JPEG.")
+                      .arg(key == "dng" ? "DNG" : "JPEG XL");
+        fm->item(i)->setEnabled(why.isEmpty());
+        /* The note under the combo is the current item's tooltip: what the format keeps,
+           or why it cannot be chosen. */
+        formatCombo->setItemData(i, why.isEmpty() ? formatNotes.value(i) : why,
+                                 Qt::ToolTipRole);
+    }
+    if (!(fm->item(formatCombo->currentIndex())->flags() & Qt::ItemIsEnabled)) {
+        for (int i = 0; i < formatCombo->count(); ++i)
+            if (fm->item(i)->flags() & Qt::ItemIsEnabled) {
+                formatCombo->setCurrentIndex(i);
+                break;
+            }
+    }
 }
 
 PanoMerge::Settings PanoMergeDlg::settings() const

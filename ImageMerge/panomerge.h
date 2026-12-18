@@ -64,10 +64,14 @@ struct Model {
     int reference = 0;                  // the frame whose camera describes the DNG
     QStringList notes;                  // for the issue log: lens per frame, dropped...
     QString dropped;                    // "a.ARW, b.ARW", the frames that joined none
+    bool raw = true;                    // raw frames; else JPEG, TIFF, PNG, JPEG XL
+    /* Scene data (raws, a scene-linear JPEG XL); false for display-referred frames,
+       which only the rendered formats (Settings::rendered) can be written from. */
+    bool sceneReferred = true;
 };
 
-/* Analyze paths (raw files of one camera). progress(done, of, what); null (why set) on
-   failure or abort. Any thread. */
+/* Analyze paths: raw files of one camera, or rendered files (JPEG, TIFF, PNG, JPEG XL),
+   not a mix. progress(done, of, what); null (why set) on failure or abort. Any thread. */
 ModelPtr Analyze(const QStringList &paths, const QAtomicInt *abort,
                  const std::function<void(int, int, const QString &)> &progress,
                  QString &why);

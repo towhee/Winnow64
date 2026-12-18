@@ -4,7 +4,7 @@
 
 #include "Main/global.h"
 #include "Metadata/metadata.h"
-#include "ImageFormats/Raw/rawformat.h"
+#include "Metadata/colorspaces.h"
 #include "ImageFormats/Dng/dngwriter.h"
 #include "Develop/autotone.h"
 #include "Develop/develop.h"
@@ -39,14 +39,20 @@ namespace PanoMerge {
 namespace {
 
 /* The frame's focal length in display pixels from its EXIF: the focal length times the
-   body's crop factor, on a 36 x 24 mm frame's diagonal. 0 when either is unknown. */
+   body's crop factor, on a 36 x 24 mm frame's diagonal; for a body LensDb does not know
+   (a phone, most JPEGs' cameras), the 35 mm equivalent the file states, on the same
+   diagonal. 0 when neither is known: the solver then estimates it. */
 double ExifFocalPx(const ImageMetadata &m, int w, int h)
 {
-    if (m.focalLengthNum <= 0) return 0.0;
-    const LensDb::Camera *cam = LensDb::Database::instance().findCamera(m.make, m.model);
-    if (!cam || cam->cropFactor <= 0) return 0.0;
-    const double diagMm = std::hypot(36.0, 24.0) / cam->cropFactor;
-    return m.focalLengthNum * std::hypot(double(w), double(h)) / diagMm;
+    const double diag = std::hypot(double(w), double(h));
+    const double fullFrame = std::hypot(36.0, 24.0);
+    if (m.focalLengthNum > 0) {
+        const LensDb::Camera *cam = LensDb::Database::instance().findCamera(m.make, m.model);
+        if (cam && cam->cropFactor > 0)
+            return m.focalLengthNum * diag / (fullFrame / cam->cropFactor);
+    }
+    if (m.focalLength35 > 0) return m.focalLength35 * diag / fullFrame;
+    return 0.0;
 }
 
 /* The gains with the largest at 1: no pixel passes the frames' own clip by a gain, and
@@ -60,9 +66,11 @@ double NormalizeGains(std::vector<double> &g)
     return std::log2(top);
 }
 
-/* Winnow's default rendering of camera-native floats, sRGB. */
+/* Winnow's default rendering of camera-native floats, sRGB. A display-referred
+   panorama (sceneReferred false: JPEG, TIFF, PNG frames) is shown as Develop shows such a
+   file, with no view transform on top of the tone curve it already has. */
 bool Render(std::vector<float> rgb, int w, int h, const CameraColor &cam, float baselineEv,
-            QImage &out)
+            bool sceneReferred, QImage &out)
 {
     WorkingImage wi;
     wi.width = w;
@@ -72,7 +80,7 @@ bool Render(std::vector<float> rgb, int w, int h, const CameraColor &cam, float 
     wi.cam.hasBaselineExposure = true;
     wi.cam.baselineExposure = baselineEv;
     wi.space = ColorSpaceMath::ColorSpace::CameraNative;
-    wi.sceneReferred = true;
+    wi.sceneReferred = sceneReferred;
     Develop::ToWorkingSpace(wi);
     OutputTransform output;
     return output.ToImage(wi, out, OutputTransform::Space::sRGB,
@@ -149,6 +157,8 @@ QString Name(Pano::Projection p) { return QString::fromLatin1(Pano::ProjectionNa
 
 } // namespace
 
+bool ReadsRendered(const QString &ext) { return MergeFrame::IsRendered(ext); }
+
 ModelPtr Analyze(const QStringList &paths, const QAtomicInt *abort,
                  const std::function<void(int, int, const QString &)> &progress,
                  QString &why)
@@ -162,15 +172,27 @@ ModelPtr Analyze(const QStringList &paths, const QAtomicInt *abort,
     };
     if (of < 2) { why = "a panorama needs two frames or more"; return nullptr; }
 
-    /* Metadata first: every frame a raw of one camera. */
+    /* Metadata first: every frame a raw of one camera, or every frame a rendered file
+       (JPEG, TIFF, PNG, JPEG XL) -- never a mix, whose frames would come through two
+       different color pipelines. Rendered frames may come from any camera: the
+       one-camera rule is for the raw color matrix the DNG describes. */
     m->frames.resize(std::size_t(of));
     for (int k = 0; k < of; ++k) {
         Frame &f = m->frames[std::size_t(k)];
         f.path = paths.at(k);
         const QFileInfo info(f.path);
-        if (!RawFormat::HasSensorDecoder(info.suffix().toLower())) {
-            why = info.fileName() + " is not a raw file Winnow can decode: a panorama "
-                                    "merges raw frames";
+        const QString ext = info.suffix().toLower();
+        const bool raw = MergeFrame::IsRaw(ext);
+        if (!raw && !MergeFrame::IsRendered(ext)) {
+            why = info.fileName() + " is not a file a panorama can merge: raw files, or "
+                                    "JPEG, TIFF, PNG and JPEG XL";
+            return nullptr;
+        }
+        if (k == 0) m->raw = raw;
+        else if (raw != m->raw) {
+            why = "the frames mix raw and non-raw files (" +
+                  MergeFrame::ShortName(paths.at(0)) + ", " + info.fileName() +
+                  "): merge one kind at a time";
             return nullptr;
         }
         Metadata md;
@@ -179,8 +201,11 @@ ModelPtr Analyze(const QStringList &paths, const QAtomicInt *abort,
             return nullptr;
         }
         f.meta = md.m;
-        if (k > 0 && (f.meta.make != m->frames[0].meta.make
-                      || f.meta.model != m->frames[0].meta.model)) {
+        /* A rendered file is turned by its orientation only where Winnow shows it turned
+           (ImageDecoder::rotate: Metadata::rotateFormats); a PNG never is. */
+        if (!raw && !md.rotateFormats.contains(ext)) f.meta.orientation = f.meta._orientation = 1;
+        if (raw && k > 0 && (f.meta.make != m->frames[0].meta.make
+                             || f.meta.model != m->frames[0].meta.model)) {
             why = "the frames come from different cameras (" + m->frames[0].meta.model +
                   ", " + f.meta.model + ")";
             return nullptr;
@@ -205,8 +230,21 @@ ModelPtr Analyze(const QStringList &paths, const QAtomicInt *abort,
             MergeFrame::StartDecode(ahead, paths.at(k + 1),
                                     m->frames[std::size_t(k + 1)].meta, abort);
         if (aborted()) return nullptr;
+        /* All scene data or all display-referred: a scene-linear JPEG XL (an HDR merge)
+           beside a JPEG would be two renderings stitched as one. */
+        if (k == 0) m->sceneReferred = d.sceneReferred;
+        else if (d.sceneReferred != m->sceneReferred) {
+            why = MergeFrame::ShortName(f.path) + (d.sceneReferred
+                      ? " is scene-linear (an HDR merge) and the first frame is not"
+                      : " is not scene-linear and the first frame is (an HDR merge)") +
+                  ": merge one kind at a time";
+            return nullptr;
+        }
         f.cam = d.cam;
-        f.view = MergeFrame::MakeView(f.meta, d.width, d.height, true);
+        /* Lens correction is for raws: a camera or phone JPEG has usually been corrected
+           in the camera already, and a second correction would bend it the other way.
+           The solver fits what distortion is left (fitK1). */
+        f.view = MergeFrame::MakeView(f.meta, d.width, d.height, m->raw);
         f.small = MergeFrame::Shrunk(d, f.view, kAnalysisEdge, f.sw, f.sh);
         f.toFull = double(std::max(f.view.width(), f.view.height())) / std::max(f.sw, f.sh);
         d = MergeFrame::Decoded();
@@ -365,7 +403,7 @@ bool RenderPreview(const Model &m, const Plan &p, const PanoCompose::Seams &seam
     qFloatFromFloat16(rgb.data(), reinterpret_cast<const qfloat16 *>(half.data()),
                       qsizetype(half.size()));
     const float baseEv = Develop::BaselineEv(ref.cam, nullptr) + float(stops);
-    if (!Render(std::move(rgb), W, H, ref.cam, baseEv, out.image)) {
+    if (!Render(std::move(rgb), W, H, ref.cam, baseEv, m.sceneReferred, out.image)) {
         why = "the preview could not be rendered";
         return false;
     }
@@ -465,6 +503,13 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
         base = 300;
     }
     const Model &m = *model;
+    /* A Linear DNG or a scene-linear JPEG XL is developed as scene data: display-referred
+       frames would get a second tone curve on top of their own. The dialog offers only
+       the rendered formats for them; this is the job's own guard. */
+    if (!m.sceneReferred && !o.settings.rendered())
+        return failed(QString("a %1 needs raw frames: these frames are JPEG, TIFF or PNG "
+                              "(choose TIFF, PNG or JPEG)")
+                          .arg(o.settings.format == "jxl" ? "JPEG XL" : "DNG"));
     r.used = int(m.geo.used.size());
     if (!m.dropped.isEmpty())
         r.warnings << "left out, as they matched no other frame: " + m.dropped;
@@ -630,7 +675,7 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
             wi.cam.hasBaselineExposure = true;
             wi.cam.baselineExposure = baseEv;
             wi.space = ColorSpaceMath::ColorSpace::CameraNative;
-            wi.sceneReferred = true;
+            wi.sceneReferred = m.sceneReferred;
             if (!AutoTone::ApplyPresetAutos(wi, false, true, ep).ok())
                 r.warnings << "Auto Settings could not measure the panorama";
             timed("auto settings");
@@ -656,6 +701,8 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
     lin.make = rm.make;
     lin.model = rm.model;
     lin.uniqueCameraModel = ref.cam.cameraModel.isEmpty() ? rm.model : ref.cam.cameraModel;
+    /* Scene-linear JPEG XL frames may carry no model: DNG requires one. */
+    if (lin.uniqueCameraModel.isEmpty()) lin.uniqueCameraModel = "Winnow Panorama";
     lin.lens = rm.lens;
     lin.artist = rm.creator;
     lin.copyright = rm.copyright;
@@ -702,7 +749,7 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
         QByteArray exif;
         {
             QImage thumb;
-            if (Render(small, pw, ph, ref.cam, baseEv, thumb)) {
+            if (Render(small, pw, ph, ref.cam, baseEv, m.sceneReferred, thumb)) {
                 const DngWriter::Previews pv = DngWriter::EncodePreviews(thumb, thumb);
                 exif = DngWriter::ExifTiff(lin, pv.thumbJpg, pv.thumbSize);
             }
@@ -738,10 +785,21 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
        Settings, lens correction off) developed by Winnow's pipeline at full size, sRGB;
        16 bits for TIFF and PNG, whose pixels outside the picture are transparent; the
        reference frame's tags copied on (ExifTool, as Export's Copy metadata). Nothing is
-       left in a recipe: other apps would not read it. */
+       left in a recipe: other apps would not read it.
+       Rendered frames in a wide space keep it: Adobe RGB stays Adobe RGB, and Display
+       P3, ProPhoto or Rec.2020 become Display P3 (the widest space Export writes). */
     if (o.settings.rendered()) {
         step(950, "Rendering " + MergeFrame::ShortName(o.out));
         const bool deep = o.settings.format != "jpg";
+        OutputSpace space = OutputSpace::sRGB;
+        if (!m.raw) {
+            const int cs = ref.meta.colorSpace;
+            if (cs == ColorSpaces::AdobeRGB) space = OutputSpace::AdobeRGB;
+            else if (cs == ColorSpaces::DisplayP3 || cs == ColorSpaces::ProPhotoRGB
+                     || cs == ColorSpaces::Rec2020)
+                space = OutputSpace::DisplayP3;
+        }
+        const OutputTransform::Space renderSpace = ImageExporter::renderSpace(space);
         WorkingImage wi;
         try { floatsOf(crop, wi.rgb); }
         catch (const std::bad_alloc &) {
@@ -754,14 +812,17 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
         wi.cam.hasBaselineExposure = true;
         wi.cam.baselineExposure = baseEv;
         wi.space = ColorSpaceMath::ColorSpace::CameraNative;
-        wi.sceneReferred = true;
+        wi.sceneReferred = m.sceneReferred;
         const EditParams ep = recipe.activeScope().params;
         WorkingImageCache::AttachProfile(wi, ep);
         QImage img;
         const bool renderedOk = WorkingImageCache::render(
             wi, ep, img, nullptr,
             deep ? WorkingImageCache::OutDepth::Sixteen : WorkingImageCache::OutDepth::Eight,
-            OutputTransform::Space::sRGB);
+            renderSpace);
+        /* Tagged with the space it was encoded in, so save() converts nothing. */
+        if (renderedOk && !img.isNull())
+            img.setColorSpace(OutputTransform::ColorSpaceOf(renderSpace));
         wi = WorkingImage();
         timed("render");
         if (!renderedOk || img.isNull())
@@ -785,7 +846,7 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
         es.bitDepth = deep ? 16 : 8;
         es.quality = 92;
         es.tiffCompression = 1;                         // LZW
-        es.space = OutputSpace::sRGB;
+        es.space = space;
         es.copyMetadata = true;
         es.embedThumbnail = true;
         if (!ImageExporter::save(img, o.out, es))
@@ -807,9 +868,11 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
     DngWriter::Previews previews;
     bool previewOk = true;
     const CameraColor cam = ref.cam;
-    auto renderPreview = [&previews, &previewOk, &small, &cam, baseEv, pw, ph]() {
+    const bool sceneReferred = m.sceneReferred;
+    auto renderPreview = [&previews, &previewOk, &small, &cam, baseEv, sceneReferred, pw,
+                          ph]() {
         QImage img;
-        previewOk = Render(small, pw, ph, cam, baseEv, img);
+        previewOk = Render(small, pw, ph, cam, baseEv, sceneReferred, img);
         if (previewOk) previews = DngWriter::EncodePreviews(img);
     };
     std::optional<MergeFrame::Background> previewRun;

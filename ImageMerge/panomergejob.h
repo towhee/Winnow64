@@ -35,6 +35,10 @@ struct Settings {
     bool rendered() const { return format == "tif" || format == "png" || format == "jpg"; }
 };
 
+/* A file the panorama reads besides raws: JPEG, TIFF, PNG, JPEG XL (ext lower case, no
+   dot; MergeFrame::IsRendered, here for callers that include no OpenCV). */
+bool ReadsRendered(const QString &ext);
+
 } // namespace PanoMerge
 
 /*

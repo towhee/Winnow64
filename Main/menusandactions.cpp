@@ -1759,7 +1759,7 @@ void MW::createUtilActions()
 
     panoMergeAction = new QAction(tr("Panorama..."), this);
     panoMergeAction->setObjectName("panoMerge");
-    panoMergeAction->setToolTip(tr("Stitch overlapping raw frames into one panorama DNG"));
+    panoMergeAction->setToolTip(tr("Stitch overlapping frames (raw, or JPEG, TIFF, PNG, JPEG XL) into one panorama"));
     addAction(panoMergeAction);
     connect(panoMergeAction, &QAction::triggered, this, &MW::panoMergeFromSelection);
 

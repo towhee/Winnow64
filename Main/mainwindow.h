@@ -4504,6 +4504,10 @@ private:
     void renameLibraryFolder(const QString &folder);
     void moveLibraryFolder(const QString &folder);
     void trashLibraryFolder(const QString &folder);
+    /*  A Library Folders row's Scan: catalog scan of folder and its subfolders only.
+        catalogScanBlockedReason greys the menu item with its reason. */
+    void scanLibraryFolder(const QString &folder);
+    QString catalogScanBlockedReason(const QString &folder) const;
     /*  Rename or move a Library folder from -> to on disk, then carry everything keyed
         on its paths (FileOps::onFolderMoved), the scope table rows, bookmarks and the
         loaded rows. verb ("Rename" / "Move") words the messages. */

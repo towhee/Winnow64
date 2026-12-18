@@ -223,18 +223,33 @@ void MW::panoMergeFromSelection()
         if (!paths.contains(p)) paths << p;
     }
     if (paths.size() < 2) {
-        G::popup->showPopup(tr("Select two or more overlapping raw frames to merge."), 2500);
+        G::popup->showPopup(tr("Select two or more overlapping frames to merge."), 2500);
         return;
     }
-    QStringList notRaw;
-    for (const QString &p : std::as_const(paths))
-        if (!RawFormat::HasSensorDecoder(QFileInfo(p).suffix().toLower()))
-            notRaw << QFileInfo(p).fileName();
-    if (!notRaw.isEmpty()) {
-        G::popup->showPopup(tr("A panorama merge reads raw frames, and these are not raw "
-                               "files Winnow decodes: %1").arg(notRaw.join(", ")), 4000);
+    /* Raw files, or JPEG / TIFF / PNG / JPEG XL files: one kind, not a mix. */
+    QStringList unreadable, raws, rendered;
+    for (const QString &p : std::as_const(paths)) {
+        const QString ext = QFileInfo(p).suffix().toLower();
+        if (RawFormat::HasSensorDecoder(ext)) raws << QFileInfo(p).fileName();
+        else if (PanoMerge::ReadsRendered(ext)) rendered << QFileInfo(p).fileName();
+        else unreadable << QFileInfo(p).fileName();
+    }
+    if (!unreadable.isEmpty()) {
+        G::popup->showPopup(tr("A panorama merge reads raw files Winnow decodes, or JPEG, "
+                               "TIFF, PNG and JPEG XL files. These are neither: %1")
+                                .arg(unreadable.join(", ")), 4000);
         return;
     }
+    if (!raws.isEmpty() && !rendered.isEmpty()) {
+        G::popup->showPopup(tr("The selection mixes raw files (%1) with other files (%2): "
+                               "a panorama merges one kind at a time.")
+                                .arg(raws.first()).arg(rendered.first()), 4000);
+        return;
+    }
+    /* Each kind remembers its own format: JPEGs cannot be written as a DNG, and merging
+       some must not turn the raws' choice into a TIFF. */
+    const QString formatKey = raws.isEmpty() ? "panoMergeFormatRendered" : "panoMergeFormat";
+    const QString formatDefault = raws.isEmpty() ? "tif" : "dng";
     /* In capture order: the frame in the middle of the sweep describes the DNG. */
     std::stable_sort(paths.begin(), paths.end(), [this](const QString &a, const QString &b) {
         const int ra = dm->rowFromKey(a), rb = dm->rowFromKey(b);
@@ -248,7 +263,7 @@ void MW::panoMergeFromSelection()
     PanoMerge::Settings st;
     st.projection = settings->value("panoMergeProjection", -1).toInt();
     st.boundaryWarp = settings->value("panoMergeBoundaryWarp", 0).toInt();
-    st.format = settings->value("panoMergeFormat", "dng").toString();
+    st.format = settings->value(formatKey, formatDefault).toString();
     st.autoCrop = settings->value("panoMergeAutoCrop", true).toBool();
     st.fillEdges = settings->value("panoMergeFillEdges", false).toBool();
     st.autoSettings = settings->value("panoMergeAutoSettings", false).toBool();
@@ -257,7 +272,7 @@ void MW::panoMergeFromSelection()
     st = dlg.settings();
     writeSetting("panoMergeProjection", st.projection);
     writeSetting("panoMergeBoundaryWarp", st.boundaryWarp);
-    writeSetting("panoMergeFormat", st.format);
+    writeSetting(formatKey, st.format);
     writeSetting("panoMergeAutoCrop", st.autoCrop);
     writeSetting("panoMergeFillEdges", st.fillEdges);
     writeSetting("panoMergeAutoSettings", st.autoSettings);

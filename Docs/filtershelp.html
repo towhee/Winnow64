@@ -422,7 +422,7 @@ the Library offers all forty.</p>
 <h1>Filtering on any column</h1>
 
 <p>To filter on something that has no category, such as aperture or camera make,
-right-click the panel and choose <span class="highlight">Filter on...</span>. Pick a
+right-click the panel and choose <span class="highlight">Add filter category...</span>. Pick a
 column, and a category for it is added at the bottom of the panel, built from the images
 that are loaded. It works like any other category, and stays until you quit Winnow, even
 when you change folders.</p>
@@ -490,6 +490,9 @@ first, then removes the folder's images from the Library.</li>
 <li><span class="highlight">Reveal folder in Finder</span> (Show folder in Explorer on
 Windows, Show folder in File Manager on Linux) opens it in your file browser. This one is
 also there outside the Library.</li>
+<li><span class="highlight">Scan</span> checks the folder and the folders inside it for
+new, changed and removed images, as the Scan button in Manage Catalog does for the whole
+catalog. Only that branch is scanned.</li>
 </ul>
 
 <p>A renamed or moved folder stays checked if it was, and its images keep their ratings,
@@ -498,6 +501,10 @@ Library covers, its images leave the Library, and Winnow tells you how many.</p>
 
 <p>These choices are greyed out, with the reason, while the Library is loading, when the
 folder's drive is not connected, or when the row is a whole drive.</p>
+
+<p>Scan works on a whole drive too. It is greyed out while another scan or the duplicates
+check runs, or when the folder is outside the folders your catalog covers. Hover over it
+to see why.</p>
 
 </body>
 </html>

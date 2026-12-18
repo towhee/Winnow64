@@ -452,6 +452,10 @@ bool Tiff::parse(MetadataParameters &p,
         m.focalLengthNum = 0;
     }
 
+    // EXIF: focal length in 35 mm film (SHORT, inline)
+    m.focalLength35 = ifd->ifdDataHash.contains(41989)
+                          ? int(ifd->ifdDataHash.value(41989).tagValue & 0xFFFF) : 0;
+
     // EXIF: lens model
     (ifd->ifdDataHash.contains(42036))
             ? m.lens = u.getString(p.file, ifd->ifdDataHash.value(42036).tagValue,

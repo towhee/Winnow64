@@ -5269,7 +5269,9 @@ void MW::startCatalogScan(bool automatic, const CatalogScope &only)
     scanner's own thread; nothing here blocks.
 
     ONLY PART OF THE SCOPE, WHEN only SAYS SO. Appending one folder to a library must
-    not cost a walk of the library. The scanner walks -- and demotes gone folders --
+    not cost a walk of the library. An entry of only is a scope row's path, or a folder
+    the scope already admits (a Filters Folders row's Scan, scanLibraryFolder), which is
+    walked with its subfolders. The scanner walks -- and demotes gone folders --
     strictly inside the scope it is handed (CatalogScanner::scan), so the new include
     rows plus every exclude row is a scope it can be trusted with: nothing outside it is
     touched, and an exclusion inside a new row is still honoured.
@@ -5288,9 +5290,15 @@ void MW::startCatalogScan(bool automatic, const CatalogScope &only)
                been removed or excluded by a later apply. */
             const CatalogScopeEntry *cur = nullptr;
             for (const CatalogScopeEntry &c : catalogScope)
-                if (c.path == e.path) { cur = &c; break; }
-            if (!cur || !cur->include) continue;
-            walk << *cur;
+                if (catalogScopeNormalize(c.path) == catalogScopeNormalize(e.path)) {
+                    cur = &c; break;
+                }
+            if (cur && !cur->include) continue;
+            if (cur) walk << *cur;
+            else if (catalogScopeIncludes(catalogScope, e.path)
+                     && !catalogScopeExcludes(catalogScope, e.path))
+                walk << CatalogScopeEntry{catalogScopeNormalize(e.path), true, true};
+            else continue;
             walkNames << QDir(e.path).dirName();
         }
         for (const CatalogScopeEntry &e : catalogScope) if (!e.include) walk << e;
@@ -5331,6 +5339,41 @@ void MW::startCatalogScan(bool automatic, const CatalogScope &only)
         catalogRootsDlg->setScanning(true, walkNames.join(QString::fromUtf8(", ")));
     QMetaObject::invokeMethod(catalogScanner, "scan", Qt::QueuedConnection,
                               Q_ARG(CatalogScope, walk));
+}
+
+QString MW::catalogScanBlockedReason(const QString &folder) const
+{
+/*
+    Why a Library Folders row's Scan cannot run on folder now, or empty when it can.
+    The Filters menu greys the item with this as its tooltip (Filters::catalogScanBlocked).
+*/
+    if (!catalogScanner) return "The catalog scanner is not available.";
+    if (catalogScanner->isRunning())
+        return "A catalog scan is already running. Scan this folder when it finishes.";
+    if (Duplicates::instance().isCheckingAll())
+        return "Unavailable while the duplicates check runs: a scan rewrites the rows "
+               "it is checking.";
+    if (!catalogScopeIncludes(catalogScope, folder)
+        || catalogScopeExcludes(catalogScope, folder))
+        return "This folder is outside the folders the catalog covers. Add it in "
+               "Manage Catalog first.";
+    return QString();
+}
+
+void MW::scanLibraryFolder(const QString &folder)
+{
+/*
+    A Filters Folders row's "Scan" (Library scope): Manage Catalog's Scan, walking only
+    this folder and the folders inside it (startCatalogScan's only). The status bar's
+    catalog row shows the scan, as it does for any other.
+*/
+    if (G::isLogger) G::log("MW::scanLibraryFolder", folder);
+    const QString reason = catalogScanBlockedReason(folder);
+    if (!reason.isEmpty()) {
+        G::popup->showPopup(reason, 3000);
+        return;
+    }
+    startCatalogScan(false, CatalogScope{CatalogScopeEntry{folder, true, true}});
 }
 
 namespace {

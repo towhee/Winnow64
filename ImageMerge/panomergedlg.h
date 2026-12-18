@@ -24,7 +24,9 @@ class PanoPreviewView;
     frames is disabled with the reason), Boundary Warp (0-100), Auto Crop (the crop
     shown, the outside dimmed), Fill Edges (LaMa; downloaded on first use) and Auto
     Settings (applied to the result, not the preview), the format (DNG, JPEG XL, or a
-    rendered TIFF / PNG / JPEG) and a help button (Docs/panoramamergehelp.html). A
+    rendered TIFF / PNG / JPEG; only the rendered three for JPEG, TIFF or PNG frames,
+    whose tone curve a DNG or scene-linear JPEG XL would double -- the two are disabled
+    with that reason) and a help button (Docs/panoramamergehelp.html). A
     failure is said in the preview area. Closes on Merge: the merge runs from this
     analysis in the background (MW::panoMergeFromSelection).
 */
@@ -46,6 +48,10 @@ private:
     void startPreview();
     void validate();
     void stopThreads();
+    /* Enables the formats these frames can be written to (sceneData: raws, or
+       scene-linear JPEG XL), each disabled one with its reason; off a disabled one, the
+       choice moves to the first enabled. */
+    void updateFormats(bool sceneData);
 
     QStringList paths;
     QString folder;
@@ -67,6 +73,8 @@ private:
     QLabel *sizeLabel;
     QLabel *framesLabel;
     QComboBox *formatCombo;
+    QStringList formatNotes;            // per item: what the format keeps
+    QStringList formatUnwritable;       // per item: why this build cannot write it, or ""
     QLabel *formatNote;
     QLineEdit *nameEdit;
     QLabel *reason;

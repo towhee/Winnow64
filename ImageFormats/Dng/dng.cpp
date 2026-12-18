@@ -7,6 +7,7 @@
 #include "ImageFormats/Raw/rawimage.h"
 #include "ImageFormats/Dng/dngjxl.h"
 #include "ImageFormats/Dng/dngfloat.h"
+#include "ImageFormats/Dng/dngdeflate.h"
 #include "ImageFormats/Dcp/dcp.h"
 #include "Develop/gaintablemap.h"
 #include <opencv2/core.hpp>
@@ -419,11 +420,12 @@ enum DngTag {
     AnalogBalance = 50727, BaselineExposureTag = 50730,
     ProfileGainTableMap = 52525, ProfileGainTableMap2 = 52544,
     SamplesPerPixel = 277, SampleFormat = 339, BlackLevelRepeatDim = 50713,
-    OpcodeList2 = 51009
+    OpcodeList2 = 51009, Predictor = 317
 };
 const int PHOTO_CFA = 32803;
 const int PHOTO_LINEAR_RAW = 34892;
 const int COMP_NONE = 1, COMP_LJPEG = 7, COMP_JXL = 52546;
+const int COMP_DEFLATE = 8, COMP_DEFLATE_OLD = 32946;
 
 /* Every IFD in the file -- IFD0 first, then SubIFDs and the next-IFD chain,
    breadth first. Cycles and unreadable IFDs are skipped. */
@@ -825,9 +827,9 @@ void applyOpcodeList2(const QByteArray &list, std::vector<float> &rgb, int W, in
 /*
     The Linear Raw main image: three samples per pixel, already demosaiced, scene-linear
     camera RGB -- what Lightroom's pano/HDR merges and "Linear DNG" conversions write.
-    Tiles or strips, UNCOMPRESSED (1), LOSSLESS JPEG (7) or JPEG XL (52546, DNG 1.7, needs
-    libjxl). Floating-point samples (Lightroom's HDR merges) are not supported yet and
-    fail, so the caller falls back to the embedded preview.
+    Tiles or strips, UNCOMPRESSED (1), LOSSLESS JPEG (7), JPEG XL (52546, DNG 1.7, needs
+    libjxl) or DEFLATE (8 / 32946, with its predictor: DngDeflate). Floating-point samples
+    are read uncompressed, JPEG XL or Deflate (greycard's and Lightroom's HDR merges).
 
     Per the DNG pipeline: LinearizationTable, then black subtraction and scaling by the
     white level to 0..1 (clipped), then OpcodeList2 (applyOpcodeList2). BlackLevel is per
@@ -866,22 +868,28 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
        (ImageFormats/Dng/dngwriter.h).
        Their white is 1 unless WhiteLevel says otherwise, and values over it are real
        (a merge's headroom), so they are not held to 1 below. Deflate-compressed float
-       (Lightroom's older merges, predictor 34894/34895) is not read yet. */
+       (greycard, predictor 3; Lightroom's older merges, 34894/34895) is read too. */
     const bool isFloat = fmt == 3;
     if (fmt != 1 && !isFloat)
         return fail(QString("sample format %1 is not supported.").arg(fmt));
-    if (isFloat && ((comp != COMP_NONE && comp != COMP_JXL) || (bps != 16 && bps != 32)))
+    const bool isDeflate = comp == COMP_DEFLATE || comp == COMP_DEFLATE_OLD;
+    const int predictor = lin.contains(Predictor) ? int(r.scalar(lin[Predictor])) : 1;
+    if (isFloat && ((comp != COMP_NONE && comp != COMP_JXL && !isDeflate) ||
+                    (bps != 16 && bps != 32)))
         return fail(QString("%1-bit floating-point samples, compression %2, are not "
-                            "supported (uncompressed or JPEG XL, 16 or 32-bit only).")
-                        .arg(bps).arg(comp));
+                            "supported (uncompressed, Deflate or JPEG XL, 16 or 32-bit "
+                            "only).").arg(bps).arg(comp));
     if (!isFloat && (bps <= 0 || bps > 16))
         return fail(QString("%1 bits per sample.").arg(bps));
     if (comp == COMP_JXL && !DngJxl::Available())
         return fail("JPEG XL compressed, and this build has no libjxl.");
-    if (comp != COMP_NONE && comp != COMP_LJPEG && comp != COMP_JXL)
+    if (comp != COMP_NONE && comp != COMP_LJPEG && comp != COMP_JXL && !isDeflate)
         return fail(QString("unsupported compression %1.").arg(comp));
-    if (comp == COMP_NONE && !isFloat && bps != 16)
-        return fail("uncompressed, but not 16-bit.");
+    if ((comp == COMP_NONE || isDeflate) && !isFloat && bps != 16)
+        return fail(QString("%1, but not 16-bit.")
+                        .arg(isDeflate ? "Deflate" : "uncompressed"));
+    if (isDeflate && !DngDeflate::PredictorSupported(predictor, isFloat))
+        return fail(QString("Deflate predictor %1 is not supported.").arg(predictor));
     const int bytesPerSample = isFloat ? bps / 8 : 2;
 
     QVector<Seg> segs;
@@ -968,6 +976,36 @@ RawFormat::LinearResult DngRaw::UnpackLinear(QFile &file, const ImageMetadata &m
                     f.resize(im.samples.size());
                     for (size_t k = 0; k < f.size(); ++k) f[k] = float(im.samples[k]);
                 }
+            }
+            else if (isDeflate) {
+                const size_t rowBytes = size_t(segW) * 3 * bytesPerSample;
+                QByteArray z = DngDeflate::Inflate(data, size, rowBytes * segH);
+                tw = segW;
+                th = qMin(segH, int(size_t(z.size()) / rowBytes));
+                if (th > 0) {
+                    uchar *d = reinterpret_cast<uchar *>(z.data());  // undone in place
+                    f.resize(size_t(tw) * th * 3);
+                    if (isFloat) {
+                        bool order = big;
+                        if (predictor != 1) {
+                            DngDeflate::UndoFloatPredictor(d, th, tw, 3, bytesPerSample,
+                                                           predictor);
+                            order = Q_BYTE_ORDER == Q_BIG_ENDIAN;   // now machine order
+                        }
+                        DngFloat::Samples(d, f.size(), bps, order, f.data());
+                    }
+                    else {
+                        u.resize(f.size());
+                        for (size_t k = 0; k < u.size(); ++k) {
+                            const uchar *q = d + k * 2;
+                            u[k] = quint16(big ? (q[0] << 8 | q[1]) : (q[1] << 8 | q[0]));
+                        }
+                        if (predictor != 1)
+                            DngDeflate::UndoIntPredictor(u.data(), th, tw, 3, predictor);
+                        for (size_t k = 0; k < f.size(); ++k) f[k] = float(u[k]);
+                    }
+                }
+                else e = "Deflate stream did not inflate";
             }
             else {
                 tw = segW;

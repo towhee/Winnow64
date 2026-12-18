@@ -126,6 +126,9 @@ public:
     QString lens = "";
     QString focalLength = "";
     int focalLengthNum = 0;
+    /* EXIF FocalLengthIn35mmFilm (0xA405), 0 when absent: the field of view of a body
+       LensDb does not know (a phone). Read by JPEG, TIFF, PNG and JXL; not persisted. */
+    int focalLength35 = 0;
     QString duration = "";
     QString cameraSN = "";
     QString lensSN = "";

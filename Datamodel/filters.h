@@ -38,6 +38,10 @@ public:
         is, so Filters does not link the platform eject code (tst_filters builds it
         alone). Unset = never offered. */
     std::function<bool(const QString &)> isEjectable;
+    /*  Why a Library Folders row's "Scan" cannot run on this folder now (a scan is
+        already running, the folder is outside the catalog scope), or empty when it
+        can. Set by MW, which holds the scanner and the scope table. Unset = always. */
+    std::function<QString(const QString &)> catalogScanBlocked;
     QTreeWidgetItem *searchTrue = nullptr;
     QTreeWidgetItem *searchFalse = nullptr;
     QTreeWidgetItem *picks = nullptr;
@@ -475,6 +479,8 @@ signals:
     void revealFolderRequested(const QString &folder);
     void moveFolderRequested(const QString &folder);
     void trashFolderRequested(const QString &folder);
+    // a Library Folders row's Scan: MW::scanLibraryFolder, this folder and those inside
+    void scanFolderRequested(const QString &folder);
     // a Library Folders row's "Add Bookmark" (addBookmarkAction): MW::addBookmark
     void addBookmarkRequested(const QString &folder);
     /*  A Folders drive row's "Eject <name>" (addFolderActions): MW::ejectUsb. */
@@ -826,6 +832,7 @@ private:
         QAction *rename = nullptr;
         QAction *move = nullptr;
         QAction *trash = nullptr;
+        QAction *scan = nullptr;
         QAction *bookmark = nullptr;
         QAction *eject = nullptr;
         QString ejectRoot;              // the drive eject acts on

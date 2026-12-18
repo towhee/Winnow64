@@ -44,13 +44,14 @@ cmsHPROFILE CreateWorkingProfile()
     return p;
 }
 
-/* src (RGB888, the file's own encoding) through its embedded profile straight to the
-   linear working space. False -- leaving out untouched -- if the profile is not an RGB
-   profile lcms can use, so the caller falls back to sRGB. Float output is unbounded on
-   a matrix-shaper profile, so a color outside the working gamut is carried, not
-   clipped. */
+/* src (RGB888, or RGBX64 for a deep file: the file's own encoding) through its embedded
+   profile straight to the linear working space. False -- leaving out untouched -- if the
+   profile is not an RGB profile lcms can use, so the caller falls back to sRGB. Float
+   output is unbounded on a matrix-shaper profile, so a color outside the working gamut
+   is carried, not clipped. RGBX64's fourth channel is an extra channel lcms skips. */
 bool FromIcc(const QImage &src, const QByteArray &icc, std::vector<float> &rgb)
 {
+    const bool deep = src.format() == QImage::Format_RGBX64;
     cmsHPROFILE inProfile =
         cmsOpenProfileFromMem(icc.constData(), cmsUInt32Number(icc.size()));
     if (!inProfile) return false;
@@ -62,7 +63,8 @@ bool FromIcc(const QImage &src, const QByteArray &icc, std::vector<float> &rgb)
     /* Relative colorimetric: an input conversion characterises, it does not render.
        NOCACHE: the strips below share the one transform across threads. */
     cmsHTRANSFORM t = outProfile
-        ? cmsCreateTransform(inProfile, TYPE_RGB_8, outProfile, TYPE_RGB_FLT,
+        ? cmsCreateTransform(inProfile, deep ? TYPE_RGBA_16 : TYPE_RGB_8, outProfile,
+                             TYPE_RGB_FLT,
                              INTENT_RELATIVE_COLORIMETRIC, cmsFLAGS_NOCACHE)
         : nullptr;
     cmsCloseProfile(inProfile);
@@ -89,15 +91,76 @@ bool FromIcc(const QImage &src, const QByteArray &icc, std::vector<float> &rgb)
     return true;
 }
 
+/* The sRGB decoding curve as a table over every code value of 8 or 16 bits. */
+const std::vector<float> &SrgbTable(int bits)
+{
+    static const std::vector<float> t8 = [] {
+        std::vector<float> t(256);
+        for (int i = 0; i < 256; ++i) t[std::size_t(i)] = SrgbInvGamma(i / 255.0f);
+        return t;
+    }();
+    static const std::vector<float> t16 = [] {
+        std::vector<float> t(65536);
+        for (int i = 0; i < 65536; ++i) t[std::size_t(i)] = SrgbInvGamma(i / 65535.0f);
+        return t;
+    }();
+    return bits > 8 ? t16 : t8;
+}
+
+/* A format with more than 8 bits a channel: read through RGBX64, not RGB888. */
+bool IsDeep(QImage::Format f)
+{
+    switch (f) {
+    case QImage::Format_RGBX64:
+    case QImage::Format_RGBA64:
+    case QImage::Format_RGBA64_Premultiplied:
+    case QImage::Format_Grayscale16:
+    case QImage::Format_RGBX16FPx4:
+    case QImage::Format_RGBA16FPx4:
+    case QImage::Format_RGBA16FPx4_Premultiplied:
+    case QImage::Format_RGBX32FPx4:
+    case QImage::Format_RGBA32FPx4:
+    case QImage::Format_RGBA32FPx4_Premultiplied:
+    case QImage::Format_A2BGR30_Premultiplied:
+    case QImage::Format_A2RGB30_Premultiplied:
+    case QImage::Format_BGR30:
+    case QImage::Format_RGB30:
+        return true;
+    default:
+        return false;
+    }
+}
+
 } // namespace
+
+CameraColor InputTransform::WorkingSpaceCamera()
+{
+    CameraColor cam;
+    const ColorSpaceMath::Matrix3 xyzToWork =
+        ColorSpaceMath::xyzToRgb(ColorSpaceMath::kWorking);
+    cam.valid = true;
+    for (int i = 0; i < 3; ++i) {
+        cam.asShotMul[i] = 1.0f;
+        for (int j = 0; j < 3; ++j) {
+            cam.xyzToCam[i][j] = static_cast<float>(xyzToWork.m[i][j]);
+            cam.camToWorking[i][j] = i == j ? 1.0f : 0.0f;
+        }
+    }
+    WhiteBalance::resolveAsShot(cam);
+    return cam;
+}
 
 bool InputTransform::FromImage(const QImage &in, WorkingImage &out, const QByteArray &icc)
 {
     if (in.isNull()) return false;
 
-    const QImage src = (in.format() == QImage::Format_RGB888)
-                           ? in
-                           : in.convertToFormat(QImage::Format_RGB888);
+    /* DEPTH IS KEPT: a 16-bit TIFF or PNG (or a JPEG XL decoded with keepDepth) is read
+       at 16 bits a channel, so a smooth sky stays smooth through Develop; anything else
+       at 8. Alpha is dropped either way. */
+    const bool deep = IsDeep(in.format());
+    const QImage::Format want = deep ? QImage::Format_RGBX64 : QImage::Format_RGB888;
+    const QImage src = in.format() == want ? in : in.convertToFormat(want);
+    if (src.isNull()) return false;
     const int W = src.width();
     const int H = src.height();
 
@@ -115,17 +178,7 @@ bool InputTransform::FromImage(const QImage &in, WorkingImage &out, const QByteA
        same XYZ -> working chain the sRGB camera below composes to, so the white-balance
        solver reads the as-shot white the same way (D65). */
     if (!icc.isEmpty() && FromIcc(src, icc, out.rgb)) {
-        const ColorSpaceMath::Matrix3 xyzToWork =
-            ColorSpaceMath::xyzToRgb(ColorSpaceMath::kWorking);
-        out.cam.valid = true;
-        for (int i = 0; i < 3; ++i) {
-            out.cam.asShotMul[i] = 1.0f;
-            for (int j = 0; j < 3; ++j) {
-                out.cam.xyzToCam[i][j] = static_cast<float>(xyzToWork.m[i][j]);
-                out.cam.camToWorking[i][j] = i == j ? 1.0f : 0.0f;
-            }
-        }
-        WhiteBalance::resolveAsShot(out.cam);
+        out.cam = WorkingSpaceCamera();
         return true;
     }
 
@@ -155,16 +208,32 @@ bool InputTransform::FromImage(const QImage &in, WorkingImage &out, const QByteA
     WhiteBalance::resolveAsShot(out.cam);
     out.rgb.assign(static_cast<size_t>(W) * static_cast<size_t>(H) * 3, 0.0f);
 
-    for (int y = 0; y < H; ++y) {
-        const uchar *line = src.constScanLine(y);
-        for (int x = 0; x < W; ++x) {
-            const size_t o = (static_cast<size_t>(y) * W + x) * 3;
-            float v[3];
-            for (int c = 0; c < 3; ++c) v[c] = SrgbInvGamma(line[x * 3 + c] / 255.0f);
-            if (convert) ColorSpaceMath::apply(toWork, v[0], v[1], v[2]);
-            for (int c = 0; c < 3; ++c) out.rgb[o + c] = v[c];
+    /* The decoding curve is a table (every code value), the rows run in parallel. */
+    const std::vector<float> &lut = SrgbTable(deep ? 16 : 8);
+    float *dst = out.rgb.data();
+    cv::parallel_for_(cv::Range(0, H), [&](const cv::Range &r) {
+        for (int y = r.start; y < r.end; ++y) {
+            float *o = dst + static_cast<size_t>(y) * W * 3;
+            if (deep) {
+                const quint16 *line = reinterpret_cast<const quint16 *>(src.constScanLine(y));
+                for (int x = 0; x < W; ++x, o += 3) {
+                    float v[3] = {lut[line[x * 4]], lut[line[x * 4 + 1]],
+                                  lut[line[x * 4 + 2]]};
+                    if (convert) ColorSpaceMath::apply(toWork, v[0], v[1], v[2]);
+                    o[0] = v[0]; o[1] = v[1]; o[2] = v[2];
+                }
+            }
+            else {
+                const uchar *line = src.constScanLine(y);
+                for (int x = 0; x < W; ++x, o += 3) {
+                    float v[3] = {lut[line[x * 3]], lut[line[x * 3 + 1]],
+                                  lut[line[x * 3 + 2]]};
+                    if (convert) ColorSpaceMath::apply(toWork, v[0], v[1], v[2]);
+                    o[0] = v[0]; o[1] = v[1]; o[2] = v[2];
+                }
+            }
         }
-    }
+    });
     return true;
 }
 
@@ -197,20 +266,9 @@ bool InputTransform::FromLinear(std::vector<float> &&rgb, int width, int height,
         });
     }
 
-    const ColorSpaceMath::Matrix3 xyzToWork =
-        ColorSpaceMath::xyzToRgb(ColorSpaceMath::kWorking);
-    out.cam = CameraColor();
-    out.cam.valid = true;
-    for (int i = 0; i < 3; ++i) {
-        out.cam.asShotMul[i] = 1.0f;
-        for (int j = 0; j < 3; ++j) {
-            out.cam.xyzToCam[i][j] = static_cast<float>(xyzToWork.m[i][j]);
-            out.cam.camToWorking[i][j] = i == j ? 1.0f : 0.0f;
-        }
-    }
+    out.cam = WorkingSpaceCamera();
     /* Its exposure is the file's: no per-model baseline is added to it. */
     out.cam.hasBaselineExposure = true;
     out.cam.baselineExposure = 0.0f;
-    WhiteBalance::resolveAsShot(out.cam);
     return true;
 }

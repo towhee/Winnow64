@@ -130,6 +130,74 @@ private slots:
                                 .arg(plain.cam.asShotK)));
         QVERIFY(std::abs(tagged.cam.asShotTint - plain.cam.asShotTint) < 1.0f);
     }
+
+    /* A 16-BIT FILE KEEPS ITS DEPTH: an 8-bit value widened to 16 (v * 257) reads as the
+       8-bit read does, on both the sRGB and the profile path, and a ramp finer than 8
+       bits stays distinct instead of collapsing onto 256 steps. */
+    void deepMatchesEightBitAtEightBitValues()
+    {
+        QImage im8(41, 130, QImage::Format_RGB888);
+        QImage im16(41, 130, QImage::Format_RGBX64);
+        QRandomGenerator rng(11);
+        for (int y = 0; y < im8.height(); ++y) {
+            quint16 *d = reinterpret_cast<quint16 *>(im16.scanLine(y));
+            for (int x = 0; x < im8.width(); ++x) {
+                const int r = rng.bounded(256), g = rng.bounded(256), b = rng.bounded(256);
+                im8.setPixel(x, y, qRgb(r, g, b));
+                d[x * 4] = quint16(r * 257);
+                d[x * 4 + 1] = quint16(g * 257);
+                d[x * 4 + 2] = quint16(b * 257);
+                d[x * 4 + 3] = 0xFFFF;
+            }
+        }
+        InputTransform in;
+        for (const QByteArray &icc : {QByteArray(), adobeRgb()}) {
+            WorkingImage a, b;
+            QVERIFY(in.FromImage(im8, a, icc));
+            QVERIFY(in.FromImage(im16, b, icc));
+            QCOMPARE(b.rgb.size(), a.rgb.size());
+            float worst = 0.0f;
+            for (size_t i = 0; i < a.rgb.size(); ++i)
+                worst = std::max(worst, std::abs(a.rgb[i] - b.rgb[i]));
+            QVERIFY2(worst < 2e-3f, qPrintable(QString("%1: max diff %2")
+                                                   .arg(icc.isEmpty() ? "sRGB" : "Adobe RGB")
+                                                   .arg(worst)));
+        }
+    }
+
+    void deepKeepsSteps()
+    {
+        /* 1024 levels between code 128 and 132 (8-bit): four 8-bit steps, 1024 16-bit. */
+        QImage im(1024, 1, QImage::Format_RGBX64);
+        quint16 *d = reinterpret_cast<quint16 *>(im.scanLine(0));
+        for (int x = 0; x < 1024; ++x) {
+            const quint16 v = quint16(128 * 257 + x);
+            d[x * 4] = d[x * 4 + 1] = d[x * 4 + 2] = v;
+            d[x * 4 + 3] = 0xFFFF;
+        }
+        InputTransform in;
+        for (const QByteArray &icc : {QByteArray(), adobeRgb()}) {
+            WorkingImage w;
+            QVERIFY(in.FromImage(im, w, icc));
+            QSet<float> distinct;
+            for (int x = 0; x < 1024; ++x) distinct.insert(px(w, x, 0)[1]);
+            QVERIFY2(distinct.size() > 500,
+                     qPrintable(QString("%1: %2 distinct levels")
+                                    .arg(icc.isEmpty() ? "sRGB" : "Adobe RGB")
+                                    .arg(distinct.size())));
+        }
+    }
+
+    void workingSpaceCameraIsIdentity()
+    {
+        const CameraColor c = InputTransform::WorkingSpaceCamera();
+        QVERIFY(c.valid);
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(c.asShotMul[i], 1.0f);
+            for (int j = 0; j < 3; ++j) QCOMPARE(c.camToWorking[i][j], i == j ? 1.0f : 0.0f);
+        }
+        QVERIFY(std::abs(c.asShotK - 6504.0f) < 60.0f);
+    }
 };
 
 QTEST_MAIN(TstInputTransform)
