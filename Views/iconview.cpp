@@ -2021,6 +2021,14 @@ bool IconView::event(QEvent *event) {
         mouseOverThumbView = true;
     }
 
+    /* The right-click menu is built by Qt (Qt::ActionsContextMenu) as a child QMenu of
+       this view, so turn on its tooltips as it is polished: a disabled entry (Merge with
+       fewer than two images selected) shows its reason. */
+    if (event->type() == QEvent::ChildPolished) {
+        QObject *child = static_cast<QChildEvent *>(event)->child();
+        if (QMenu *menu = qobject_cast<QMenu *>(child)) menu->setToolTipsVisible(true);
+    }
+
     QListView::event(event);
     return true;
 }

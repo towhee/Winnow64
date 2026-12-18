@@ -2231,6 +2231,9 @@ private:
     QAction *reportHueCountAction;
     QAction *meanStackAction;
     QAction *focusStackAction;
+    /* Thumbnail right-click Merge > Focus Stack: runs the stack directly (the Tools >
+       Merge > Focus Stack submenu keeps Run and Copy winnet path). */
+    QAction *focusStackContextAction;
     /* Tools > Merge (ImageMerge/): HDR is built; Panorama and HDR Panorama are
        listed, disabled with the reason, until they are. */
     QAction *hdrMergeAction;
@@ -2652,6 +2655,10 @@ private:
     QAction *focusStackGroupAct;
     QMenu *imageMergeMenu;
     QAction *imageMergeGroupAct;
+    /* The thumbnail right-click Merge: disabled, with the reason as its tooltip, unless
+       at least two images are selected. */
+    QMenu *imageMergeContextMenu;
+    QAction *imageMergeContextAct;
     QAction *viewGroupAct;
     QAction *windowGroupAct;
     QAction *helpGroupAct;

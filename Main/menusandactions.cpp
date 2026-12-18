@@ -1747,6 +1747,13 @@ void MW::createUtilActions()
     connect(copyFocusStackWinnetPathAction, &QAction::triggered,
             this, &MW::copyFocusStackWinnetPath);
 
+    /* Thumbnail right-click Merge > Focus Stack runs the stack in one click; not added
+       to MW (no shortcut of its own: focusStackAction carries any). */
+    focusStackContextAction = new QAction(tr("Focus Stack"), this);
+    focusStackContextAction->setObjectName("focusStackContext");
+    connect(focusStackContextAction, &QAction::triggered,
+            this, &MW::focusStackFromSelection);
+
     /* Image Merge actions (Tools > Merge, Main/mwimagemerge.cpp). HDR Panorama is
        listed for discoverability and stays disabled, with the reason as its tooltip,
        until it is built. */
@@ -3933,7 +3940,7 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(syncFiltersFolderAction);
     thumbViewActions->append(openWithGroupAct);
     thumbViewActions->append(embelExportGroupAct);
-    thumbViewActions->append(imageMergeGroupAct);   // Merge (Tools > Merge)
+    thumbViewActions->append(imageMergeContextAct); // Merge (Focus Stack runs directly)
 
     thumbViewActions->append(separatorAction2);
     thumbViewActions->append(ratingBadgeVisibleAction);
@@ -4022,6 +4029,21 @@ void MW::createImageMergeMenu()
     imageMergeMenu->addAction(hdrMergeAction);
     imageMergeMenu->addAction(panoMergeAction);
     imageMergeMenu->addAction(hdrPanoMergeAction);
+
+    /* The thumbnail right-click Merge: the same tools, except Focus Stack is one item
+       that runs the stack (Run and Copy winnet path stay under Tools > Merge > Focus
+       Stack). The whole entry is disabled, with the reason as its tooltip, unless two or
+       more images are selected (enableSelectionDependentMenus). */
+    imageMergeContextMenu = new QMenu(this);
+    imageMergeContextMenu->setToolTipsVisible(true);
+    imageMergeContextAct = new QAction(tr("Merge"), this);
+    imageMergeContextAct->setMenu(imageMergeContextMenu);
+    imageMergeContextMenu->addAction(focusStackContextAction);
+    imageMergeContextMenu->addAction(meanStackAction);
+    imageMergeContextMenu->addSeparator();
+    imageMergeContextMenu->addAction(hdrMergeAction);
+    imageMergeContextMenu->addAction(panoMergeAction);
+    imageMergeContextMenu->addAction(hdrPanoMergeAction);
 }
 
 void MW::createEmbellishMenu()
@@ -4358,6 +4380,12 @@ void MW::enableSelectionDependentMenus()
     gate(findDuplicatesAction, dmHasRows, needFolder);
     gate(meanStackAction, has2Selected, need2Sel);
     gate(focusStackAction, has2Selected, need2Sel);
+    gate(focusStackContextAction, has2Selected, need2Sel);
+    /* The thumbnail right-click Merge entry: the reason shows as its tooltip (IconView
+       turns on tooltips for its context menu). */
+    gate(imageMergeContextAct, has2Selected, need2Sel);
+    imageMergeContextAct->setToolTip(has2Selected
+        ? QString() : tr("Merge needs at least two selected images"));
     {
         const bool merging = mergeRunning();
         gate(hdrMergeAction, has2Selected && !merging,
