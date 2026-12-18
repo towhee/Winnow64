@@ -7,7 +7,8 @@ WHAT'S NEW
 
 
 BUGS / TO DO
-- Panos and HDR from non raw sources.
+- Winnow can be slow to open (especially on Windows).  Show app early, then continue
+  initialization, keeping the user informed what is happening.
 - Scan folder context menu in Filters, plus auto scan whenever a folder is filtered
 - Add an isCurated flag, and badges and preference
 - After clear filters scroll to selected

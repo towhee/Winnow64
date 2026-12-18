@@ -2026,7 +2026,10 @@ bool IconView::event(QEvent *event) {
        fewer than two images selected) shows its reason. */
     if (event->type() == QEvent::ChildPolished) {
         QObject *child = static_cast<QChildEvent *>(event)->child();
-        if (QMenu *menu = qobject_cast<QMenu *>(child)) menu->setToolTipsVisible(true);
+        if (QMenu *menu = qobject_cast<QMenu *>(child)) {
+            menu->setToolTipsVisible(true);
+            m2->syncScanSelectionAction();     // can a catalog scan run now?
+        }
     }
 
     QListView::event(event);

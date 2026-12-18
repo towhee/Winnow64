@@ -533,6 +533,12 @@ void MW::createEditActions()
     invertSelectionAction->setShortcutVisibleInContextMenu(true);
     addAction(invertSelectionAction);
     connect(invertSelectionAction, &QAction::triggered, sel, &Selection::invert);
+
+    /* Thumbnail right-click only: catalog scan of the selected images' folders. Its
+       enabled state and reason are set as the menu opens (syncScanSelectionAction). */
+    scanSelectionAction = new QAction(tr("Scan selection"), this);
+    scanSelectionAction->setObjectName("scanSelection");
+    connect(scanSelectionAction, &QAction::triggered, this, &MW::scanSelection);
     //    connect(invertSelectionAction, &QAction::triggered,
     //            thumbView, &IconView::invertSelection);
 
@@ -3919,6 +3925,11 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(pickUnlessRejectedAction);
     thumbViewActions->append(rejectUnpickedClearPicksAction);
 
+    thumbViewActions->append(separatorAction3);
+    thumbViewActions->append(selectAllAction);
+    thumbViewActions->append(invertSelectionAction);
+    thumbViewActions->append(scanSelectionAction);
+
     thumbViewActions->append(separatorAction);
     thumbViewActions->append(ratingGroupAct);
     thumbViewActions->append(labelGroupAct);
@@ -3945,10 +3956,6 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(separatorAction2);
     thumbViewActions->append(ratingBadgeVisibleAction);
     thumbViewActions->append(iconNumberVisibleAction);
-
-    thumbViewActions->append(separatorAction3);
-    thumbViewActions->append(selectAllAction);
-    thumbViewActions->append(invertSelectionAction);
 
     thumbViewActions->append(separatorAction4);
     thumbViewActions->append(thumbsEnlargeAction);

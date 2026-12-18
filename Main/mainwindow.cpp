@@ -5293,11 +5293,14 @@ void MW::startCatalogScan(bool automatic, const CatalogScope &only)
                 if (catalogScopeNormalize(c.path) == catalogScopeNormalize(e.path)) {
                     cur = &c; break;
                 }
+            /* An entry of only with recurse false (Scan selection) walks that folder
+               alone, even when it is a recursive scope row. */
             if (cur && !cur->include) continue;
-            if (cur) walk << *cur;
+            if (cur) walk << (e.recurse ? *cur
+                                        : CatalogScopeEntry{cur->path, true, false});
             else if (catalogScopeIncludes(catalogScope, e.path)
                      && !catalogScopeExcludes(catalogScope, e.path))
-                walk << CatalogScopeEntry{catalogScopeNormalize(e.path), true, true};
+                walk << CatalogScopeEntry{catalogScopeNormalize(e.path), true, e.recurse};
             else continue;
             walkNames << QDir(e.path).dirName();
         }
@@ -5374,6 +5377,75 @@ void MW::scanLibraryFolder(const QString &folder)
         return;
     }
     startCatalogScan(false, CatalogScope{CatalogScopeEntry{folder, true, true}});
+}
+
+QStringList MW::scanSelectionFolders() const
+{
+/*
+    The folders holding the selected images, normalized and unique, keeping only those
+    the catalog scope admits (catalogScanBlockedReason's scope test).
+*/
+    QStringList folders;
+    QSet<QString> seen;
+    for (const QModelIndex &i : RowSelection::Rows(dm->selectionModel)) {
+        const QString fPath = i.data(G::SourcePathRole).toString();
+        if (fPath.isEmpty()) continue;
+        const QString folder = catalogScopeNormalize(QFileInfo(fPath).absolutePath());
+        if (seen.contains(folder)) continue;
+        seen.insert(folder);
+        if (!catalogScopeIncludes(catalogScope, folder)
+            || catalogScopeExcludes(catalogScope, folder)) continue;
+        folders << folder;
+    }
+    return folders;
+}
+
+QString MW::scanSelectionBlockedReason(QStringList *folders) const
+{
+    if (!catalogScanner) return "The catalog scanner is not available.";
+    if (sel->count() == 0) return "Select the images whose folders you want to scan.";
+    if (catalogScanner->isRunning())
+        return "A catalog scan is already running. Scan the selection when it finishes.";
+    if (Duplicates::instance().isCheckingAll())
+        return "Unavailable while the duplicates check runs: a scan rewrites the rows "
+               "it is checking.";
+    const QStringList found = scanSelectionFolders();
+    if (folders) *folders = found;
+    if (found.isEmpty())
+        return "The selected images are in folders outside the catalog. Add them in "
+               "Manage Catalog first.";
+    return QString();
+}
+
+void MW::syncScanSelectionAction()
+{
+    if (!scanSelectionAction) return;
+    const QString reason = scanSelectionBlockedReason();
+    scanSelectionAction->setProperty("disabledReason", reason);
+    scanSelectionAction->setEnabled(reason.isEmpty());
+    scanSelectionAction->setToolTip(reason.isEmpty()
+        ? QString("Scan the folders of the selected images for changes (each folder "
+                  "only, not its subfolders)")
+        : reason);
+}
+
+void MW::scanSelection()
+{
+/*
+    Thumbnail right-click "Scan selection": Manage Catalog's Scan, walking only the
+    folders that hold the selected images, each without its subfolders
+    (startCatalogScan's only, recurse false). The status bar's catalog row shows it.
+*/
+    if (G::isLogger) G::log("MW::scanSelection");
+    QStringList folders;
+    const QString reason = scanSelectionBlockedReason(&folders);
+    if (!reason.isEmpty()) {
+        G::popup->showPopup(reason, 3000);
+        return;
+    }
+    CatalogScope only;
+    for (const QString &f : folders) only << CatalogScopeEntry{f, true, false};
+    startCatalogScan(false, only);
 }
 
 namespace {

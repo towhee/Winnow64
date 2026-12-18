@@ -2234,6 +2234,7 @@ private:
     /* Thumbnail right-click Merge > Focus Stack: runs the stack directly (the Tools >
        Merge > Focus Stack submenu keeps Run and Copy winnet path). */
     QAction *focusStackContextAction;
+    QAction *scanSelectionAction = nullptr;   // thumbnail right-click, see MW::scanSelection
     /* Tools > Merge (ImageMerge/): HDR is built; Panorama and HDR Panorama are
        listed, disabled with the reason, until they are. */
     QAction *hdrMergeAction;
@@ -4280,6 +4281,10 @@ public:
     bool dockSoloModeForArea(Qt::DockWidgetArea area) const;
     void enforceDockSoloMode(DockWidget *justExpanded);
     void applyDockCollapseState();   // restores per-dock collapsed flag from QSettings
+    /*  Thumbnail right-click "Scan selection": greys the item with its reason, or
+        enables it. Called by IconView as its context menu opens, since whether a catalog
+        scan can run changes without a selection change. */
+    void syncScanSelectionAction();
 private:
     QHash<Qt::DockWidgetArea, bool> m_dockSoloMode;
     void updateState();
@@ -4515,6 +4520,14 @@ private:
         catalogScanBlockedReason greys the menu item with its reason. */
     void scanLibraryFolder(const QString &folder);
     QString catalogScanBlockedReason(const QString &folder) const;
+    /*  Thumbnail right-click "Scan selection": a catalog scan of the folders holding the
+        selected images, each folder only (not its subfolders). scanSelectionFolders
+        returns those folders (normalized, unique) that the catalog scope admits;
+        scanSelectionBlockedReason says why the scan cannot run, or is empty; it walks
+        the selection for its folders (into *folders) only once the cheap checks pass. */
+    void scanSelection();
+    QStringList scanSelectionFolders() const;
+    QString scanSelectionBlockedReason(QStringList *folders = nullptr) const;
     /*  Rename or move a Library folder from -> to on disk, then carry everything keyed
         on its paths (FileOps::onFolderMoved), the scope table rows, bookmarks and the
         loaded rows. verb ("Rename" / "Move") words the messages. */
