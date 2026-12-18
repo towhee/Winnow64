@@ -52,7 +52,7 @@ struct Frame {
     ImageMetadata meta;
     MergeFrame::View view;
     CameraColor cam;
-    std::vector<float> small;           // the analysis copy, camera RGB
+    std::vector<float> lowRes;           // the analysis copy, camera RGB
     int sw = 0, sh = 0;
     double toFull = 1.0;
 };

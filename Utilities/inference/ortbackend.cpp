@@ -15,6 +15,10 @@
 
 #ifdef WINNOW_HAVE_ORT
 
+#include <atomic>
+#include <mutex>
+#include <shared_mutex>
+#include <QFileInfo>
 #include <onnxruntime_cxx_api.h>
 #include <onnxruntime_session_options_config_keys.h>
 #ifdef Q_OS_MAC
@@ -39,6 +43,55 @@ std::wstring nativePath(const QString &p) { return p.toStdWString(); }
 #else
 std::string  nativePath(const QString &p) { return p.toStdString(); }
 #endif
+
+/*
+    THE ACCELERATOR IS DEAD FOR THIS PROCESS. A Windows graphics driver reset under
+    DirectML (DXGI_ERROR_DEVICE_REMOVED / _HUNG / _RESET, or the driver's "internal
+    issue", 887A0020) leaves the D3D12 device unusable until Winnow restarts: every
+    session on it fails, and a new one would too. Once seen, every model loads on the
+    CPU. Only these codes: a CoreML run that fails for one model's ops says nothing about
+    the next model, which still deserves the GPU.
+*/
+std::atomic<bool> gAcceleratorDead{false};
+std::atomic<bool> gFellBackNoticed{false};
+
+bool isDeviceLost(const QString &what)
+{
+    for (const char *code : {"887A0005", "887A0006", "887A0007", "887A0020"})
+        if (what.contains(code, Qt::CaseInsensitive)) return true;
+    return false;
+}
+
+bool isOutOfMemory(const std::exception &e)
+{
+    if (dynamic_cast<const std::bad_alloc *>(&e)) return true;
+    const QString what = QString::fromUtf8(e.what());
+    return what.contains("Failed to allocate", Qt::CaseInsensitive)
+           || what.contains("bad_alloc") || what.contains("E_OUTOFMEMORY")
+           || what.contains("8007000E", Qt::CaseInsensitive);
+}
+
+/* The model ran (or loads) on the CPU after the accelerator failed: tell the user once
+   a process (InferenceNotice). */
+void noticeFellBack(const QString &path, const QString &detail)
+{
+    if (gFellBackNoticed.exchange(true)) return;
+    InferenceNotice n;
+    n.kind = InferenceNotice::Kind::GpuFellBack;
+    n.model = QFileInfo(path).fileName();
+    n.detail = detail;
+    PostInferenceNotice(n);
+}
+
+void noticeFailed(const QString &path, const QString &detail, bool oom)
+{
+    InferenceNotice n;
+    n.kind = InferenceNotice::Kind::Failed;
+    n.model = QFileInfo(path).fileName();
+    n.detail = detail;
+    n.outOfMemory = oom;
+    PostInferenceNotice(n);
+}
 } // namespace
 
 struct OrtBackend::Impl {
@@ -48,10 +101,22 @@ struct OrtBackend::Impl {
     QString backend = "none";
     bool loaded = false;
     QString path;               // the model, for the issue log (Run has no other name)
+    FixedDims dims;             // kept for a CPU session made after a failed run
+    /* Run holds it shared (ORT's Run is thread-safe, decodes share a session);
+       fallBackToCpu holds it exclusive while it swaps the session. */
+    mutable std::shared_mutex swap;
 
     // the constructor's work, in a try there: see OrtBackend::OrtBackend
     void load(const QString &onnxPath, InferenceDevice pref,
               const QString &compileCacheDir, const FixedDims &fixedDims);
+    Ort::SessionOptions baseOptions() const;
+    void openSession(Ort::SessionOptions &so);          // throws
+    bool onAccelerator() const { return backend != "CPU" && backend != "none"; }
+    bool fallBackToCpu(const QString &why);             // caller holds swap exclusive
+    bool runOnce(const std::vector<std::string> &inNames,
+                 const std::vector<Tensor> &inputs,
+                 const std::vector<std::string> &outNames,
+                 std::vector<Tensor> &outputs, QString &err, bool &oom);
 };
 
 OrtBackend::OrtBackend(const QString &onnxPath, InferenceDevice pref,
@@ -82,18 +147,14 @@ void OrtBackend::Impl::load(const QString &onnxPath, InferenceDevice pref,
        HasNeuralEngine() probe consults via DefaultLogger(). Appending the EP before any Env
        exists makes ORT throw (OnnxRuntimeException) from inside the provider factory -- a raw
        C++ throw that bypasses the C-API status, so it must not be allowed to happen. */
-    Ort::Env &env = ortEnv();
-
-    Ort::SessionOptions so;
-    so.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    // C API: the C++ wrapper only gained this in newer ORT (Ubuntu ships 1.23)
-    for (const auto &[name, value] : fixedDims)
-        Ort::ThrowOnError(Ort::GetApi().AddFreeDimensionOverrideByName(so, name.c_str(),
-                                                                       value));
+    ortEnv();
+    dims = fixedDims;
+    Ort::SessionOptions so = baseOptions();
 
     /* Try the platform accelerator EP first; on any failure fall through to a plain CPU
-       session (ORT runs every node on CPU when no EP claims it). */
-    if (pref != InferenceDevice::CPU) {
+       session (ORT runs every node on CPU when no EP claims it). Not after a driver
+       reset (gAcceleratorDead). */
+    if (pref != InferenceDevice::CPU && !gAcceleratorDead.load()) {
         try {
 #ifdef Q_OS_MAC
             /* Map the requested device onto CoreML compute units. flags 0 lets CoreML
@@ -144,23 +205,22 @@ void OrtBackend::Impl::load(const QString &onnxPath, InferenceDevice pref,
     }
 
     try {
-        const auto p = nativePath(onnxPath);
         try {
-            session = Ort::Session(env, p.c_str(), so);
-        } catch (const Ort::Exception &e) {
-            /* Homebrew's ORT (1.29, the Qt Creator builds' runtime) throws a non-standard
-               exception from ConstantFolding as it inlines an If node's branch -- SAM 3's
-               image encoder -- which ORT reports only as "unknown exception in
-               Initialize()". Microsoft's builds (the release dylib, the Python wheels)
-               load the same model. Once more without that one pass: the If then runs as
-               a node, a little slower (SAM 3's encoder: 42 s against 32 s on Quark). */
-            if (!QString::fromUtf8(e.what()).contains("unknown exception in Initialize"))
-                throw;
-            so.AddConfigEntry(kOrtSessionOptionsDisableSpecifiedOptimizers, "ConstantFolding");
-            session = Ort::Session(env, p.c_str(), so);
-            G::issueDedup("Info", QString("Model loaded with constant folding off, which "
-                          "failed in this ONNX Runtime: ") + e.what(), "OrtBackend", -1,
-                          onnxPath);
+            openSession(so);
+        } catch (const std::exception &e) {
+            /* The EP was accepted but the session would not initialize on it: DirectML
+               on some Windows drivers fails here ("Exception during initialization",
+               80004005) for a model the CPU runs fine. Once more on the CPU, rather
+               than leave the feature without its model. */
+            if (!onAccelerator()) throw;
+            const QString what = QString::fromUtf8(e.what());
+            if (isDeviceLost(what)) gAcceleratorDead.store(true);
+            G::issueDedup("Warning", QString("Model runs on the CPU: the %1 could not "
+                          "load it: %2").arg(backend, what), "OrtBackend", -1, onnxPath);
+            backend = "none";
+            Ort::SessionOptions cpu = baseOptions();
+            openSession(cpu);
+            noticeFellBack(onnxPath, what);
         }
 
         Ort::AllocatorWithDefaultOptions alloc;
@@ -179,16 +239,90 @@ void OrtBackend::Impl::load(const QString &onnxPath, InferenceDevice pref,
     } catch (const std::exception &e) {         // Ort::Exception, bad_alloc
         G::issueDedup("Error", QString("Model could not be loaded: ") + e.what(),
                       "OrtBackend", -1, onnxPath);
+        noticeFailed(onnxPath, QString::fromUtf8(e.what()), isOutOfMemory(e));
         loaded = false;
+    }
+}
+
+Ort::SessionOptions OrtBackend::Impl::baseOptions() const
+{
+    Ort::SessionOptions so;
+    so.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    // C API: the C++ wrapper only gained this in newer ORT (Ubuntu ships 1.23)
+    for (const auto &[name, value] : dims)
+        Ort::ThrowOnError(Ort::GetApi().AddFreeDimensionOverrideByName(so, name.c_str(),
+                                                                       value));
+    return so;
+}
+
+void OrtBackend::Impl::openSession(Ort::SessionOptions &so)
+{
+    Ort::Env &env = ortEnv();
+    const auto p = nativePath(path);
+    try {
+        session = Ort::Session(env, p.c_str(), so);
+    } catch (const Ort::Exception &e) {
+        /* Homebrew's ORT (1.29, the Qt Creator builds' runtime) throws a non-standard
+           exception from ConstantFolding as it inlines an If node's branch -- SAM 3's
+           image encoder -- which ORT reports only as "unknown exception in
+           Initialize()". Microsoft's builds (the release dylib, the Python wheels)
+           load the same model. Once more without that one pass: the If then runs as
+           a node, a little slower (SAM 3's encoder: 42 s against 32 s on Quark). */
+        if (!QString::fromUtf8(e.what()).contains("unknown exception in Initialize"))
+            throw;
+        so.AddConfigEntry(kOrtSessionOptionsDisableSpecifiedOptimizers, "ConstantFolding");
+        session = Ort::Session(env, p.c_str(), so);
+        G::issueDedup("Info", QString("Model loaded with constant folding off, which "
+                      "failed in this ONNX Runtime: ") + e.what(), "OrtBackend", -1, path);
+    }
+}
+
+bool OrtBackend::Impl::fallBackToCpu(const QString &why)
+{
+/*
+    The accelerator failed a run: replace the session with a CPU one of the same model
+    (same names, same fixed dims) and say so. The caller holds swap exclusive and
+    retries the run. False when the CPU session will not load either; the backend is
+    then unloaded and every later Run returns false at once.
+*/
+    if (isDeviceLost(why)) gAcceleratorDead.store(true);
+    G::issueDedup("Warning", QString("Model now runs on the CPU: it failed on the %1: %2")
+                  .arg(backend, why), "OrtBackend::Run", -1, path);
+    const QString was = backend;
+    try {
+        session = Ort::Session{nullptr};        // release the GPU's copy first
+        Ort::SessionOptions cpu = baseOptions();
+        openSession(cpu);
+        backend = "CPU";
+        noticeFellBack(path, why);
+        return true;
+    } catch (const std::exception &e) {
+        G::issueDedup("Error", QString("Model could not be loaded on the CPU after the "
+                      "%1 failed: %2").arg(was, QString::fromUtf8(e.what())),
+                      "OrtBackend::Run", -1, path);
+        noticeFailed(path, QString::fromUtf8(e.what()), isOutOfMemory(e));
+        backend = "none";
+        loaded = false;
+        return false;
     }
 }
 
 OrtBackend::~OrtBackend() = default;
 
-bool OrtBackend::IsLoaded() const { return d && d->loaded; }
+bool OrtBackend::IsLoaded() const
+{
+    if (!d) return false;
+    std::shared_lock<std::shared_mutex> lock(d->swap);
+    return d->loaded;
+}
 std::vector<std::string> OrtBackend::InputNames() const { return d ? d->inNames : std::vector<std::string>{}; }
 std::vector<std::string> OrtBackend::OutputNames() const { return d ? d->outNames : std::vector<std::string>{}; }
-QString OrtBackend::BackendName() const { return d ? d->backend : QString("none"); }
+QString OrtBackend::BackendName() const
+{
+    if (!d) return QString("none");
+    std::shared_lock<std::shared_mutex> lock(d->swap);
+    return d->backend;
+}
 
 bool OrtBackend::Run(const std::vector<std::string> &inNames,
                      const std::vector<Tensor> &inputs,
@@ -208,6 +342,47 @@ bool OrtBackend::Run(const std::vector<std::string> &inNames,
             return false;
         }
 
+    QString err;
+    bool oom = false;
+    QString failedOn;
+    {
+        std::shared_lock<std::shared_mutex> lock(d->swap);
+        if (!d->loaded) return false;
+        if (d->runOnce(inNames, inputs, outNames, outputs, err, oom)) return true;
+        failedOn = d->backend;
+        if (!d->onAccelerator()) {
+            G::issueDedup("Error", "Model run failed: " + err, "OrtBackend::Run", -1,
+                          d->path);
+            noticeFailed(d->path, err, oom);
+            return false;
+        }
+    }
+    /* Failed on the GPU/NPU: once more on the CPU. Several threads may get here from
+       the same failure; the first swaps the session, the rest find it swapped. */
+    G::issueDedup("Error", "Model run failed: " + err, "OrtBackend::Run", -1, d->path);
+    {
+        std::unique_lock<std::shared_mutex> lock(d->swap);
+        if (!d->loaded) return false;
+        if (d->backend == failedOn && !d->fallBackToCpu(err)) return false;
+    }
+    std::shared_lock<std::shared_mutex> lock(d->swap);
+    if (!d->loaded) return false;
+    if (d->runOnce(inNames, inputs, outNames, outputs, err, oom)) return true;
+    G::issueDedup("Error", "Model run failed on the CPU too: " + err, "OrtBackend::Run",
+                  -1, d->path);
+    noticeFailed(d->path, err, oom);
+    return false;
+}
+
+bool OrtBackend::Impl::runOnce(const std::vector<std::string> &inNames,
+                               const std::vector<Tensor> &inputs,
+                               const std::vector<std::string> &outNames,
+                               std::vector<Tensor> &outputs, QString &err, bool &oom)
+{
+/*
+    One forward pass on the current session; the caller holds swap (shared) and logs
+    the failure, err saying what it was.
+*/
     try {
         const Ort::MemoryInfo mem =
             Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
@@ -279,7 +454,7 @@ bool OrtBackend::Run(const std::vector<std::string> &inNames,
         for (const std::string &s : inNames)  inN.push_back(s.c_str());
         for (const std::string &s : outNames) outN.push_back(s.c_str());
 
-        auto outVals = d->session.Run(Ort::RunOptions{nullptr},
+        auto outVals = session.Run(Ort::RunOptions{nullptr},
                                       inN.data(), inVals.data(), inVals.size(),
                                       outN.data(), outN.size());
 
@@ -287,8 +462,7 @@ bool OrtBackend::Run(const std::vector<std::string> &inNames,
         outputs.resize(outVals.size());
         for (size_t i = 0; i < outVals.size(); ++i) {
             if (!outVals[i].IsTensor()) {
-                G::issueDedup("Error", "Model run failed: an output is not a tensor",
-                              "OrtBackend::Run", -1, d->path);
+                err = "an output is not a tensor";
                 outputs.clear();
                 return false;
             }
@@ -340,8 +514,8 @@ bool OrtBackend::Run(const std::vector<std::string> &inNames,
         }
         return true;
     } catch (const std::exception &e) {         // Ort::Exception, bad_alloc
-        G::issueDedup("Error", QString("Model run failed: ") + e.what(), "OrtBackend::Run",
-                      -1, d->path);
+        err = QString::fromUtf8(e.what());
+        oom = isOutOfMemory(e);
         outputs.clear();
         return false;
     }

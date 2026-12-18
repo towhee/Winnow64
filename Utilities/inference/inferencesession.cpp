@@ -3,6 +3,51 @@
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <QMutex>
+#include <QMutexLocker>
+
+/* ---- InferenceNotice (inferencebackend.h) -------------------------------------------- */
+
+namespace {
+QMutex &noticeMutex()
+{
+    static QMutex m;
+    return m;
+}
+std::function<void(const InferenceNotice &)> &noticeHandler()
+{
+    static std::function<void(const InferenceNotice &)> h;
+    return h;
+}
+InferenceNotice &lastFailure()
+{
+    static InferenceNotice n;
+    return n;
+}
+}   // namespace
+
+void SetInferenceNoticeHandler(std::function<void(const InferenceNotice &)> handler)
+{
+    QMutexLocker lock(&noticeMutex());
+    noticeHandler() = std::move(handler);
+}
+
+void PostInferenceNotice(const InferenceNotice &notice)
+{
+    std::function<void(const InferenceNotice &)> h;
+    {
+        QMutexLocker lock(&noticeMutex());
+        if (notice.kind == InferenceNotice::Kind::Failed) lastFailure() = notice;
+        h = noticeHandler();
+    }
+    if (h) h(notice);           // outside the lock: the handler only queues
+}
+
+InferenceNotice LastInferenceFailure()
+{
+    QMutexLocker lock(&noticeMutex());
+    return lastFailure();
+}
 
 /*
     Backend selection lives here and nowhere else (the escape-hatch seam). For now every model

@@ -8,7 +8,9 @@
     ONNX Runtime implementation of InferenceBackend. Per-platform execution providers are
     selected at load (guarded): CoreML EP on macOS (dispatches to the Apple Neural Engine /
     GPU), DirectML on Windows, and the CPU EP as the universal fallback. A failed or
-    unavailable EP degrades to CPU rather than failing the load.
+    unavailable EP degrades to CPU rather than failing the load, and a session whose run
+    fails on the accelerator (a Windows graphics driver reset) is rebuilt on the CPU and
+    the run retried. Either fallback posts InferenceNotice::GpuFellBack, once a process.
 
     All onnxruntime contact lives in ortbackend.cpp behind an opaque Impl (PIMPL), so this
     header -- and every translation unit that includes it -- stays free of ORT headers. When

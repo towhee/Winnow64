@@ -198,7 +198,7 @@ void PushPull(cv::Mat &img, const cv::Mat &mask, int levels)
 }
 
 Seams FindSeams(const Pano::Canvas &canvas, const std::vector<Pano::Camera> &cams,
-                const std::vector<Small> &small, double pixels, bool gainCompensate)
+                const std::vector<Small> &lowRes, double pixels, bool gainCompensate)
 {
     Seams s;
     const int N = int(cams.size());
@@ -214,7 +214,7 @@ Seams FindSeams(const Pano::Canvas &canvas, const std::vector<Pano::Camera> &cam
     /* Each frame's log luminance on the seam canvas, and where it is. */
     std::vector<cv::Mat> L(static_cast<std::size_t>(N)), V(static_cast<std::size_t>(N));
     for (int i = 0; i < N; ++i) {
-        const Small &sm = small[std::size_t(i)];
+        const Small &sm = lowRes[std::size_t(i)];
         const Pano::Camera &cam = cams[std::size_t(i)];
         cv::Mat lum(sm.h, sm.w, CV_32F);
         for (int y = 0; y < sm.h; ++y) {

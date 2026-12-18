@@ -161,7 +161,7 @@ double condition(const std::vector<float> &plane, int width, int height)
     const int s = kStructureStep;
     const int w = width / s, h = height / s;
     if (w < 3 || h < 3) return 0.0;
-    std::vector<double> small(std::size_t(w) * h);
+    std::vector<double> lowRes(std::size_t(w) * h);
     rows(h, [&](int y0, int y1) {
         for (int y = y0; y < y1; ++y)
             for (int x = 0; x < w; ++x) {
@@ -170,16 +170,16 @@ double condition(const std::vector<float> &plane, int width, int height)
                     const float *row = plane.data() + std::size_t(yy) * width + x * s;
                     for (int k = 0; k < s; ++k) sum += row[k];
                 }
-                small[std::size_t(y) * w + x] = std::log2(std::max(sum / (s * s), 1e-6));
+                lowRes[std::size_t(y) * w + x] = std::log2(std::max(sum / (s * s), 1e-6));
             }
     });
     double xx = 0, yy = 0, xy = 0;
     for (int y = 1; y < h - 1; ++y)
         for (int x = 1; x < w - 1; ++x) {
-            const double gx = (small[std::size_t(y) * w + x + 1] -
-                               small[std::size_t(y) * w + x - 1]) / 2.0;
-            const double gy = (small[std::size_t(y + 1) * w + x] -
-                               small[std::size_t(y - 1) * w + x]) / 2.0;
+            const double gx = (lowRes[std::size_t(y) * w + x + 1] -
+                               lowRes[std::size_t(y) * w + x - 1]) / 2.0;
+            const double gy = (lowRes[std::size_t(y + 1) * w + x] -
+                               lowRes[std::size_t(y - 1) * w + x]) / 2.0;
             xx += gx * gx;
             yy += gy * gy;
             xy += gx * gy;

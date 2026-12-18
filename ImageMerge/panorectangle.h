@@ -61,18 +61,18 @@ inline cv::Rect AutoCrop(const cv::Mat &mask, int outW, int outH)
 {
     if (mask.empty() || outW < 1 || outH < 1) return cv::Rect();
     const double s = std::min(1.0, double(kCropSide) / std::max(mask.cols, mask.rows));
-    cv::Mat small;
+    cv::Mat lowRes;
     if (s < 1.0) {
-        cv::resize(mask, small, cv::Size(std::max(1, int(mask.cols * s)),
+        cv::resize(mask, lowRes, cv::Size(std::max(1, int(mask.cols * s)),
                                          std::max(1, int(mask.rows * s))), 0, 0, cv::INTER_AREA);
-        small = small >= 255;                           // all picture
+        lowRes = lowRes >= 255;                           // all picture
     }
-    else small = mask > 0;
-    cv::Rect r = Largest(small);
+    else lowRes = mask > 0;
+    cv::Rect r = Largest(lowRes);
     if (r.width > 2 && r.height > 2) r = cv::Rect(r.x + 1, r.y + 1, r.width - 2, r.height - 2);
     if (r.area() == 0) return cv::Rect();
     /* Back to output pixels, inward. */
-    const double fx = double(outW) / small.cols, fy = double(outH) / small.rows;
+    const double fx = double(outW) / lowRes.cols, fy = double(outH) / lowRes.rows;
     const int x0 = int(std::ceil(r.x * fx)), y0 = int(std::ceil(r.y * fy));
     const int x1 = int(std::floor(r.br().x * fx)), y1 = int(std::floor(r.br().y * fy));
     return cv::Rect(cv::Point(x0, y0), cv::Point(std::max(x0 + 1, x1), std::max(y0 + 1, y1)))

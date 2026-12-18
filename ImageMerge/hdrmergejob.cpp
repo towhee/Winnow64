@@ -397,19 +397,19 @@ HdrMergeJob::Result HdrMergeJob::Run(const Options &o, const QAtomicInt *abort,
             const double s = std::min(1.0, 512.0 / std::max(w, h));
             const int tw = std::max(1, int(std::lround(w * s)));
             const int th = std::max(1, int(std::lround(h * s)));
-            WorkingImage small;
-            small.width = tw;
-            small.height = th;
-            small.rgb.resize(std::size_t(tw) * th * 3);
-            cv::Mat dst(th, tw, CV_32FC3, small.rgb.data());
+            WorkingImage thumbSrc;
+            thumbSrc.width = tw;
+            thumbSrc.height = th;
+            thumbSrc.rgb.resize(std::size_t(tw) * th * 3);
+            cv::Mat dst(th, tw, CV_32FC3, thumbSrc.rgb.data());
             cv::resize(cv::Mat(h, w, CV_32FC3, wi.rgb.data()), dst, dst.size(), 0, 0,
                        cv::INTER_AREA);
-            small.cam = wi.cam;
-            small.space = wi.space;
-            small.sceneReferred = true;
+            thumbSrc.cam = wi.cam;
+            thumbSrc.space = wi.space;
+            thumbSrc.sceneReferred = true;
             QImage thumb;
             OutputTransform output;
-            if (output.ToImage(small, thumb, OutputTransform::Space::sRGB,
+            if (output.ToImage(thumbSrc, thumb, OutputTransform::Space::sRGB,
                                OutputTransform::ViewFromInt(
                                    EditParams::kDefaultViewTransform))) {
                 const DngWriter::Previews pv = DngWriter::EncodePreviews(thumb, thumb);

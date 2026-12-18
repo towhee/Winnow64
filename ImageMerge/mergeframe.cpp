@@ -322,8 +322,8 @@ std::vector<float> Shrunk(const Decoded &d, const View &v, int longEdge, int &w,
     const int sw = std::max(1, int(std::lround(d.width / s)));
     const int sh = std::max(1, int(std::lround(d.height / s)));
     cv::Mat src(d.height, d.width, CV_32FC3, const_cast<float *>(d.rgb.data()));
-    cv::Mat small;
-    cv::resize(src, small, cv::Size(sw, sh), 0, 0, cv::INTER_AREA);
+    cv::Mat lowRes;
+    cv::resize(src, lowRes, cv::Size(sw, sh), 0, 0, cv::INTER_AREA);
     const double fx = double(d.width) / sw, fy = double(d.height) / sh;
     std::vector<float> out(std::size_t(w) * h * 3);
     cv::parallel_for_(cv::Range(0, h), [&](const cv::Range &rows) {
@@ -341,7 +341,7 @@ std::vector<float> Shrunk(const Decoded &d, const View &v, int longEdge, int &w,
                     const int x1 = std::min(x0 + 1, sw - 1), y1 = std::min(y0 + 1, sh - 1);
                     const float ax = float(std::clamp(px - x0, 0.0, 1.0));
                     const float ay = float(std::clamp(py - y0, 0.0, 1.0));
-                    const float *r0 = small.ptr<float>(y0), *r1 = small.ptr<float>(y1);
+                    const float *r0 = lowRes.ptr<float>(y0), *r1 = lowRes.ptr<float>(y1);
                     const float top = r0[x0 * 3 + c] + (r0[x1 * 3 + c] - r0[x0 * 3 + c]) * ax;
                     const float bot = r1[x0 * 3 + c] + (r1[x1 * 3 + c] - r1[x0 * 3 + c]) * ax;
                     o[x * 3 + c] = (top + (bot - top) * ay) * gain;

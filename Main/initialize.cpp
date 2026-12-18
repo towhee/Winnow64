@@ -1,4 +1,6 @@
 #include "Main/mainwindow.h"
+#include "Utilities/startuptrace.h"
+#include "Utilities/startupwindow.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
@@ -1631,7 +1633,18 @@ void MW::createAppStyle()
     int bg = G::backgroundShade;
     widgetCSS.widgetBackgroundColor = QColor(bg,bg,bg);
     G::css = widgetCSS.css();
-    this->setStyleSheet(G::css);
+    /*  THE APPLICATION SHEET, BEFORE ANY WIDGET EXISTS. It is what styles the windows
+        that are not children of MW (tooltips, parentless dialogs). It was set in
+        MW::showEvent, after the ~1,200 widgets of the main window had been built, and
+        QApplication::setStyleSheet re-polishes every existing widget: 7.2 s of a
+        Windows launch (WINNOW_STARTUP_TRACE, 2026-12-18). Set here, each widget is
+        polished once, as it is created.
+
+        AND ONLY THERE. MW carried a copy of the same sheet as well, so every widget in
+        the window matched every rule twice, once from each, on every polish and every
+        re-parent. The appearance changes (MW::setFontSize, MW::setBackgroundShade)
+        re-set the application sheet. */
+    qApp->setStyleSheet(G::css);
 
     // fix tooltips for windows and linux (still works in MacOS)
     #ifndef Q_OS_MAC
@@ -3584,6 +3597,15 @@ void MW::createDevelopDock()
     QVBoxLayout *developScrollLayout = new QVBoxLayout(developScrollBody);
     developScrollLayout->setContentsMargins(0, 0, 0, 0);
     developScrollLayout->setSpacing(0);
+    /*  THE HIERARCHY FIRST, THE PANELS INTO IT. Under a stylesheet every re-parent
+        re-polishes the whole subtree that moves, and the Develop panels were built off
+        to the side and then moved four times (into the scope header, the header into
+        the scroll body, the body into the scroll area, the container into the dock):
+        ~0.4 s each on Windows, 1.7 s of the launch (WINNOW_STARTUP_TRACE, 2026-12-18).
+        With the frame in place, each panel is created where it will live. */
+    developScroll->setWidget(developScrollBody);
+    developContainerLayout->addWidget(developScroll, 1);
+    developDock->setWidget(developContainer);
 
     /* Alert rows, directly BELOW the action row: one row per condition the user needs to
        know about before editing (multiple images selected, a video that Develop cannot
@@ -3782,7 +3804,7 @@ void MW::createDevelopDock()
             [this]{ updateDecodeCompareTable(); }, Qt::QueuedConnection);
     syncDecodeUi();
 
-    ScopeHeader *developScopeHeader = new ScopeHeader(developContainer);
+    ScopeHeader *developScopeHeader = new ScopeHeader(developScrollBody);
     developProperties->bindScopeHeader(developScopeHeader);
     /* The mask editor and the adjustment tree sit BELOW the scope bar as its details
        (setRowDetail): a mask's submasks and the Basic/Color/... sections belong to the
@@ -3810,12 +3832,8 @@ void MW::createDevelopDock()
     developProperties->setFitToContentHeight(true);
     developScopeHeader->setRowDetail(developProperties, ScopeHeader::EditsDetail);
 
-    developScopeHeader->setParent(developScrollBody);
     developScrollLayout->addWidget(developScopeHeader);
     developScrollLayout->addStretch(1);
-    developScroll->setWidget(developScrollBody);
-    developContainerLayout->addWidget(developScroll, 1);
-    developDock->setWidget(developContainer);
     /* Right-click menu for the WHOLE dock, not just the property tree: the container sees
        every context-menu click its children let through (only the tree and the scopes
        strip answer their own) and DevelopProperties builds the menu for the band the click
@@ -5515,20 +5533,36 @@ void MW::createDocks()
 {
     if (G::isLogger) G::log("MW::createDocks");
     createFolderDock();
+    StartupTrace::Mark("  docks: createFolderDock");
     createFavDock();
+    StartupTrace::Mark("  docks: createFavDock");
     createFilterDock();
+    StartupTrace::Mark("  docks: createFilterDock");
     createCatalogDock();
+    StartupTrace::Mark("  docks: createCatalogDock");
     createKeywordsDock();
+    StartupTrace::Mark("  docks: createKeywordsDock");
     createCollectionsDock();        // after createFilterDock: it listens to filterPanel
+    StartupTrace::Mark("  docks: createCollectionsDock");
     createQueriesDock();            // after createCollectionsDock: shares its store wiring
+    StartupTrace::Mark("  docks: createQueriesDock");
     createPlacesDock();             // after createFilterDock: its category is Filters'
+    StartupTrace::Mark("  docks: createPlacesDock");
     if (G::useInfoView) createMetadataDock();
+    StartupTrace::Mark("  docks: createMetadataDock");
     createThumbDock();
+    StartupTrace::Mark("  docks: createThumbDock");
     createEmbelDock();
+    StartupTrace::Mark("  docks: createEmbelDock");
+    StartupWindow::Step("Building the Develop panels");
     createDevelopDock();
+    StartupTrace::Mark("  docks: createDevelopDock");
     createHistoryDock();   // after Develop: it binds to developProperties
+    StartupTrace::Mark("  docks: createHistoryDock");
     createModuleDock();
+    StartupTrace::Mark("  docks: createModuleDock");
     createTitleModeBar();
+    StartupTrace::Mark("  docks: createTitleModeBar");
 
     // connect(this, &MW::tabifiedDockWidgetActivated, this, &MW::embelDockActivated);
 

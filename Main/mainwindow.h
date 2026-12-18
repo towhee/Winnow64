@@ -59,6 +59,7 @@
 class KeywordSuggester;
 class VolumeMonitor;
 class DecodeCompare;          // Raw panel Assess (Develop/decodecompare.h)
+struct InferenceNotice;       // Utilities/inference/inferencebackend.h
 class RawPanel;
 #include "Cache/cachedb.h"
 #include "Dialogs/catalogrootsdlg.h"
@@ -1428,6 +1429,12 @@ private slots:
        and this sensor's CFA is one PMRID handles)? Cheap -- for the dock, which greys the
        denoise group and shows *reason in its place. */
     bool rawDenoiseAvailable(const QString &fPath, QString *reason = nullptr) const;
+    /* Why raw denoise did not run, and what the user can do, for a popup (HTML) or the
+       Raw panel's inline reason (plain): from LastInferenceFailure. */
+    QString rawDenoiseFailureAdvice(bool html) const;
+    /* An inference model fell back to the CPU, or failed (InferenceNotice), queued here
+       from whatever thread ran it: tell the user. Installed in initialize. */
+    void onInferenceNotice(const InferenceNotice &n);
     /* Show the status-bar "Demosaic" progress row while the CURRENT image's Winnow raw
        demosaic decodes with Auto-run denoise off (relayed from ImageCache). */
     void onDemosaicProgress(const QString &fPath, int done, int total);
@@ -3713,6 +3720,9 @@ private:
     bool rawDenoiseUnavailable = false;
     QSet<QString> rawDenoiseUnsupported;
     QSet<QString> rawDenoiseFailed;
+    /* Assess rows ("path|better") whose failure the user has been told of by popup:
+       updateDecodeCompareTable runs on every row change, the popup must come once. */
+    QSet<QString> assessFailureTold;
     /* Diagnostic snapshot of the (k,b) noise-model tier (PMRID::resolveKB) that produced
        developPmridFull -- valid for exactly developPmridKey, so the Develop diagnostics
        report shows it ONLY for the current image's base, never a stale one. Set in

@@ -84,7 +84,12 @@ which has a border, and must be over-ridden.
 
 BarBtn::BarBtn(/*QWidget *parent*/) : QToolButton()
 {
-    setStyleSheet(G::css);
+    /*  NO COPY OF G::css. The button takes it from MW's sheet and the application
+        sheet like every other widget. A copy of its own (there are ~110 BarBtns) is
+        parsed again each time the button or any ancestor is re-parented or re-polished:
+        it was most of the 3 s it took to build the Develop dock on Windows
+        (WINNOW_STARTUP_TRACE, 2026-12-18), and it went stale when the font size or
+        background changed. */
     int bg = G::backgroundShade + 30;
     btnHover = QColor(bg,bg,bg);
 }
@@ -128,18 +133,21 @@ void BarBtn::setActive(bool on)
     /* Override the inherited (border:none) style with a white accent border when active,
        matching a conventional checked button. White reads louder than the blue accent
        against the dark panel background, which is the point: the active tool must be
-       obvious at a glance. Appended after G::css so it wins; cleared back to G::css
-       when inactive. */
+       obvious at a glance. A button's own sheet outranks the inherited G::css, so it
+       wins; cleared when inactive. */
     /* The accent border dims with the panel: white on a greyed action row reads as the
        one live control left. G::dimmed keeps it the same border, just deactivated, so
        which tool is armed is still legible. */
+    /*  Only the override: the rest comes from the inherited G::css. The hover rule
+        repeats G::css's QToolButton:hover border so it still outranks the white border
+        on hover, as it did when this sheet was G::css plus these rules. */
     if (on)
-        setStyleSheet(G::css + "QToolButton { border: 1px solid white;"
-                               " border-radius: 2px; }"
-                               "QToolButton:disabled { border: 1px solid " +
-                               G::dimmed(Qt::white).name() + "; border-radius: 2px; }");
+        setStyleSheet("QToolButton:hover { border: none; }"
+                      "QToolButton { border: 1px solid white; border-radius: 2px; }"
+                      "QToolButton:disabled { border: 1px solid " +
+                      G::dimmed(Qt::white).name() + "; border-radius: 2px; }");
     else
-        setStyleSheet(G::css);
+        setStyleSheet(QString());
 }
 
 //void BarBtn::enterEvent(QEvent*)

@@ -74,7 +74,7 @@ struct Seams {
 
 /* Gains and seams for frames (cams[i], small[i]) on canvas, done at about pixels. */
 Seams FindSeams(const Pano::Canvas &canvas, const std::vector<Pano::Camera> &cams,
-                const std::vector<Small> &small, double pixels = 2e6,
+                const std::vector<Small> &lowRes, double pixels = 2e6,
                 bool gainCompensate = true);
 
 /* Output pixel -> canvas pixel (a boundary warp), or null for the identity. */

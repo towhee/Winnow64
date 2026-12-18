@@ -27,6 +27,8 @@
 #include "Metadata/metadata.h"
 #include "Utilities/screenfit.h"
 #include "Utilities/tipwrap.h"
+#include "Utilities/startuptrace.h"
+#include "Utilities/startupwindow.h"
 #ifdef Q_OS_MAC
 #include "Utilities/mac.h"
 #include <QAccessibleWidget>
@@ -433,6 +435,7 @@ int main(int argc, char *argv[])
        platforms until the Linux AppImage, whose launcher execs the binary as
        "AppRun.wrapped" and put everything under that name instead. */
     QCoreApplication::setApplicationName("Winnow");
+    StartupTrace::Mark("main()");     // WINNOW_STARTUP_TRACE=<file>: Utilities/startuptrace.h
 
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == "--dumpworking")
         return runDumpWorking(argc, argv, QString::fromLocal8Bit(argv[2]),
@@ -606,6 +609,7 @@ int main(int argc, char *argv[])
 
     // /*Single instance version
     QtSingleApplication instance("Winnow", argc, argv);
+    StartupTrace::Mark("QApplication constructed");
     /* Every QMessageBox button fits its label: Utilities::fitMessageBoxButtons. */
     Utilities::installMessageBoxButtonFitter(&instance);
 
@@ -717,7 +721,17 @@ int main(int argc, char *argv[])
     // every window opens inside the usable screen area (not under the taskbar)
     ScreenFit::install();
 
+    /*  On screen at once, naming each step until the main window paints: building the
+        main window takes seconds on a slow machine (Utilities/startupwindow.h). */
+    if (!G::isAutomatedRun)
+        StartupWindow::Show(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                            + "/settings.ini");
+
+    StartupTrace::Mark("MW constructor begin");
     MW mw(args);
+    StartupTrace::Mark("MW constructor end");
+    StartupTrace::WatchFirstPaint(&mw);
+    StartupWindow::CloseOnFirstPaint(&mw);
     if (startupTimeline) {
         mw.startCentralTimeline(startupClock);
         mw.timelineMark("MW constructed");
@@ -728,6 +742,7 @@ int main(int argc, char *argv[])
     //                  &mw, &MW::whenActivated);
 
     mw.show();
+    StartupTrace::Mark("mw.show() returned");
 
     if (isCatalogLoad) {
         mw.runCatalogLoadTest(catalogLoadFilter);

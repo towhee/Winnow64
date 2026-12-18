@@ -64,16 +64,16 @@ void Means(const cv::Mat &sum, const cv::Mat &count, int w, int h, int F, cv::Ma
 }
 
 /* small (block grid) at full-resolution pixel (x, y), bilinear on the blocks' centers. */
-inline void Sample(const cv::Mat &small, int F, int x, int y, float out[3])
+inline void Sample(const cv::Mat &lowRes, int F, int x, int y, float out[3])
 {
     const double c = (F - 1) / 2.0;
-    const double fx = std::clamp((x - c) / F, 0.0, double(small.cols - 1));
-    const double fy = std::clamp((y - c) / F, 0.0, double(small.rows - 1));
+    const double fx = std::clamp((x - c) / F, 0.0, double(lowRes.cols - 1));
+    const double fy = std::clamp((y - c) / F, 0.0, double(lowRes.rows - 1));
     const int x0 = int(fx), y0 = int(fy);
-    const int x1 = std::min(x0 + 1, small.cols - 1), y1 = std::min(y0 + 1, small.rows - 1);
+    const int x1 = std::min(x0 + 1, lowRes.cols - 1), y1 = std::min(y0 + 1, lowRes.rows - 1);
     const float ax = float(fx - x0), ay = float(fy - y0);
-    const cv::Vec3f a = small.at<cv::Vec3f>(y0, x0), b = small.at<cv::Vec3f>(y0, x1);
-    const cv::Vec3f d = small.at<cv::Vec3f>(y1, x0), e = small.at<cv::Vec3f>(y1, x1);
+    const cv::Vec3f a = lowRes.at<cv::Vec3f>(y0, x0), b = lowRes.at<cv::Vec3f>(y0, x1);
+    const cv::Vec3f d = lowRes.at<cv::Vec3f>(y1, x0), e = lowRes.at<cv::Vec3f>(y1, x1);
     for (int k = 0; k < 3; ++k) {
         const float t = a[k] + (b[k] - a[k]) * ax, u = d[k] + (e[k] - d[k]) * ax;
         out[k] = t + (u - t) * ay;
@@ -94,7 +94,7 @@ inline float Gauss(int x, int y)
 }
 
 /* Write small's values into the uncovered pixels of the canvas, times grain. */
-void Spread(uint16_t *half, const uint8_t *mask, int w, int h, const cv::Mat &small, int F,
+void Spread(uint16_t *half, const uint8_t *mask, int w, int h, const cv::Mat &lowRes, int F,
             const float sigma[3])
 {
     const bool grain = sigma[0] > 0 || sigma[1] > 0 || sigma[2] > 0;
@@ -105,7 +105,7 @@ void Spread(uint16_t *half, const uint8_t *mask, int w, int h, const cv::Mat &sm
             for (int x = 0; x < w; ++x) {
                 if (m[x]) continue;
                 float v[3];
-                Sample(small, F, x, y, v);
+                Sample(lowRes, F, x, y, v);
                 if (grain) {
                     /* Grain a little correlated, as a demosaic leaves it, and mostly
                        shared by the channels. */

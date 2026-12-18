@@ -1,6 +1,8 @@
 ﻿#include "Main/mainwindow.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Utilities/msgbox.h"
+#include "Utilities/startuptrace.h"
+#include "Utilities/startupwindow.h"
 #include "Develop/Scopes/waveformview.h"
 #include "Main/thumbsizecontrol.h"
 #include "Utilities/waitcursor.h"
@@ -32,6 +34,7 @@
 #include "Develop/softproof.h"
 #include "Develop/decodecompare.h"                 // Assess
 #include "ImageFormats/Raw/learneddenoise.h"       // Better: IsSupportedBuild, Models
+#include "Utilities/inference/inferencebackend.h"   // InferenceNotice
 #include <QFileDialog>
 #include <QStandardPaths>
 #include "Metadata/colorspaces.h"
@@ -466,6 +469,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
 
     G::guiThread = QCoreApplication::instance()->thread();
 
+    StartupWindow::Step("Loading settings");
     // Initialize some variables (must precede loadSettings)
     initialize();
 
@@ -507,11 +511,14 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     if (G::isErrorLogger) startErrLog();
     */
 
+    StartupTrace::Mark("MW: settings loaded");
     // app stylesheet and QSetting font size and background from last session
     createAppStyle();
+    StartupWindow::Step("Building the image views");
     createCentralWidget();      // req'd by ImageView, CompareView, ...
     createFilterView();         // req'd by DataModel (dm)
     createDataModel();          // dependent on FilterView, creates Metadata, Thumb
+    StartupTrace::Mark("MW: data model created");
     createThumbView();          // dependent on QSetting, filterView
     createGridView();           // dependent on QSetting, filterView
     createTableView();          // dependent on centralWidget
@@ -519,20 +526,29 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     createSelection();          // dependent on DataModel, ThumbView, GridView, TableView
     createInfoString();         // dependent on QSetting, DataModel, //EmbelProperties?
     createInfoView();           // dependent on DataModel, Metadata, ThumbView, Filters, BuildFilters
+    StartupTrace::Mark("MW: views + InfoView created");
     createImageCache();         // dependent on DataModel, Metadata, ThumbView
     createMetaRead();            // dependent on DataModel, Metadata, ThumbView, VideoView, ImageCache
     createCatalogScanner();      // dependent on nothing but Catalog + the progress bar
     createImageView();          // dependent on centralWidget, ThumbView, ImageCache
     createVideoView();          // dependent on centralWidget, ThumbView
     createCompareView();        // dependent on centralWidget
+    StartupTrace::Mark("MW: image/video/compare views created");
+    StartupWindow::Step("Building the folder and bookmark panels");
     createFSTree();             // dependent on Metadata
     createBookmarks();          // dependent on loadSettings, FSTree
+    StartupTrace::Mark("MW: FSTree + bookmarks created");
+    StartupWindow::Step("Building the panels");
     createDocks();              // dependent on FSTree, Bookmarks, ThumbView, Metadata,
                                 //              InfoView, EmbelProperties
+    StartupTrace::Mark("MW: docks created");
     createEmbel();              // dependent on EmbelView, EmbelDock
     createStatusBar();
     createMessageView();
+    StartupTrace::Mark("MW: embel, status bar, messages created");
+    StartupWindow::Step("Building the menus");
     createActions();            // dependent on above
+    StartupTrace::Mark("MW: actions created");
     createMenus();              // dependent on createActions and loadSettings
 
     /* Apply the persisted Develop enabled state now that BOTH the dock (createDocks) and
@@ -540,12 +556,15 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
        createDevelopDock. */
     syncDevelopPanelEnabled();   // gated by developAction AND Develop operation mode
 
+    StartupTrace::Mark("MW: menus created");
     loadShortcuts(true);        // dependent on createActions
     setupCentralWidget();
+    StartupTrace::Mark("MW: central widget set up");
     createStressTest();         // dependent on DataModel
     createDuplicates();         // dependent on DataModel, Filters, status bar, actions
 
     // platform specific settings (must follow dock creation)
+    StartupTrace::Mark("MW: duplicates created");
     setupPlatform();
 
     // enable / disable rory functions
@@ -576,8 +595,20 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     qRegisterMetaType<QList<QSharedPointer<Issue>>>("QList<QSharedPointer<Issue>>");
     qRegisterMetaType<G::FolderOp>("FolderOp");
 
+    StartupTrace::Mark("MW: platform, image cache size, panel probe");
     // create popup window used for messaging
     G::newPopUp(this, centralWidget);
+    /* A model that fell back to the CPU or failed (InferenceNotice) is posted from the
+       thread that ran it: queue it here. qApp is the context, not this, so a notice
+       posted during shutdown lands on a live object; the QPointer drops it if MW went. */
+    {
+        QPointer<MW> self(this);
+        SetInferenceNoticeHandler([self](const InferenceNotice &n) {
+            QMetaObject::invokeMethod(qApp, [self, n]() {
+                if (self) self->onInferenceNotice(n);
+            }, Qt::QueuedConnection);
+        });
+    }
 
     // create issue log used to report errors and issues.  If fails, show popup after
     // show main window
@@ -599,6 +630,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     return;
     //*/
 
+    StartupTrace::Mark("MW: popup + issue log");
     if (isStartupArgs) {
         if (G::useProcessEvents) qApp->processEvents();
         handleStartupArgs(args);
@@ -618,6 +650,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
                     if (G::isLogger || G::isFlowLogger) G::log("MW::MW", "Loading lastDir " + lastDir);
                     centralLayout->setCurrentIndex(LoupeTab);
                     if (fsTree->select(lastDir)) {
+                        StartupWindow::Step("Opening " + QDir::toNativeSeparators(lastDir));
                         folderSelectionChange(lastDir, G::FolderOp::Add);
                         // folderSelectionChange(lastDir, "Add");
                         updateIconRange("MW::MW rememberLastDir", false);
@@ -634,6 +667,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
         }
     }
 
+    StartupTrace::Mark("MW: startup folder dispatched");
     // return;  // ignore recover from crash when debugging
 
     // recover from prior crash
@@ -695,6 +729,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     connect(memoryWatchdog, &QTimer::timeout, this, &MW::memoryWatchdogTick);
     memoryWatchdog->start();
 
+    StartupTrace::Mark("MW: crash recovery checked");
     if (G::isLogger) G::log("MW::MW",  "(end of MW::MW)");
 }
 
@@ -1340,7 +1375,12 @@ void MW::showEvent(QShowEvent *event)
 */
     if (G::isLogger || G::isFlowLogger) G::log("MW::showEvent");
     timelineMark("showEvent begin");
-    const auto showEventEnd = qScopeGuard([this]{ timelineMark("showEvent end"); });
+    StartupTrace::Mark(G::isInitializing ? "showEvent begin" : "showEvent (later)");
+    if (G::isInitializing) StartupWindow::Step("Restoring the window layout");
+    const auto showEventEnd = qScopeGuard([this]{
+        timelineMark("showEvent end");
+        StartupTrace::Mark("showEvent end");
+    });
 
     /*  The panel sizing sequence starts here.  Every step below is marked, because the
         final geometry is negotiated between them and no single one of them owns it --
@@ -1503,9 +1543,32 @@ void MW::showEvent(QShowEvent *event)
     applySessionAreaCollapse();
     syncShowHideBars();
 
+    StartupTrace::Mark("showEvent: layout restored");
     QMainWindow::showEvent(event);
+    StartupTrace::Mark("showEvent: QMainWindow::showEvent");
+    if (StartupTrace::Enabled()) {
+        const QWidgetList all = QApplication::allWidgets();
+        int sheeted = 0;
+        qsizetype sheetBytes = 0;
+        for (QWidget *w : all)
+            if (!w->styleSheet().isEmpty()) { ++sheeted; sheetBytes += w->styleSheet().size(); }
+        const QByteArray m = QString("  widgets %1, with own stylesheet %2 (%3 KB), G::css %4 KB")
+                .arg(all.size()).arg(sheeted).arg(sheetBytes / 1024).arg(G::css.size() / 1024)
+                .toUtf8();
+        StartupTrace::Mark(m.constData());
+        QMap<QString, int> byClass;
+        for (QWidget *w : all)
+            if (!w->styleSheet().isEmpty())
+                byClass[QString(w->metaObject()->className())
+                         + (w->styleSheet() == G::css ? " (=G::css)" : "")]++;
+        for (auto it = byClass.cbegin(); it != byClass.cend(); ++it) {
+            const QByteArray c = QString("    sheet: %1 x %2").arg(it.key()).arg(it.value())
+                                     .toUtf8();
+            StartupTrace::Mark(c.constData());
+        }
+    }
 
-    qApp->setStyleSheet(G::css);
+    // the application stylesheet is set in MW::createAppStyle, before any widget exists
 
     G::isInitializing = false;
 
@@ -1550,6 +1613,7 @@ void MW::showEvent(QShowEvent *event)
         the folders that were selected, with their filters (restoreFoldersState). */
     const bool startupAllowed = !G::isAutomatedRun && !G::isStressTest && !isStartupArgs;
     timelineMark("showEvent: start source");
+    StartupTrace::Mark("showEvent: start source");
     if (startupAllowed && lastScopeWasLibrary) {
         /*  THE MESSAGE FIRST, THE LOAD ON THE NEXT TURN. showEvent runs before the window
             has painted at all, and everything chooseSource starts -- the Browse layout
@@ -10851,7 +10915,7 @@ void MW::setFontSize(int fontPixelSize)
     G::strFontSize = QString::number(fontPixelSize);
     widgetCSS.fontSize = fontPixelSize;
     G::css = widgetCSS.css();
-    setStyleSheet(G::css);
+    qApp->setStyleSheet(G::css);     // the application sheet (MW::createAppStyle)
 
     if (G::useInfoView) infoView->refreshLayout();                   // triggers sizehint!
 //    infoView->updateInfo(currentRow);                           // triggers sizehint!
@@ -10954,7 +11018,7 @@ void MW::setBackgroundShade(int shade)
     G::backgroundColor = QColor(shade,shade,shade);
     widgetCSS.widgetBackgroundColor = QColor(shade,shade,shade);
     G::css = widgetCSS.css();
-    setStyleSheet(G::css);
+    qApp->setStyleSheet(G::css);     // the application sheet (MW::createAppStyle)
 
     if (G::useInfoView) {
         infoView->updateInfo(dm->currentSfRow);                           // triggers sizehint!
@@ -17147,6 +17211,25 @@ void MW::updateDecodeCompareTable()
         if (!why.isEmpty()) {
             c.value = why;
             c.dim = true;
+            /* A row that FAILED (not one skipped as not downloaded) gets a popup once
+               per image and choice: the table has room for "failed", not for why. */
+            bool failed = false, denoiseFailed = false;
+            for (const DecodeCompare::Row &r : rs)
+                if (r.better == better && r.state == S::Failed) {
+                    failed = true;
+                    if (r.denoise) denoiseFailed = true;
+                }
+            const QString told = decodeCompare->path() + (better ? "|b" : "|f");
+            if (failed && !assessFailureTold.contains(told)) {
+                assessFailureTold.insert(told);
+                const QString advice = denoiseFailed
+                    ? rawDenoiseFailureAdvice(true)
+                    : tr("If it fails again, send a report with Help > Report issues or "
+                         "feedback.");
+                G::popup->showPopup(tr("Assess could not make %1: %2.").arg(c.label, why)
+                                    + "<p>" + advice,
+                                    10000, true, 0.75, Qt::AlignLeft);
+            }
         }
         else if (!wait.isEmpty()) {
             c.value = wait;
@@ -18788,7 +18871,7 @@ bool MW::rawDenoiseAvailable(const QString &fPath, QString *reason) const
         return false;
     }
     if (rawDenoiseUnavailable) {     // present, but the model would not load / run
-        if (reason) *reason = tr("The denoise model could not be loaded.");
+        if (reason) *reason = rawDenoiseFailureAdvice(false);
         return false;
     }
     if (rawDenoiseUnsupported.contains(fPath)) {
@@ -18802,12 +18885,62 @@ bool MW::rawDenoiseAvailable(const QString &fPath, QString *reason) const
         return false;
     }
     if (rawDenoiseFailed.contains(fPath)) {
-        if (reason) *reason = tr("The denoise model failed on this image. "
-                                 "See Help > Logs > View session issues.");
+        if (reason) *reason = rawDenoiseFailureAdvice(false);
         return false;
     }
     if (reason) reason->clear();
     return true;
+}
+
+QString MW::rawDenoiseFailureAdvice(bool html) const
+{
+/*
+    Why noise removal did not run and what to do, from the newest model failure the
+    inference layer recorded (LastInferenceFailure). A GPU that failed is not a reason
+    here: OrtBackend then runs the model on the CPU, so it only fails if the CPU fails
+    too. html: for a popup (paragraphs); else one plain line block for the Raw panel.
+*/
+    const InferenceNotice f = LastInferenceFailure();
+    QString why, todo;
+    if (f.kind == InferenceNotice::Kind::Failed && f.outOfMemory) {
+        why = tr("Winnow ran out of memory while removing noise.");
+        todo = tr("Close other apps and try again, or choose Faster, which needs less "
+                  "memory.");
+    }
+    else if (f.kind == InferenceNotice::Kind::Failed) {
+        why = tr("The noise removal model could not run on this computer, on either the "
+                 "graphics card or the processor.");
+        todo = tr("Restart Winnow and try again. If it fails again, send a report with "
+                  "Help > Report issues or feedback.");
+    }
+    else {
+        why = tr("Noise removal did not run on this image.");
+        todo = tr("Try again, or choose the other Decode option. If it fails again, send "
+                  "a report with Help > Report issues or feedback.");
+    }
+    return html ? why + "<p>" + todo : why + " " + todo;
+}
+
+void MW::onInferenceNotice(const InferenceNotice &n)
+{
+/*
+    GUI thread (queued from the thread that ran the model). GpuFellBack comes once a
+    process: the model works, slower, and the user should know why and how to get the
+    GPU back. A plain Failed is told by the feature that was waiting on the model (Assess,
+    the Raw panel's reason line, a fill's own message), which knows what the failure cost.
+*/
+    if (G::isLogger) G::log("MW::onInferenceNotice", n.model + " " + n.detail);
+    if (n.kind != InferenceNotice::Kind::GpuFellBack) return;
+#ifdef Q_OS_MAC
+    const QString todo = tr("Restarting Winnow uses the GPU again.");
+#else
+    const QString todo = tr("To use the graphics card again, update its driver from the "
+                            "maker's website (NVIDIA, AMD or Intel), then restart Winnow.");
+#endif
+    G::popup->showPopup(tr("Winnow's AI tools (noise removal, masks and fill) could not "
+                           "use the graphics card, so they now run on the processor. They "
+                           "still work, but more slowly.") + "<p>" + todo,
+                        10000, true, 0.75, Qt::AlignLeft);
 }
 
 void MW::onAutoRunDenoiseToggled(bool on)

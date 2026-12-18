@@ -188,6 +188,7 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
         };
         /* No recipe: with one (even an identity one) a clean decode would also make the
            saved-edit denoised base whenever Auto run is on. */
+        const int pmridFailuresBefore = PMRID::RunFailureCount();
         const bool ok = rf->Decode(file, m, unused, nullptr, abort.get(), &work, t.denoise,
                                    prog, nullptr, &applied, &winnow, &assess);
         file.close();
@@ -197,6 +198,12 @@ void DecodeCompare::run(quint64 gen, ImageMetadata m, QList<Task> tasks,
         if (!ok || !work) {
             r.state = State::Failed;
             r.note = rf->lastError();
+        }
+        else if (t.denoise && !applied && !better && PMRID::IsAvailable()
+                 && PMRID::RunFailureCount() == pmridFailuresBefore) {
+            /* PMRID loaded and did not fail: it left this sensor (X-Trans) alone. */
+            r.state = State::Skipped;
+            r.note = "not for this sensor";
         }
         else if (t.denoise && !applied) {
             r.state = State::Failed;

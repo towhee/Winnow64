@@ -7,12 +7,13 @@ WHAT'S NEW
 
 
 BUGS / TO DO
+- Remove the thumbnail sidecar badge.
+- Review previews: Developed / camera / original.  Seems confusing still.
+- Versions, stacks and snapshots in thumbnails?
 - Winnow can be slow to open (especially on Windows).  Show app early, then continue
   initialization, keeping the user informed what is happening.
-- Scan folder context menu in Filters, plus auto scan whenever a folder is filtered
 - Add an isCurated flag, and badges and preference
 - After clear filters scroll to selected
-- Content credentials
 - Make grid scrolling from mouse wheel smoother.
 - Add a thumb badge for geotagged.
 - Add synonyms to keywords
@@ -27,7 +28,7 @@ BUGS / TO DO
 - Search for images with an Effect.
 - Review develop presets
 - Revisit the color sampler
-- Auto keyword generator (k shortcut?)
+- Auto keyword generator (K shortcut?)
 - When fit screen moire /Users/roryhill/Photos/2010-2019 √/2013 √/201312 √/2013-12-10_Downstairs √/2013-12-10_0001-2.NEF
 - Decide whether to do the full path-keyed cache queue.
 - Render devPreviews in background (entire catalog??)

@@ -5,6 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+
+/* MSVC defines M_PI only under _USE_MATH_DEFINES. */
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <string>
 #include <vector>
 

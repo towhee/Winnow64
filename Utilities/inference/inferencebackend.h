@@ -2,6 +2,7 @@
 #define INFERENCEBACKEND_H
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -95,5 +96,36 @@ public:
     /* Human-readable active backend for logging: "CoreML", "DirectML", "CPU", or "none". */
     virtual QString BackendName() const = 0;
 };
+
+/*
+    WHAT THE USER IS TOLD. A model that cannot use the accelerator, or cannot run at all,
+    is a delay or a failure the user must hear about (CLAUDE.md: any delay is announced),
+    but the inference layer runs on decode and develop threads and knows nothing of the
+    window. So it posts an InferenceNotice; the app installs one handler at startup
+    (MW::onInferenceNotice) that queues it to the GUI thread and shows a popup.
+
+      GpuFellBack  the GPU/NPU would not load the model, or failed while running it (a
+                   Windows graphics driver reset under DirectML, 887A0005 / 887A0020).
+                   The model now runs on the CPU: it works, slower. Posted once per
+                   process, not per model: after a driver reset every DirectML session is
+                   dead, so every later model goes straight to the CPU (OrtBackend).
+      Failed       the model did not load or run even on the CPU. outOfMemory: the
+                   runtime could not allocate (std::bad_alloc, or ORT's own "Failed to
+                   allocate").
+
+    LastInferenceFailure() keeps the newest Failed notice, so a panel that only learns
+    "it did not run" (Assess, the Raw panel) can still say why.
+*/
+struct InferenceNotice
+{
+    enum class Kind { None, GpuFellBack, Failed };
+    Kind kind = Kind::None;
+    QString model;              // the .onnx file name, no folder
+    QString detail;             // the runtime's own message
+    bool outOfMemory = false;
+};
+void SetInferenceNoticeHandler(std::function<void(const InferenceNotice &)> handler);
+void PostInferenceNotice(const InferenceNotice &notice);    // any thread
+InferenceNotice LastInferenceFailure();                     // Kind::None when none
 
 #endif // INFERENCEBACKEND_H

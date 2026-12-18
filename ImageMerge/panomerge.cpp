@@ -245,10 +245,10 @@ ModelPtr Analyze(const QStringList &paths, const QAtomicInt *abort,
            in the camera already, and a second correction would bend it the other way.
            The solver fits what distortion is left (fitK1). */
         f.view = MergeFrame::MakeView(f.meta, d.width, d.height, m->raw);
-        f.small = MergeFrame::Shrunk(d, f.view, kAnalysisEdge, f.sw, f.sh);
+        f.lowRes = MergeFrame::Shrunk(d, f.view, kAnalysisEdge, f.sw, f.sh);
         f.toFull = double(std::max(f.view.width(), f.view.height())) / std::max(f.sw, f.sh);
         d = MergeFrame::Decoded();
-        features[std::size_t(k)] = PanoGeometry::Detect(f.small.data(), f.sw, f.sh, f.toFull);
+        features[std::size_t(k)] = PanoGeometry::Detect(f.lowRes.data(), f.sw, f.sh, f.toFull);
         PanoGeometry::FrameInfo &in = infos[std::size_t(k)];
         in.width = f.view.width();
         in.height = f.view.height();
@@ -324,12 +324,12 @@ Plan MakePlan(const Model &m, const Settings &s)
 
 PanoCompose::Seams FindSeams(const Model &m, const Plan &p)
 {
-    std::vector<PanoCompose::Small> small;
+    std::vector<PanoCompose::Small> lowRes;
     for (int k : p.used) {
         const Frame &f = m.frames[std::size_t(k)];
-        small.push_back({f.small.data(), f.sw, f.sh, f.toFull});
+        lowRes.push_back({f.lowRes.data(), f.sw, f.sh, f.toFull});
     }
-    return PanoCompose::FindSeams(p.canvas, p.cams, small);
+    return PanoCompose::FindSeams(p.canvas, p.cams, lowRes);
 }
 
 bool RenderPreview(const Model &m, const Plan &p, const PanoCompose::Seams &seams,
@@ -354,7 +354,7 @@ bool RenderPreview(const Model &m, const Plan &p, const PanoCompose::Seams &seam
         l.exposure = gains[i];
         l.sourceW = f.sw;
         l.sourceH = f.sh;
-        const float *px = f.small.data();
+        const float *px = f.lowRes.data();
         const int w = f.sw, h = f.sh;
         l.load = [px, w, h]() {
             return std::make_shared<const cv::Mat>(h, w, CV_32FC3, const_cast<float *>(px));
@@ -646,7 +646,7 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
     /* 5. Auto Settings, measured on the crop (a small copy). */
     const float baseEv = Develop::BaselineEv(ref.cam, nullptr) + float(stops);
     int pw = 0, ph = 0;
-    std::vector<float> small = ShrinkHalf(half.data(), W, H, kDngPreviewEdge, pw, ph);
+    std::vector<float> lowRes = ShrinkHalf(half.data(), W, H, kDngPreviewEdge, pw, ph);
     EditStack recipe;
     {
         EditParams &ep = recipe.activeScope().params;
@@ -669,7 +669,7 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
             wi.width = sc.width;
             wi.height = sc.height;
             wi.rgb.resize(std::size_t(sc.area()) * 3);
-            cv::Mat(ph, pw, CV_32FC3, small.data())(sc)
+            cv::Mat(ph, pw, CV_32FC3, lowRes.data())(sc)
                 .copyTo(cv::Mat(sc.height, sc.width, CV_32FC3, wi.rgb.data()));
             wi.cam = ref.cam;
             wi.cam.hasBaselineExposure = true;
@@ -749,7 +749,7 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
         QByteArray exif;
         {
             QImage thumb;
-            if (Render(small, pw, ph, ref.cam, baseEv, m.sceneReferred, thumb)) {
+            if (Render(lowRes, pw, ph, ref.cam, baseEv, m.sceneReferred, thumb)) {
                 const DngWriter::Previews pv = DngWriter::EncodePreviews(thumb, thumb);
                 exif = DngWriter::ExifTiff(lin, pv.thumbJpg, pv.thumbSize);
             }
@@ -869,10 +869,10 @@ PanoMergeJob::Result PanoMergeJob::Run(const Options &o, const QAtomicInt *abort
     bool previewOk = true;
     const CameraColor cam = ref.cam;
     const bool sceneReferred = m.sceneReferred;
-    auto renderPreview = [&previews, &previewOk, &small, &cam, baseEv, sceneReferred, pw,
+    auto renderPreview = [&previews, &previewOk, &lowRes, &cam, baseEv, sceneReferred, pw,
                           ph]() {
         QImage img;
-        previewOk = Render(small, pw, ph, cam, baseEv, sceneReferred, img);
+        previewOk = Render(lowRes, pw, ph, cam, baseEv, sceneReferred, img);
         if (previewOk) previews = DngWriter::EncodePreviews(img);
     };
     std::optional<MergeFrame::Background> previewRun;
