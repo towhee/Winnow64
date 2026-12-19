@@ -39,6 +39,7 @@ enum Field {
     F_CroppedDimensions, F_CroppedAspectRatio,
     F_ColorSpace, F_PreviewTurn,
     F_CaptureKnown, F_Burst, F_BurstSize,
+    F_Stack, F_StackPos,
     /* column 0's custom roles -- not values */
     F_IconRect, F_DupHideRaw, F_DupIsJpg, F_DupRawType, F_DupOtherIdx,
     F_VersionCount, F_VersionName,
@@ -159,6 +160,8 @@ int fieldBit(int column, int role)
     /*  InBurst is DERIVED from BurstSize, so it shares that bit: unset until
         DataModel::rebuildBursts has run over the row. */
     case G::InBurstColumn:              return F_BurstSize;
+    case G::StackColumn:                return F_Stack;
+    case G::StackPosColumn:             return F_StackPos;
 
     /*  SETTLED, AND NOW HELD. Both columns used to carry a different TYPE
         depending on which path wrote them last -- "false" (QString) at row
@@ -331,6 +334,8 @@ QVariant RowStore::valueLocked(const ImageRow &r, int column, int role) const
     case G::BurstColumn:           return r.burstId;
     case G::BurstSizeColumn:       return r.burstSize;
     case G::InBurstColumn:         return r.burstSize > 0;
+    case G::StackColumn:           return mStrings.value(r.stackIdId);
+    case G::StackPosColumn:        return r.stackPos;
     case G::DateColumn: {
         // "yyyy-MM-dd": Month and Day are held unpadded ("6", "15")
         const QString y = mStrings.value(r.yearId);
@@ -478,6 +483,8 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     case G::CaptureKnownColumn:    r.captureKnown = v.toBool(); break;
     case G::BurstColumn:           r.burstId = v.toInt(); break;
     case G::BurstSizeColumn:       r.burstSize = v.toInt(); break;
+    case G::StackColumn:           r.stackIdId = mStrings.id(v.toString()); break;
+    case G::StackPosColumn:        r.stackPos = v.toInt(); break;
     case G::FolderPathColumn: {
         const QString path = FolderTree::normalize(v.toString());
         r.folderPathId = mStrings.id(path);
@@ -537,19 +544,20 @@ void RowStore::setValue(int row, int column, int role, const QVariant &v)
     X(versionCount) X(versionNameId) X(availability) \
     X(isSearch) X(isIngested) X(metadataReading) X(isReadWrite) X(hasSidecar) \
     X(developEdited) X(captureKnown) X(burstId) X(burstSize) \
+    X(stackIdId) X(stackPos) \
     X(setLo) X(setHi)
 
 namespace {
 constexpr quint32 kRowMagic = 0x57524f57;      // "WROW"
 /*  2: colorSpace (2026-10-26); 3: previewTurn; 4: _created; 5: captureKnown, burstId,
-    burstSize (2026-12-08) */
-constexpr quint32 kRowFormat = 5;
+    burstSize (2026-12-08); 6: stackIdId, stackPos (2026-12-19) */
+constexpr quint32 kRowFormat = 6;
 }
 /*  macOS only, where Winnow is developed: the guard is for the developer adding a field,
     and another compiler's layout need not match this number. Every platform still
     refuses a snapshot whose recorded sizeof differs (RowStore::load). */
 #ifdef Q_OS_MAC
-static_assert(sizeof(ImageRow) == 512,
+static_assert(sizeof(ImageRow) == 520,
               "ImageRow changed: add the field to WINNOW_IMAGEROW_FIELDS, bump "
               "kRowFormat, then update this size");
 #endif

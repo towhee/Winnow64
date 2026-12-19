@@ -107,6 +107,8 @@ inline void fill(ImageMetadata &m, const CatalogRow &r, const QDateTime &modifie
     m.cropFx = r.cropFx;                 // schema 30; -1 = not known
     m.cropFy = r.cropFy;
     m.previewTurn = r.previewTurn;       // schema 36
+    m.stackId = r.stackId;               // schema 40
+    m.stackPos = r.stackPos;
     /*  schema 17: the versions, which a file read gets from parseSidecar. Without them a
         row served from the index would show none (DataModel::fillVersionRow). */
     m.versions = r.versions;

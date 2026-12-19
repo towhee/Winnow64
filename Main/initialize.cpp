@@ -4436,6 +4436,10 @@ void MW::createModuleDock()
         if (isSettings)
             for (const QString &m : settings->value("expandedVersions").toStringList())
                 dm->sf->setVersionsExpanded(m, true);
+        // the stacks left collapsed last session (MW::writeSettings)
+        if (isSettings)
+            for (const QString &id : settings->value("collapsedStacks").toStringList())
+                dm->sf->setStackCollapsed(id, true);
     }
     QWidget *versionBox = buildVersionPair(body, versionMastersBtn, versionAllBtn);
     syncVersionModeButtons();

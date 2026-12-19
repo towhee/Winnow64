@@ -578,6 +578,14 @@ void Xmp::initialize()
     e.schema = "winnow";
     definedElements["versions"] = e;
 
+    /* The image's STACK: "<id>:<pos>", shared id, 0 = the stack's top. See
+       Metadata/stacks.h. */
+    e.name = "winnow:Stack";
+    e.parentName = "rdf:Description";
+    e.type = ElementType::Attribute;
+    e.schema = "winnow";
+    definedElements["stack"] = e;
+
     // orientation
     e.name = "tiff:Orientation";
     e.parentName = "rdf:Description";

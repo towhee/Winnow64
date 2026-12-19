@@ -398,6 +398,7 @@ set(WINNOW_SOURCES
     Main/mwplaces.cpp
     Main/mwduplicates.cpp
     Main/mwbursts.cpp
+    Main/mwstacks.cpp
     Main/mwgeotag.cpp
     Main/selftestnav.cpp
     Main/pick.cpp
@@ -473,6 +474,7 @@ set(WINNOW_SOURCES
     Metadata/metadata.cpp
     Metadata/metareport.cpp
     Metadata/versions.cpp
+    Metadata/stacks.cpp
     Metadata/xmp.cpp
     Metadata/xmpembed.cpp
 
@@ -875,6 +877,7 @@ set(WINNOW_HEADERS
     Metadata/rapidxml.h
     Metadata/rapidxml_print_rgh.h
     Metadata/versions.h
+    Metadata/stacks.h
     Metadata/xmp.h
     Metadata/xmpapply.h
     Metadata/xmpembed.h

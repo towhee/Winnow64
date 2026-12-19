@@ -27,6 +27,15 @@ public:
         as clickable. */
     void setHoverVersionsBadgeKey(const QString &key) { hoverVersionsBadgeKey = key; }
     QString hoverVersionsBadge() const { return hoverVersionsBadgeKey; }
+    /*  The STACKS badge is a button too (bottom right, on every member of a stack): a
+        click opens the stack's flyout menu (MW::showStackBadgeMenu). Hit area and hover
+        outline as the versions badge; the hover key is the row key. */
+    bool stackBadgeHit(const QModelIndex &sfIdx, const QRect &optionRect,
+                       const QPoint &pos) const;
+    QRect stackBadgeRect(const QModelIndex &sfIdx, const QRect &optionRect) const
+    { return getSymbolRect("Stack", optionRect, sfIdx); }
+    void setHoverStackBadgeKey(const QString &key) { hoverStackBadgeKey = key; }
+    QString hoverStackBadge() const { return hoverStackBadgeKey; }
     // label and video text color (MW::setTextShade)
     void setTextColor(const QColor &c) { labelTextColor = c; videoTextColor = c; }
     /*  THE CURRENT IMAGE'S DUPLICATES GROUP (DuplicateInfo::group), 0 for none. Every
@@ -86,6 +95,25 @@ public:
     mutable int midVisible = 0;
     mutable QRect missingIconRect;          // cell coordinates
     mutable QRect lockRect;                 // cell coordinates
+    mutable QRect stackRect;                // relative to itemRect.topLeft()
+    /*  THE STACK RAIL (Metadata/stacks.h): a bar in the cell's bottom padding, below
+        the frame, joining the cells of one stack. It runs to the cell's edge on a side
+        whose neighbor (in proxy order) is in the same stack -- so neighbors' rails meet
+        across the gutter -- and ends in a rounded cap inset from the frame otherwise.
+        Outside the frame, so it never touches selection, label, pick or reject.
+        cellRect is option.rect. */
+    QRect stackRailRect(const QRect &cellRect, bool joinPrev, bool joinNext) const;
+    /*  The neighbors of proxy row sfRow that share its stack id (empty: none). */
+    void stackNeighbors(const QModelIndex &index, const QString &railId,
+                        bool &joinPrev, bool &joinNext) const;
+    /*  The group a row's rail joins: its stack id, else "v:" + the master key for a
+        master with versions or a version, else empty (no rail). */
+    static QString railGroup(const QAbstractItemModel *m, int row);
+    static constexpr int stackRailHt = 3;
+    static constexpr int stackRailInset = 6;    // a cap's inset from the frame edge
+    static constexpr int stackRailDash = 4;     // dash length, px
+    static constexpr int stackRailGap = 3;      // gap between dashes, px
+    static constexpr int stackRailEndDashes = 3;    // yellow dashes at each end
     mutable QRect combineRawJpgRect;        // cell coordinates
 
     const QRect r;
@@ -130,6 +158,7 @@ private:
     QFont starFont;
     QString badFile = "🚫";
     QSvgRenderer *lockRenderer;
+    QSvgRenderer *stackRenderer;
 
     // define colors
     QColor defaultBorderColor;
@@ -156,6 +185,7 @@ private:
     QColor duplicateTextColor;
     int duplicateTwinGroup = 0;        // see setDuplicateTwinGroup
     QString hoverVersionsBadgeKey;     // see setHoverVersionsBadgeKey
+    QString hoverStackBadgeKey;        // see setHoverStackBadgeKey
     QColor vp1Color;
     QColor vp2Color;
     QColor masterColor;
@@ -195,6 +225,19 @@ private:
         off again also means removing item 13 from Docs/images/ThumbnailSchematic.svg +
         thumbNailSchematic.html and the cache circle section of pictureshelp.html. */
     static constexpr bool showCacheBadge = true;
+    /*  BADGE REVIEW (2026-12-19), pending the user's decision. The sidecar and develop
+        dots are HIDDEN, not removed: their data, rects and tooltips are intact, so
+        flipping these back to true restores them. When finalized, either restore them
+        or remove the badges (paint, helpEvent, getSymbolRect, rects, colors) and update
+        Docs/thumbNailSchematic.html, ThumbnailSchematic.svg, pictureshelp.html and
+        notes/Documentation.md 3.6.4. */
+    static constexpr bool showSidecarBadge = false;
+    static constexpr bool showDevelopBadge = false;
+    /*  TEMPORARY, for assessing the layout: draw the lock and stacks badges on EVERY
+        thumbnail. Set false before release -- the lock then shows only for read-only
+        files and the stacks badge only for stacks (stack functionality not built yet,
+        so nothing shows it). */
+    static constexpr bool assessLockStackBadges = false;
     /*  The cache badge's three tiers, one rule for paint() and helpEvent(). See
         previewTier in iconviewdelegate.cpp. */
     enum class PreviewTier { None, Partial, Full };

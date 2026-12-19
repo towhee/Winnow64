@@ -409,6 +409,8 @@ void DataModel::setModelProperties()
         { G::BurstColumn,                "Burst",                    false },
         { G::BurstSizeColumn,            "Burst Size",               false },
         { G::InBurstColumn,              "In Burst",                 true },
+        { G::StackColumn,                "Stack",                    true },
+        { G::StackPosColumn,             "Stack Position",           true },
     };
     mHeaderName.assign(G::TotalColumns, QString());
     mHeaderGeek.assign(G::TotalColumns, false);
@@ -1234,6 +1236,89 @@ void DataModel::scheduleBurstRebuild()
         thread. Five times its own cost keeps it near a fifth at worst. */
     const int delay = qBound(250, int(mBurstLastMs * 5), 5000);
     QTimer::singleShot(delay, this, [this]{ rebuildBursts(); });
+}
+
+void DataModel::ensureStackIndex() const
+{
+/*
+    See stackTopRow. The key covers everything the answer is made of: the row count,
+    the two stack columns, the row keys (a version row is told by its key) and the
+    raw+JPG pairing that stackSize counts by. Called with stackIndexMutex held.
+*/
+    const quint64 key = qHashMulti(0, rowStore.size(),
+        rowStore.fieldGeneration(G::StackColumn, Qt::EditRole),
+        rowStore.fieldGeneration(G::StackPosColumn, Qt::EditRole),
+        rowStore.fieldGeneration(G::PathColumn, G::KeyRole),
+        rowStore.fieldGeneration(G::PathColumn, G::DupHideRawRole),
+        G::combineRawJpg);
+    if (key == mStackIndexKey) return;
+    mStackIndexKey = key;
+    mStackIndex.clear();
+    const bool combine = G::combineRawJpg;
+    rowStore.forEachRow({{G::StackColumn, Qt::EditRole}, {G::StackPosColumn, Qt::EditRole},
+                         {G::PathColumn, G::VersionIdRole},
+                         {G::PathColumn, G::DupHideRawRole}},
+                        [&](int row, const QVariant *v) {
+        const QString id = v[0].toString();
+        if (id.isEmpty()) return;
+        StackInfo &s = mStackIndex[id];
+        if (v[2].toInt() > 0) return;                       // a version: not counted
+        const int pos = v[1].toInt();
+        if (s.top < 0 || pos < s.topPos) {
+            s.top = row;
+            s.topPos = pos;
+        }
+        if (!(combine && v[3].toBool())) ++s.size;
+    });
+}
+
+int DataModel::stackTopRow(const QString &id) const
+{
+    if (id.isEmpty()) return -1;
+    QMutexLocker lock(&stackIndexMutex);
+    ensureStackIndex();
+    const auto it = mStackIndex.constFind(id);
+    return it == mStackIndex.cend() ? -1 : it->top;
+}
+
+int DataModel::stackSize(const QString &id) const
+{
+    if (id.isEmpty()) return 0;
+    QMutexLocker lock(&stackIndexMutex);
+    ensureStackIndex();
+    const auto it = mStackIndex.constFind(id);
+    return it == mStackIndex.cend() ? 0 : it->size;
+}
+
+QList<int> DataModel::setStacks(const QHash<QString, StackRef> &bySource)
+{
+    QList<int> rows;
+    if (bySource.isEmpty()) return rows;
+    QHash<int, StackRef> byRow;
+    rowStore.forEachRow({{G::PathColumn, G::KeyRole}}, [&](int row, const QVariant *v) {
+        const auto it = bySource.constFind(VersionKey::sourceOf(v[0].toString()));
+        if (it != bySource.cend()) byRow.insert(row, it.value());
+    });
+    {
+        const QSignalBlocker b(this);
+        for (auto it = byRow.cbegin(); it != byRow.cend(); ++it) {
+            setData(index(it.key(), G::StackColumn), it.value().id);
+            setData(index(it.key(), G::StackPosColumn), it.value().pos);
+            rows.append(it.key());
+        }
+    }
+    if (rows.isEmpty()) return rows;
+    std::sort(rows.begin(), rows.end());
+    emit dataChanged(index(rows.first(), G::StackColumn),
+                     index(rows.last(), G::StackPosColumn));
+    return rows;
+}
+
+int DataModel::stackCount() const
+{
+    QMutexLocker lock(&stackIndexMutex);
+    ensureStackIndex();
+    return int(mStackIndex.size());
 }
 
 void DataModel::rebuildBursts()
@@ -4050,6 +4135,8 @@ bool DataModel::catalogRowFor(int row, CatalogRow &r) const
     /*  schema 6/7: what the ROW displays, beyond what a search needs. */
     r.orientation = index(row, G::OrientationColumn).data().toInt();
     r.previewTurn = index(row, G::PreviewTurnColumn).data().toInt();    // schema 36
+    r.stackId = index(row, G::StackColumn).data().toString();         // schema 40
+    r.stackPos = index(row, G::StackPosColumn).data().toInt();
     r.exposureComp = index(row, G::ExposureCompensationColumn).data().toString();
     r.focusX = index(row, G::FocusXColumn).data().toDouble();
     r.focusY = index(row, G::FocusYColumn).data().toDouble();
@@ -4802,6 +4889,10 @@ bool DataModel::addMetadataForItem(ImageMetadata m, QString src)
        open, so no extra I/O lands on the folder-load path. */
     setData(index(row, G::DevelopColumn), m.developEdited);
     setData(index(row, G::DevPreviewKeyColumn), m.devPreviewKey);
+    /*  The stack, from the same sidecar pass (Metadata/stacks.h). A version row copies
+        its master's (fillVersionRow), so it sorts and draws with its master. */
+    setData(index(row, G::StackColumn), m.stackId);
+    setData(index(row, G::StackPosColumn), m.stackPos);
     /*  VERSIONS. A master's sidecar lists its versions (Metadata::parseSidecar); keep
         its metadata so each version row can be filled from it (fillVersionRow), and
         show the count. A version row arrives here from fillVersionRow itself, with its
@@ -8717,6 +8808,31 @@ bool SortFilter::versionsExpanded(const QString &masterKey) const
     return mShowAllVersions || mExpandedVersions.contains(masterKey);
 }
 
+void SortFilter::setStackCollapsed(const QString &id, bool collapsed)
+{
+    if (id.isEmpty()) return;
+    if (collapsed) mCollapsedStacks.insert(id);
+    else mCollapsedStacks.remove(id);
+}
+
+bool SortFilter::isCollapsedStackMember(int sourceRow, const QModelIndex &sourceParent,
+                                        int *topRow) const
+{
+    if (mCollapsedStacks.isEmpty()) return false;
+    const QString id = sourceModel()->index(sourceRow, G::StackColumn, sourceParent)
+                           .data().toString();
+    if (id.isEmpty() || !mCollapsedStacks.contains(id)) return false;
+    auto *dm = qobject_cast<DataModel *>(sourceModel());
+    const int top = dm ? dm->stackTopRow(id) : -1;
+    if (top < 0) return false;
+    if (topRow) *topRow = top;
+    /*  The top's own versions are left to the versions rule: compared by FILE. */
+    const QString key = sourceModel()->index(sourceRow, 0, sourceParent)
+                            .data(G::KeyRole).toString();
+    const QString topKey = dm->index(top, 0).data(G::KeyRole).toString();
+    return VersionKey::sourceOf(key) != topKey;
+}
+
 bool SortFilter::isCollapsedVersion(int sourceRow, const QModelIndex &sourceParent) const
 {
     if (mShowAllVersions) return false;
@@ -8813,7 +8929,8 @@ bool SortFilter::acceptsRow(int sourceRow, const QModelIndex &sourceParent,
         /*  VERSIONS. With no filter, a collapsed group shows only its master. With a
             filter, see below: collapsed still hides a version, but only behind a master
             the filter shows. */
-        return !isCollapsedVersion(sourceRow, sourceParent);
+        return !isCollapsedVersion(sourceRow, sourceParent)
+               && !isCollapsedStackMember(sourceRow, sourceParent);
     }
 
     const bool ok = p->accepts([&](int column) {
@@ -8837,6 +8954,16 @@ bool SortFilter::acceptsRow(int sourceRow, const QModelIndex &sourceParent,
             }, ignoreColumn);
             if (masterShown) return false;
         }
+    }
+
+    /*  A COLLAPSED STACK, the same way: a member is hidden behind its top while the
+        filter shows the top, and stands on its own values otherwise. */
+    int topRow = -1;
+    if (ok && isCollapsedStackMember(sourceRow, sourceParent, &topRow)) {
+        const bool topShown = p->accepts([&](int column) {
+            return sourceModel()->index(topRow, column, sourceParent).data(Qt::EditRole);
+        }, ignoreColumn);
+        if (topShown) return false;
     }
 
     return ok;
@@ -8865,10 +8992,68 @@ struct SortKeyScope
     SortFilter *sf;
 };
 
+void SortFilter::prepareStackGroups()
+{
+/*
+    Every datamodel row's stack group and position for lessThan (see mStackGroup). One
+    pass over the two stack columns, and only when something is stacked.
+*/
+    mStackGroup.clear();
+    mStackPos.clear();
+    mStackGroupsValid = true;
+    auto *dm = qobject_cast<DataModel*>(sourceModel());
+    if (!dm || dm->stackCount() == 0) return;
+    const int rows = dm->rowStore.size();
+    mStackGroup.resize(rows);
+    mStackPos.fill(0, rows);
+    QHash<QString, int> tops;
+    dm->rowStore.forEachRow({{G::StackColumn, Qt::EditRole},
+                             {G::StackPosColumn, Qt::EditRole}},
+                            [&](int r, const QVariant *v) {
+        if (r >= rows) return;
+        mStackGroup[r] = r;
+        const QString id = v[0].toString();
+        if (id.isEmpty()) return;
+        auto it = tops.constFind(id);
+        if (it == tops.cend()) it = tops.insert(id, dm->stackTopRow(id));
+        if (it.value() >= 0) mStackGroup[r] = it.value();
+        mStackPos[r] = v[1].toInt();
+    });
+}
+
+bool SortFilter::hasStackGroups() const
+{
+    if (mStackGroupsValid && QThread::currentThread() == thread())
+        return !mStackGroup.isEmpty();
+    auto *dm = qobject_cast<DataModel*>(sourceModel());
+    return dm && dm->stackCount() > 0;
+}
+
+void SortFilter::stackGroupOf(int row, int &group, int &pos) const
+{
+    group = row;
+    pos = 0;
+    if (mStackGroupsValid && QThread::currentThread() == thread()) {
+        if (row >= 0 && row < mStackGroup.size()) {
+            group = mStackGroup.at(row);
+            pos = mStackPos.at(row);
+        }
+        return;
+    }
+    auto *dm = qobject_cast<DataModel*>(sourceModel());
+    if (!dm) return;
+    const QString id = dm->index(row, G::StackColumn).data().toString();
+    if (id.isEmpty()) return;
+    const int top = dm->stackTopRow(id);
+    if (top >= 0) group = top;
+    pos = dm->index(row, G::StackPosColumn).data().toInt();
+}
+
 void SortFilter::prepareSortKeys(int column)
 {
     mSortKeysValid = false;
     mRanksActive = false;
+    prepareStackGroups();
     auto *dm = qobject_cast<DataModel*>(sourceModel());
     if (!dm || column < 0 || !RowStore::covers(column, sortRole())) return;
 
@@ -8929,6 +9114,9 @@ void SortFilter::clearSortKeys()
     mRanksActive = false;
     mSortKeyColumn = -1;
     QVector<QVariant>().swap(mSortKeys);
+    mStackGroupsValid = false;
+    QVector<int>().swap(mStackGroup);
+    QVector<int>().swap(mStackPos);
 }
 
 bool SortFilter::lessThan(const QModelIndex &left, const QModelIndex &right) const
@@ -8953,31 +9141,50 @@ bool SortFilter::lessThan(const QModelIndex &left, const QModelIndex &right) con
     DESCENDING calls lessThan(right, left), so a plain l < r tie-break would REVERSE
     equal keys -- every version ahead of its master under a Z-A / newest-first sort.
     The tie-break flips with the order, so ties keep source order in both directions.
+
+    STACKS SORT TOGETHER (Metadata/stacks.h). Every row is compared as its GROUP: a
+    stacked row's group is its stack's top row, anyone else's is itself. Two groups
+    compare on the group rows' keys, ties on the group row; within one group the stack
+    position decides (0, the top, first in BOTH directions -- a stack never reads upside
+    down), then source order. So a stack is one unbroken run placed where its top would
+    be, and the order stays total.
 */
     const bool desc = sortOrder() == Qt::DescendingOrder;
     auto tieBreak = [desc](int l, int r) { return desc ? l > r : l < r; };
+    const int l = left.row(), r = right.row();
+    int gl = l, gr = r, pl = 0, pr = 0;
+    if (hasStackGroups()) {
+        stackGroupOf(l, gl, pl);
+        stackGroupOf(r, gr, pr);
+    }
+    // the same group: stack position, then source order
+    if (gl == gr) {
+        if (pl != pr) return desc ? pl > pr : pl < pr;
+        return tieBreak(l, r);
+    }
     if ((mRanksActive || mSortKeysValid) && left.column() == mSortKeyColumn
         && right.column() == mSortKeyColumn && QThread::currentThread() == thread()) {
-        const int l = left.row(), r = right.row();
         if (mRanksActive) {
-            if (l >= 0 && r >= 0 && l < mRanks.size() && r < mRanks.size()) {
-                const int rl = mRanks.at(l), rr = mRanks.at(r);
-                return rl != rr ? rl < rr : tieBreak(l, r);
+            if (gl >= 0 && gr >= 0 && gl < mRanks.size() && gr < mRanks.size()) {
+                const int rl = mRanks.at(gl), rr = mRanks.at(gr);
+                return rl != rr ? rl < rr : tieBreak(gl, gr);
             }
         }
-        else if (l >= 0 && r >= 0 && l < mSortKeys.size() && r < mSortKeys.size()) {
+        else if (gl >= 0 && gr >= 0 && gl < mSortKeys.size() && gr < mSortKeys.size()) {
             const Qt::CaseSensitivity cs = sortCaseSensitivity();
             const bool locale = isSortLocaleAware();
-            if (winnowVariantLessThan(mSortKeys.at(l), mSortKeys.at(r), cs, locale))
+            if (winnowVariantLessThan(mSortKeys.at(gl), mSortKeys.at(gr), cs, locale))
                 return true;
-            if (winnowVariantLessThan(mSortKeys.at(r), mSortKeys.at(l), cs, locale))
+            if (winnowVariantLessThan(mSortKeys.at(gr), mSortKeys.at(gl), cs, locale))
                 return false;
-            return tieBreak(l, r);
+            return tieBreak(gl, gr);
         }
     }
-    if (QSortFilterProxyModel::lessThan(left, right)) return true;
-    if (QSortFilterProxyModel::lessThan(right, left)) return false;
-    return tieBreak(left.row(), right.row());
+    const QModelIndex gLeft = gl == l ? left : left.siblingAtRow(gl);
+    const QModelIndex gRight = gr == r ? right : right.siblingAtRow(gr);
+    if (QSortFilterProxyModel::lessThan(gLeft, gRight)) return true;
+    if (QSortFilterProxyModel::lessThan(gRight, gLeft)) return false;
+    return tieBreak(gl, gr);
 }
 
 void SortFilter::filterChange(QString src)
@@ -9095,6 +9302,9 @@ void SortFilter::verifySortOrder(const QString &src)
     O(rows) data() pairs -- tens of ms at 148k -- so --perfprobe only.
 */
     if (!G::isPerfProbe) return;
+    /*  A stack sorts on its top's value (lessThan), which Qt's comparison cannot know:
+        every member out of place would read as a fault. */
+    if (hasStackGroups()) return;
     const int col = sortColumn();
     const int n = rowCount();
     if (col < 0 || n < 2) return;

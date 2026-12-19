@@ -20,6 +20,7 @@
 #include "selectionorpicksdlg.h"
 #include "Log/issue.h"
 #include "Utilities/versionkey.h"
+#include "Metadata/stacks.h"
 
 #include <QAbstractItemModelTester>
 
@@ -119,6 +120,14 @@ public:
     bool versionsExpanded(const QString &masterKey) const;
     void clearVersionsExpanded() { mExpandedVersions.clear(); }
     QStringList expandedVersions() const { return mExpandedVersions.values(); }
+    /*  STACKS COLLAPSE (Metadata/stacks.h). A collapsed stack shows only its TOP image
+        (and the top's versions, by the versions rule); the other members are hidden,
+        under a filter too while the top is shown -- the versions rule again. Stacks
+        start expanded. Keyed by stack id; like the versions state this only records,
+        and the caller re-filters (MW::setStacksCollapsed). */
+    void setStackCollapsed(const QString &id, bool collapsed);
+    bool stackCollapsed(const QString &id) const { return mCollapsedStacks.contains(id); }
+    QStringList collapsedStacks() const { return mCollapsedStacks.values(); }
     /*  MASTERS ONLY hides every version row outright -- filter or not, group open or
         not -- and BuildFilters leaves them out of the unfiltered counts too. The
         Module dock's Masters | All (MW::setVersionMastersOnly). */
@@ -182,6 +191,11 @@ private:
     bool mMastersOnly = false;
     QSet<QString> mExpandedVersions;        // master keys whose versions are shown
     bool isCollapsedVersion(int sourceRow, const QModelIndex &sourceParent) const;
+    QSet<QString> mCollapsedStacks;         // stack ids showing only their top
+    /*  A row hidden by its collapsed stack: in one, and not the top's file. topRow, when
+        given, receives the stack's top datamodel row. */
+    bool isCollapsedStackMember(int sourceRow, const QModelIndex &sourceParent,
+                                int *topRow = nullptr) const;
     bool compilePending = false;
     bool mHoldPredicate = false;
     std::atomic<bool> suspendFiltering;
@@ -209,6 +223,17 @@ private:
         order. The keyed comparison is only correct if this stays 0. */
     void verifySortOrder(const QString &src);
     QVector<QVariant> mSortKeys;
+    /*  STACKS SORT TOGETHER (lessThan). A stacked row is compared as its stack's TOP row
+        (DataModel::stackTopRow), then by its position in the stack; any other row is its
+        own group at position 0. Inside a SortKeyScope these hold every datamodel row's
+        group and position (empty when nothing is stacked); outside it stackGroupOf asks
+        the datamodel. */
+    QVector<int> mStackGroup;
+    QVector<int> mStackPos;
+    bool mStackGroupsValid = false;
+    void prepareStackGroups();
+    bool hasStackGroups() const;
+    void stackGroupOf(int row, int &group, int &pos) const;
     int mSortKeyColumn = -1;
     bool mSortKeysValid = false;
     /*  SORT RANKS (see winnowSortRanks): used in place of the keys when the key set
@@ -352,6 +377,28 @@ public:
         status of "Select This Burst"). */
     int burstCount() const { return mBurstCount; }
     int burstRowCount() const { return mBurstRows; }
+
+    /*  STACKS (Metadata/stacks.h), for G::StackColumn / StackPosColumn. The index is
+        worked out from the rows on demand and rebuilt only when a stack column was
+        written or the row count changed (RowStore::fieldGeneration), so it costs a pass
+        over the rows once per change, not per call. GUI thread (the sort and the
+        delegates); a mutex guards it all the same.
+
+        stackTopRow  the datamodel row of the stack's TOP -- its lowest position among
+                     the loaded masters (a version is in its master's stack and never
+                     the top) -- or -1 when no loaded image is in that stack.
+        stackSize    how many images the stack holds, counted as the grid shows them:
+                     versions and the hidden raw of a combined raw+JPG pair are not
+                     counted.
+        stackCount   stacks with at least one loaded image. */
+    int stackTopRow(const QString &id) const;
+    int stackSize(const QString &id) const;
+    int stackCount() const;
+    /*  Put each source file's stack (by its path; invalid = none) on its row and on
+        every version row of it, under a signal blocker, then one dataChanged over the
+        two stack columns. The caller has written the sidecars, and re-sorts. Returns
+        the datamodel rows written. GUI thread. */
+    QList<int> setStacks(const QHash<QString, StackRef> &bySource);
 
     /*  Column headers: the name and the geek flag, one entry per column. See
         setModelProperties. */
@@ -1081,6 +1128,13 @@ public:
     /*  Set by scheduleProxySnapshotRebuild, cleared by the rebuild itself. GUI thread
         only, so a plain bool. */
     bool proxySnapshotPending = false;
+
+    /*  The stack index (stackTopRow): rebuilt by ensureStackIndex when its key moves. */
+    struct StackInfo { int top = -1; int topPos = 0; int size = 0; };
+    void ensureStackIndex() const;
+    mutable QMutex stackIndexMutex;
+    mutable QHash<QString, StackInfo> mStackIndex;
+    mutable quint64 mStackIndexKey = ~quint64(0);
 
     /*  scheduleBurstRebuild / rebuildBursts. GUI thread only. */
     bool burstPending = false;

@@ -22,6 +22,7 @@
 #include "Develop/bodybaseline.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Metadata/versions.h"
+#include "Metadata/stacks.h"
 #include "Metadata/colorspaces.h"
 #include "Develop/editstack.h"
 #include "Develop/Transform/croptransform.h"
@@ -1900,6 +1901,8 @@ bool Metadata::parseSidecar()
     m.developEdited = false;
     m.devPreviewKey.clear();
     m.versions.clear();
+    m.stackId.clear();
+    m.stackPos = 0;
     m.cropFx = m.cropFy = 1.0f;
 
     QString sidecarPath = FileOps::existingSidecar(QFileInfo(p.file).absoluteFilePath());
@@ -1964,6 +1967,11 @@ bool Metadata::parseSidecar()
                                    m.orientation, m.versions[i].cropFx,
                                    m.versions[i].cropFy);
         }
+
+        /* The stack, from the same parsed document (Metadata/stacks.h). */
+        const StackRef stack = StackRef::fromString(xmp.getItem("stack"));
+        m.stackId = stack.id;
+        m.stackPos = stack.pos;
     }
 
     // report

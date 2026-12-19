@@ -41,6 +41,11 @@ void MW::writeSettings()
             if (dm->rowFromKey(m) < 0 || !dm->versionKeysOf(m).isEmpty()) expanded << m;
         expanded.sort();
         settings->setValue("expandedVersions", expanded);
+        /*  The collapsed stacks (Main/mwstacks.cpp), by id. Ids are never reused, and a
+            dissolved stack is dropped when it is dissolved. */
+        QStringList collapsedStacks = dm->sf->collapsedStacks();
+        collapsedStacks.sort();
+        settings->setValue("collapsedStacks", collapsedStacks);
     }
 
     // full screen

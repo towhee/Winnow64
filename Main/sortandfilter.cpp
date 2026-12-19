@@ -349,9 +349,9 @@ void MW::filterChange(QString source)
     sel->save("MW::filterChange");
 
     // what each icon view shows at its top-left, to hold the view there afterwards
-    const IconView::TopAnchor thumbAnchor = thumbView ? thumbView->topAnchor()
+    const IconView::TopAnchor thumbAnchor = thumbView ? thumbView->topAnchor(groupToggleKey)
                                                       : IconView::TopAnchor();
-    const IconView::TopAnchor gridAnchor = gridView ? gridView->topAnchor()
+    const IconView::TopAnchor gridAnchor = gridView ? gridView->topAnchor(groupToggleKey)
                                                     : IconView::TopAnchor();
 
     /*  The rows shown before the change, to tell a real filtration change from a refilter
@@ -520,7 +520,13 @@ void MW::filterChange(QString source)
     const bool holdGrid = gridView && gridView->holdTopAnchor(gridAnchor);
     const ProxySnapshotPtr rowsAfter = dm->proxySnapshot();  // flushed above
     const bool sameRows = rowsBefore && rowsAfter && rowsBefore->dmRowOf == rowsAfter->dmRowOf;
-    if (sameRows) scrollToCurrentRowIfNotVisible(holdThumb, holdGrid);
+    /*  A GROUP OPENED OR CLOSED (groupToggleKey): the user is looking at the group, so
+        neither icon view scrolls -- the anchors held them to the pixel, and the current
+        image is not chased off screen. The call still updates the current row and the
+        icon range the loader reads. */
+    if (!groupToggleKey.isEmpty())
+        scrollToCurrentRowIfNotVisible(true, true);     // icon range only, no scroll
+    else if (sameRows) scrollToCurrentRowIfNotVisible(holdThumb, holdGrid);
     else scrollToCurrentRowIfNotVisible();
     phase("scroll");
 

@@ -191,6 +191,7 @@ IconViewDelegate::IconViewDelegate(QObject *parent,
 
     combineRawJpgSymbol.load(":/images/icon16/link.png");
     lockRenderer = new QSvgRenderer(QString(":/images/lock.svg"), this);
+    stackRenderer = new QSvgRenderer(QString(":/images/stacks.svg"), this);
 }
 
 void IconViewDelegate::setThumbDimensions(int thumbWidth,
@@ -284,34 +285,32 @@ void IconViewDelegate::setThumbDimensions(int thumbWidth,
     int dotOffset = 1; //3;
     const int bandMid = itemSize.height() + botBandHt / 2;
 
-    // Cache Circle (Bottom Right)
-    cacheRect.setRect(itemSize.width() - dotDiam - dotOffset,
+    /*  Left side, from the left edge: lock, then (when shown) sidecar and develop
+        dots, then availability. Hidden badges take no room (see showSidecarBadge). */
+    const int lockSize = 12; // Adjusted for SVG
+    const int stackSize = lockSize;
+    lockRect.setRect(dotOffset,
+                     bandMid - lockSize / 2,
+                     lockSize, lockSize);
+    int leftX = lockRect.right() + 1 + 4;
+    sidecarRect.setRect(leftX, bandMid - dotDiam / 2, dotDiam, dotDiam);
+    if (showSidecarBadge) leftX = sidecarRect.right() + 1 + 4;
+    developRect.setRect(leftX, bandMid - dotDiam / 2, dotDiam, dotDiam);
+    if (showDevelopBadge) leftX = developRect.right() + 1 + 4;
+    availabilityRect.setRect(leftX, bandMid - dotDiam / 2, dotDiam, dotDiam);
+
+    /*  Right side, from the right edge: stacks, then cache, then RAW+JPG link. The
+        stacks badge mirrors the lock on the left. */
+    stackRect.setRect(itemSize.width() - stackSize - dotOffset,
+                      bandMid - stackSize / 2,
+                      stackSize, stackSize);
+
+    // Cache Circle (left of the stacks badge)
+    cacheRect.setRect(stackRect.left() - 4 - dotDiam,
                       bandMid - dotDiam / 2,
                       dotDiam, dotDiam);
 
-    // Sidecar Circle (Bottom Left)
-    sidecarRect.setRect(dotDiam - dotOffset,
-                        bandMid - dotDiam / 2,
-                        dotDiam, dotDiam);
-
-    // Develop badge (to the right of the sidecar dot)
-    developRect.setRect(sidecarRect.right() + 2 + 12 + 2,
-                        bandMid - dotDiam / 2,
-                        dotDiam, dotDiam);
-
-    /*  Availability badge, to the right of the develop badge and on the same
-        line as the other bottom-left dots. */
-    availabilityRect.setRect(developRect.right() + 2 + 12 + 2,
-                             bandMid - dotDiam / 2,
-                             dotDiam, dotDiam);
-
-    // Lock Icon (To the right of the sidecar dot)
-    int lockSize = 12; // Adjusted for SVG
-    lockRect.setRect(sidecarRect.right() + 2,
-                     bandMid - lockSize / 2,
-                     lockSize, lockSize);
-
-    /* Combine RAW+JPG (to the left of Cache; takes the corner if the cache badge is
+    /* Combine RAW+JPG (to the left of Cache; takes its place if the cache badge is
        set aside) */
     int linkW = 14;
     int linkH = 14;
@@ -322,7 +321,8 @@ void IconViewDelegate::setThumbDimensions(int thumbWidth,
 
     /*  Rating, centred in the bottom band. Stars when they fit between the bottom-left
         symbols and their mirror on the right, else the rating as a single number. */
-    const int sideRoom = availabilityRect.right() + 4;
+    const int sideRoom = qMax(availabilityRect.right() + 4,
+                              itemSize.width() - combineRawJpgRect.left() + 4);
     ratingStars = starsWidth <= itemSize.width() - 2 * sideRoom;
     if (ratingStars) {
         ratingRect.setRect((itemSize.width() - starsWidth) / 2, itemSize.height(),
@@ -336,6 +336,55 @@ void IconViewDelegate::setThumbDimensions(int thumbWidth,
 
     // When dimensions change, all cached pixmaps are the wrong size
     iconCache.clear();
+}
+
+bool IconViewDelegate::stackBadgeHit(const QModelIndex &sfIdx, const QRect &optionRect,
+                                     const QPoint &pos) const
+{
+    if (!sfIdx.isValid() || G::isSlideShow) return false;
+    if (sfIdx.model()->index(sfIdx.row(), G::StackColumn).data().toString().isEmpty())
+        return false;
+    // a 12 px symbol: 2 px of slack all round, as the status dots get
+    return getSymbolRect("Stack", optionRect, sfIdx).adjusted(-2, -2, 2, 2).contains(pos);
+}
+
+QRect IconViewDelegate::stackRailRect(const QRect &cellRect, bool joinPrev,
+                                      bool joinNext) const
+{
+    const QRect frameRect(cellRect.topLeft() + fPadOffset, frameSize);
+    const int left = joinPrev ? cellRect.left() : frameRect.left() + stackRailInset;
+    const int right = joinNext ? cellRect.right() : frameRect.right() - stackRailInset;
+    // in the bottom padding, 1 px below the frame
+    const int top = frameRect.bottom() + 2 + qMax(0, (fPad - stackRailHt) / 2);
+    return QRect(left, top, qMax(stackRailHt, right - left + 1), stackRailHt);
+}
+
+QString IconViewDelegate::railGroup(const QAbstractItemModel *m, int row)
+{
+/*
+    A stack takes precedence: a stacked master and its versions share the stack's rail.
+    Otherwise a version group (master + its versions, which sort together) gets one.
+*/
+    if (!m || row < 0 || row >= m->rowCount()) return QString();
+    const QString stackId = m->index(row, G::StackColumn).data().toString();
+    if (!stackId.isEmpty()) return stackId;
+    const QModelIndex c0 = m->index(row, 0);
+    if (c0.data(G::VersionIdRole).toInt() > 0)
+        return "v:" + VersionKey::sourceOf(c0.data(G::KeyRole).toString());
+    if (c0.data(G::VersionCountRole).toInt() > 0)
+        return "v:" + c0.data(G::KeyRole).toString();
+    return QString();
+}
+
+void IconViewDelegate::stackNeighbors(const QModelIndex &index, const QString &railId,
+                                      bool &joinPrev, bool &joinNext) const
+{
+    joinPrev = joinNext = false;
+    const QAbstractItemModel *m = index.model();
+    if (!m || railId.isEmpty()) return;
+    const int row = index.row();
+    joinPrev = row > 0 && railGroup(m, row - 1) == railId;
+    joinNext = row + 1 < m->rowCount() && railGroup(m, row + 1) == railId;
 }
 
 QString IconViewDelegate::diagnostics()
@@ -513,7 +562,9 @@ bool IconViewDelegate::versionsBadgeHit(const QModelIndex &sfIdx, const QRect &o
 {
     if (!sfIdx.isValid()) return false;
     const QModelIndex c0 = sfIdx.model()->index(sfIdx.row(), 0);
-    if (c0.data(G::VersionCountRole).toInt() <= 0) return false;   // only a master toggles
+    // a master with versions, or a version: both badges open the versions flyout
+    if (c0.data(G::VersionCountRole).toInt() <= 0 && c0.data(G::VersionIdRole).toInt() <= 0)
+        return false;
     const QString text = versionBadgeText(sfIdx);
     return !text.isEmpty() && versionBadgeRect(optionRect, text).contains(pos);
 }
@@ -531,6 +582,14 @@ QRect IconViewDelegate::getSymbolRect(const QString &symbol, const QRect &option
     if (symbol == "Availability") return availabilityRect.translated(origin);
     if (symbol == "Sidecar") return sidecarRect.translated(origin);
     if (symbol == "Lock") return lockRect.translated(origin);
+    if (symbol == "Stack") return stackRect.translated(origin);
+    if (symbol == "StackRail") {
+        const QString id = railGroup(index.model(), index.row());
+        if (id.isEmpty()) return QRect();
+        bool joinPrev = false, joinNext = false;
+        stackNeighbors(index, id, joinPrev, joinNext);
+        return stackRailRect(optionRect, joinPrev, joinNext);
+    }
     if (symbol == "CombineRawJpg") return combineRawJpgRect.translated(origin);
     if (symbol == "Cache") return cacheRect.translated(origin);
     if (symbol == "IconNumber") {
@@ -594,9 +653,13 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
     QString rating = sf->index(row, G::RatingColumn).data(Qt::EditRole).toString();
     bool isCombineRawJpg = sf->index(row, 0).data(G::DupIsJpgRole).toBool() && G::combineRawJpg;
 
-    bool sidecarVisible = isSidecar && !G::isSlideShow;
-    bool developVisible = sf->index(row, G::DevelopColumn).data().toBool() && !G::isSlideShow;
-    bool lockVisible = !isReadWrite;
+    bool sidecarVisible = showSidecarBadge && isSidecar && !G::isSlideShow;
+    bool developVisible = showDevelopBadge
+                          && sf->index(row, G::DevelopColumn).data().toBool()
+                          && !G::isSlideShow;
+    bool lockVisible = !isReadWrite || assessLockStackBadges;
+    const QString stackId = sf->index(row, G::StackColumn).data().toString();
+    bool stackVisible = (!stackId.isEmpty() && !G::isSlideShow) || assessLockStackBadges;
     bool combineRawJpgVisible = isCombineRawJpg;
     bool cacheVisible = showCacheBadge && !isVideo && metaLoaded && !G::isSlideShow;
     bool ratingVisible = isRatingBadgeVisible && G::ratings.contains(rating);
@@ -625,11 +688,15 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
             tooltip = "Version \"" + vText + "\" of "
                       + QFileInfo(sf->index(row, 0).data(G::SourcePathRole).toString())
                             .fileName()
-                      + "\nA second develop recipe for the same file.";
+                      + "\nA second develop recipe for the same file."
+                      + "\nClick the badge to expand or collapse the group, make a new "
+                        "version, rename, delete or set it as the master.";
         else
             tooltip = "This image has "
                       + QString::number(sf->index(row, 0).data(G::VersionCountRole).toInt())
-                      + " version(s) besides the original.\nClick to show or hide them.";
+                      + " version(s) besides the original."
+                      + "\nClick the badge to expand or collapse them or make a new "
+                        "version.";
     }
     /*  ONE if-else chain: a hit earlier in the chain must not be overwritten by the
         Thumb / Borders fallbacks at the end (the Develop and Versions tooltips never
@@ -661,7 +728,33 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
     else if (sidecarVisible && hit("Sidecar", 2))
         tooltip = "Image has a sidecar file";
     else if (lockVisible && hit("Lock"))
-        tooltip = "Image file is locked";
+        tooltip = isReadWrite ? "Lock badge (shown on every thumbnail for layout review)"
+                              : "Image file is locked";
+    else if (stackVisible && (hit("Stack") || hit("StackRail", 2))) {
+        if (stackId.isEmpty()) {
+            tooltip = "Stack badge (shown on every thumbnail for layout review)";
+        }
+        else {
+            /*  sf is the datamodel here: row is a datamodel row, as stackTopRow's is. */
+            const int n = dm ? dm->stackSize(stackId) : 0;
+            const bool isTop = dm && dm->stackTopRow(stackId) == row;
+            tooltip = QString("In a stack of %1 image%2, joined by the rail below them.")
+                          .arg(n).arg(n == 1 ? "" : "s");
+            if (isTop)
+                tooltip += "\nThis is the stack's top image: the stack sorts where it "
+                           "would.";
+            const bool collapsed = dm && dm->sf && dm->sf->stackCollapsed(stackId);
+            if (collapsed)
+                tooltip += "\nCollapsed: only the top image shows.";
+            tooltip += "\nClick the stack badge to expand, collapse, remove from or "
+                       "unstack it (also Edit > Stack).";
+        }
+    }
+    /*  The rail under a version group that is not stacked (railGroup). */
+    else if (stackId.isEmpty() && !G::isSlideShow
+             && !railGroup(index.model(), index.row()).isEmpty() && hit("StackRail", 2))
+        tooltip = "A version group: the original and its versions, joined by the rail "
+                  "below them.\nClick the versions badge to expand or collapse it.";
     else if (combineRawJpgVisible && hit("CombineRawJpg"))
         tooltip = "Image is JPG version of a RAW+JPG pair";
     else if (cacheVisible && hit("Cache", 2))
@@ -1062,9 +1155,9 @@ textRect         = a rectangle below itemRect
             const QString shown = QFontMetrics(vf).elidedText(vText, Qt::ElideRight,
                                                              vr.width() - 8);
             painter->drawText(vr, Qt::AlignCenter, shown);
-            /*  Mouse over a master's badge: a white button outline, inset so the frame
+            /*  Mouse over the badge (a master's or a version's): a white button outline, inset so the frame
                 and selection borders do not stroke over it. */
-            if (!isVersionRow && !hoverVersionsBadgeKey.isEmpty()
+            if (!hoverVersionsBadgeKey.isEmpty()
                 && index.model()->index(sfRow, 0).data(G::KeyRole).toString()
                        == hoverVersionsBadgeKey) {
                 painter->setPen(QPen(Qt::white, 1));
@@ -1078,7 +1171,32 @@ textRect         = a rectangle below itemRect
 
     // Render file status symbols (RAW+JPG link and file lock)
     if (isCombineRawJpg) painter->drawImage(combineRawJpgRect.translated(origin), combineRawJpgSymbol);
-    if (!isReadWrite) lockRenderer->render(painter, lockRect.translated(origin));
+    if (!isReadWrite || assessLockStackBadges)
+        lockRenderer->render(painter, lockRect.translated(origin));
+    /*  STACKS (Metadata/stacks.h): the stacks badge on every member, full white on the
+        stack's top and dimmed on the rest. The rail is drawn after the borders. */
+    const QString stackId = index.model()->index(sfRow, G::StackColumn).data().toString();
+    if (!stackId.isEmpty() && !G::isSlideShow) {
+        const int topRow = dm ? dm->stackTopRow(stackId) : -1;
+        const bool isTop = topRow >= 0
+            && dm->index(topRow, 0).data(G::KeyRole).toString() == rowKey;
+        painter->save();
+        if (!isTop) painter->setOpacity(0.55);
+        stackRenderer->render(painter, stackRect.translated(origin));
+        painter->restore();
+        /*  Mouse over the badge: a white button outline, as the versions badge. */
+        if (!hoverStackBadgeKey.isEmpty() && rowKey == hoverStackBadgeKey) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setPen(QPen(Qt::white, 1));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRoundedRect(QRectF(stackRect.translated(origin))
+                                         .adjusted(-1.5, -1.5, 1.5, 1.5), 3, 3);
+            painter->restore();
+        }
+    }
+    else if (assessLockStackBadges)
+        stackRenderer->render(painter, stackRect.translated(origin));
 
     /* Cache badge: how good a picture the loupe can show for this image without a
        decode -- green full size, dark purple reduced or embedded, red none. The rule
@@ -1098,7 +1216,7 @@ textRect         = a rectangle below itemRect
                                                          : uncachedColor);
         painter->drawEllipse(r);
     }
-    if (isSidecar && !G::isSlideShow) {
+    if (showSidecarBadge && isSidecar && !G::isSlideShow) {
         painter->setPen(cacheBorderColor);
         painter->setBrush(sidecarColor);
         painter->drawEllipse(sidecarRect.translated(origin));
@@ -1108,7 +1226,7 @@ textRect         = a rectangle below itemRect
        could not be rendered still reads as edited. Shown in BOTH operation modes -- the
        thumbnail is developed in both, so hiding the badge in Preview mode would make the
        grid lie about why the thumbnails look the way they do. */
-    if (isDeveloped && !G::isSlideShow) {
+    if (showDevelopBadge && isDeveloped && !G::isSlideShow) {
         painter->setPen(cacheBorderColor);
         painter->setBrush(developColor);
         painter->drawEllipse(developRect.translated(origin));
@@ -1187,6 +1305,68 @@ textRect         = a rectangle below itemRect
     if (isCurrentIndex) {
         painter->setPen(currentPen);
         painter->drawRoundedRect(QRect(cellRect.topLeft() + currOffset, cellRect.bottomRight() - currOffset), 8, 8);
+    }
+
+    /*  THE STACK RAIL, below the frame, joining the cells of one stack -- or of one
+        version group, master and versions, when not stacked (railGroup) -- (stackRailRect):
+        a dashed bar, G::stackRailColor dashes with the background in the gaps.
+        Drawn AFTER the selection and current borders: the current highlight is inset
+        only currOffset from the cell edge, so it crosses the bottom padding the rail
+        lies in and, drawn last, broke the rail under the current image. */
+    const QString railId = railGroup(index.model(), index.row());
+    if (!railId.isEmpty() && !G::isSlideShow) {
+        bool joinPrev = false, joinNext = false;
+        stackNeighbors(index, railId, joinPrev, joinNext);
+        const QRect railRect = stackRailRect(cellRect, joinPrev, joinNext);
+        const QRectF rail(railRect);
+        const qreal rad = rail.height() / 2.0;
+        /*  The bar's shape: square where it meets a neighbor's rail, round where it
+            ends -- a rounded rect with the joined ends squared off. */
+        QPainterPath shape;
+        shape.addRoundedRect(rail, rad, rad);
+        if (joinPrev) shape.addRect(QRectF(rail.left(), rail.top(), rad * 2, rail.height()));
+        if (joinNext)
+            shape.addRect(QRectF(rail.right() - rad * 2, rail.top(), rad * 2,
+                                 rail.height()));
+        shape = shape.simplified();
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        /*  DASHED: the background color in the gaps, so the bar reads as a dashed line
+            over whatever it crosses (the current-image border included), then the
+            dashes in G::stackRailColor. The dashes are laid on a grid from the
+            viewport's x = 0, not from the bar's start, so they run on unbroken across
+            the gutter into the neighbor's rail. */
+        painter->setBrush(G::backgroundColor);
+        painter->drawPath(shape);
+        painter->setClipPath(shape, Qt::IntersectClip);
+        const int period = stackRailDash + stackRailGap;
+        const int x0 = railRect.left() - (((railRect.left() % period) + period) % period);
+        /*  THE STACK'S ENDS IN THE END COLOR (G::stackRailEndColor): the first
+            stackRailEndDashes dashes where the rail starts (no stack neighbor before
+            this cell) and the last ones where it ends (none after). Counted in WHOLE
+            dashes, so the end color is not a sliver cut by the rounded cap; a sliver
+            beside an end dash takes the end color too. Counted within this cell: a rail
+            too short for the count (a tiny thumbnail) is end-colored throughout. A grid
+            row wrap is joined on that side, so it gets none. */
+        QVector<int> whole;                 // x of each whole dash in this cell's rail
+        for (int x = x0; x <= railRect.right(); x += period)
+            if (x >= railRect.left() && x + stackRailDash - 1 <= railRect.right())
+                whole.append(x);
+        int firstEndTo = INT_MIN;           // end color up to and including this x
+        int lastEndFrom = INT_MAX;          // end color from this x on
+        if (!joinPrev)
+            firstEndTo = whole.isEmpty() ? INT_MAX
+                         : whole.at(qMin(int(whole.size()), stackRailEndDashes) - 1);
+        if (!joinNext)
+            lastEndFrom = whole.isEmpty() ? INT_MIN
+                          : whole.at(qMax(0, int(whole.size()) - stackRailEndDashes));
+        for (int x = x0; x <= railRect.right(); x += period) {
+            const bool end = x <= firstEndTo || x >= lastEndFrom;
+            painter->setBrush(end ? G::stackRailEndColor : G::stackRailColor);
+            painter->drawRect(QRect(x, railRect.top(), stackRailDash, railRect.height()));
+        }
+        painter->restore();
     }
 
     /*  THE VIEWPORT MUST BE REAL BEFORE IT IS DRAWN. The icon can paint before

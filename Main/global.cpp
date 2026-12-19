@@ -184,6 +184,8 @@ QColor thumbUncachedColor;
 QColor thumbPartialPreviewColor;
 QColor thumbDevPreviewColor;
 QColor sidecarColor;
+QColor stackRailColor;
+QColor stackRailEndColor;
 QColor offlineColor;
 QColor missingColor;
 QColor cloudColor;

@@ -33,7 +33,7 @@ void WidgetCSS::styleGlobals()
     G::excludedColor = QColor(208,96,96);                    // #d06060, red, excluded Filters/LibTree/Catalog item, bad query
     G::overLimitColor = QColor(255,165,0);                   // #ffa500, orange, FSTree/Bookmarks folder over the limit
     G::selectedOptionColor = QColor(240,196,25);             // #f0c419, yellow, Library | Folders, Module dock, map pin
-    G::attentionColor = QColor(255,255,0);                   // #ffff00, yellow, filtering, current thumb, scope caption, zoom
+    G::attentionColor = QColor(225,225,225);                 // #e1e1e1, light grey, filtering, current thumb, scope caption, zoom
     G::accentTealColor = QColor(120,200,195);                // #78c8c3, teal, curve/region handles, mask brush tint
     G::glyphColor = QColor(184,184,184);                     // #b8b8b8, grey, the grey drawn into the icon pngs
     G::resetGlyphColor = QColor(221,60,55);                  // #dd3c37, red, the red drawn into reset.png
@@ -73,11 +73,13 @@ void WidgetCSS::styleGlobals()
     G::pickColor = QColor(0,255,0);                          // #00ff00, green, picked: thumb + loupe badge
     G::rejectColor = QColor(255,0,0);                        // #ff0000, red, rejected: thumb + loupe badge
     G::ingestedColor = QColor(0,0,255);                      // #0000ff, blue, thumb: ingested
-    G::thumbSelectedColor = QColor(255,255,255);             // #ffffff, white, thumb: selected border
+    G::thumbSelectedColor = QColor(200,200,200);             // #c8c8c8, light grey, thumb: selected border
     G::thumbUncachedColor = QColor(200,0,0);                 // #c80000, red, thumb: no preview
     G::thumbPartialPreviewColor = QColor(110,40,160);        // #6e28a0, dark purple, thumb: reduced/embedded
     G::thumbDevPreviewColor = QColor(0,200,0);               // #00c800, green, thumb: full-size preview
     G::sidecarColor = QColor(5,82,56);                       // #055238, dark teal, thumb: has a sidecar
+    G::stackRailColor = G::textColor;                        // derived, grey, thumb: stack rail dashes (gaps = background)
+    G::stackRailEndColor = G::appleBlue;                     // derived, blue (#1571d3), thumb: first/last 3 rail dashes
     /* Availability. Offline is the calmer of the two on purpose: an ejected drive is a
        normal state a user creates dozens of times a day, while a file that is genuinely
        gone is the one worth alarming about. */

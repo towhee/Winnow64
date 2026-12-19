@@ -89,6 +89,15 @@ void MW::setVersionsExpanded(const QString &masterKey, bool expanded)
     if (dm->sf->versionsExpanded(masterKey) == expanded
         && !dm->sf->showAllVersions()) return;
 
+    /*  A group toggle, from here on: filterChange holds the views on the master and
+        neither it nor the selection below scrolls (MW::groupToggleKey). Kept if the
+        caller (toggleVersionsExpanded) already set it. */
+    const bool ownKey = groupToggleKey.isEmpty();
+    if (ownKey) groupToggleKey = masterKey;
+    const auto clearKey = qScopeGuard([this, ownKey] {
+        if (ownKey) groupToggleKey.clear();
+    });
+
     /*  Collapsing hides the group's versions; if the current image is one of them, move
         to the master FIRST, so the selection lands on the image the user was looking
         at rather than on whatever row the proxy leaves current. */
@@ -105,6 +114,10 @@ void MW::toggleVersionsExpanded(const QString &key)
 {
     const QString master = VersionKey::sourceOf(key);
     if (!dm) return;
+    /*  A group toggle however it goes below: filterChange holds the views on the
+        master and does not scroll (MW::groupToggleKey). */
+    groupToggleKey = master;
+    const auto clearKey = qScopeGuard([this] { groupToggleKey.clear(); });
     /*  Under Masters the badge is the one way to see a group without leaving the
         scope wholesale: lift Masters and open just this group. */
     if (dm->sf->mastersOnly()) {
@@ -127,6 +140,66 @@ void MW::toggleVersionsExpanded(const QString &key)
         return;
     }
     setVersionsExpanded(master, !dm->sf->versionsExpanded(master));
+}
+
+bool MW::versionGroupOpen(const QString &masterKey) const
+{
+    // what the grid shows: Masters hides every version, Show All opens every group
+    if (!dm || !dm->sf || dm->sf->mastersOnly()) return false;
+    return dm->sf->showAllVersions() || dm->sf->versionsExpanded(masterKey);
+}
+
+void MW::showVersionBadgeMenu(const QModelIndex &sfIdx, const QPoint &globalPos)
+{
+/*
+    A click on a versions badge (a master's count or a version's name). Expand,
+    Collapse, Rename and Set as Master act on the CURRENT image, so the clicked image is
+    made current (selected alone) unless it already is -- the badge clicked is the image
+    acted on. IconView set the click source, so the select does not scroll.
+*/
+    if (G::isLogger) G::log("MW::showVersionBadgeMenu");
+    if (!dm || !versionBadgeMenu || !sfIdx.isValid()) return;
+    if (sfIdx.data(G::KeyRole).toString() != dm->currentKey)
+        sel->select(sfIdx, Qt::NoModifier, "MW::showVersionBadgeMenu");
+    syncVersionsMenu();
+    versionBadgeMenu->exec(globalPos);
+}
+
+void MW::expandVersions()
+{
+    syncVersionsMenu();
+    if (!expandVersionsAction->isEnabled()) {
+        G::popup->showPopup(expandVersionsAction->toolTip(), 2500);
+        return;
+    }
+    /*  toggleVersionsExpanded opens a closed group, lifting Masters first when it is
+        on (then just this group opens). Not open here, so Show All is off or Masters
+        is on. */
+    toggleVersionsExpanded(VersionKey::sourceOf(dm->currentKey));
+}
+
+void MW::collapseVersions()
+{
+    syncVersionsMenu();
+    if (!collapseVersionsAction->isEnabled()) {
+        G::popup->showPopup(collapseVersionsAction->toolTip(), 2500);
+        return;
+    }
+    const QString master = VersionKey::sourceOf(dm->currentKey);
+    groupToggleKey = master;                        // no scroll (see setVersionsExpanded)
+    const auto clearKey = qScopeGuard([this] { groupToggleKey.clear(); });
+    /*  Under Show All every group is open. Closing ONE: open every other group
+        explicitly, then turn Show All off, so only this group closes -- what the
+        command says. */
+    if (dm->sf->showAllVersions()) {
+        for (int r = 0; r < dm->rowCount(); ++r)
+            if (dm->index(r, G::PathColumn).data(G::VersionCountRole).toInt() > 0)
+                dm->sf->setVersionsExpanded(dm->index(r, 0).data(G::KeyRole).toString(),
+                                            true);
+        dm->sf->setShowAllVersions(false);
+        if (isSettings) settings->setValue("showAllVersions", false);
+    }
+    setVersionsExpanded(master, false);
 }
 
 void MW::setShowAllVersions(bool show)
@@ -262,6 +335,29 @@ void MW::syncVersionsMenu()
     renameVersionAction->setEnabled(haveImage && isVersion);
     deleteVersionAction->setEnabled(haveImage && isVersion);
     setVersionAsMasterAction->setEnabled(haveImage && isVersion);
+
+    /*  Expand / Collapse: the current image's group (it may be the master or one of
+        its versions). Greyed with the reason in the tooltip. */
+    const QString master = VersionKey::sourceOf(key);
+    const int mRow = haveImage ? dm->rowFromKey(master) : -1;
+    const bool hasGroup = mRow >= 0
+        && dm->index(mRow, G::PathColumn).data(G::VersionCountRole).toInt() > 0;
+    const bool open = hasGroup && versionGroupOpen(master);
+    auto apply = [](QAction *a, const QString &tip, const QString &reason) {
+        if (!a) return;
+        a->setEnabled(reason.isEmpty());
+        a->setToolTip(reason.isEmpty() ? tip : tip + "\n" + QObject::tr("Unavailable: ")
+                                                + reason);
+    };
+    const QString noGroup = !haveImage ? tr("no image is selected")
+                                       : tr("the current image has no versions");
+    apply(expandVersionsAction, tr("Show the current image's versions."),
+          !hasGroup ? noGroup : open ? tr("its versions are already showing")
+                                     : QString());
+    apply(collapseVersionsAction, tr("Hide the current image's versions; the original "
+                                     "stays."),
+          !hasGroup ? noGroup : !open ? tr("its versions are already hidden")
+                                      : QString());
 }
 
 void MW::newVersion()

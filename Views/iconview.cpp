@@ -589,14 +589,29 @@ bool IconView::isCellVisible(int row)
     //*/
 }
 
-IconView::TopAnchor IconView::topAnchor()
+IconView::TopAnchor IconView::topAnchor(const QString &preferKey)
 {
     TopAnchor a;
     if (!isVisible()) return a;
+    a.exact = !preferKey.isEmpty();
+    if (a.exact) {
+        const int sfRow = dm->proxyRowFromKey(preferKey);
+        if (sfRow >= 0) {
+            const QRect r = visualRect(model()->index(sfRow, 0));
+            if (r.isValid() && r.intersects(viewport()->rect())) {
+                a.key = preferKey;
+                a.pos = r.topLeft();
+                return a;
+            }
+        }
+    }
     // the probe updateVisible uses for firstVisibleCell
     const QModelIndex idx = indexAt(QPoint(viewport()->rect().x() + 1,
                                            viewport()->rect().y() + 1));
-    if (idx.isValid()) a.key = idx.data(G::KeyRole).toString();
+    if (idx.isValid()) {
+        a.key = idx.data(G::KeyRole).toString();
+        a.pos = visualRect(idx).topLeft();
+    }
     return a;
 }
 
@@ -614,6 +629,19 @@ bool IconView::holdTopAnchor(const TopAnchor &anchor)
     if (dmRow < 0 || dmRow >= dm->rowCount()) return false;
     const QModelIndex sfIdx = dm->sf->mapFromSource(dm->index(dmRow, 0));
     if (!sfIdx.isValid()) return false;                     // filtered out
+    if (anchor.exact) {
+        /*  Back to the pixel: scroll by however far the anchor cell moved. */
+        const QPoint moved = visualRect(sfIdx).topLeft() - anchor.pos;
+        if (!moved.isNull()) {
+            G::ScrollSignalGuard scrollGuard;               // our scroll, not the user's
+            if (moved.y())
+                verticalScrollBar()->setValue(verticalScrollBar()->value() + moved.y());
+            if (moved.x())
+                horizontalScrollBar()->setValue(horizontalScrollBar()->value()
+                                                + moved.x());
+        }
+        return true;
+    }
     const QModelIndex now = indexAt(QPoint(viewport()->rect().x() + 1,
                                            viewport()->rect().y() + 1));
     if (now.row() != sfIdx.row()) {
@@ -1560,6 +1588,7 @@ void IconView::leaveEvent(QEvent *event)
     setCursor(Qt::ArrowCursor);
     prevIdx = model()->index(-1, -1);
     setVersionsBadgeHover(QString());
+    setStackBadgeHover(QString());
     QListView::leaveEvent(event);
 }
 
@@ -1573,6 +1602,24 @@ void IconView::setVersionsBadgeHover(const QString &key)
     const QString old = iconViewDelegate->hoverVersionsBadge();
     if (old == key) return;
     iconViewDelegate->setHoverVersionsBadgeKey(key);
+    auto repaintKey = [this](const QString &k) {
+        if (k.isEmpty()) return;
+        const int sfRow = dm->proxyRowFromKey(k);
+        if (sfRow >= 0) viewport()->update(visualRect(model()->index(sfRow, 0)));
+    };
+    repaintKey(old);
+    repaintKey(key);
+}
+
+void IconView::setStackBadgeHover(const QString &key)
+{
+/*
+    The row key of the image whose stacks badge the mouse is over ("" = none), as
+    setVersionsBadgeHover.
+*/
+    const QString old = iconViewDelegate->hoverStackBadge();
+    if (old == key) return;
+    iconViewDelegate->setHoverStackBadgeKey(key);
     auto repaintKey = [this](const QString &k) {
         if (k.isEmpty()) return;
         const int sfRow = dm->proxyRowFromKey(k);
@@ -2084,6 +2131,9 @@ void IconView::mousePressEvent(QMouseEvent *event)
 
     // record modifier (used in IconView::selectionChanged)
     modifiers = event->modifiers();
+    /*  A new press: whatever the stack flyout did with the last release, this one's
+        release is the user's. */
+    ignoreNextRelease = false;
     // index clicked
     QModelIndex sfIdx = indexAt(event->pos());
     // mouse position used for jiggle allowance
@@ -2112,11 +2162,38 @@ void IconView::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    /*  The VERSIONS badge on a master opens or closes its group (Main/mwversions.cpp).
+    /*  The VERSIONS badge (a master's count or a version's name) opens the versions
+        flyout (MW::showVersionBadgeMenu): Expand, Collapse, New, Rename, Set as Master.
         A plain click only: with a modifier it is an ordinary selection click. */
     if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
         && iconViewDelegate->versionsBadgeHit(sfIdx, visualRect(sfIdx), event->pos())) {
-        m2->toggleVersionsExpanded(sfIdx.data(G::KeyRole).toString());
+        /*  A button: the modal menu eats the release, or the release would select the
+            cell alone. The flyout selects the clicked image if it is not selected yet,
+            and that must read as a click in THIS view (no scroll), as the stack badge. */
+        ignoreNextRelease = true;
+        setVersionsBadgeHover(QString());
+        G::fileSelectionChangeSource = objectName() == "Grid" ? "GridMouseClick"
+                                                              : "ThumbMouseClick";
+        const QString vText = iconViewDelegate->versionBadgeText(sfIdx);
+        const QRect badge = iconViewDelegate->versionBadgeRect(visualRect(sfIdx), vText);
+        m2->showVersionBadgeMenu(sfIdx, viewport()->mapToGlobal(badge.bottomLeft()));
+        return;
+    }
+
+    /*  The STACKS badge opens the stack's flyout menu (Main/mwstacks.cpp). A plain
+        click only, as the versions badge. */
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
+        && iconViewDelegate->stackBadgeHit(sfIdx, visualRect(sfIdx), event->pos())) {
+        ignoreNextRelease = true;
+        setStackBadgeHover(QString());
+        /*  The flyout selects the clicked image when it is not selected yet. That is a
+            mouse click in THIS view, and must read as one: MW::fileSelectionChange clears
+            the source after every change, so without this it took the keyboard branch
+            and centred every view on the image (clicked A, then B's badge). */
+        G::fileSelectionChangeSource = objectName() == "Grid" ? "GridMouseClick"
+                                                              : "ThumbMouseClick";
+        const QRect badge = iconViewDelegate->stackBadgeRect(sfIdx, visualRect(sfIdx));
+        m2->showStackBadgeMenu(sfIdx, viewport()->mapToGlobal(badge.bottomLeft()));
         return;
     }
 
@@ -2149,6 +2226,11 @@ void IconView::mouseMoveEvent(QMouseEvent *event)
             && iconViewDelegate->versionsBadgeHit(sfIdx, visualRect(sfIdx), event->pos()))
             key = sfIdx.data(G::KeyRole).toString();
         setVersionsBadgeHover(key);
+        QString stackKey;
+        if (event->buttons() == Qt::NoButton
+            && iconViewDelegate->stackBadgeHit(sfIdx, visualRect(sfIdx), event->pos()))
+            stackKey = sfIdx.data(G::KeyRole).toString();
+        setStackBadgeHover(stackKey);
     }
 
     if (event->buttons() & Qt::LeftButton) {
@@ -2186,6 +2268,13 @@ void IconView::mouseReleaseEvent(QMouseEvent *event)
 
     QModelIndex sfIdx = indexAt(event->pos());
     int sfRow = sfIdx.row();
+
+    if (ignoreNextRelease) {
+        ignoreNextRelease = false;
+        isLeftMouseBtnPressed = false;
+        isMouseDrag = false;
+        return;
+    }
 
     // update selection
     if (sfIdx.isValid()) {

@@ -2213,10 +2213,29 @@ private:
     QAction *showAllVersionsAction = nullptr;
     QMenu *versionsMenu = nullptr;
     QAction *versionsGroupAct = nullptr;
+    /*  STACKS (Main/mwstacks.cpp, storage Metadata/stacks.h): Edit > Stack, shared with
+        the thumbnail context menu (the same QMenu, like Versions). Enabled, or greyed
+        with the reason, by syncStackMenu as it opens. */
+    QMenu *stackMenu = nullptr;
+    QAction *stackGroupAct = nullptr;
+    QAction *groupIntoStackAction = nullptr;
+    QAction *removeFromStackAction = nullptr;
+    QAction *unstackAction = nullptr;
+    QAction *expandStackAction = nullptr;
+    QAction *collapseStackAction = nullptr;
+    /*  The stacks badge's flyout (showStackBadgeMenu): Expand, Collapse, Remove from
+        Stack, Unstack -- the same actions as Edit > Stack. */
+    QMenu *stackBadgeMenu = nullptr;
     QAction *newVersionAction;
     QAction *renameVersionAction;
     QAction *deleteVersionAction;
     QAction *setVersionAsMasterAction;
+    /*  Open or close the current image's version group; on the versions badge's flyout
+        (showVersionBadgeMenu) with New, Rename and Set as Master, and in Edit >
+        Versions. */
+    QAction *expandVersionsAction = nullptr;
+    QAction *collapseVersionsAction = nullptr;
+    QMenu *versionBadgeMenu = nullptr;
     QAction *refreshFoldersAction;
     /*  The catalog's two entry points, in the File menu. The Filter dock used to carry
         both -- a Folders|Catalog toggle and a "Manage..." button under its footer -- but
@@ -3337,6 +3356,42 @@ private:
     void refreshBursts();
     void updateSelectBurstAction();
     void selectBurst();
+    /*  STACKS (Main/mwstacks.cpp). */
+    void syncStackMenu();
+    void groupIntoStack();
+    void removeFromStack();
+    void unstack();
+    void expandStack();
+    void collapseStack();
+    /*  Collapse or expand these stacks (a collapsed stack shows only its top), then
+        re-filter. Collapsing a stack the current image is hidden by moves to its top
+        first. showStackBadgeMenu is opened by IconView (a friend) on a badge click. */
+    void showStackBadgeMenu(const QModelIndex &sfIdx, const QPoint &globalPos);
+    void setStacksCollapsed(const QSet<QString> &ids, bool collapsed);
+    void showVersionBadgeMenu(const QModelIndex &sfIdx, const QPoint &globalPos);
+    void expandVersions();
+    void collapseVersions();
+    bool versionGroupOpen(const QString &masterKey) const;
+    /*  Set while a version or stack group is opened or closed (the group's master or
+        top key): MW::filterChange then holds each icon view to the pixel on that cell
+        (IconView::topAnchor) and does not scroll to the current image. */
+    QString groupToggleKey;
+    /*  The stack ids of the selected images. */
+    QSet<QString> selectedStackIds() const;
+    /*  The selected images as stack FRAMES: source paths in grid order, the current
+        image first, a version folded into its master and a combined raw+JPG pair's
+        hidden raw beside its JPG (partnerOf). */
+    QStringList selectedStackFrames(QHash<QString, QString> *partnerOf = nullptr) const;
+    /*  The loaded source files in stack id (not versions), by position. */
+    QStringList stackMemberPaths(const QString &id) const;
+    /*  Write refs to the sidecars and the model, restamp the catalog and re-sort.
+        Returns the paths whose sidecar could not be written (told to the user). */
+    QStringList applyStackRefs(const QHash<QString, StackRef> &refs, const QString &what);
+    /*  Each path's stack as the model has it now (for Edit > Undo). */
+    QHash<QString, StackRef> currentStackRefs(const QStringList &paths) const;
+    void pushStackUndo(const QString &what, int images,
+                       const QHash<QString, StackRef> &before,
+                       const QHash<QString, StackRef> &after);
     void applyPlaceFilter(const QVector<qint64> &ids);
     void cancelPlaceFilter();
     void syncPlaceListFromFilters();

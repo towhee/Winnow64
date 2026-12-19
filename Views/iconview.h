@@ -16,8 +16,12 @@ public:
     /*  The image in the top-left cell, so a filter change can keep the view where it was
         (see MW::filterChange). holdTopAnchor scrolls only if that image moved, and
         returns false when the filter hid it -- the caller then decides where to go. */
-    struct TopAnchor { QString key; };
-    TopAnchor topAnchor();
+    /*  EXACT (a version or stack group opened or closed, MW::groupToggleKey): the anchor
+        is the group's own cell when it is on screen -- it stays visible either way --
+        held at the very pixel it was at, so the view does not move at all. Otherwise
+        the top-left cell, also to the pixel. */
+    struct TopAnchor { QString key; QPoint pos; bool exact = false; };
+    TopAnchor topAnchor(const QString &preferKey = QString());
     bool holdTopAnchor(const TopAnchor &anchor);
 
     // Icon (Thumbnail) parameters
@@ -147,6 +151,7 @@ protected:
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void setVersionsBadgeHover(const QString &key);
+    void setStackBadgeHover(const QString &key);
     void paintEvent(QPaintEvent *event) override;
     bool viewportEvent(QEvent *event) override;
 
@@ -184,6 +189,9 @@ private:
     bool isLeftMouseBtnPressed;
     // bool justMouseDoubleClicked = false;
     bool isMouseDrag;
+    /*  A press on the stacks badge opened its flyout (modal): the release that follows
+        must not re-select the clicked image alone. */
+    bool ignoreNextRelease = false;
     bool wheelSpinningOnEntry;
     QTimer wheelTimer;
 

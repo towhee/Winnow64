@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Winnow stacks badge: three stacked layers, white on transparent. -->
+<svg width="24px" height="24px" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M12 2.5 L21.5 7.25 L12 12 L2.5 7.25 Z"/>
+    <path d="M2.5 11.75 L12 16.5 L21.5 11.75"/>
+    <path d="M2.5 16.25 L12 21 L21.5 16.25"/>
+  </g>
+</svg>

@@ -1,12 +1,16 @@
 WHAT'S NEW
+- Fix raw denoise failing on windows platform with insufficient GPU.
+- Faster app launch.
 - Handling mounted drives in the library.
-- Fit inside dimensions when exporting.
+- Fit inside dimensions option added when exporting.
 - Inpainting now cached to improve subesquent edit performance.
 - Merge HDR and Panorama.
+- Windows crash handler.
 
 
 
 BUGS / TO DO
+- Investigate if we can log windows crashes.
 - Remove the thumbnail sidecar badge.
 - Review previews: Developed / camera / original.  Seems confusing still.
 - Versions, stacks and snapshots in thumbnails?

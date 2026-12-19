@@ -1535,6 +1535,52 @@ void MW::createUtilActions()
     addAction(setVersionAsMasterAction);
     connect(setVersionAsMasterAction, &QAction::triggered, this, &MW::setVersionAsMaster);
 
+    expandVersionsAction = new QAction(tr("Expand Versions"), this);
+    expandVersionsAction->setObjectName("expandVersions");
+    addAction(expandVersionsAction);
+    connect(expandVersionsAction, &QAction::triggered, this, &MW::expandVersions);
+
+    collapseVersionsAction = new QAction(tr("Collapse Versions"), this);
+    collapseVersionsAction->setObjectName("collapseVersions");
+    addAction(collapseVersionsAction);
+    connect(collapseVersionsAction, &QAction::triggered, this, &MW::collapseVersions);
+
+    /*  STACKS. Edit > Stack and the thumbnail context menu; enabled, or greyed with the
+        reason, by syncStackMenu as the menu opens. See Main/mwstacks.cpp.
+        Keys: Cmd/Ctrl+G is Lightroom's Group into Stack. Lightroom's Unstack,
+        Cmd/Ctrl+Shift+G, is Go to Folder here (Finder's key), so Unstack is
+        Cmd/Ctrl+Opt/Alt+G. The keyword tree claims Cmd+G for Find Next only while it
+        has the focus (KeywordTree, ShortcutOverride). Set here rather than in
+        loadShortcuts' default block, for the reason given at gotoFolderAction. */
+    groupIntoStackAction = new QAction(tr("Group into Stack"), this);
+    groupIntoStackAction->setObjectName("groupIntoStack");
+    groupIntoStackAction->setShortcut(QKeySequence("Ctrl+G"));
+    groupIntoStackAction->setShortcutVisibleInContextMenu(true);
+    addAction(groupIntoStackAction);
+    connect(groupIntoStackAction, &QAction::triggered, this, &MW::groupIntoStack);
+
+    removeFromStackAction = new QAction(tr("Remove from Stack"), this);
+    removeFromStackAction->setObjectName("removeFromStack");
+    addAction(removeFromStackAction);
+    connect(removeFromStackAction, &QAction::triggered, this, &MW::removeFromStack);
+
+    unstackAction = new QAction(tr("Unstack"), this);
+    unstackAction->setObjectName("unstack");
+    unstackAction->setShortcut(QKeySequence("Ctrl+Alt+G"));
+    unstackAction->setShortcutVisibleInContextMenu(true);
+    addAction(unstackAction);
+    connect(unstackAction, &QAction::triggered, this, &MW::unstack);
+
+    expandStackAction = new QAction(tr("Expand Stack"), this);
+    expandStackAction->setObjectName("expandStack");
+    addAction(expandStackAction);
+    connect(expandStackAction, &QAction::triggered, this, &MW::expandStack);
+
+    collapseStackAction = new QAction(tr("Collapse Stack"), this);
+    collapseStackAction->setObjectName("collapseStack");
+    addAction(collapseStackAction);
+    connect(collapseStackAction, &QAction::triggered, this, &MW::collapseStack);
+
     developCopySettingsAction = new QAction(tr("Copy Develop Settings…")
                                             + developKeyHint("Ctrl+Shift+C"), this);
     developCopySettingsAction->setObjectName("developCopySettings");
@@ -3111,9 +3157,44 @@ void MW::createEditMenu()
     versionsMenu->addAction(deleteVersionAction);
     versionsMenu->addAction(setVersionAsMasterAction);
     versionsMenu->addSeparator();
+    versionsMenu->addAction(expandVersionsAction);
+    versionsMenu->addAction(collapseVersionsAction);
     versionsMenu->addAction(showAllVersionsAction);
+    versionsMenu->setToolTipsVisible(true);
     connect(versionsMenu, &QMenu::aboutToShow, this, &MW::syncVersionsMenu);
     editMenu->addMenu(versionsMenu);
+    /*  The versions badge's flyout (MW::showVersionBadgeMenu): open or close the
+        group, then the version commands. Delete Version asks before it deletes. */
+    versionBadgeMenu = new QMenu(this);
+    versionBadgeMenu->setToolTipsVisible(true);
+    versionBadgeMenu->addAction(expandVersionsAction);
+    versionBadgeMenu->addAction(collapseVersionsAction);
+    versionBadgeMenu->addSeparator();
+    versionBadgeMenu->addAction(newVersionAction);
+    versionBadgeMenu->addAction(renameVersionAction);
+    versionBadgeMenu->addAction(setVersionAsMasterAction);
+    versionBadgeMenu->addAction(deleteVersionAction);
+    /*  Stacks: the same pattern as Versions -- one QMenu for Edit and the thumbnail
+        context menu, synced as it opens. Tooltips on, so a greyed command says why. */
+    stackMenu = new QMenu(tr("Stack"), this);
+    stackMenu->setToolTipsVisible(true);
+    stackMenu->addAction(groupIntoStackAction);
+    stackMenu->addAction(removeFromStackAction);
+    stackMenu->addAction(unstackAction);
+    stackMenu->addSeparator();
+    stackMenu->addAction(expandStackAction);
+    stackMenu->addAction(collapseStackAction);
+    connect(stackMenu, &QMenu::aboutToShow, this, &MW::syncStackMenu);
+    editMenu->addMenu(stackMenu);
+    /*  The stacks badge's flyout (MW::showStackBadgeMenu): the same actions, in the
+        order the badge is for -- showing and hiding the stack first. */
+    stackBadgeMenu = new QMenu(this);
+    stackBadgeMenu->setToolTipsVisible(true);
+    stackBadgeMenu->addAction(expandStackAction);
+    stackBadgeMenu->addAction(collapseStackAction);
+    stackBadgeMenu->addSeparator();
+    stackBadgeMenu->addAction(removeFromStackAction);
+    stackBadgeMenu->addAction(unstackAction);
     editMenu->addSeparator();
     editMenu->addAction(regenerateThumbsAction);
     editMenu->addSeparator();
@@ -3973,6 +4054,11 @@ void MW::createThumbViewContextMenu()
         versionsGroupAct = new QAction(tr("Versions"), this);
         versionsGroupAct->setMenu(versionsMenu);
         thumbViewActions->append(versionsGroupAct);
+    }
+    if (stackMenu) {
+        stackGroupAct = new QAction(tr("Stack"), this);
+        stackGroupAct->setMenu(stackMenu);
+        thumbViewActions->append(stackGroupAct);
     }
 
     thumbViewActions->append(separatorAction7);

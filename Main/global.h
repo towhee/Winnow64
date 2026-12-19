@@ -341,6 +341,13 @@ Q_NAMESPACE
            the query field burst:yes filter on. READ-ONLY, derived by the row store
            from BurstSizeColumn, like HasGPSColumn. */
         InBurstColumn,
+        /* STACKS (Metadata/stacks.h): the stack's shared id ("" = in no stack) and the
+           image's position in it, 0 = the stack's top. From the sidecar's winnow:Stack
+           (or the catalog's mirror of it). The proxy sorts a stack together on its
+           top's value (SortFilter::lessThan) and the delegate joins its cells with the
+           stack rail. Appended for the same reason as DevelopColumn. */
+        StackColumn,
+        StackPosColumn,
         TotalColumns    // insert additional columns before this
     };
 
@@ -926,6 +933,8 @@ Q_NAMESPACE
     extern QColor thumbPartialPreviewColor;         // thumb: reduced or embedded preview
     extern QColor thumbDevPreviewColor;             // thumb: full-size preview
     extern QColor sidecarColor;                     // thumb: has a sidecar
+    extern QColor stackRailColor;                   // thumb: the rail joining a stack
+    extern QColor stackRailEndColor;                // thumb: a stack's first and last dash
     extern QColor offlineColor;                     // thumb: volume not mounted
     extern QColor missingColor;                     // thumb: file gone
     extern QColor cloudColor;                       // thumb + Folders: in a cloud drive

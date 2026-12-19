@@ -242,6 +242,11 @@ struct ImageRow
     qint32 burstId = 0;
     qint32 burstSize = 0;
 
+    /*  G::StackColumn (interned id, "" = in no stack) and G::StackPosColumn, 0 = the
+        stack's top. From the sidecar's winnow:Stack -- see Metadata/stacks.h. */
+    qint32 stackIdId = -1;
+    qint32 stackPos = 0;
+
     /*  APPROXIMATE RESIDENT BYTES for this row: the struct itself, plus the heap each of
         its owning members points at. It exists because the 573-bytes-a-row figure the
         whole packed-row design rests on came from a throwaway prototype and there was no

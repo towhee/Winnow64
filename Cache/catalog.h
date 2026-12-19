@@ -193,6 +193,10 @@ struct CatalogRow
         embedded previews (Metadata/previewturn.h). Without it a row served from the
         index would turn its thumbnail a second time. 0 = none. */
     int previewTurn = 0;
+    /*  schema 40: the image's stack, as the sidecar's winnow:Stack (Metadata/stacks.h):
+        the shared id ("" = in no stack) and the position, 0 = the stack's top. */
+    QString stackId;
+    int stackPos = 0;
 
     QStringList keywords;
     /*  dc:subject AS THE FILE SPELLED IT -- not the flattened vocabulary

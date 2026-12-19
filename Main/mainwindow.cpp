@@ -7487,8 +7487,13 @@ void MW::fileSelectionChange(QModelIndex current, QModelIndex previous, bool cle
        clicks on an item scrolling to center is disorienting so we do not scroll.
     */
 
+    /*  A version or stack group being opened or closed (MW::groupToggleKey) may move the
+        selection to the group's master or top: the views are held where they are. */
+    if (!groupToggleKey.isEmpty()) {
+        // no scroll
+    }
     // Mouse clicks on a view item
-    if (G::fileSelectionChangeSource.right(5) == "Click") {
+    else if (G::fileSelectionChangeSource.right(5) == "Click") {
         if (G::fileSelectionChangeSource == "ThumbMouseClick") {
             gridView->scrollToCurrent(fun);
             tableView->scrollToCurrent();

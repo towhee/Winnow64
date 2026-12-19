@@ -285,6 +285,28 @@
        </item>
        <item>
         <property name="text">
+         <string>Group into Stack</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + G</string>
+        </property>
+        <property name="text">
+         <string>Make the selected images one stack, the current image on top (Edit &gt; Stack)</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Unstack</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + Opt/Alt + G</string>
+        </property>
+        <property name="text">
+         <string>Dissolve every stack a selected image is in (Edit &gt; Stack)</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Report metadata</string>
         </property>
         <property name="text">

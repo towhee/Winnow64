@@ -849,6 +849,12 @@ winnow_add_unit_test(tst_keywordwrite unit/tst_keywordwrite.cpp
 winnow_add_unit_test(tst_versions unit/tst_versions.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/versions.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/xmp.cpp)
+# tst_stacks pins the storage contract of stacks in Metadata/stacks.cpp: the
+# winnow:Stack round trip, a write that leaves the rest of the sidecar untouched, and
+# leaving a stack removing the attribute.
+winnow_add_unit_test(tst_stacks unit/tst_stacks.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/stacks.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/xmp.cpp)
 
 # tst_keywordpaths pins the path algebra in Metadata/keywordpaths.h -- leaf
 # consumption, prefix expansion and the descendant test. It is header-only and shared by

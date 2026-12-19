@@ -53,6 +53,7 @@ private slots:
     void outOfDateIgnoresWhatWasNeverIndexed();
     void availabilityLabelAndCodeAreOneSpelling();
     void fetchFreshReturnsWhatNeedNotBeRead();
+    void stackRoundTrips();
     void searchRowsReturnsWhatFetchFreshWouldHave();
     void searchRowsMatchesSearchExactly();
     void fetchFreshAndStaleOfAgreeExactly();
@@ -301,8 +302,9 @@ void tst_catalog::schemaIsCurrentAndBothTenantsCoexist()
         model and lens, which cameras pad ("NIKON D100 ") and the Filters panel matches
         trimmed (cameraTextIsStoredTrimmed). Version 39 adds no table either:
         image.orig_captured, the capture date as the image records it, beside an edited
-        captured (Metadata/createddate.h). */
-    QCOMPARE(CacheDb::schemaVersion(), 39);
+        captured (Metadata/createddate.h). Version 40 adds no table either: image.stack
+        and image.stack_pos, the sidecar's winnow:Stack (stackRoundTrips). */
+    QCOMPARE(CacheDb::schemaVersion(), 40);
     QVERIFY(Catalog::instance().isAvailable());
 
     /* The catalog's tables were ADDED to the preview index's database, so both tenants
@@ -556,6 +558,38 @@ void tst_catalog::availabilityLabelAndCodeAreOneSpelling()
         otherwise". */
     QCOMPARE(Catalog::availabilityCode("Whatever"), int(Catalog::Availability::Present));
     QCOMPARE(Catalog::availabilityCode(QString()), int(Catalog::Availability::Present));
+}
+
+void tst_catalog::stackRoundTrips()
+{
+    /*  Schema 40: a Library row served from the index sorts and draws with its stack
+        (Metadata/stacks.h), so the stack must come back as committed -- and a row in no
+        stack must come back in none, not as an empty-id stack at position 0. */
+    Catalog &cat = Catalog::instance();
+    CatalogRow top = rowFor("stack0.arw", {});
+    top.stackId = "00c0ffee12345678";
+    top.stackPos = 0;
+    CatalogRow member = rowFor("stack1.arw", {});
+    member.stackId = top.stackId;
+    member.stackPos = 3;
+    CatalogRow loose = rowFor("stack2.arw", {});
+    QCOMPARE(cat.commit({top, member, loose}), 3);
+
+    const QHash<QString, CatalogRow> got = cat.fetchFresh({top, member, loose});
+    QCOMPARE(got.size(), 3);
+    QCOMPARE(got.value(top.path).stackId, top.stackId);
+    QCOMPARE(got.value(top.path).stackPos, 0);
+    QCOMPARE(got.value(member.path).stackId, top.stackId);
+    QCOMPARE(got.value(member.path).stackPos, 3);
+    QVERIFY(got.value(loose.path).stackId.isEmpty());
+    QCOMPARE(got.value(loose.path).stackPos, 0);
+
+    /*  Leaving the stack (a sidecar rewrite moves the stamp) clears it. */
+    member.stackId.clear();
+    member.stackPos = 0;
+    member.sidecarMtime += 1;
+    QCOMPARE(cat.commit({member}), 1);
+    QVERIFY(cat.fetchFresh({member}).value(member.path).stackId.isEmpty());
 }
 
 void tst_catalog::fetchFreshReturnsWhatNeedNotBeRead()

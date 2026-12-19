@@ -225,6 +225,8 @@ bool CatalogScanner::parseInto(CatalogRow &row)
     row.cropFx = m.cropFx;                  // schema 30
     row.cropFy = m.cropFy;
     row.previewTurn = m.previewTurn;        // schema 36
+    row.stackId = m.stackId;                // schema 40
+    row.stackPos = m.stackPos;
     row.shootingInfo = m.shootingInfo;
     row.colorSpace = m.colorSpace;          // schema 27
     /* The prefix-expanded PATHS, exactly as DataModel::catalogRows supplies them -- the

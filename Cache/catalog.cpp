@@ -123,7 +123,7 @@ const char *kRowColumns =
     " i.orig_rating, i.orig_label, i.orig_creator, i.orig_title,"
     " i.orig_copyright, i.orig_email, i.orig_url, i.developed, i.devpreviewkey,"
     " i.keywordpaths, i.shootinginfo, i.keywords_literal, i.colorspace,"
-    " i.cropfx, i.cropfy, i.previewturn, i.orig_captured";
+    " i.cropfx, i.cropfy, i.previewturn, i.orig_captured, i.stack, i.stack_pos";
 
 /*
     One row of kRowColumns into a CatalogRow, keywords excluded -- they are a join and
@@ -192,6 +192,8 @@ qint64 readRow(const QSqlQuery &q, CatalogRow &r)
     r._captured = q.value(47).isNull()              // schema 39, as captured above
                       ? QDateTime()
                       : Catalog::fromWallClockSecs(q.value(47).toLongLong());
+    r.stackId = q.value(48).toString();             // schema 40; NULL = no stack
+    r.stackPos = q.value(49).toInt();
     /*  A row stored before the guard in Metadata::readMetadata existed can carry a binary
         title (see Metadata/metatext.h); it would hang the Filters sort on every load. */
     MetaText::cleanFields(r);
@@ -614,7 +616,9 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
                 /* schema 36 */
                 " previewturn = ?,"
                 /* schema 39 */
-                " orig_captured = ?"
+                " orig_captured = ?,"
+                /* schema 40 */
+                " stack = ?, stack_pos = ?"
                 " , unreadable = 0"
                 /*  schema 32: the duplicates fingerprint describes the file's CONTENT, so
                     it survives a sidecar-only rewrite and goes when the file changes. */
@@ -633,10 +637,11 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
                 " orig_rating, orig_label, orig_creator, orig_title,"
                 " orig_copyright, orig_email, orig_url, developed, devpreviewkey,"
                 " keywordpaths, shootinginfo, keywords_literal, change_seq, colorspace,"
-                " cropfx, cropfy, previewturn, orig_captured)"
+                " cropfx, cropfy, previewturn, orig_captured, stack, stack_pos)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1,"
                 " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " ?, ?)");
 
     /*  THE CHANGE SEQUENCE (schema 20): every row this transaction writes is stamped
         with the next value, and the counter advances only if something was written. */
@@ -746,6 +751,8 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
         w.addBindValue(r._captured.isValid()        // schema 39
                            ? QVariant(Catalog::wallClockSecs(r._captured))
                            : QVariant());
+        w.addBindValue(r.stackId.isEmpty() ? QVariant() : QVariant(r.stackId)); // 40
+        w.addBindValue(r.stackPos);
         if (id) {
             w.addBindValue(clearFingerprint);       // schema 32
             w.addBindValue(clearFingerprint);

@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr int kSchemaVersion = 39;
+constexpr int kSchemaVersion = 40;
 
 /*
     One connection per thread, closed when the thread ends.
@@ -2188,6 +2188,30 @@ bool CacheDb::migrate(QSqlDatabase &db)
         if (q.exec("PRAGMA table_info(image)"))
             while (q.next()) if (q.value(1).toString() == "orig_captured") has = true;
         if (!has && !q.exec("ALTER TABLE image ADD COLUMN orig_captured INTEGER")) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 40) {
+    /*
+        STACKS (Metadata/stacks.h): the image's winnow:Stack, so a Library row served
+        from the index sorts and draws with its stack without re-reading the sidecar.
+        stack is the shared id, NULL = in no stack, which every existing row takes --
+        correctly, as no stack could be made before this. stack_pos is the position,
+        0 = the stack's top. ADDITIVE, nothing is re-read. Re-runnable.
+    */
+        bool hasStack = false, hasPos = false;
+        if (q.exec("PRAGMA table_info(image)"))
+            while (q.next()) {
+                const QString c = q.value(1).toString();
+                if (c == "stack") hasStack = true;
+                if (c == "stack_pos") hasPos = true;
+            }
+        if ((!hasStack && !q.exec("ALTER TABLE image ADD COLUMN stack TEXT"))
+            || (!hasPos && !q.exec("ALTER TABLE image ADD COLUMN stack_pos INTEGER"
+                                   " NOT NULL DEFAULT 0"))) {
             gMigrateError = q.lastError().text();
             db.rollback();
             return false;

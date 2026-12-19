@@ -68,6 +68,11 @@ public:
        sidecar pass as developEdited: enough to make each version's row, none of the
        recipe or preview bytes. Empty for an image without versions. */
     QList<VersionSummary> versions;
+    /* The image's stack from winnow:Stack (Metadata/stacks.h), read in the same sidecar
+       pass: the shared id ("" = none) and the position, 0 = the stack's top. Copied to
+       G::StackColumn / G::StackPosColumn. */
+    QString stackId;
+    int stackPos = 0;
     bool metadataReading = false;           // all metadata except thumb
     // Read outcome (all metadata except thumb). See G::MetaStatus.
     int metaStatus = G::MetaNotAttempted;
