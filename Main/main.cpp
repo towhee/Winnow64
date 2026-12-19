@@ -509,6 +509,20 @@ int main(int argc, char *argv[])
     QLoggingCategory::setFilterRules(filterRules);
     qputenv("QT_FFMPEG_LOG", "0");
 
+#ifdef Q_OS_WIN
+    /* NO ACCELERATED SCROLL ON WINDOWS (2026-12-19). Qt scrolls and moves an opaque
+       widget by copying its pixels in the backing store and repainting only the
+       exposed strip (QWidgetPrivate::scrollRect / moveRect). On one user's Windows 10
+       PC at 125% that left stale copies in the Develop panels: rows duplicated at an
+       offset, squashed fragments under Detail's 1:1 preview. QT_NO_FAST_SCROLL=1 made
+       them go; the same scales on a Windows 11 PC never showed them, so the cause is
+       that machine's setup, not something Winnow can detect. Every scroll repaints in
+       full instead. Read once by Qt (a static), so it must be set before the first
+       scroll; a value already in the environment wins, so "0" turns the blit back on. */
+    if (!qEnvironmentVariableIsSet("QT_NO_FAST_SCROLL"))
+        qputenv("QT_NO_FAST_SCROLL", "1");
+#endif
+
     // Headless self-test mode (smoke test layer, see tests/):
     //   Winnow --selftest <folder>
     // Settle time defaults to 8s, override with WINNOW_SELFTEST_MS. Runs against

@@ -1786,6 +1786,8 @@ The individual panel toggles (Folders, Bookmarks, Filters, Metadata, Thumbnails,
 
 Winnow builds and runs on macOS, Windows and Linux. All three ship: macOS as DMGs, Windows as an installer, Linux as an AppImage for x86_64 and ARM64 (see [2.13.4 Packaging (AppImage)](#2134-packaging-appimage) and [2.13.5 Not Yet Done on Linux](#2135-not-yet-done-on-linux)). Platform code is guarded with `Q_OS_MAC`, `Q_OS_WIN` and `Q_OS_LINUX`; the native helpers live in `Utilities/mac.mm`, `Utilities/win.cpp` and `Utilities/linux.cpp`.
 
+Windows scrolling (2026-12-19): `main` sets QT_NO_FAST_SCROLL=1 on Windows unless the environment already sets it. Qt then repaints a scrolled or moved widget in full instead of copying its pixels in the backing store and repainting only the exposed strip (QWidgetPrivate::scrollRect / moveRect). One user's Windows 10 PC at 125% display scale left stale copies in the Develop panels with the copy on: rows duplicated at an offset, and squashed fragments under Detail's 1:1 preview. Setting the variable by hand cured it. The same scales on a Windows 11 PC never showed the glitch, so the cause is that machine's setup and cannot be detected. Set QT_NO_FAST_SCROLL=0 to turn the copy back on.
+
 #### 2.13.1 Building on Linux
 
 Developed on Ubuntu 26.04 LTS (arm64) in a UTM virtual machine. Everything comes from distro packages:
