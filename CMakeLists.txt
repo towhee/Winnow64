@@ -517,6 +517,7 @@ set(WINNOW_SOURCES
     Utilities/msgbox.cpp
     Utilities/performance.cpp
     Utilities/editprogress.cpp
+    Utilities/crashhandler.cpp
     Utilities/popup.cpp
     Utilities/zchunkdevice.cpp
     Utilities/progress.cpp
@@ -916,6 +917,7 @@ set(WINNOW_HEADERS
     Utilities/movingavg.h
     Utilities/performance.h
     Utilities/editprogress.h
+    Utilities/crashhandler.h
     Utilities/popup.h
     Utilities/titlebar.h
     Utilities/collapsiblesections.h

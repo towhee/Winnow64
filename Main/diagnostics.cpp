@@ -2125,8 +2125,9 @@ void MW::logReport()
        2. Issues from the last reportSessions sessions, each distinct issue once with
           its repeat count.
        3. The last reportActivityLines lines of WinnowLog.txt.
-       4. The newest Winnow crash report from the last reportCrashDays days, when the
-          platform keeps one (macOS DiagnosticReports, Windows Error Reporting).
+       4. Winnow crash and hang records from the last reportCrashDays days, the newest
+          in full: Winnow's own (Utilities/crashhandler.h), macOS DiagnosticReports,
+          Windows Error Reporting (see reportCrash).
 
    Issue::redactReport (Log/issue.cpp, REPORT PRIVACY) shows the home folder as "~" and
    hides crash-report device IDs; hideFolders also replaces the folders in every path
@@ -2207,39 +2208,87 @@ static QString reportActivity(const QString &logDir, int maxLines)
     return out.mid(qMax<qsizetype>(0, out.size() - maxLines)).join('\n') + '\n';
 }
 
-static QString reportCrash(int days, qint64 maxBytes)
+static QString reportCrash(const QString &logDir, int days, qint64 maxBytes)
 {
+/*
+    Every Winnow crash or hang record from the last `days` days, newest first; the newest
+    in full (first maxBytes), the rest by name. Looked for in:
+
+    - Winnow's own records, <AppData>/Log/Crash/Winnow_*.txt (Utilities/crashhandler.h;
+      written on Windows and Linux).
+    - macOS: ~/Library/Logs/DiagnosticReports/Winnow*.ips|.crash.
+    - Windows Error Reporting, in BOTH the user's %LOCALAPPDATA% and the machine's
+      %ProgramData% (Windows 10 often files an app crash under ProgramData), in
+      ReportArchive and ReportQueue, AppCrash_Winnow* and AppHang_Winnow* (a freeze
+      ended by the user is filed as a hang). Each folder holds a UTF-16 Report.wer.
+      ProgramData may not be readable by the user; a folder that cannot be listed is
+      simply empty here.
+*/
     const QDateTime since = QDateTime::currentDateTime().addDays(-days);
-    QFileInfo newest;
+    QFileInfoList found;
+    QStringList searched;
+    auto addFiles = [&](const QString &dir, const QStringList &patterns) {
+        searched << dir;
+        for (const QFileInfo &f : QDir(dir).entryInfoList(patterns, QDir::Files))
+            if (f.lastModified() >= since) found << f;
+    };
+
+    addFiles(logDir + "/Crash", {"Winnow_*.txt"});
 #if defined(Q_OS_MAC)
-    QDir dir(QDir::homePath() + "/Library/Logs/DiagnosticReports");
-    const QFileInfoList list = dir.entryInfoList({"Winnow*.ips", "Winnow*.crash"},
-                                                 QDir::Files, QDir::Time);
-    if (!list.isEmpty()) newest = list.first();
+    addFiles(QDir::homePath() + "/Library/Logs/DiagnosticReports",
+             {"Winnow*.ips", "Winnow*.crash"});
 #elif defined(Q_OS_WIN)
-    // Windows Error Reporting: one folder per crash, holding a UTF-16 Report.wer.
-    const QString wer = qEnvironmentVariable("LOCALAPPDATA") + "/Microsoft/Windows/WER";
-    for (const QString &sub : {QStringLiteral("/ReportArchive"), QStringLiteral("/ReportQueue")}) {
-        const QFileInfoList dirs = QDir(wer + sub).entryInfoList({"AppCrash_Winnow*"},
-                                                                 QDir::Dirs, QDir::Time);
-        for (const QFileInfo &d : dirs) {
-            QFileInfo report(d.filePath() + "/Report.wer");
-            if (report.exists() && (!newest.exists() ||
-                                    report.lastModified() > newest.lastModified())) {
-                newest = report;
-                break;
+    QString programData = qEnvironmentVariable("ProgramData");
+    if (programData.isEmpty()) programData = "C:/ProgramData";
+    for (const QString &root : {qEnvironmentVariable("LOCALAPPDATA"), programData}) {
+        if (root.isEmpty()) continue;
+        for (const QString &sub : {QStringLiteral("ReportArchive"),
+                                   QStringLiteral("ReportQueue")}) {
+            const QString dir = QDir::fromNativeSeparators(root)
+                                + "/Microsoft/Windows/WER/" + sub;
+            searched << dir;
+            const QFileInfoList dirs =
+                QDir(dir).entryInfoList({"AppCrash_Winnow*", "AppHang_Winnow*"},
+                                        QDir::Dirs | QDir::NoDotAndDotDot);
+            for (const QFileInfo &d : dirs) {
+                QFileInfo report(d.filePath() + "/Report.wer");
+                if (report.exists() && report.lastModified() >= since) found << report;
             }
         }
     }
-#else
-    Q_UNUSED(maxBytes)
-    return "(Crash reports are not collected on this platform.)\n";
 #endif
-#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
-    if (!newest.exists() || newest.lastModified() < since)
-        return QString("(No Winnow crash in the last %1 days.)\n").arg(days);
+
+    if (found.isEmpty()) {
+        QString r = QString("(No Winnow crash or hang record in the last %1 days.)\n"
+                            "Looked in:\n").arg(days);
+        for (const QString &dir : searched) r += "  " + dir + "\n";
+#if defined(Q_OS_WIN)
+        r += "Windows keeps no record of a freeze ended from Task Manager, and may keep "
+             "none of a crash (privacy settings, policy, Disk Cleanup).\n";
+#endif
+        return r;
+    }
+
+    std::sort(found.begin(), found.end(), [](const QFileInfo &a, const QFileInfo &b) {
+        return a.lastModified() > b.lastModified();
+    });
+    // A WER record's name is its folder's (AppCrash_... / AppHang_...).
+    auto nameOf = [](const QFileInfo &f) {
+        return f.fileName() == "Report.wer" ? QFileInfo(f.path()).fileName() : f.fileName();
+    };
+
+    QString r;
+    r += QString::number(found.size())
+         + (found.size() == 1 ? " record" : " records") + ", newest first:\n";
+    for (const QFileInfo &f : found)
+        r += "  " + f.lastModified().toString("yyyy-MM-dd hh:mm:ss") + "  " + nameOf(f)
+             + "\n";
+    r += "\n";
+
+    const QFileInfo newest = found.first();
     QFile f(newest.filePath());
-    if (!f.open(QIODevice::ReadOnly)) return "(Crash report could not be read.)\n";
+    if (!f.open(QIODevice::ReadOnly))
+        return r + "(" + nameOf(newest) + " could not be read.)\n";
     QByteArray data = f.read(maxBytes);
     QString text;
     if (data.startsWith("\xFF\xFE"))            // Report.wer is UTF-16LE with a BOM
@@ -2247,11 +2296,10 @@ static QString reportCrash(int days, qint64 maxBytes)
                                   (data.size() - 2) / 2);
     else
         text = QString::fromUtf8(data);
-    QString header = newest.fileName() + "  "
+    QString header = nameOf(newest) + "  "
                      + newest.lastModified().toString("yyyy-MM-dd hh:mm:ss");
     if (f.size() > maxBytes) header += QString("  (first %1 KB)").arg(maxBytes / 1024);
-    return header + "\n" + text + "\n";
-#endif
+    return r + header + "\n" + text + "\n";
 }
 
 QString MW::prepareReport(bool hideFolders)
@@ -2290,9 +2338,9 @@ QString MW::prepareReport(bool hideFolders)
     r += reportIssues(logDir, reportSessions, reportIssueLines);
     r += section("RECENT ACTIVITY   last " + QString::number(reportActivityLines) + " lines");
     r += reportActivity(logDir, reportActivityLines);
-    r += section("CRASH REPORT   newest Winnow crash in the last "
-                 + QString::number(reportCrashDays) + " days");
-    r += reportCrash(reportCrashDays, reportCrashBytes);
+    r += section("CRASH AND HANG RECORDS   last " + QString::number(reportCrashDays)
+                 + " days; the newest in full");
+    r += reportCrash(logDir, reportCrashDays, reportCrashBytes);
 
     /* Privacy: home folder as "~", crash-report device IDs hidden, and with hideFolders
        no folder names at all (see REPORT PRIVACY in Log/issue.cpp). */
@@ -2504,8 +2552,8 @@ void MW::reportIssue()
         "Send by Email: no account needed. Opens a new email to the Winnow developer "
         "with WinnowReport.txt attached. Nothing is sent until you click Send.\n\n"
         "WinnowReport.txt is a short text file: your Winnow version and system, recent "
-        "Winnow warnings and activity, and Winnow's most recent crash report from the "
-        "past week. It names the image files involved, and file names can contain "
+        "Winnow warnings and activity, and any record of Winnow crashing or freezing "
+        "in the past week. It names the image files involved, and file names can contain "
         "people's names. "
         "It never holds your photos, GPS locations, keywords, or copyright and "
         "contact details. Your home folder shows as \"~\" and device IDs are hidden.\n\n"

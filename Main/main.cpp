@@ -28,6 +28,8 @@
 #include "Utilities/screenfit.h"
 #include "Utilities/tipwrap.h"
 #include "Utilities/startuptrace.h"
+#include "Utilities/crashhandler.h"
+#include "Main/winnow_version.h"
 #include "Utilities/startupwindow.h"
 #ifdef Q_OS_MAC
 #include "Utilities/mac.h"
@@ -576,6 +578,10 @@ int main(int argc, char *argv[])
         panels that open narrow -- is over before any menu can be reached.  The menu
         toggle persists instead, arming the next launch; this arms exactly one run. */
     bool isPanelProbeArg = false;
+    /*  Winnow --crashtest -- an ordinary session that crashes on purpose 5 s after
+        start, to check Winnow's own crash record is written on a given machine
+        (Utilities/crashhandler.h). */
+    bool isCrashTestArg = false;
     QString selfTestFolder;
     QString metaTestFile;
     QString devTestFolder;
@@ -596,6 +602,7 @@ int main(int argc, char *argv[])
         else if (arg == "--perfprobe") isPerfProbeArg = true;
         else if (arg == "--ingestprobe") isIngestProbeArg = true;
         else if (arg == "--panelprobe") isPanelProbeArg = true;
+        else if (arg == "--crashtest") isCrashTestArg = true;
         else if (isCatalogProbe && catalogProbeFilter.isEmpty()) catalogProbeFilter = arg;
         else if (isKeywordAuditProbe && keywordAuditFilter.isEmpty())
             keywordAuditFilter = arg;
@@ -618,6 +625,11 @@ int main(int argc, char *argv[])
     if (isTestMode && !usesRealIndex) QStandardPaths::setTestModeEnabled(true);
     /*  Told separately from the settings isolation above, which the probe runs opt out
         of: this says "a harness is driving", which is true for all of them. */
+    /*  Winnow's own crash record, as early as the settings isolation above allows (a
+        test run writes under its own AppData). */
+    CrashHandler::Install(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                              + "/Log/Crash",
+                          WINNOW_VERSION);
     G::isAutomatedRun = isTestMode || isCatalogProbe || isCatalogLoad
                         || isKeywordAuditProbe;
 
@@ -635,6 +647,7 @@ int main(int argc, char *argv[])
         if (QString::fromLocal8Bit(argv[i]) == "--perfprobe") continue;
         if (QString::fromLocal8Bit(argv[i]) == "--ingestprobe") continue;
         if (QString::fromLocal8Bit(argv[i]) == "--panelprobe") continue;
+        if (QString::fromLocal8Bit(argv[i]) == "--crashtest") continue;
         args += argv[i];
         if (i < argc - 1) args += delimiter;
     }
@@ -659,6 +672,9 @@ int main(int argc, char *argv[])
     else {
         if (G::isRunByExtern) Utilities::log("WinnowMain", "New Instance");
     }
+
+    if (isCrashTestArg)
+        QTimer::singleShot(5000, &instance, [] { CrashHandler::CrashForTest(); });
 
 #ifdef Q_OS_MAC
     /*  No Mac::initializeAppDelegate() -- it replaced Qt's application delegate, and

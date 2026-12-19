@@ -1018,6 +1018,7 @@
     - [22.7.2 Log Hygiene](#2272-log-hygiene)
     - [22.7.3 Issue Line Layout](#2273-issue-line-layout)
     - [22.7.4 Where Failures Are Logged](#2274-where-failures-are-logged)
+    - [22.7.5 Crash Records](#2275-crash-records)
   - [22.8 Colors Report](#228-colors-report)
 - [23 Image Merge](#23-image-merge)
   - [23.1 The Menu](#231-the-menu)
@@ -13102,7 +13103,7 @@ MW::prepareReport(hideFolders) writes AppData/Log/Report/WinnowReport.txt (the f
 - MW::issueSystemInfo: Winnow version, Qt, build and running CPU architecture, OS.
 - Issues from the last 3 sessions of WinnowIssueLog.txt, each distinct issue once per session. The repeat count sits in a fixed 7-character column in front of the line ("  12x  "), so the counts line up and the issue lines keep their own columns. The key is Issue::collapseKey (type, source and message, without the row and path), so repeats that differ only in row or path collapse. Capped at 600 lines.
 - The last 200 lines of WinnowLog.txt, skipping bare-timestamp lines.
-- The newest Winnow crash report from the last 7 days, first 256 KB: macOS `~/Library/Logs/DiagnosticReports/Winnow*.ips|.crash`; Windows `%LOCALAPPDATA%/Microsoft/Windows/WER/ReportArchive|ReportQueue/AppCrash_Winnow*/Report.wer` (UTF-16). Linux has no standard per-user location, so the section says so.
+- CRASH AND HANG RECORDS: every Winnow crash or hang record from the last 7 days listed newest first, the newest in full (first 256 KB). Found in: Winnow's own records, `<AppData>/Log/Crash/Winnow_*.txt` ([22.7.5](#2275-crash-records)); macOS `~/Library/Logs/DiagnosticReports/Winnow*.ips|.crash`; Windows Error Reporting under BOTH `%LOCALAPPDATA%` and `%ProgramData%` `/Microsoft/Windows/WER/ReportArchive|ReportQueue/AppCrash_Winnow*|AppHang_Winnow*/Report.wer` (UTF-16). With none found, it lists the folders it looked in. Until 2026-12-19 it read only the user's AppCrash folders, so a Windows 10 crash filed under ProgramData, or a hang, showed as "No Winnow crash".
 
 Each section is a 100-character rule, the title, and a rule. Measured on a real profile: 35 MB of logs became a 28 KB report.
 
@@ -13172,6 +13173,18 @@ Reasons for the message, by source:
 - CacheDb migration: the per-thread gMigrateError records the failing query's error, since the connection's lastError() was empty after a failed migrate.
 - An app update that failed to install: AppInstaller::takeLastInstallFailure reads the last block of install.log once, at the next start.
 - Map tiles: MapTileSource::setError cuts URLs to the host (`https://host/…`), so an API key in a tile URL cannot reach a public report.
+
+#### 22.7.5 Crash Records
+
+Added 2026-12-19, after a Windows 10 user reported Winnow closing or freezing and the report said "No Winnow crash in the last 7 days". Winnow had no crash handler: it read only what Windows Error Reporting kept, and that is often nothing (reporting off or not archived by privacy settings or policy, Disk Cleanup and Storage Sense delete reports), a crash is often filed under ProgramData rather than the user's AppData, and a freeze closed from the "not responding" prompt is an AppHang, not an AppCrash. Three parts:
+
+- The previous session (all platforms). hasCrashed is set at startup and cleared on a clean quit (unchanged); startup now also stores sessionStartTime. When hasCrashed is still set at the next start (not in test mode), MW::MW logs a Warning: "The previous session did not close normally (started ...)", then either the name of a crash record written since that start or "no crash record was written (a freeze, a forced quit, a shutdown with Winnow open, or a crash Winnow could not catch)", with the last selected file as the issue's path. It is written after the session marker, so it is filed under the new session, which is the one the user reports. The ratings / color labels recovery prompt is unchanged (it still appears only when there is something to recover). A shutdown or logoff that ends Winnow without closeEvent lands here too, so the message does not say "crashed".
+- Winnow's own crash record (`Utilities/crashhandler.h/.cpp`, CrashHandler::Install from main() right after the test-mode settings isolation, into `<AppData>/Log/Crash`, newest 5 of each kind kept).
+  - Windows: SetUnhandledExceptionFilter, signal(SIGABRT) (assertions, qFatal, std::terminate, uncaught C++ exceptions), _set_purecall_handler and _set_invalid_parameter_handler (which then aborts, as the default handler would end the process). Each writes `Winnow_<date>_<time>.txt` (version, reason, thread with "(GUI thread)" when it is main()'s, exception code and name, the read/write address of an access violation, the faulting module + offset, and up to 64 stack frames as module + offset, with symbol and line when dbghelp finds them) and a minidump `.dmp` beside it (indirectly referenced memory, thread info, unloaded modules; every thread's stack). The work runs on a fresh 512 KB thread, so a stack overflow is written; the first failure wins (an abort after a filtered exception is not written again); 60 s cap. The exception filter returns EXCEPTION_CONTINUE_SEARCH, so Windows Error Reporting still runs. Release builds make no .pdb, so a Winnow.exe frame is module + offset (and a nearest-export name that may mislead); Qt's DLL frames name their functions. Keeping each release's .pdb would turn Winnow.exe offsets into lines.
+  - Linux: sigaction for SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT on a 64 KB alternate stack (the GUI thread's), SA_RESETHAND, async-signal-safe writing only: `Winnow_<session start>_<pid>.txt` (header prepared at Install, signal, fault address, backtrace_symbols_fd; backtrace is called once at Install so libgcc is not loaded in the handler), then re-raise, so the process ends as before.
+  - macOS: nothing installed. The system writes a full .ips, read from DiagnosticReports.
+  - `Winnow --crashtest` runs an ordinary session and dereferences null 5 s after start, to check the record on a machine (it is not passed on to a running instance).
+- The report's CRASH AND HANG RECORDS section ([22.7.1](#2271-winnowreporttxt)) reads all of the above. reportCrash's comment (`Main/diagnostics.cpp`) lists the places. ProgramData's WER folders may not be readable by a standard user; then they are simply empty. Unverified on a real Windows 10 machine.
 
 ### 22.8 Colors Report
 

@@ -1,4 +1,5 @@
 ﻿#include "Main/mainwindow.h"
+#include "Utilities/crashhandler.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Utilities/msgbox.h"
 #include "Utilities/startuptrace.h"
@@ -675,6 +676,31 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
        — the soak/self-test harnesses run headless and end via std::_Exit/kill,
        which leaves hasCrashed=true; without this the next automated launch hangs
        on a dialog waiting for an answer. */
+    /*  SAY SO IN THE ISSUE LOG. The prompt below only appears when there is something
+        to recover, so without this line a crash, a freeze ended from Task Manager, or a
+        forced quit left no trace in a report at all. A crash record Winnow wrote since
+        that session started is named (Utilities/crashhandler.h); none is expected after
+        a freeze or a forced quit. Shutting the computer down with Winnow open lands here
+        too, which is why the message does not say "crashed". */
+    if (settings->value("hasCrashed").toBool() && !QStandardPaths::isTestModeEnabled()) {
+        const QDateTime prevStart = settings->value("sessionStartTime").toDateTime();
+        QString crashRecord;
+        const QFileInfoList records = QDir(CrashHandler::Dir())
+            .entryInfoList({"Winnow_*.txt"}, QDir::Files, QDir::Time);
+        if (!records.isEmpty() && prevStart.isValid()
+            && records.first().lastModified() >= prevStart)
+            crashRecord = "; Winnow wrote a crash record: " + records.first().fileName();
+        else
+            crashRecord = "; no crash record was written (a freeze, a forced quit, a "
+                          "shutdown with Winnow open, or a crash Winnow could not catch)";
+        G::issue("Warning",
+                 "The previous session did not close normally"
+                 + (prevStart.isValid()
+                        ? " (started " + prevStart.toString("yyyy-MM-dd hh:mm:ss") + ")"
+                        : QString())
+                 + crashRecord,
+                 "MW::MW", -1, lastFileIfCrash);
+    }
     if (settings->value("hasCrashed").toBool() && !isShiftOnOpen
         && !QStandardPaths::isTestModeEnabled()) {
         /*  Not picks: they are written through to userdata.db as they are made
@@ -705,6 +731,7 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
 
     // crash log
     settings->setValue("hasCrashed", true);
+    settings->setValue("sessionStartTime", QDateTime::currentDateTime());
 
     /* Say how to get back: "Restore my settings" at the bottom of Preferences. */
     if (isFactorySettingsTest) {
