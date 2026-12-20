@@ -49,6 +49,8 @@ void TstDirListing::sameFilesAndFactsAsQFileInfo()
     QStringList mine;
     for (const DirListing::Entry &e : list) mine << e.name;
     QStringList qdir = QDir(d).entryList(QDir::Files);
+    // Windows QDir hides by attribute only; DirListing hides a dot name everywhere
+    qdir.removeIf([](const QString &n) { return n.startsWith('.'); });
     mine.sort();
     qdir.sort();
     QCOMPARE(mine, qdir);

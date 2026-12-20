@@ -154,6 +154,7 @@ QList<Entry> read(const QString &folder, QStringList *allNames, bool *ok)
         const DWORD a = fd.dwFileAttributes;
         if (a & FILE_ATTRIBUTE_DIRECTORY) continue;
         if (a & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
+        if (name.startsWith('.')) continue;   // a dot name is hidden here too (see .h)
         Entry e;
         if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
             if (fromFileInfo(folder, name, e)) out << e;
