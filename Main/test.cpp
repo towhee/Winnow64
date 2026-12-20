@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/hardexit.h"
 #include "Utilities/msgbox.h"
 #include "ImageFormats/Video/mov.h"
 
@@ -472,7 +473,7 @@ void MW::runSoakTest(const QStringList &folders, int durationMs,
     if (paths.isEmpty()) {
         fprintf(stderr, "SOAK: no valid folders given\n");
         fflush(stderr);
-        std::_Exit(2);
+        HardExit(2);
     }
 
     if (msPerImage < 1) msPerImage = 50;
@@ -548,7 +549,7 @@ void MW::runSoakTest(const QStringList &folders, int durationMs,
     fflush(stderr);
 
     if (qEnvironmentVariableIntValue("WINNOW_SOAK_FAST_EXIT") == 1) {
-        std::_Exit(0);
+        HardExit(0);
     }
     /* Orderly teardown: closeEvent stops the reader/cache/decoder threads, then
        quitting unwinds exec() so the stack-allocated MW destructs and LSan runs

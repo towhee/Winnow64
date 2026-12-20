@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/hardexit.h"
 #include "Metadata/versions.h"
 #include "Utilities/versionkey.h"
 #include "Utilities/fileops.h"
@@ -39,7 +40,7 @@ void settle(int ms)
     fprintf(stderr, "SELFTEST: MUTATION FAIL [%s] %s\n",
             step.toLocal8Bit().constData(), why.toLocal8Bit().constData());
     fflush(stderr);
-    std::_Exit(7);
+    HardExit(7);
 }
 
 bool copyOver(const QString &from, const QString &to)

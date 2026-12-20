@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/hardexit.h"
 #include "Cache/catalog.h"
 #include "Metadata/indexmetadata.h"
 
@@ -27,7 +28,7 @@ namespace {
     fprintf(stderr, "SELFTEST: PARK FAIL [%s] %s\n",
             step.toLocal8Bit().constData(), why.toLocal8Bit().constData());
     fflush(stderr);
-    std::_Exit(8);
+    HardExit(8);
 }
 
 bool waitFor(const std::function<bool()> &done, int timeoutMs)
@@ -150,7 +151,7 @@ void MW::selfTestParkLibrary(const QString &folder)
 
     fprintf(stderr, "SELFTEST: PARK PASS\n");
     fflush(stderr);
-    std::_Exit(0);
+    HardExit(0);
 }
 
 void MW::selfTestLibrarySnapshot(const QString &folder)
@@ -180,7 +181,7 @@ void MW::selfTestLibrarySnapshot(const QString &folder)
         fprintf(stderr, "SELFTEST: SNAPSHOT FAIL [%s] %s\n",
                 step.toLocal8Bit().constData(), why.toLocal8Bit().constData());
         fflush(stderr);
-        std::_Exit(9);
+        HardExit(9);
     };
 
     if (!selfTestCatalogueFolder(folder)) failS("catalogue", "the fixture was not indexed");
@@ -253,7 +254,7 @@ void MW::selfTestLibrarySnapshot(const QString &folder)
 
     fprintf(stderr, "SELFTEST: SNAPSHOT PASS\n");
     fflush(stderr);
-    std::_Exit(0);
+    HardExit(0);
 }
 
 void MW::selfTestRotateStamp(const QString &folder)
@@ -277,7 +278,7 @@ void MW::selfTestRotateStamp(const QString &folder)
                 step.toLocal8Bit().constData(), why.toLocal8Bit().constData());
         fflush(stderr);
         QDir(folder).removeRecursively();
-        std::_Exit(10);
+        HardExit(10);
     };
     auto settled = [this]{
         return G::scope == G::Scope::Catalog && dm->rowCount() > 0 && !G::isLoadRunning
@@ -387,5 +388,5 @@ void MW::selfTestRotateStamp(const QString &folder)
     fprintf(stderr, "SELFTEST: ROTATE PASS\n");
     fflush(stderr);
     QDir(folder).removeRecursively();
-    std::_Exit(0);
+    HardExit(0);
 }

@@ -1,4 +1,5 @@
 ﻿#include "Main/mainwindow.h"
+#include "Utilities/hardexit.h"
 #include "Utilities/crashhandler.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Utilities/msgbox.h"
@@ -948,7 +949,7 @@ void MW::runSelfTest(const QString &folderPath, int settleMs)
             if (hits.isEmpty()) {
                 fprintf(stderr, "SELFTEST: FAIL the catalog query matched nothing\n");
                 fflush(stderr);
-                std::_Exit(4);
+                HardExit(4);
             }
             setScope(G::Scope::Catalog, "selftest");
             loadCatalogRows(hits, false, q);
@@ -1069,7 +1070,7 @@ void MW::runSelfTest(const QString &folderPath, int settleMs)
             fprintf(stderr, "SELFTEST: catalogLoaded rows=%d scope=%d\n",
                     rows, int(G::scope));
             fflush(stderr);
-            if (rows == 0) std::_Exit(5);
+            if (rows == 0) HardExit(5);
         }
         fprintf(stderr, "SELFTEST: folder=%s rows=%d\n",
                 folderPath.toLocal8Bit().constData(), rows);
@@ -1093,7 +1094,7 @@ void MW::runSelfTest(const QString &folderPath, int settleMs)
             if (catalogued <= 0) {
                 fprintf(stderr, "SELFTEST: FAIL the folder did not reach the catalog\n");
                 fflush(stderr);
-                std::_Exit(3);
+                HardExit(3);
             }
         }
         /*  WINNOW_SELFTEST_CATALOG_SCAN asserts the background scanner actually ran.
@@ -1112,7 +1113,7 @@ void MW::runSelfTest(const QString &folderPath, int settleMs)
             if (!scanResult->finished || scanResult->aborted || scanResult->scanned <= 0) {
                 fprintf(stderr, "SELFTEST: FAIL the catalog scan did not run\n");
                 fflush(stderr);
-                std::_Exit(6);
+                HardExit(6);
             }
         }
 
@@ -1140,7 +1141,7 @@ void MW::runSelfTest(const QString &folderPath, int settleMs)
         // loaded steady state; forcing the event loop to unwind here delivers
         // in-flight queued signals to a half-destroyed MW (teardown assert). The
         // orderly shutdown path (window close) is not what this smoke test covers.
-        std::_Exit(rows > 0 ? 0 : 2);
+        HardExit(rows > 0 ? 0 : 2);
     };
     QTimer::singleShot(settleMs, this, [settleExit]() { (*settleExit)(); });
 }
@@ -1217,7 +1218,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         if (rows < 1) {
             fprintf(stderr, "DEVTEST: no images in %s\n", folderPath.toLocal8Bit().constData());
             fflush(stderr);
-            std::_Exit(2);
+            HardExit(2);
         }
         sel->setCurrentRow(0);
         setOperationMode(G::OperationMode::Develop);
@@ -1225,7 +1226,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         if (!developProperties->selfTestAddMaskScope(submasks)) {
             fprintf(stderr, "DEVTEST: could not build a mask scope (no current image)\n");
             fflush(stderr);
-            std::_Exit(2);
+            HardExit(2);
         }
         fprintf(stderr, "DEVTEST: rows=%d submasks=%d tick=%dms\n", rows, submasks, tickMs);
         fflush(stderr);
@@ -1303,7 +1304,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         QTimer::singleShot(durationMs, this, [this, tick]() {
             fprintf(stderr, "DEVTEST: done ticks=%d\n", *tick);
             fflush(stderr);
-            std::_Exit(0);
+            HardExit(0);
         });
     });
 }
@@ -1345,7 +1346,7 @@ void MW::runMetaTest(const QString &filePath)
             || m.model.contains(QString::fromLocal8Bit(expModel), Qt::CaseInsensitive))
         && (expSpace.isEmpty()
             || ColorSpaces::name(m.colorSpace) == QString::fromLocal8Bit(expSpace));
-    std::_Exit(pass ? 0 : 2);
+    HardExit(pass ? 0 : 2);
 }
 
 void MW::whenActivated(Qt::ApplicationState state)
@@ -1942,7 +1943,7 @@ void MW::closeEvent(QCloseEvent *event)
         and std::_Exit skips the destructors. */
     if (metaRead && metaRead->readersStuck) {
         showReadersStuckDialog(metaRead->stuckFiles);
-        std::_Exit(0);
+        HardExit(0);
     }
 
     event->accept();
@@ -7013,7 +7014,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
             (long long)queryMs, (long long)rows.size(), total);
     fflush(stderr);
 
-    if (rows.isEmpty()) { std::_Exit(2); }
+    if (rows.isEmpty()) { HardExit(2); }
 
     /*  Timed from the load request to the FIRST batch and to the LAST, because those are
         two different user-visible facts: when the first thumbnail could appear, and when
@@ -7135,7 +7136,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
                     sortChange("MW::applyRestoredLibrarySort");
                     QTimer::singleShot(8000, this, [report]{
                         report("after sort");
-                        std::_Exit(0);
+                        HardExit(0);
                     });
                     return;
                 }
@@ -7144,7 +7145,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
                     sel->setCurrentRow(jump);
                     QTimer::singleShot(8000, this, [report]{
                         report("after jump");
-                        std::_Exit(0);
+                        HardExit(0);
                     });
                     return;
                 }
@@ -7177,7 +7178,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
                                     (long long)back->elapsed(), dm->rowCount(),
                                     libraryRestoreCount);
                             fflush(stderr);
-                            QTimer::singleShot(3000, this, []{ std::_Exit(0); });
+                            QTimer::singleShot(3000, this, []{ HardExit(0); });
                         });
                         poll->start(10);
                     });
@@ -7211,7 +7212,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
                         fprintf(stderr, "CATALOGLOAD: 20 s after second click (%lld ms)\n",
                                 (long long)again->elapsed());
                         fflush(stderr);
-                        std::_Exit(0);
+                        HardExit(0);
                     });
                     return;
                 }
@@ -7220,7 +7221,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
                     --catalogload with _STARTUP=1 measures the restore. */
                 if (qEnvironmentVariableIntValue("WINNOW_CATALOGLOAD_SAVESNAPSHOT") == 1)
                     saveLibrarySnapshot();
-                std::_Exit(0);
+                HardExit(0);
             }
         });
         watch->start(1000);

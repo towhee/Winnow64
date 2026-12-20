@@ -520,6 +520,7 @@ set(WINNOW_SOURCES
     Utilities/performance.cpp
     Utilities/editprogress.cpp
     Utilities/crashhandler.cpp
+    Utilities/hardexit.cpp
     Utilities/popup.cpp
     Utilities/zchunkdevice.cpp
     Utilities/progress.cpp
@@ -921,6 +922,7 @@ set(WINNOW_HEADERS
     Utilities/performance.h
     Utilities/editprogress.h
     Utilities/crashhandler.h
+    Utilities/hardexit.h
     Utilities/popup.h
     Utilities/titlebar.h
     Utilities/collapsiblesections.h

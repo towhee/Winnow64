@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Utilities/hardexit.h"
 #include "ImageFormats/Tiff/tiff.h"
 #include "Cache/catalogprobe.h"
 #include "Main/keywordauditprobe.h"
@@ -734,12 +735,12 @@ int main(int argc, char *argv[])
         measured. */
     if (isCatalogProbe) {
         const int rc = CatalogProbe::run(catalogProbeFilter);
-        std::_Exit(rc);
+        HardExit(rc);
     }
     /* Before MW for the same reason: Audit Keywords against the real index, no window. */
     if (isKeywordAuditProbe) {
         const int rc = KeywordAuditProbe::run(keywordAuditFilter);
-        std::_Exit(rc);
+        HardExit(rc);
     }
 
     /*  WINNOW_STARTUP_TIMELINE=1: the central-area timeline (MW::startCentralTimeline)
