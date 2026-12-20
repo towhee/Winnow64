@@ -221,13 +221,13 @@ bool FillEdges(uint16_t *half, uint8_t *mask, int w, int h, const float wb[3],
        pixel's log against its four neighbors'. */
     float sigma[3] = {0, 0, 0};
     {
-        cv::Mat near;
-        cv::dilate(hole8, near, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5)));
-        near &= known;
+        cv::Mat nearHole;   // not `near`: <windows.h> #defines it
+        cv::dilate(hole8, nearHole, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5)));
+        nearHole &= known;
         std::vector<float> d[3];
         std::vector<float> row(std::size_t(w) * 9);
         for (int y = 1; y + 1 < h && d[1].size() < 200000; y += 5) {
-            const int by = std::min(near.rows - 1, y / F);
+            const int by = std::min(nearHole.rows - 1, y / F);
             const uint8_t *m0 = mask + std::size_t(y - 1) * w;
             const uint8_t *m1 = mask + std::size_t(y) * w;
             const uint8_t *m2 = mask + std::size_t(y + 1) * w;
@@ -235,7 +235,7 @@ bool FillEdges(uint16_t *half, uint8_t *mask, int w, int h, const float wb[3],
                                               half + std::size_t(y - 1) * w * 3),
                               qsizetype(w) * 9);
             for (int x = 1; x + 1 < w; ++x) {
-                if (!near.at<uchar>(by, std::min(near.cols - 1, x / F))) continue;
+                if (!nearHole.at<uchar>(by, std::min(nearHole.cols - 1, x / F))) continue;
                 if (!m0[x] || !m1[x - 1] || !m1[x] || !m1[x + 1] || !m2[x]) continue;
                 for (int k = 0; k < 3; ++k) {
                     auto at = [&](int xx, int r) {

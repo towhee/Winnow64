@@ -156,10 +156,10 @@ private slots:
     void mismatchedShapesAreRefused()
     {
         const cv::Mat ref = scene(), h = hole();
-        cv::Mat small;
-        cv::resize(ref, small, {N / 2, N / 2});
+        cv::Mat halfRef;   // not `small`: <windows.h> #defines it
+        cv::resize(ref, halfRef, {N / 2, N / 2});
         cv::Mat m = fakeModel(ref, h);
-        QVERIFY(!ModelFillCache::retarget(ref, small, h, m));
+        QVERIFY(!ModelFillCache::retarget(ref, halfRef, h, m));
     }
 
     void storeKeepsBudgetMostRecentFirst()
