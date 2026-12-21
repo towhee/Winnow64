@@ -550,7 +550,8 @@ void Filters::createDynamicFilters()
                               "\nFilter > Most recent day (Shift+D) checks Day."));
     /*  PERMANENT ITEMS, like the predefined Picks: a set changes their date ranges and
         counts (setRecentItems), never which items there are. Hidden until a build finds
-        a capture date. */
+        a capture date: see createGroups, since setHidden is ignored before the item is
+        in the tree. */
     for (const QString &label : recentLabels()) {
         QTreeWidgetItem *item = new QTreeWidgetItem(recents);
         item->setText(0, label);
@@ -559,7 +560,6 @@ void Filters::createDynamicFilters()
         item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(3, Qt::AlignRight | Qt::AlignVCenter);
     }
-    recents->setHidden(true);
     createFilter(years, catYear);
     createFilter(months, catMonth);
     createFilter(days, catDay);
@@ -632,6 +632,9 @@ void Filters::createGroups()
     add(tr("Status"),            {availability, compare, duplicateTwins, bursts});
 
     for (QTreeWidgetItem *cat : categoryOrder()) addTopLevelItem(cat);
+    /* Only now: QTreeWidgetItem::setHidden does nothing on an item not yet in a tree.
+       Most recent has nothing to offer until a build finds a capture date. */
+    recents->setHidden(!recentLast.isValid());
 }
 
 QList<QTreeWidgetItem *> Filters::categoryOrder() const
