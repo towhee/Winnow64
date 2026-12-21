@@ -4710,6 +4710,7 @@ private:
     /*  The panel probe's auditor: does the thumbView viewport still hold a whole icon
         cell?  Only MW can ask the delegate for the cell height. */
     QString panelProbeThumbAudit();
+    QString panelProbeStripBlockers();      // docks at min height holding the strip
     void diagnosticsZoom();
     void diagnosticsReport(QString reportString, QString title = "Winnow Diagnostics");
     void allIssuesReport();

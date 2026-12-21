@@ -1,5 +1,6 @@
 #include "Main/mainwindow.h"
 #include "Utilities/startuptrace.h"
+#include "Utilities/resizegrip.h"
 #include "Utilities/startupwindow.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Develop/decodecompare.h"
@@ -4783,6 +4784,11 @@ void MW::createKeywordsDock()
     if (settings) settings->remove("KeywordsDockSplitter");
 
     keywordsDock->setWidget(body);
+    /*  THE GRIPPED SECTIONS (tags, Shelf) GIVE BACK HEIGHT WHEN THE DOCK IS SHORT, so
+        their grip heights never become the dock's minimum. Tabbed on the right above
+        the filmstrip, that minimum held the strip shorter than its thumbnails (see
+        GripSqueeze in Utilities/resizegrip.h). */
+    GripSqueeze::Attach(body);
     keywordsDock->setFloating(false);
     keywordsDock->setVisible(false);
     connect(keywordsDock, &DockWidget::focus, this, &MW::focusOnDock);

@@ -1409,8 +1409,43 @@ QString MW::panelProbeThumbAudit()
     if (shortBy > 2)
         return "!CLIPPED: thumb cell " + QString::number(cellH) + " is " +
                QString::number(shortBy) + " px taller than the viewport (" +
-               QString::number(viewportH) + ").  " + verdict;
+               QString::number(viewportH) + ").  " + verdict +
+               panelProbeStripBlockers();
     return verdict;
+}
+
+QString MW::panelProbeStripBlockers()
+{
+/*
+    WHO IS HOLDING THE FILMSTRIP SHORT. A top or bottom strip's height is whatever the
+    window has left over the side areas and the central widget, and a side area can be no
+    shorter than its TALLEST minimum, counting docks tabbed behind the one on show. So
+    when a resizeDocks for the strip is refused, the cause is a panel sitting at its own
+    minimum height. Name each one, so the report says what to look at (2026-12-20: the
+    Keywords dock's grip heights made its minimum 1272 px and held the strip to 184).
+
+    A closed dock is skipped: its toggle action is unchecked. A tabbed dock that is not
+    the current tab is still open, and still counts.
+*/
+    QStringList at;
+    for (QDockWidget *d : findChildren<QDockWidget *>()) {
+        if (d == thumbDock || d->isFloating()) continue;
+        if (!d->toggleViewAction()->isChecked()) continue;
+        const Qt::DockWidgetArea a = dockWidgetArea(d);
+        if (a != Qt::LeftDockWidgetArea && a != Qt::RightDockWidgetArea) continue;
+        const int minH = qMax(d->minimumHeight(), d->minimumSizeHint().height());
+        if (d->height() > minH + 2) continue;
+        at << QString("%1 (%2, min %3)").arg(d->objectName(),
+                                            a == Qt::LeftDockWidgetArea ? "left" : "right")
+                                         .arg(minH);
+    }
+    if (QWidget *c = QMainWindow::centralWidget()) {
+        const int minH = qMax(c->minimumHeight(), c->minimumSizeHint().height());
+        if (c->height() <= minH + 2)
+            at << QString("centralWidget (min %1)").arg(minH);
+    }
+    if (at.isEmpty()) return "  No side panel is at its minimum height.";
+    return "  At minimum height, holding the strip: " + at.join(", ") + ".";
 }
 
 void MW::togglePanelProbe()

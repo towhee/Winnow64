@@ -114,7 +114,6 @@ signals:
     void addScopeRequested();                    // [+] / menu: add a new scope
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
-    void slidersAboveBelowToggled(bool on);      // menu: "Above:below sliders"
     void addMaskRequested();                     // menu: add a mask tool to this scope
     void maskOverlayToggled();                   // show/hide the mask overlay
     void previewToggled(bool shown);             // show/ignore the whole scope

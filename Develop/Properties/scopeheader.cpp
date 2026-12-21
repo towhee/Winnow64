@@ -1,7 +1,6 @@
 #include "Develop/Properties/scopeheader.h"
 #include "Main/dockwidget.h"        // BarBtn
 #include "Main/global.h"
-#include "PropertyEditor/propertyeditor.h"   // developSlidersAboveBelow
 
 #include <QComboBox>
 #include <QLabel>
@@ -188,7 +187,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     connect(barEyeBtn, &BarBtn::clicked, this, [this]{ toggleActiveEnabled(); });
 
     barMenuBtn = new BarBtn();
-    barMenuBtn->setToolTip("Scope and panel actions");
+    barMenuBtn->setToolTip("Mask actions");
     /* ellipsis_vertical.png: the vertical "kebab" glyph the whole dock uses for its
        action menus, dimmed by G::iconOpacity so it reads at the same brightness as the
        "?" tip buttons above it. */
@@ -487,6 +486,7 @@ void ScopeHeader::showScopeMenu()
     const bool isGlobal = (index == 0);
 
     QMenu menu(this);
+    menu.setToolTipsVisible(true);       // the disabled "Show masked areas only" says why
     if (isGlobal) {
         /* Global applies to the whole image: it has no mask, cannot be renamed and cannot
            be deleted, so its menu carries only what it can actually do. */
@@ -513,19 +513,15 @@ void ScopeHeader::showScopeMenu()
     QAction *aMaskedOnly = menu.addAction(tr("Show masked areas only"));
     aMaskedOnly->setCheckable(true);
     aMaskedOnly->setChecked(maskedOnly);
-    aMaskedOnly->setToolTip(tr("Show only what the masks cover; the rest is transparent"));
+    /* Needs at least one mask scope (names[0] is Global): with none there is nothing to
+       show, so it is disabled and its tooltip says why. */
+    const bool haveMasks = names.size() > 1;
+    aMaskedOnly->setEnabled(haveMasks);
+    aMaskedOnly->setToolTip(haveMasks
+        ? tr("Show only what the masks cover; the rest is transparent")
+        : tr("No masks on this image: add one with New mask (M)"));
     connect(aMaskedOnly, &QAction::triggered, this,
             [this](bool on){ emit maskedOnlyToggled(on); });
-
-    /* The Develop-only slider layout override (also in the dock's context menu). Ticked
-       = the Develop sliders' current layout, whether set here or inherited from the
-       preference. Own connect, like "Show masked areas only". */
-    QAction *aAboveBelow = menu.addAction(tr("Above:below sliders"));
-    aAboveBelow->setCheckable(true);
-    aAboveBelow->setChecked(PropertyEditor::developSlidersAboveBelow());
-    aAboveBelow->setToolTip(tr("Develop sliders: name and value above a full-width slider"));
-    connect(aAboveBelow, &QAction::triggered, this,
-            [this](bool on){ emit slidersAboveBelowToggled(on); });
 
     /* Wipes the whole recipe (every scope, the geometry and the spots), the history and
        the sidecar record, on every selected image. DevelopProperties confirms first.

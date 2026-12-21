@@ -595,8 +595,6 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::addScopeRequested,   this, &DevelopProperties::newScope);
     connect(scopeHeader, &ScopeHeader::addMaskRequested,    this, [this]{ showMaskMenu(); });
     connect(scopeHeader, &ScopeHeader::resetAllEditsRequested, this, &DevelopProperties::resetAllEdits);
-    connect(scopeHeader, &ScopeHeader::slidersAboveBelowToggled,
-            this, &DevelopProperties::setDevelopSlidersAboveBelow);
     connect(scopeHeader, &ScopeHeader::maskedOnlyToggled,
             this, &DevelopProperties::setMaskedOnly);
     connect(scopeHeader, &ScopeHeader::maskOverlayToggled,  this,
@@ -3794,7 +3792,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         aSolo = menu.addAction(tr("Solo mode"));
         aSolo->setCheckable(true);
         aSolo->setChecked(setting->value("Develop/isSolo", false).toBool());
-        // the Develop-only slider layout override (also in the Scope header [:] menu)
+        // the Develop-only slider layout override
         menu.addSeparator();
         aAboveBelow =menu.addAction(tr("Above:below sliders"));
         aAboveBelow->setCheckable(true);

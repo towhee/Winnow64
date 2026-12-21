@@ -1,19 +1,7 @@
 WHAT'S NEW
-- Faster app launch.
-- Handling mounted drives in the library.
-- Access cloud and network drives.
-- Fit inside dimensions option added when exporting.
-- Inpainting now cached to improve subesquent edit performance.
-- Merge HDR and Panorama.
-- Group stacks.
-- Windows crash handler.
-- Fix raw denoise failing on windows platform with insufficient GPU.
-
 
 
 BUGS / TO DO
-- Investigate if we can log windows crashes.
-- Remove the thumbnail sidecar badge.
 - Review previews: Developed / camera / original.  Seems confusing still.
 - Versions, stacks and snapshots in thumbnails?
 - Winnow can be slow to open (especially on Windows).  Show app early, then continue
