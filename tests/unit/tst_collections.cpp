@@ -13,6 +13,7 @@
 #include "Datamodel/collectionstore.h"
 #include "Datamodel/savedpicks.h"
 #include "Datamodel/emptyfolders.h"
+#include "Datamodel/shelfgroups.h"
 #include "Datamodel/userdb.h"
 #include "Undo/undomanager.h"
 
@@ -58,6 +59,7 @@ private slots:
     void theVocabularyIsImportedFromTheIndexOnce();
     void savedPicksWriteThroughAndFollowFiles();
     void emptyFoldersPersistAndFollowFolders();
+    void shelfGroupsPersist();
     void undoPutsEveryEditBack();
 
 private:
@@ -616,6 +618,41 @@ void tst_collections::savedPicksWriteThroughAndFollowFiles()
     reopen();
     QVERIFY(SavedPicks::Keys().isEmpty());
     SavedPicks::Close();
+}
+
+void tst_collections::shelfGroupsPersist()
+{
+    /*  The Keywords dock's Shelf groups (schema 7): saved by name, sorted case ignored,
+        names unique ignoring case (a save over "herons" replaces it), renamed, removed,
+        and kept across a reopen. */
+    UserDb &u = UserDb::instance();
+    QVERIFY(ShelfGroups::Available());
+    QVERIFY(ShelfGroups::All().isEmpty());
+
+    QVERIFY(ShelfGroups::Save("Wedding", {"Event|Wedding", "People|Bride"}));
+    QVERIFY(ShelfGroups::Save("birds", {"Fauna|Bird|Heron"}));
+    QList<ShelfGroups::Group> g = ShelfGroups::All();
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(g[0].name, QString("birds"));
+    QCOMPARE(g[1].paths, QStringList({"Event|Wedding", "People|Bride"}));
+
+    QVERIFY(ShelfGroups::Save("Birds", {"Fauna|Bird|Heron", "Fauna|Bird|Kingfisher"}));
+    g = ShelfGroups::All();
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(g[0].name, QString("Birds"));
+    QCOMPARE(g[0].paths.size(), 2);
+
+    QVERIFY(ShelfGroups::Rename("Birds", "Birding"));
+    u.setPath(QString());
+    u.setPath(dbPath());
+    g = ShelfGroups::All();
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(g[0].name, QString("Birding"));
+
+    QVERIFY(ShelfGroups::Remove("birding"));
+    QCOMPARE(ShelfGroups::All().size(), 1);
+    QVERIFY(ShelfGroups::RemoveAll());
+    QVERIFY(ShelfGroups::All().isEmpty());
 }
 
 void tst_collections::emptyFoldersPersistAndFollowFolders()

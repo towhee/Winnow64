@@ -27,7 +27,7 @@ applied.  This is the image Winnow caches, so a change of white balance or camer
 profile only re-renders from the cache; it never decodes the raw again.</p>
 
 <p>Every adjustment then works on linear light in a wide working space, and only the
-very last stage, the <b>tone mapping</b> chosen in the Basic panel, turns scene values
+very last stage, the <b>tone mapping</b> chosen in the Raw panel, turns scene values
 into a display picture.  That is why Exposure behaves like a change of exposure rather
 than a brightness slider, and why highlight detail above white can be brought back.</p>
 
@@ -112,7 +112,7 @@ fixed order: white balance and exposure, tone, color, local contrast, sharpening
 effects.  Masks apply the same adjustments to part of the image.</p>
 
 <h3>10. Tone mapping and output</h3>
-<p>The tone mapping chosen in the Basic panel maps scene values, including those above
+<p>The tone mapping chosen in the Raw panel maps scene values, including those above
 white, onto the display range: <b>Standard roll-off</b> (a filmic curve, the default),
 <b>Soft roll-off</b> (AgX, for highlight hue integrity), <b>Camera contrast</b> (the
 camera maker's average curve) or the selected profile's own curve.  Then the image is

@@ -12,7 +12,7 @@
 
 /*
     SubmaskList (see submasklist.h): the mask's ordered submasks as a non-editable
-    drop-down on the Submasks band.
+    drop-down, the first row under the Submasks band.
 */
 
 namespace {
@@ -149,14 +149,26 @@ void SubmaskList::setSubmasks(const QVector<SubmaskRowInfo> &rows, int selected)
 {
     infos = rows;
     selectedIndex = (selected >= 0 && selected < rows.size()) ? selected : -1;
+    /* The named submask is the open one; none open shows "Choose submask". */
+    currentIndex = selectedIndex;
     refill();
     emit submasksChanged();
 }
 
-const SubmaskRowInfo *SubmaskList::selectedInfo() const
+const SubmaskRowInfo *SubmaskList::currentInfo() const
 {
-    return (selectedIndex >= 0 && selectedIndex < infos.size()) ? &infos.at(selectedIndex)
-                                                                : nullptr;
+    return (currentIndex >= 0 && currentIndex < infos.size()) ? &infos.at(currentIndex)
+                                                              : nullptr;
+}
+
+
+QString SubmaskList::opChangeTip(int op)
+{
+    const QString what = op == 1 ? tr("its area is cut out of the mask above it")
+                       : op == 2 ? tr("only where it overlaps the mask above it survives")
+                                 : tr("its area joins the mask above it");
+    return tr("Make this submask %1: %2.\nChanges this submask's operation; it does not "
+              "add a new submask.").arg(opName(op), what);
 }
 
 QString SubmaskList::itemText(int index, const SubmaskRowInfo &r) const
@@ -191,9 +203,9 @@ void SubmaskList::refill()
         if (!r.enabled)
             combo->setItemData(i, G::disabledColor, Qt::ForegroundRole);
     }
-    combo->setCurrentIndex(selectedIndex);       // -1 shows the placeholder
+    combo->setCurrentIndex(currentIndex);        // -1 shows the placeholder
     combo->setPlaceholderText(infos.isEmpty() ? tr("No submasks yet")
-                                              : tr("Choose a submask"));
+                                              : tr("Choose submask"));
     /* Disabled with the reason in the tooltip rather than hidden: an empty mask's band
        still shows where its submasks will be listed. */
     combo->setEnabled(!infos.isEmpty());
@@ -205,16 +217,11 @@ void SubmaskList::refill()
     combo->view()->setMinimumWidth(w + combo->iconSize().width() + 40);
 }
 
-void SubmaskList::showPopup()
-{
-    if (combo && combo->isEnabled() && combo->count() > 0) combo->showPopup();
-}
-
 void SubmaskList::toggleSelectedEnabled()
 {
-    const SubmaskRowInfo *r = selectedInfo();
+    const SubmaskRowInfo *r = currentInfo();
     if (!r) return;
-    const int index = selectedIndex;
+    const int index = currentIndex;
     const bool on = !r->enabled;
     emitDeferred([this, index, on]{ emit enabledToggled(index, on); });
 }
@@ -229,10 +236,10 @@ enum SelectedAction { SaBase = 0x5300, SaOpAdd, SaOpSubtract, SaOpIntersect,
 
 void SubmaskList::addSelectedActions(QMenu *menu)
 {
-    const SubmaskRowInfo *rp = selectedInfo();
+    const SubmaskRowInfo *rp = currentInfo();
     if (!menu || !rp) return;
     const SubmaskRowInfo r = *rp;
-    const int index = selectedIndex;
+    const int index = currentIndex;
     /* Op is meaningless on the first submask -- there is nothing under it to combine
        with -- so offer it only from the second one down. */
     if (index > 0 && r.refineMode >= 0) {         // a Refine Brush: its modes, not ops
@@ -240,6 +247,8 @@ void SubmaskList::addSelectedActions(QMenu *menu)
         const int codes[3] = {SaRefineAdd, SaRefineRemove, SaRefineEdge};
         for (int mode = 0; mode < 3; ++mode) {
             QAction *a = menu->addAction(refineModeName(mode));
+            a->setToolTip(tr("Change this Refine Brush's mode to %1; it does not add a "
+                             "new submask.").arg(refineModeName(mode)));
             a->setData(codes[mode]);
             a->setCheckable(true);
             a->setChecked(r.refineMode == mode);
@@ -250,6 +259,7 @@ void SubmaskList::addSelectedActions(QMenu *menu)
         const int codes[3] = {SaOpAdd, SaOpSubtract, SaOpIntersect};
         for (int op = 0; op < 3; ++op) {
             QAction *a = menu->addAction(opName(op));
+            a->setToolTip(opChangeTip(op));
             a->setData(codes[op]);
             a->setCheckable(true);
             a->setChecked(r.op == op);
@@ -275,7 +285,7 @@ bool SubmaskList::runSelectedAction(const QVariant &data)
     bool ok = false;
     const int code = data.toInt(&ok);
     if (!ok || code <= SaBase || code >= SaEnd) return false;
-    const int index = selectedIndex;
+    const int index = currentIndex;
     if (index < 0) return true;
     const int last = infos.size() - 1;
     emitDeferred([this, index, code, last]{

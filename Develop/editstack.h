@@ -180,6 +180,7 @@ inline EditParams effectiveScopeParams(const EditScope &l) {
         EditParams::resetGroup(p, EditParams::Group::Detail);
         EditParams::resetGroup(p, EditParams::Group::Effects);
         EditParams::resetGroup(p, EditParams::Group::Lens);
+        EditParams::resetRendering(p);                      // Profile + Tone mapping
         if (l.params.removeCA >= 0) p.removeCA = 0;         // see the showLens fold
         if (l.params.lensProfile >= 0) p.lensProfile = 0;
         return p;

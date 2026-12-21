@@ -520,9 +520,8 @@ public:
        the submask list. Wider than isMaskPanelOpen: Return/Esc and the Shift-scope
        readout apply to both, only the discard/commit semantics differ. */
     bool isSubmaskOpen() const { return selectedMaskIndex >= 0; }
-    /* Re-caption the panel's attribute header ("Size / Feather / Flow apply to ..."). MW
-       calls it on every Shift press/release, since Shift retargets those at the last
-       stroke and the header has to say so while it is held. */
+    /* Show the open tool's [?] at the top of the submask settings, for tools with a
+       help page of their own. */
     void syncAttributeScopeLabel();
     /* Fold the pending submask into the mask with the op currently being previewed.
        keepVeil leaves the red coverage overlay up, which is what the automatic commit
@@ -1179,25 +1178,25 @@ private:
        onWorkingImageReady; reset per image in setCurrentImage. */
     float wbRowAsShotK = -1.0f;
 
-    /* Tone mapping -- the view transform, the second row of Basic, directly under the
-       camera profile: both say what rendering the sliders below sit on. Always
-       written to scope 0: it maps the WHOLE image for display, so it is not a per-mask
-       adjustment. Consumed by OutputTransform, not by Develop::Apply. The identifiers
-       keep the name `viewTransform` because that is the published sidecar key; only the
-       LABEL is "Tone mapping". See EditParams::viewTransform. */
-    /* THE CAMERA PROFILE -- the first row of Basic, Lightroom's Profile slot. It
-       characterises the SENSOR and feeds white balance, which is why it heads the panel,
-       with Tone mapping immediately below it in the same group.
-       Always written to scope 0 (a profile describes the camera; one part of a picture
-       cannot have been taken by a different one). See EditParams::cameraProfile. */
-    void addCameraProfileRow(const QModelIndex &parIdx);
+    /* Tone mapping -- the view transform -- and THE CAMERA PROFILE, the Raw panel's
+       rendering rows (RawPanel). The profile characterises the SENSOR and feeds white
+       balance; tone mapping maps the WHOLE image for display (consumed by
+       OutputTransform, not Develop::Apply). Both are always written to scope 0, whichever
+       scope is active -- hence the Raw panel, above the scope bar, not Basic. The
+       identifiers keep `viewTransform` because that is the published sidecar key; only
+       the LABEL is "Tone mapping". See EditParams::viewTransform / cameraProfile. */
+    /* The Raw panel's Profile and Tone mapping combos: wired once (bindRenderingCombos,
+       from bindRawPanel), then synced per image and per decoder change
+       (syncRenderingRows: availability, reasons, list, selection). */
+    void bindRenderingCombos();
+    void syncRenderingRows();
     void setCameraProfile(const QString &name);
 
     /*
-        HOVERING AN ITEM IN AN OPEN BASIC DROPDOWN PREVIEWS IT ON THE LOUPE -- the
+        HOVERING AN ITEM IN AN OPEN RENDERING DROPDOWN PREVIEWS IT ON THE LOUPE -- the
         Profile list and the Tone mapping list.
 
-        A profile is the one Basic control whose effect cannot be guessed from its name --
+        A profile is the one control whose effect cannot be guessed from its name --
         "Camera VV2 v2" means nothing until you see it -- and the list is long, so trying
         them one click at a time is the wrong interaction. Tone mapping is short but just
         as visual: "Soft roll-off" versus "Camera contrast" is a picture, not a word.
@@ -1234,7 +1233,6 @@ private:
        changes -- on an image change (a different camera) and when the background index
        lands. */
     void repopulateCameraProfileCombo();
-    void addViewTransformRow(const QModelIndex &parIdx);
     void setViewTransform(int vt);
     void refreshViewTransformRow();
     bool profileHasToneCurve() const;
@@ -1264,7 +1262,7 @@ private:
     void setCurveSamplerActive(bool on);
     QPointer<QComboBox> wbCombo;
     QPointer<QComboBox> viewTransformCombo;
-    bool viewTransformAppleLook = false;    // the Tone mapping row was built for it
+    bool viewTransformAppleLook = false;    // the Tone mapping row was synced for it
     QPointer<QComboBox> cameraProfileCombo;
     QPointer<BarBtn> wbDropperBtn;
     bool wbDropperActive = false;
@@ -1438,6 +1436,7 @@ private:
     void showSectionMenu(int group);
     void togglePreviewSection(int group);   // flip the flag, refresh icon, re-render (no value change)
     void resetSection(int group);           // restore the group's defaults, repopulate, re-render
+    void resetRenderingPair();              // Raw panel: Profile + Tone mapping to defaults
     void refreshPreviewButtons();           // sync every eye icon from the active scope's flags
     void showRawDemosaic();                 // Global + expand: reveal raw Core rows
     /* PV_* -> EditParams::Group (Basic for PV_Scope). */
@@ -1577,10 +1576,6 @@ private:
        default is deliberately left alone: this edits history, it does not re-arm. */
     static QString brushLastStrokeWith(const QString &paramsJson, const QString &key,
                                        const QJsonValue &v);
-    /* Caption for the MaskPanel's attribute header: what a change to the settings below
-       will actually affect, given the tool, whether the submask is still pending, and
-       whether Shift is held right now. */
-    QString maskAttributeScopeText();
     /* Push segmenterNote into the panel when the open submask is a Segmenter, else
        clear the line. Called from syncMaskPanel, and when MW changes the text. */
     void syncSegmenterNote();
@@ -2029,7 +2024,7 @@ private:
     void setRawRenderer(const RawRender::Choice &c);
 
     /*
-        RAW PRESET -- the Raw panel's "Apply:" (Lightroom's raw defaults). An APP-WIDE
+        RAW PRESET -- the Raw panel's "Apply Preset:" (Lightroom's raw defaults). An APP-WIDE
         choice (QSettings "Develop/rawApplyPreset", empty = No preset): the named develop
         preset is merged into every raw opened in Develop that has NO edits yet -- an
         identity recipe and no History beyond "Original" -- so an image the user has
@@ -2049,7 +2044,7 @@ private:
     */
     QString rawApplyPreset;           // the preset name, empty = No preset
     QString rawPresetPending;         // the current image, while it awaits the merge
-    void refreshRawApplyPresets();    // the Raw panel's "Apply:" list
+    void refreshRawApplyPresets();    // the Raw panel's "Apply Preset:" list
     void setRawApplyPreset(const QString &name);
     bool rawPresetEligible(const QString &fPath) const;
     void scheduleRawPreset();         // maybeApplyRawPreset on the next event loop turn

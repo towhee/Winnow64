@@ -78,6 +78,10 @@ public:
     void importLightroom(QWidget *dlgParent = nullptr);
     void exportLightroom(QWidget *dlgParent = nullptr);
 
+    /*  The list's menu at globalPos, on the current keyword(s): the right-click menu,
+        and the Keyword list band's [:] flyout. */
+    void showMenu(const QPoint &globalPos);
+
 signals:
     /*  Images were dropped on a keyword node: tag them with its path. The view does not
         touch a file -- the dock routes this to MW::applyKeywordsToSelection. */
@@ -99,8 +103,6 @@ signals:
     /*  "Audit keywords...": review images whose keywords do not match how they look.
         MW::auditKeywords. */
     void auditRequested();
-    /*  "Keyword list help...": MW::helpKeywordList (also Tools > Keywords). */
-    void helpRequested();
     /*  The selected keywords changed (or the model reset). The dock's Tag and Filter
         buttons follow it. */
     void keywordSelectionChanged();

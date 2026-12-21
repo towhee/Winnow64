@@ -184,10 +184,14 @@ void TestInputProfile::defaultViewTransformIsAuto()
     none.viewTransform = int(OutputTransform::ViewTransform::None);
     QVERIFY2(!none.isIdentity(), "choosing None is an edit -- it is not the default");
 
-    /* Reset Basic restores the default, i.e. Auto, not the identity. */
+    /* Tone mapping lives in the Raw panel, not Basic: Reset Basic leaves it alone, and
+       resetRendering restores the default, i.e. Auto, not the identity. */
     EditParams p;
     p.viewTransform = int(OutputTransform::ViewTransform::AgX);
     EditParams::resetGroup(p, EditParams::Group::Basic);
+    QCOMPARE(OutputTransform::ViewFromInt(p.viewTransform),
+             OutputTransform::ViewTransform::AgX);
+    EditParams::resetRendering(p);
     QCOMPARE(OutputTransform::ViewFromInt(p.viewTransform),
              OutputTransform::ViewTransform::Auto);
 

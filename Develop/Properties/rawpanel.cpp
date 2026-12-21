@@ -20,6 +20,8 @@
 #include <QSettings>
 #include <QMouseEvent>
 #include <QPixmap>
+#include <QAbstractItemView>
+#include <QFontMetrics>
 #include <QIcon>
 
 /*
@@ -168,7 +170,7 @@ void RawPanel::buildUi()
     rb->setSpacing(4);
     bl->addWidget(rawBlock);
 
-    /* Rule between the Edit row and the "Render using" / "Apply:" rows. Inside rawBlock
+    /* Rule between the Edit row and the "Render using" / "Apply Preset:" rows. Inside rawBlock
        so it hides with the block on Embedded Preview rather than dangling under the
        Edit row. */
     rb->addWidget(makeGroupRule(rawBlock));
@@ -272,7 +274,7 @@ void RawPanel::buildUi()
     /* In rawBlock, not engineBlock: off macOS the engine row hides (one choice). */
     rb->addWidget(decodeBlock);
 
-    /* "Apply:" -- a develop preset merged into every raw that has no edits yet, once its
+    /* "Apply Preset:" -- a develop preset merged into every raw that has no edits yet, once its
        raw render (and raw denoise, when it gets one) has landed. An APP-WIDE choice, not
        this image's: DevelopProperties::maybeApplyRawPreset does the merge. */
     QWidget *applyRow = new QWidget(rawBlock);
@@ -280,7 +282,7 @@ void RawPanel::buildUi()
     QHBoxLayout *al = new QHBoxLayout(applyRow);
     al->setContentsMargins(10, 0, 10, 0);
     al->setSpacing(6);
-    QLabel *applyLbl = new QLabel(tr("Apply:"), applyRow);
+    QLabel *applyLbl = new QLabel(tr("Apply Preset:"), applyRow);
     applyLbl->setStyleSheet(capCss);
     presetCombo = new QComboBox(applyRow);
     presetCombo->setToolTip(tr("A develop preset applied automatically to each raw file "
@@ -294,12 +296,52 @@ void RawPanel::buildUi()
     al->addWidget(applyLbl);
     al->addWidget(presetCombo, 1);
     rb->addWidget(applyRow);
-    /* One caption column, so the two combos line up. */
-    const int capW = qMax(qMax(demLbl->sizeHint().width(), applyLbl->sizeHint().width()),
-                          decodeLbl->sizeHint().width());
-    demLbl->setFixedWidth(capW);
-    applyLbl->setFixedWidth(capW);
-    decodeLbl->setFixedWidth(capW);     // the Decode row: Faster under the combo
+
+    /*
+        PROFILE AND TONE MAPPING: this image's rendering, set apart by a rule from the
+        decode settings above. Whole-image settings, stored on the Global scope only, and
+        above the scope bar so that nothing suggests a mask could carry its own (see the
+        class comment). Profile first: it characterises the camera (input); Tone mapping
+        fits the finished image to the screen (output).
+
+        Each row holds the combo and, hidden, the greyed reason shown in its place when
+        the setting cannot apply (setProfileAvailable / setToneAvailable).
+
+        The closed combo keeps to the panel's width (a profile name can be long, and a
+        combo sized to it would widen the whole dock); fitRenderingPopups widens the
+        open LIST to the longest name so nothing in it is cut off.
+    */
+    rb->addWidget(makeGroupRule(rawBlock));
+    auto makeRenderRow = [&](const QString &caption, QLabel *&lbl, QComboBox *&combo,
+                             QLabel *&why) {
+        QWidget *row = new QWidget(rawBlock);
+        row->setAttribute(Qt::WA_TranslucentBackground);
+        QHBoxLayout *l = new QHBoxLayout(row);
+        l->setContentsMargins(10, 0, 10, 0);
+        l->setSpacing(6);
+        lbl = new QLabel(caption, row);
+        lbl->setStyleSheet(capCss);
+        combo = new QComboBox(row);
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(12);
+        combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        why = new QLabel(row);
+        why->setStyleSheet(G::labelCss(G::disabledColor, G::strFontSize.toInt()));
+        why->setVisible(false);
+        l->addWidget(lbl);
+        l->addWidget(combo, 1);
+        l->addWidget(why, 1);
+        rb->addWidget(row);
+    };
+    makeRenderRow(tr("Profile"), profileLbl, profileCombo, profileWhy);
+    makeRenderRow(tr("Tone mapping"), toneLbl, toneCombo, toneWhy);
+
+    /* One caption column, so every combo lines up. */
+    int capW = 0;
+    for (QLabel *c : {demLbl, applyLbl, decodeLbl, profileLbl, toneLbl})
+        capW = qMax(capW, c->sizeHint().width());
+    for (QLabel *c : {demLbl, applyLbl, decodeLbl, profileLbl, toneLbl})
+        c->setFixedWidth(capW);         // the Decode row: Faster under the combo
 
     /* Apple block: shown only while an Apple decoder renders -- the counterpart of the
        Winnow-only denoise block below. A rule, then "View cameras supported". */
@@ -646,4 +688,43 @@ void RawPanel::setDenoiseValues(int luma, int chroma)
 void RawPanel::setCaptionWidth(int w)
 {
     if (denoiseEditor) denoiseEditor->setCaptionWidth(w);
+}
+
+void RawPanel::setRowAvailable(QLabel *caption, QComboBox *combo, QLabel *reason,
+                               bool available, const QString &reasonText,
+                               const QString &tip)
+{
+    if (!caption || !combo || !reason) return;
+    caption->setStyleSheet(G::labelCss(available ? G::textColor : G::disabledColor,
+                                       G::strFontSize.toInt()));
+    combo->setVisible(available);
+    reason->setText(reasonText);
+    reason->setVisible(!available);
+    for (QWidget *w : {static_cast<QWidget *>(caption), static_cast<QWidget *>(combo),
+                       static_cast<QWidget *>(reason)})
+        w->setToolTip(tip);
+}
+
+void RawPanel::setProfileAvailable(bool available, const QString &reason,
+                                   const QString &tip)
+{
+    setRowAvailable(profileLbl, profileCombo, profileWhy, available, reason, tip);
+}
+
+void RawPanel::setToneAvailable(bool available, const QString &reason, const QString &tip)
+{
+    setRowAvailable(toneLbl, toneCombo, toneWhy, available, reason, tip);
+}
+
+void RawPanel::fitRenderingPopups()
+{
+    for (QComboBox *c : {profileCombo, toneCombo}) {
+        if (!c || !c->view()) continue;
+        const QFontMetrics fm(c->view()->font());
+        int w = 0;
+        for (int i = 0; i < c->count(); ++i)
+            w = qMax(w, fm.horizontalAdvance(c->itemText(i)));
+        /* Text plus the list's item padding, check mark and scroll bar. */
+        c->view()->setMinimumWidth(w + 60);
+    }
 }

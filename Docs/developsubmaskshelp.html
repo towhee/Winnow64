@@ -107,22 +107,32 @@ of the button you added it with.  Once the submask has landed its op is changed 
 <b>[&#8942;]</b> &rarr; <b>Delete</b> there (or Cmd+Z / History in the Recipes panel).</p>
 
 <h2>The list</h2>
-<p>The <b>Submasks</b> band carries a drop-down list of the mask's submasks, in the order
-they combine, the way the Masks bar lists the masks.  Unlike the masks, submasks cannot
+<p>Under the <b>Submasks</b> band, the <b>Submask</b> row is a drop-down list of the
+mask's submasks, in the order they combine, the way the Masks bar lists the masks.  Unlike the masks, submasks cannot
 be renamed: each is named by its tool.  Each item shows the tool, its combine op
 (<b>+</b>, <b>&minus;</b> or <b>&#8745;</b>) and whether it is inverted or hidden.</p>
 
-<p>Pick a submask in the list to open it: its settings show under the band and its
-handles come up on the image.  The band's arrow closes it again and puts the handles
-away.  A submask that has not landed yet lands first &mdash; closing it is you saying you
-are done with it.  With nothing open, the arrow drops the list down.</p>
+<p>Pick a submask in the list (<b>Choose submask</b>) to open it: its settings show
+below the list and its handles come up on the image.  The band's arrow folds the list
+and the settings away, closing the submask and putting its handles away.  Finishing with a
+submask (<b>Done</b>, Return or Esc) folds them too.  A submask that has not landed yet lands first
+&mdash; closing it is you saying you are done with it.</p>
 
-<p>The band's buttons, right of the list:</p>
+<p>The first row of an open submask's settings is <b>Operation</b>: <b>Add</b>,
+<b>Subtract</b> or <b>Intersect</b>, the same as the op items in the band's
+<b>[&#8942;]</b> menu.  Changing it changes what this submask does to the mask above it;
+it does not add a new submask.  On the first submask only <b>Add</b> is available
+&mdash; it starts the mask.  A Refine Brush has its <b>Mode</b> row instead.</p>
+
+<p>At the bottom of the settings, <b>Done</b> closes the submask and its tool, the same
+as pressing <b>Return</b>.</p>
+
+<p>The band's buttons:</p>
 
 <ul>
 <li><b>[+] [&minus;] [&#8745;]</b> add a new submask (see Adding one, above).</li>
-<li>The <b>eye</b> shows or hides the open submask's contribution &mdash; a one-click A / B
-of what it is actually doing to the mask.  It is greyed out until you open a
+<li>The <b>eye</b> shows or hides the open submask's contribution &mdash; a one-click
+A / B of what it is actually doing to the mask.  It is greyed out until you open a
 submask.</li>
 <li>The <b>[&#8942;]</b> menu holds <b>New submask</b> and, for the open submask, the op (<b>Add</b> / <b>Subtract</b> / <b>Intersect</b>, offered from the second submask
 down; the first starts the mask, so it always adds), <b>Invert</b>, <b>Move up</b> /

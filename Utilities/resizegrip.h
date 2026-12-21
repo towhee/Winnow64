@@ -10,6 +10,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <functional>
 
 #include "Main/global.h"
 
@@ -52,6 +53,13 @@ public:
     int MinHeight() const { return minH; }
     int WantedHeight() const { return want; }
     void SetSqueeze(GripSqueeze *s) { squeeze = s; }
+
+    /*  FIT TO CONTENT (the Keywords dock's "Fit all"): the owner says how tall its
+        target must be to show everything it holds, and FitToContent makes that the
+        wanted height (clamped, saved), exactly as if the user had dragged the grip. */
+    void SetFitHeight(std::function<int()> f) { fitHeight = std::move(f); }
+    bool CanFit() const { return bool(fitHeight); }
+    inline void FitToContent();
 
     // The height actually given to the target: want, or less under a squeeze.
     void ApplyHeight(int h)
@@ -101,6 +109,7 @@ private:
     int startH = 0;
     bool pressing = false;
     GripSqueeze *squeeze = nullptr;
+    std::function<int()> fitHeight;
 };
 
 /*
@@ -220,6 +229,15 @@ void ResizeGrip::mouseMoveEvent(QMouseEvent *event)
     if (!pressing) return;
     const int dy = event->globalPosition().toPoint().y() - pressY;
     want = std::clamp(startH + dy, minH, maxH);
+    target->setFixedHeight(want);
+    if (squeeze) squeeze->Fit();
+}
+
+void ResizeGrip::FitToContent()
+{
+    if (!fitHeight) return;
+    want = std::clamp(fitHeight(), minH, maxH);
+    if (G::settings) G::settings->setValue(key, want);
     target->setFixedHeight(want);
     if (squeeze) squeeze->Fit();
 }

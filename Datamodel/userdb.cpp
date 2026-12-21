@@ -22,7 +22,7 @@ const char *kOldDbName = "collections.db";
       2  vocab (the keyword vocabulary), imported once from index.db
       3  audit_verdict, audit_skip (Audit Keywords: findings judged, keywords excluded)
       4  saved_pick (picks, written through as they change) */
-constexpr int kSchemaVersion = 6;
+constexpr int kSchemaVersion = 7;
 
 }  // namespace
 
@@ -282,6 +282,18 @@ bool UserDb::migrate(QSqlDatabase &d)
         const QStringList ddl = {
             "CREATE TABLE IF NOT EXISTS empty_folder ("
             "  path TEXT PRIMARY KEY) WITHOUT ROWID",
+        };
+        if (!runAll(ddl)) { d.rollback(); return false; }
+    }
+    if (version < 7) {
+        /*  KEYWORD SHELF GROUPS (Datamodel/shelfgroups.h). Named sets of keywords the
+            Keywords dock's Shelf is refilled from; keywords holds the paths joined by
+            newlines. Names are unique ignoring case, as the user reads them. */
+        const QStringList ddl = {
+            "CREATE TABLE IF NOT EXISTS shelf_group ("
+            "  name     TEXT    PRIMARY KEY COLLATE NOCASE,"
+            "  keywords TEXT    NOT NULL DEFAULT '',"
+            "  modified INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID",
         };
         if (!runAll(ddl)) { d.rollback(); return false; }
     }

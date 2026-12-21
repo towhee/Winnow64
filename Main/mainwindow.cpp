@@ -2860,9 +2860,6 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
                 /* The event's own modifiers do not yet include the key being pressed (nor
                    exclude the one being released), so read the live state instead. */
                 syncPendingMaskOp();
-                /* Shift retargets the brush attributes at the last stroke: say so while
-                   it is held, so the header names the scope the NEXT drag will use. */
-                developProperties->syncAttributeScopeLabel();
                 /* The brush cursor's centre glyph (+ / - / x) reads the held modifier
                    directly, so it has to repaint even when syncPendingMaskOp changes
                    nothing -- the op is pinned to Add on the first submask, and unchanged

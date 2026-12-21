@@ -112,7 +112,7 @@ DevelopProperties::DevelopProperties(QWidget *parent, QSettings *setting) : Prop
     /* The named develop presets (the Presets dock's model). Unlike history these ARE
        persistent -- they live in QSettings under "Develop Presets". */
     presets = new DevelopPresets(setting, this);
-    /* The Raw panel's "Apply:" preset, merged into untouched raws (maybeApplyRawPreset). */
+    /* The Raw panel's "Apply Preset:" preset, merged into untouched raws (maybeApplyRawPreset). */
     rawApplyPreset = setting->value("Develop/rawApplyPreset").toString();
     /* The mask-tool chooser, popped when a new mask is created (newScope). */
     /* The Scope list (in the ScopeHeader widget) shows the CURRENT IMAGE's scopes --
@@ -382,10 +382,6 @@ QString DevelopProperties::uniqueScopeName(const QString &name) const
 void DevelopProperties::buildTree()
 {
     if (G::isLogger) G::log("DevelopProperties::buildTree");
-    /* Recorded HERE, before any row, so syncAppleDecoderVersions' rebuild-on-change
-       settles even if the Tone mapping row is not built. */
-    viewTransformAppleLook = currentUsesAppleLook();
-
     /* Preserve which sections are expanded across the rebuild. On the first build no header row
        exists yet, so the default comes from the session-persistent QSettings state (first-ever
        run => Basic open only). */
@@ -641,13 +637,14 @@ void DevelopProperties::bindRawPanel(RawPanel *panel)
         emit autoRunDenoiseToggled(on);
     });
     connect(rawPanel, &RawPanel::applyPresetChanged, this, &DevelopProperties::setRawApplyPreset);
-    /* The "Apply:" list follows the Presets panel: save, rename, delete, reorder. */
+    /* The "Apply Preset:" list follows the Presets panel: save, rename, delete, reorder. */
     if (presets)
         connect(presets, &DevelopPresets::changed, this, &DevelopProperties::refreshRawApplyPresets);
     refreshRawApplyPresets();
     connect(rawPanel, &RawPanel::denoiseLumaChanged,   this, [this](int v){ setGlobalDenoise(true,  v); });
     connect(rawPanel, &RawPanel::denoiseChromaChanged, this, [this](int v){ setGlobalDenoise(false, v); });
     connect(rawPanel, &RawPanel::tipsRequested, this, &DevelopProperties::rawHelp);
+    bindRenderingCombos();          // Profile + Tone mapping: wired once, for the panel's life
     /* Solo: the Raw panel is a peer of the Scope row and the adjustment sections, so
        expanding it folds them away. */
     connect(rawPanel, &RawPanel::collapseToggled, this, [this](bool collapsed){
@@ -801,6 +798,7 @@ void DevelopProperties::reflectEngine()
     rawPanel->setEngine(currentRawRender().apple);
     syncAppleDecoderVersions();         // the selected version is this image's too
     updateDenoiseAvailability();
+    syncRenderingRows();                // the Apple decoder greys Profile (and maybe Tone)
 }
 
 RawRender::Choice DevelopProperties::rawRenderFor(const QString &fPath) const
@@ -851,7 +849,7 @@ void DevelopProperties::setRawRenderer(const RawRender::Choice &c)
     emit paramsChanged();
 }
 
-/* ---- Raw preset (the Raw panel's "Apply:"; see developproperties.h) ---------------- */
+/* ---- Raw preset (the Raw panel's "Apply Preset:"; see developproperties.h) ---------------- */
 
 void DevelopProperties::refreshRawApplyPresets()
 {
@@ -1056,10 +1054,10 @@ void DevelopProperties::syncAppleDecoderVersions()
     rawPanel->setAppleVersions(versions, used);
 
     /* The same answer says whether the file uses Apple's own rendering (iPhone ProRAW),
-       which greys Tone mapping. Usually unknown when the tree was built -- Core Image
-       had not opened the file yet -- so rebuild once it is known and differs. */
-    if (currentUsesAppleLook() != viewTransformAppleLook)
-        QTimer::singleShot(0, this, [this]{ buildTree(); });
+       which greys Tone mapping. Often unknown at the last sync -- Core Image had not
+       opened the file yet -- so re-sync the rendering rows once it is known and
+       differs. */
+    if (currentUsesAppleLook() != viewTransformAppleLook) syncRenderingRows();
 }
 
 bool DevelopProperties::currentUsesAppleLook() const
@@ -1094,6 +1092,7 @@ void DevelopProperties::syncRawPanel()
     rawPanel->setRunOnImage(!s.scopes.isEmpty() && s.scopes.at(0).params.denoiseRaw > 0);
     rawPanel->setDenoiseRunState(mw && mw->rawDenoiseReadyForCurrent());
     updateDenoiseAvailability();      // may grey the group + explain (after the run state)
+    syncRenderingRows();              // Profile + Tone mapping: lists, selection, reasons
 
     /* Push the Global scope's EFFECTIVE denoise amounts (0..1 -> 0..100): the image's
        own when it set them, else the remembered ones (EditParams::denoiseLuma). */
@@ -1208,6 +1207,7 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
     connect(maskPanel, &MaskPanel::resetAllEditsRequested,
             this, &DevelopProperties::resetAllEdits);
     connect(maskPanel, &MaskPanel::toolHelpRequested, this, &DevelopProperties::maskToolHelp);
+    connect(maskPanel, &MaskPanel::doneRequested, this, &DevelopProperties::finishSubmaskEditing);
 }
 
 /*
@@ -1251,7 +1251,7 @@ void DevelopProperties::syncMaskPanel()
     for (int i = 0; i < scope->components.size(); ++i) {
         const MaskComponent &m = scope->components.at(i);
         SubmaskRowInfo r;
-        /* "Brush", not "Brush Mask": the item sits in the Submasks band's drop-down,
+        /* "Brush", not "Brush Mask": the item sits in the Submasks drop-down,
            which already says what it is (2026-12-21; "Brush Submask" as a row).
            maskToolName stays "... Mask" for the history, the canvas legend and the add
            dialog. */
@@ -1277,6 +1277,7 @@ void DevelopProperties::syncMaskPanel()
        submasks there is no mask to grow or shrink, so the row goes away entirely. */
     if (MaskEditor *ed = maskPanel->levelEditor()) {
         ed->setCaptionWidth(maskPanelCaptionWidth());
+        maskPanel->setCaptionWidth(maskPanelCaptionWidth());
         ed->showMaskLevel(scope->maskFeather, scope->maskEdge, scope->maskHalo,
                           maskHasRealEdge(*scope), scope->opacity, scope->inverted);
     }
@@ -1287,6 +1288,12 @@ void DevelopProperties::syncMaskPanel()
                        selectedMaskIndex < scope->components.size());
     maskPanel->setEditingExisting(open && pendingIdx < 0);
     maskPanel->showAttributes(open);
+    /* The Operation radios follow the op however it changed (the band menu, a modifier
+       on a pending submask, undo) -- the effective op, as the drop-down shows it. */
+    if (open)
+        if (MaskEditor *ed = maskPanel->editor())
+            ed->setOpValue(selectedMaskIndex == 0 ? int(MaskOp::Add)
+                                                  : rows.at(selectedMaskIndex).op);
     /* The Refine Brush's Mode row. showTool seeds it only when the submask opens, but
        the mode also changes from the row's button and [:] menu, and undo -- each ends
        in buildTree, so re-read it here or the row keeps showing the mode the submask
@@ -1298,7 +1305,7 @@ void DevelopProperties::syncMaskPanel()
                                               : mode == 1 ? "Remove" : "Add");
         }
     }
-    syncAttributeScopeLabel();      // names what the settings below will affect
+    syncAttributeScopeLabel();      // the open tool's [?]
     syncSegmenterNote();
     /* Object: the Build Mask / Cancel row (its pending state comes from ImageView). */
     maskPanel->setObjectTool(open && scope->components.at(selectedMaskIndex).tool
@@ -1554,48 +1561,12 @@ static int brushStrokeCount(const QString &paramsJson)
 }
 
 
-QString DevelopProperties::maskAttributeScopeText()
-{
-/*
-    What a change to the settings below the header will actually affect. Three states,
-    matching the three scopes onMaskEditorSetting applies (keep the two in step):
-
-      SELECTED   a committed submask re-opened from the list -> its strokes are all down,
-                 so an adjustment rewrites every one of them.
-      ADDING     the submask is still being built -> the adjustment arms the NEXT stroke,
-                 which is how one submask ends up holding strokes of different sizes.
-      ADDING     + Shift -> the LAST stroke just painted, the common correction.
-
-    A tool that is not stroke-based has no such split: its attributes describe the whole
-    submask, and the header says so rather than going silent.
-*/
-    MaskComponent *mm = editingMaskComp();
-    if (!mm) return QString();
-    if (!isStrokeTool(mm->tool))
-        return tr("Attribute adjustment applies to this %1 submask")
-                   .arg(maskToolName(*mm));
-
-    const int n = brushStrokeCount(mm->paramsJson);
-    /* Object: Size always arms the next stroke (see onMaskEditorSetting). */
-    if (mm->tool == int(MaskTool::Object))
-        return tr("Attribute adjustment applies to next stroke");
-    /* ADDING. With nothing painted yet there is no last stroke to name, so Shift or not
-       the only thing an adjustment can reach is the next one. */
-    if (pendingIdx >= 0 || n == 0) {
-        const bool shift = QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier;
-        if (shift && n > 0) return tr("Attribute adjustment applies to last stroke");
-        return tr("Attribute adjustment applies to next stroke");
-    }
-    /* SELECTED. */
-    return n == 1 ? tr("Attribute adjustment applies to 1 stroke")
-                  : tr("Attribute adjustment applies to %1 strokes").arg(n);
-}
 
 void DevelopProperties::syncAttributeScopeLabel()
 {
     if (!maskPanel) return;
-    maskPanel->setAttributeScope(maskAttributeScopeText());
-    /* The [?] beside it: only tools with a help page of their own (maskToolHelp). */
+    /* The settings' [?]: only tools with a help page of their own (maskToolHelp). (The
+       grey "Attribute adjustment applies to ..." line beside it was removed 2026-12-21.) */
     const MaskComponent *mm = editingMaskComp();
     maskPanel->setToolHelp(mm && mm->tool == int(MaskTool::RefineBrush)
                                ? tr("Refine Brush help") : QString());
@@ -1629,6 +1600,11 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
 {
     MaskComponent *mm = editingMaskComp();
     if (!mm) return;
+    /* The Operation radios: the same route as the Submasks band menu's op items. */
+    if (key == "maskOp") {
+        setSubmaskOp(selectedMaskIndex, v.toInt());
+        return;
+    }
     /* Brush next-stroke settings (size/flow/autoMask + brush feather): refresh the
        cursor, do NOT re-composite (existing strokes keep their snapshot). */
     const bool brushLike = key == "maskSize" || key == "maskFlow" ||
@@ -1637,9 +1613,7 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
     if (brushLike) {
         /* THREE SCOPES, one slider. Size/feather/flow/auto-mask are baked into each
            stroke as it is drawn, which is what lets one submask hold strokes of different
-           sizes -- and what makes a bare slider ambiguous. The panel's header row
-           (maskAttributeScopeText) always names which of these is in force; keep the two
-           in step.
+           sizes -- and what makes a bare slider ambiguous.
 
              . ADDING (pendingIdx >= 0, the submask is still being built) -> the NEXT
                stroke, unchanged behaviour: it is how a submask gets varied strokes.
@@ -1685,7 +1659,6 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
         /* A stroke that is already down changed -> re-composite. Arming the next stroke
            changes nothing on screen but the cursor. */
         if (lastOnly || retro) emit paramsChanged();
-        syncAttributeScopeLabel();   // the stroke count may have made "last stroke" real
     }
     /* Content-range settings (Luminance/Depth lo/hi, Color Range hue/sat): change
        coverage, so re-composite AND live-update the loupe tint. */
@@ -3669,6 +3642,7 @@ void DevelopProperties::resetSection(int group)
         EditParams::resetGroup(p, EditParams::Group::Detail);
         EditParams::resetGroup(p, EditParams::Group::Effects);
         EditParams::resetGroup(p, EditParams::Group::Lens);
+        EditParams::resetRendering(p);      // Profile + Tone mapping (read on Global only)
     }
     else if (group == PV_ColorPanel) {
         EditParams::resetGroup(p, EditParams::Group::ColorGrade);
@@ -3681,6 +3655,28 @@ void DevelopProperties::resetSection(int group)
     }
     noteEdit("Reset " + groupLabel(group));
     populateSlidersFromStack();      // reflect the restored defaults (sliders + tone)
+    emit paramsChanged();
+}
+
+/*
+    The Raw panel's reset: Profile and Tone mapping back to the image's defaults (the
+    built-in or embedded profile, Auto tone mapping). On scope 0 whichever scope is
+    active -- the only place they are read. One history step for the pair.
+*/
+void DevelopProperties::resetRenderingPair()
+{
+    if (G::isLogger) G::log("DevelopProperties::resetRenderingPair");
+    if (currentImagePath.isEmpty()) return;
+    EditStack &s = stackCache[currentImagePath];
+    if (s.scopes.isEmpty()) s.scopes.append(EditScope());
+    EditParams &p = s.scopes[0].params;
+    const EditParams before = p;
+    EditParams::resetRendering(p);
+    if (p.cameraProfile == before.cameraProfile && p.viewTransform == before.viewTransform)
+        return;
+    noteScopeEdit("Global", "Reset Profile and Tone mapping");
+    syncRenderingRows();
+    refreshWbRow();                 // a profile change re-reads "as shot"
     emit paramsChanged();
 }
 
@@ -3779,6 +3775,14 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         menu.addSeparator();
     }
 
+    /* -------- Raw: its rendering pair (Reset Basic no longer reaches them) -------- */
+    QAction *aResetRendering = nullptr;
+    if (section == SectionRaw && currentIsRaw() && G::useRaw) {
+        aResetRendering = menu.addAction(tr("Reset Profile and Tone mapping"));
+        aResetRendering->setEnabled(haveImage);
+        menu.addSeparator();
+    }
+
     /* -------- Tree shape: the tree and its Solo peers (the Raw panel is one) -------- */
     /* Also offered from a gap in the dock (SectionOther): blank space belongs to no band,
        so the panel-wide layout items are what it can do. */
@@ -3854,6 +3858,8 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         QTimer::singleShot(0, this, [this]{ resetAllEdits(); });
     /* The Transform reset belongs to that panel: emit its own signal so the handler MW
        already wires up does the work -- identical to clicking the panel's [R] button. */
+    else if (chosen == aResetRendering)
+        QTimer::singleShot(0, this, [this]{ resetRenderingPair(); });
     else if (chosen == aResetTransform)
         QTimer::singleShot(0, transformPanel, [this]{ emit transformPanel->resetRequested(); });
     else if (chosen == aExpandAll)     setAllSectionsExpanded(true);
@@ -4644,9 +4650,6 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
         if (maskPanel && maskPanel->editor()) maskPanel->editor()->setWheelSamples(hs);
     }
     emit paramsChanged();       // new mask geometry -> re-composite the masked scope
-    /* A stroke changes the count the settings header names ("applies to 3 strokes");
-       nothing else refreshes it between panel rebuilds. */
-    syncAttributeScopeLabel();
     /* Every shape edit -- handle drag, brush stroke, pipette pick -- arrives here, so
        this is the one place the settle timer needs arming for geometry -- and the one
        place canvas mask editing registers as engagement, which is what lets the user
@@ -5876,39 +5879,10 @@ void DevelopProperties::addBasic()
        temperature in the first sixth of the track. Its gradient runs blue -> yellow with
        the value, which is right: a HIGHER Kelvin says the light was bluer, so the image
        renders warmer. Tint is +/-150, green -> magenta. See Develop/whitebalance.h. */
-    /*
-        THE CAMERA PROFILE heads the panel -- Lightroom's Profile slot, and for the same
-        reason: it characterises the CAMERA, and everything below it is an adjustment made
-        on top of that characterisation. It is not merely first by convention, it is first
-        by DEPENDENCY: white balance is solved against the camera matrix, so changing the
-        profile changes what a given Kelvin means (see Develop/cameraprofile.h).
-
-        Paired with Tone mapping, which follows it in the same group: together they say
-        what rendering the adjustments below are made on top of.
-    */
-    addCameraProfileRow(parIdx);
-
-    /*
-        TONE MAPPING SITS DIRECTLY UNDER THE PROFILE, inside the same top group.
-
-        Both describe the RENDERING the adjustments below are made on top of: the profile
-        characterises the camera, this decides the overall mapping from scene brightness to
-        display, and every slider further down adjusts WITHIN that mapping. General to
-        specific, which is a real dependency (AgX leaves far more highlight room before
-        anything clips, so the same Exposure value does not mean the same thing under both)
-        rather than a visual grouping.
-
-        NOT called "View": Winnow already spends that word on the central widget modes
-        (loupe / grid / table / compare, the View menu), and a second meaning for it in
-        the Develop dock would be a collision. The stored key stays `viewTransform` -- it
-        is a published sidecar format, and a label is free to change without it.
-
-        A combo in the value cell, modelled on the WB preset row -- addItem(name, enum),
-        activated (not currentIndexChanged, which would also fire on programmatic
-        repopulation), and re-synced by findData under a QSignalBlocker.
-    */
-    addViewTransformRow(parIdx);
-    addGroupDivider(parIdx, "BasicHeader", "ProfileDivider");
+    /* Profile and Tone mapping are NOT here: they are whole-image settings on the
+       Global scope only, so they live in the Raw panel above the scope bar, where no mask
+       can appear to own them (RawPanel, bindRenderingCombos). Basic starts at white
+       balance. */
 
     addWhiteBalanceRow(parIdx);
     addSlider("temp",       "Temp",       "Color temperature of the light, in Kelvin.",
@@ -6459,23 +6433,20 @@ void DevelopProperties::addCalibrateBody(const QModelIndex &parIdx, const QStrin
     addGroupDivider(parIdx, parent, "CalibrateEndDivider");
 }
 
-/*
-    Tone mapping -> the GLOBAL scope (scope 0), never the active one: it maps the whole
-    image for display, so it is not a per-mask adjustment and applying it to a scope would
-    make it mean different things in different parts of one picture.
-
-    A combo gets no history for free (the generic tree-edit handler only covers sliders),
-    hence the explicit noteEdit -- see the checklist in notes/Documentation.txt.
-*/
-/*
-    Build the Tone mapping row. Raw-only in EFFECT -- OutputTransform forces the transform
-    to None for display-referred input, because a JPEG already carries its camera's tone
-    curve and tone-mapping it twice would wreck it. So for a non-raw file the control is
-    DISABLED with the reason shown in place of the value, rather than left live and
-    silently doing nothing.
-*/
 /* ----------------------------------------------------------------------------------------
-   Camera profile (the first row of Basic)
+   Camera profile and Tone mapping (the Raw panel's rendering rows)
+
+   Both are written to the GLOBAL scope (scope 0), never the active one: the profile
+   characterises the camera and tone mapping fits the whole image to the screen, so a
+   per-mask value could not mean anything. That is why they sit in the Raw panel, above
+   the scope bar, rather than in Basic. A combo gets no history for free (the generic
+   tree-edit handler only covers sliders), hence the explicit noteScopeEdit in
+   setCameraProfile / setViewTransform.
+
+   Raw-only in EFFECT: OutputTransform forces tone mapping to None for display-referred
+   input (a JPEG already carries its camera's tone curve), and a JPEG has no sensor to
+   characterise -- the Raw panel, hidden for non-raw files and for the Embedded Preview,
+   takes the rows with it.
    ---------------------------------------------------------------------------------------- */
 
 /* The built-in entry: no DCP at all, the matrix Winnow has always used. Its DATA is the
@@ -6530,72 +6501,32 @@ static QString ownRootText()
     return "\nThe last is Winnow's own: drop .dcp files there and they appear here.";
 }
 
-void DevelopProperties::addCameraProfileRow(const QModelIndex &parIdx)
+/*
+    Wire the Raw panel's Profile and Tone mapping combos. ONCE, from bindRawPanel: the
+    combos live as long as the panel (the tree rows they replaced were rebuilt with every
+    tree), so their connections and hover arming are made exactly once. What they can do
+    for the current image is set by syncRenderingRows.
+
+    Modelled on the WB preset row: addItem(name, data), `activated` (not
+    currentIndexChanged, which would also fire on programmatic repopulation), and
+    re-synced by findData under a QSignalBlocker.
+*/
+void DevelopProperties::bindRenderingCombos()
 {
-    const bool raw = currentIsRaw();
-    const bool usingApple = currentRawRender().apple;
-    const bool available = raw && !usingApple;
+    if (!rawPanel) return;
+    QComboBox *pc = rawPanel->profileComboBox();
+    QComboBox *tc = rawPanel->toneComboBox();
+    if (!pc || !tc) return;
+    cameraProfileCombo = pc;
+    viewTransformCombo = tc;
 
-    clearItemInfo(i);
-    i.name = "cameraProfile";
-    i.parIdx = parIdx;
-    i.parentName = "BasicHeader";
-    i.captionText = "Profile";
-    i.tooltip = available
-        ? "The starting color for this raw file.\n"
-          "Winnow Standard: Winnow's own color. Camera Base: the camera maker's color "
-          "with no added look. Other entries are camera profiles installed on this "
-          "computer (Adobe's free DNG Converter installs them).\n\n"
-          "Profiles are read from:"
-          + profileRootsText() + ownRootText()
-        : (raw ? "Apple's decoder uses its own profile. Choose Winnow as the decoder to "
-                 "pick a profile here."
-               : "Raw files only. This file already has its camera's color.");
-    i.isIndent = true;
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.key = "cameraProfile";
-    i.delegateType = DT_None;       // we own the value cell
-    addItem(i);
-    setItemEnabled("cameraProfile", available);
-
-    const QModelIndex valIdx = findValueIndex("cameraProfile");
-    if (!valIdx.isValid()) return;
-
-    QWidget *cell = new QWidget;
-    cell->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *vhb = new QHBoxLayout(cell);
-    vhb->setContentsMargins(0, 0, 10, 0);
-    vhb->setSpacing(0);
-
-    if (!available) {
-        /*
-            THE REASON, IN THE VALUE CELL, and the two reasons are NOT interchangeable --
-            greyed control plus a brief inline reason, never a popup after the fact. A
-            JPEG has no sensor to characterise; the Apple decoder HAS a sensor but has
-            already applied a profile of its own before Winnow sees the pixels, and the
-            fix for that one is a setting the user can change.
-        */
-        QLabel *why = new QLabel(raw ? "Apple decoder" : "raw only");
-        why->setStyleSheet(G::labelCss(G::disabledColor, G::strFontSize.toInt()));
-        why->setEnabled(false);
-        why->setAttribute(Qt::WA_TransparentForMouseEvents);
-        vhb->addWidget(why);
-        vhb->addStretch(1);
-        cameraProfileCombo = nullptr;
-        setIndexWidget(valIdx, cell);
-        return;
-    }
-
-    QComboBox *combo = new QComboBox;
-    combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    cameraProfileCombo = combo;
-    connect(combo, QOverload<int>::of(&QComboBox::activated), this,
-            [this, combo](int ix){
+    /* ---- Profile ---- */
+    connect(pc, QOverload<int>::of(&QComboBox::activated), this,
+            [this, pc](int ix){
                 /* The click ends the hover: the selection becomes the real state, and
                    leaving the override up would make the next render fight it. */
                 endComboHoverPreview();
-                const QString data = combo->itemData(ix).toString();
+                const QString data = pc->itemData(ix).toString();
                 if (data == QLatin1String(kFitCameraLookData)) {
                     /* An action, not a profile: put the selection back, open the sheet. */
                     refreshCameraProfileRow();
@@ -6604,27 +6535,117 @@ void DevelopProperties::addCameraProfileRow(const QModelIndex &parIdx)
                 }
                 setCameraProfile(data);
             });
-    vhb->addWidget(combo);
-
-    armComboHover(combo, [this, combo](int ix){
-        const QString data = combo->itemData(ix).toString();
+    armComboHover(pc, [this, pc](int ix){
+        const QString data = pc->itemData(ix).toString();
         if (data == QLatin1String(kFitCameraLookData)) return;     // an action row
         previewCameraProfile(data);
     });
-
-    setIndexWidget(valIdx, cell);
-
     /*
         The index is built on a background thread the first time anything asks for it
         (~0.5 s over ~4400 installed profiles), so the combo is filled now with whatever
-        is known -- the built-in entry at least -- and refilled when the sweep lands. A
-        UniqueConnection because this row is rebuilt every time the tree is.
+        is known -- the built-in entry at least -- and refilled when the sweep lands.
     */
     CameraProfileStore::instance().ensureIndex();
     connect(&CameraProfileStore::instance(), &CameraProfileStore::indexChanged,
             this, &DevelopProperties::refreshCameraProfileRow,
             Qt::UniqueConnection);
+
+    /* ---- Tone mapping ---- */
+    /*
+        THE TWO RENDERINGS FIRST, THEN A SEPARATOR, THEN None.
+
+        This does NOT follow the usual "identity heads the range" rule, and the exception
+        is the point. Every other adjustment's identity is a neutral starting position; this
+        one's is unrendered scene-linear data, which is dark and flat (see
+        EditParams::kDefaultViewTransform). Heading the list with it put the one entry
+        nobody wants where the eye lands first and buried the default below it.
+
+        So the list is ordered by what a user is actually choosing between -- two ways of
+        rolling highlights off, differing by one word because that is their real
+        relationship -- with None set apart by the separator as what it is: not a third
+        rendering but the absence of one, for building a look from scratch.
+    */
+    /* LABELS, not identifiers. The enum, the sidecar key and every constant stay "Filmic"
+       and "AgX" -- those are the published names of the transforms and what the maths
+       implements. The USER-FACING labels say what the options DO.
+
+       "Filmic" had to go once it became the default: it reads as a creative choice, a film
+       emulation to opt into, when it is the plain rendering that lands where every other
+       raw developer lands. Someone looking for the ordinary picture would not have picked
+       it. "AgX" is short for silver halide and is guessable by nobody. The help page names
+       both so the terms stay searchable for anyone who has read about them elsewhere. */
+    tc->addItem("Standard roll-off", int(OutputTransform::ViewTransform::Filmic));
+    tc->addItem(viewTransformName(int(OutputTransform::ViewTransform::FilmicHue)),
+                int(OutputTransform::ViewTransform::FilmicHue));
+    tc->addItem("Soft roll-off", int(OutputTransform::ViewTransform::AgX));
+    /* The camera-style pair: shapes taken from cameras' own renderings, finished with the
+       same roll-off. Profile curve's availability follows the PROFILE, so its text and
+       enabled state are set by refreshViewTransformRow. */
+    tc->addItem(viewTransformName(int(OutputTransform::ViewTransform::CameraContrast)),
+                int(OutputTransform::ViewTransform::CameraContrast));
+    tc->addItem(viewTransformName(int(OutputTransform::ViewTransform::ProfileCurve)),
+                int(OutputTransform::ViewTransform::ProfileCurve));
+    tc->insertSeparator(tc->count());
+    tc->addItem("None", int(OutputTransform::ViewTransform::None));
+    connect(tc, QOverload<int>::of(&QComboBox::activated), this,
+            [this, tc](int ix){
+                endComboHoverPreview();     // the click makes the hover the real state
+                setViewTransform(tc->itemData(ix).toInt());
+            });
+    /* Hover previews, exactly as the Profile row (armComboHover). A disabled
+       "Profile curve" is never highlighted, so it cannot preview a fallback. */
+    armComboHover(tc, [this, tc](int ix){
+        previewViewTransform(tc->itemData(ix).toInt());
+    });
+}
+
+/*
+    Per image (and per decoder change): what the two rendering rows can do. A control
+    that cannot apply is greyed with its reason in place of the combo, never left live and
+    silently doing nothing -- and the two Apple reasons differ. The Apple decoder HAS a
+    sensor but has already applied a profile of its own before Winnow sees the pixels;
+    an iPhone ProRAW under Apple's decoder also arrives with Apple's own tone mapping.
+    The fix for both is a setting the user can change, so the tooltip names it.
+*/
+void DevelopProperties::syncRenderingRows()
+{
+    if (!rawPanel) return;
+    const bool raw = currentIsRaw();
+    const bool usingApple = currentRawRender().apple;
+    viewTransformAppleLook = currentUsesAppleLook();
+
+    const bool profileOk = raw && !usingApple;
+    rawPanel->setProfileAvailable(
+        profileOk, raw ? "Apple decoder" : "raw only",
+        profileOk
+            ? "The starting color for this raw file. Applies to the whole image, "
+              "whichever mask is selected.\n"
+              "Winnow Standard: Winnow's own color. Camera Base: the camera maker's color "
+              "with no added look. Other entries are camera profiles installed on this "
+              "computer (Adobe's free DNG Converter installs them).\n\n"
+              "Profiles are read from:"
+              + profileRootsText() + ownRootText()
+            : (raw ? "Apple's decoder uses its own profile. Choose Winnow under Render "
+                     "using to pick a profile here."
+                   : "Raw files only. This file already has its camera's color."));
+
+    const bool toneOk = raw && !viewTransformAppleLook;
+    rawPanel->setToneAvailable(
+        toneOk, viewTransformAppleLook ? "Apple rendering" : "raw only",
+        viewTransformAppleLook
+            ? "Apple's decoder has already rendered this iPhone ProRAW with Apple's own "
+              "tone mapping, so there is nothing to choose here. Choose Winnow under "
+              "Render using to pick a tone mapping."
+        : raw
+            ? "How the brightness range is fitted to the screen. Applies to the whole "
+              "image, whichever mask is selected.\n"
+              "Standard is the usual choice. Hue-preserving keeps bright skies blue. Soft "
+              "rolls off highlights more gently. Camera contrast matches the camera's "
+              "JPEGs. None is flat and dark, a starting point only."
+            : "Raw files only. This file already has its camera's tone.");
+
     refreshCameraProfileRow();
+    refreshViewTransformRow();
 }
 
 void DevelopProperties::repopulateCameraProfileCombo()
@@ -6906,122 +6927,7 @@ void DevelopProperties::setCameraProfile(const QString &name)
 void DevelopProperties::refreshCameraProfileRow()
 {
     repopulateCameraProfileCombo();
-}
-
-void DevelopProperties::addViewTransformRow(const QModelIndex &parIdx)
-{
-    const bool raw = currentIsRaw();
-    const bool appleLook = viewTransformAppleLook;  // set by buildTree
-
-    clearItemInfo(i);
-    i.name = "viewTransform";
-    i.parIdx = parIdx;
-    i.parentName = "BasicHeader";
-    i.captionText = "Tone mapping";
-    i.tooltip = appleLook
-        ? "Apple's decoder has already rendered this iPhone ProRAW with Apple's own "
-          "tone mapping, so there is nothing to choose here. Choose Winnow as the "
-          "decoder to pick a tone mapping."
-        : raw
-        ? "How the brightness range is fitted to the screen.\n"
-          "Standard is the usual choice. Hue-preserving keeps bright skies blue. Soft "
-          "rolls off highlights more gently. Camera contrast matches the camera's JPEGs. "
-          "None is flat and dark, a starting point only."
-        : "Raw files only. This file already has its camera's tone.";
-    i.isIndent = true;
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.key = "viewTransform";
-    i.delegateType = DT_None;       // we own the value cell
-    addItem(i);
-    /* Breathing room between the white-balance divider above and this row. The delegate
-       splits UR_ExtraRowHeight top+bottom around the vertically-centred content (see
-       PropertyDelegate::sizeHint), so 6 buys the 3px gap above -- and the same 3px below,
-       which suits a row that heads a group rather than belonging to the one above it. */
-    model->setData(capIdx, 6, UR_ExtraRowHeight);
-    setItemEnabled("viewTransform", raw && !appleLook);
-
-    const QModelIndex valIdx = findValueIndex("viewTransform");
-    if (!valIdx.isValid()) return;
-
-    QWidget *cell = new QWidget;
-    cell->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *vhb = new QHBoxLayout(cell);
-    vhb->setContentsMargins(0, 0, 10, 0);
-    vhb->setSpacing(0);
-
-    if (!raw || appleLook) {
-        /* The REASON, in the value cell where the control would have been -- the rule is
-           greyed control + brief inline reason, never a popup after the fact. The two
-           reasons differ the way the Profile row's do: a JPEG has no choice to make; an
-           Apple-rendered ProRAW has one, under the Winnow decoder. */
-        QLabel *why = new QLabel(appleLook ? "Apple rendering" : "raw only");
-        why->setStyleSheet(G::labelCss(G::disabledColor, G::strFontSize.toInt()));
-        why->setEnabled(false);
-        why->setAttribute(Qt::WA_TransparentForMouseEvents);
-        vhb->addWidget(why);
-        vhb->addStretch(1);
-        viewTransformCombo = nullptr;
-        setIndexWidget(valIdx, cell);
-        return;
-    }
-
-    QComboBox *combo = new QComboBox;
-    combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    /*
-        THE TWO RENDERINGS FIRST, THEN A SEPARATOR, THEN None.
-
-        This does NOT follow the usual "identity heads the range" rule, and the exception
-        is the point. Every other adjustment's identity is a neutral starting position; this
-        one's is unrendered scene-linear data, which is dark and flat (see
-        EditParams::kDefaultViewTransform). Heading the list with it put the one entry
-        nobody wants where the eye lands first and buried the default below it.
-
-        So the list is ordered by what a user is actually choosing between -- two ways of
-        rolling highlights off, differing by one word because that is their real
-        relationship -- with None set apart by the separator as what it is: not a third
-        rendering but the absence of one, for building a look from scratch.
-    */
-    /* LABELS, not identifiers. The enum, the sidecar key and every constant stay "Filmic"
-       and "AgX" -- those are the published names of the transforms and what the maths
-       implements. The USER-FACING labels say what the options DO.
-
-       "Filmic" had to go once it became the default: it reads as a creative choice, a film
-       emulation to opt into, when it is the plain rendering that lands where every other
-       raw developer lands. Someone looking for the ordinary picture would not have picked
-       it. "AgX" is short for silver halide and is guessable by nobody. The help page names
-       both so the terms stay searchable for anyone who has read about them elsewhere. */
-    combo->addItem("Standard roll-off", int(OutputTransform::ViewTransform::Filmic));
-    combo->addItem(viewTransformName(int(OutputTransform::ViewTransform::FilmicHue)),
-                   int(OutputTransform::ViewTransform::FilmicHue));
-    combo->addItem("Soft roll-off", int(OutputTransform::ViewTransform::AgX));
-    /* The camera-style pair: shapes taken from cameras' own renderings, finished with the
-       same roll-off. Profile curve's availability follows the PROFILE, so its text and
-       enabled state are set by refreshViewTransformRow. */
-    combo->addItem(viewTransformName(int(OutputTransform::ViewTransform::CameraContrast)),
-                   int(OutputTransform::ViewTransform::CameraContrast));
-    combo->addItem(viewTransformName(int(OutputTransform::ViewTransform::ProfileCurve)),
-                   int(OutputTransform::ViewTransform::ProfileCurve));
-    combo->insertSeparator(combo->count());
-    combo->addItem("None", int(OutputTransform::ViewTransform::None));
-    connect(combo, QOverload<int>::of(&QComboBox::activated), this,
-            [this, combo](int ix){
-                endComboHoverPreview();     // the click makes the hover the real state
-                setViewTransform(combo->itemData(ix).toInt());
-            });
-    /* Hover previews, exactly as the Profile row above (armComboHover). A disabled
-       "Profile curve" is never highlighted, so it cannot preview a fallback. */
-    armComboHover(combo, [this, combo](int ix){
-        previewViewTransform(combo->itemData(ix).toInt());
-    });
-    viewTransformCombo = combo;
-    /* NO trailing stretch: the combo is Expanding, and a stretch item would take the
-       spare width and leave the dropdown at its sizeHint -- narrower than Profile's,
-       directly above it, which reads as a mistake. */
-    vhb->addWidget(combo);
-
-    setIndexWidget(valIdx, cell);
-    refreshViewTransformRow();
+    if (rawPanel) rawPanel->fitRenderingPopups();   // the list's longest name, whole
 }
 
 /*
@@ -7134,6 +7040,7 @@ void DevelopProperties::refreshViewTransformRow()
                                      "Standard, Neutral or Vivid profile. Until then it "
                                      "looks like Standard."));
     }
+    if (rawPanel) rawPanel->fitRenderingPopups();   // the Profile curve text may grow
 
     int stored = 0;
     if (!currentImagePath.isEmpty()) {
@@ -10373,7 +10280,7 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
        steps taken earlier in this session. */
     if (history) history->seed(fPath, s);
     if (historyView) historyView->setImage(fPath);
-    /* An untouched raw gets the Raw panel's "Apply:" preset once its render lands. */
+    /* An untouched raw gets the Raw panel's "Apply Preset:" preset once its render lands. */
     rawPresetPending = rawPresetEligible(fPath) ? fPath : QString();
     scheduleRawPreset();           // its base may already be cached (a return visit)
 
@@ -10732,15 +10639,18 @@ struct PresetLeafDef { const char *key; const char *label; };
    groups, the pre-checked test and the value write, so the three cannot drift apart.
    A leaf that folds several params in (white balance, a grade range, denoise, vignette,
    grain) is ONE tick -- the panel treats them as one control. */
-const PresetLeafDef kBasicLeaves[] = {
-    /* First, matching its position in the panel. A profile TRAVELS BY NAME, so a preset
-       carrying one only reproduces the look on a machine where that profile is installed
-       -- and on a DIFFERENT CAMERA it will not resolve at all. That is the honest
-       behaviour for a per-sensor characterisation: the alternative, silently dropping it,
-       would make the preset claim a color rendering it did not deliver. */
+/* The Raw panel's rendering pair, first, matching its position above the scope bar.
+   Whole-image: applied to scope 0 whichever scope is active (kWholeImageParamKeys). A
+   profile TRAVELS BY NAME, so a preset carrying one only reproduces the look on a
+   machine where that profile is installed -- and on a DIFFERENT CAMERA it will not
+   resolve at all. That is the honest behaviour for a per-sensor characterisation: the
+   alternative, silently dropping it, would make the preset claim a color rendering it
+   did not deliver. */
+const PresetLeafDef kRawLeaves[] = {
     {"cameraProfile", "Camera profile"},
-    /* Then Tone mapping: it re-scopes everything below it. */
     {"viewTransform", "Tone mapping"},
+};
+const PresetLeafDef kBasicLeaves[] = {
     {"whiteBalance", "White balance (Temp + Tint)"},
     {"exposure",     "Exposure"},
     {"contrast",     "Contrast"},
@@ -10816,6 +10726,7 @@ struct PresetSectionDef {
     int count;
 };
 const PresetSectionDef kSections[] = {
+    {"Raw",       kRawLeaves,      int(sizeof(kRawLeaves)      / sizeof(PresetLeafDef))},
     {"Basic",     kBasicLeaves,    int(sizeof(kBasicLeaves)    / sizeof(PresetLeafDef))},
     {"Curves",    kCurvesLeaves,   int(sizeof(kCurvesLeaves)   / sizeof(PresetLeafDef))},
     {"Color",     kColorLeaves,    int(sizeof(kColorLeaves)    / sizeof(PresetLeafDef))},
@@ -11930,14 +11841,14 @@ void DevelopProperties::renamePreset(const QString &from, const QString &to)
                 : "A preset named \"" + to + "\" already exists.");
         return;
     }
-    /* The Raw panel's "Apply:" follows the preset to its new name. */
+    /* The Raw panel's "Apply Preset:" follows the preset to its new name. */
     if (wasRawPreset) setRawApplyPreset(to);
 }
 
 void DevelopProperties::deletePreset(const QString &name)
 {
     if (G::isLogger) G::log("DevelopProperties::deletePreset", name);
-    /* Before remove(): its changed() rebuilds the "Apply:" list from the setting. */
+    /* Before remove(): its changed() rebuilds the "Apply Preset:" list from the setting. */
     if (name == rawApplyPreset) setRawApplyPreset(QString());
     if (presets) presets->remove(name);
 }

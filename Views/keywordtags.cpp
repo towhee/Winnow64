@@ -2,6 +2,8 @@
 
 #include "Datamodel/keywordvocab.h"
 #include "Views/keywordshelf.h"
+#include "Views/keywordspanelmenu.h"
+#include "Main/dockwidget.h"
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
 #include "Utilities/flowlayout.h"
@@ -264,6 +266,19 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
         different with one image selected than with forty. rebuild() keeps the count in
         it. */
     header = new GradientHeader(headerText(), this);
+    /*  [:] FLYOUT on each band: the dock's panel menu, the same one a right-click on any
+        blank space here gives (Views/keywordspanelmenu.h). */
+    auto addPanelMenuBtn = [this](GradientHeader *band) {
+        BarBtn *b = new BarBtn();
+        b->setIcon(":/images/icon16/ellipsis_vertical.png", G::iconOpacity);
+        b->setIconSize(QSize(16, 16));
+        b->setToolTip(tr("Keywords panel actions and help"));
+        band->addTrailingWidget(b);
+        connect(b, &BarBtn::clicked, this, [b] {
+            KeywordsPanelMenu::Show(b, b->mapToGlobal(QPoint(0, b->height())));
+        });
+    };
+    addPanelMenuBtn(header);
     outer->addWidget(header);
     auto [tagBody, tagLayout] = section();
 
@@ -304,8 +319,16 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
     legend->setWordWrap(true);
     legend->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     tagLayout->addWidget(legend);
-    tagLayout->addWidget(new ResizeGrip(scroll, "KeywordTagsHeight", 84, 30, 800,
-                                        tagBody));
+    ResizeGrip *tagGrip = new ResizeGrip(scroll, "KeywordTagsHeight", 84, 30, 800,
+                                         tagBody);
+    tagLayout->addWidget(tagGrip);
+    /*  "Fit all": every tag showing, no scroll bar -- the flow's height at the width the
+        tags have. */
+    tagGrip->SetFitHeight([this, scroll] {
+        /*  The whole width, not the viewport's: once fitted there is no scroll bar. */
+        const int w = scroll->width() - 2 * scroll->frameWidth();
+        return flow->heightForWidth(w) + 2 * scroll->frameWidth();
+    });
     header->setCollapsible(tagBody, "KeywordsDock/Expanded/Tags");
 
     /*  SHELF: keywords the user expects to need, kept at hand between the tags they go
@@ -324,6 +347,7 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
     suggestHeader->setToolTip(tr("Keywords this image may be missing: ones it looks like "
                                  "your images carrying them, and ones most images from "
                                  "the same session carry. Click to add; x to dismiss."));
+    addPanelMenuBtn(suggestHeader);
     outer->addWidget(suggestHeader);
     auto [suggestBody, suggestLayout] = section();
     suggestArea = new QWidget(suggestBody);

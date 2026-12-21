@@ -13,6 +13,7 @@ class QHBoxLayout;
 class QVBoxLayout;
 class QLabel;
 class QPushButton;
+class QSettings;
 class BarBtn;
 class MaskEditor;
 
@@ -24,17 +25,20 @@ class MaskEditor;
         | |  v Mask attributes            [■] [:]      |   <- MASK level: the whole mask
         | |    Feather   -----o-----                   |
         | |    Edge      -----o-----                   |
-        | |  v Submasks: 2 [Brush v] [+][-][n] [eye][:]|   <- SubmaskList drop-down + add
-        | |    Feather   -----o-----                   |   <- embedded MaskEditor: the
-        | |    Invert    [ ]                           |      submask picked in the list
+        | |  v Submasks: 2       [+][-][n] [eye] [:]   |   <- [+] [-] [n] add a submask
+        | |    Submask   [Brush             v]         |   <- SubmaskList drop-down
+        | |    Operation (o) Add ( ) Subtract ...      |   <- embedded MaskEditor: the
+        | |    Feather   -----o-----                   |      open submask's settings
+        | |                                  [Done]    |
 
     History: until 2026-10-14 a "Mask" band headed the mask-level rows and a separate
     "Submasks" band headed the list; they merged into the "Mask" band. On 2026-12-21 that
     band moved below the mask-level rows, directly above the list, and was renamed
     "Submasks": its arrow folds the submask rows and settings, not the mask-level rows.
     The same day a "Mask attributes" band went above the mask-level rows; it folds them and
-    carries the overlay tint swatch. Also that day the submask rows became a drop-down on
-    the Submasks band (SubmaskList), with the open submask's settings directly below.
+    carries the overlay tint swatch. Also that day the submask rows became a drop-down
+    (SubmaskList), first on the Submasks band, then as the first row under it, above
+    the open submask's settings.
 
     The overlay's APPEARANCE (color, grayscale background) is NOT here: it describes the
     veil rather than any submask, and is edited from the tint swatch on the Mask
@@ -65,7 +69,10 @@ class MaskPanel : public QWidget
 {
     Q_OBJECT
 public:
-    explicit MaskPanel(QWidget *parent = nullptr);
+    explicit MaskPanel(QWidget *parent = nullptr, QSettings *settings = nullptr);
+    /* The settings' caption-column width (DevelopProperties::maskPanelCaptionWidth), so
+       the Submask drop-down's caption lines up with Operation and the rows below. */
+    void setCaptionWidth(int w);
 
     /* Open the panel on a NEWLY picked submask. first == true: the mask was empty, so
        there is nothing to combine with and the op modifiers are inert. */
@@ -81,12 +88,6 @@ public:
        the panel shows just the list (and the mask's overlay controls). Also hidden while
        the Submasks band is FOLDED: the settings belong to a submask in the list it folds. */
     void showAttributes(bool show);
-    /* The header row above the settings, naming WHAT a change to them will affect --
-       "Attribute adjustment applies to 7 strokes" / "to next stroke" / "to last stroke" /
-       "to this Linear Gradient submask". A brush's attributes can mean any of three
-       things depending on whether a stroke is being added and whether Shift is held, and
-       nothing on screen used to say which. Empty text hides the row. */
-    void setAttributeScope(const QString &text);
     /* The selected tool's [?], at the right of that header row, under the submask row's
        [:] (a panel's [?] always sits under its header's rightmost button). tip is the
        button's tooltip, e.g. "Refine Brush help"; empty hides it -- tools without a page
@@ -152,6 +153,8 @@ signals:
        last build (or, with none, close the submask as Esc does). */
     void buildObjectRequested();
     void cancelObjectRequested();
+    /* The settings' [Done]: finish with the open submask, as Return does. */
+    void doneRequested();
 
 protected:
     void paintEvent(QPaintEvent *) override;      // gradient behind the "Submasks" band
@@ -183,7 +186,7 @@ private:
     void showAttrMenu();                   // Mask attributes [:]: reset, help
     QWidget *makeBand(QWidget *parent, BarBtn *&collapseBtn, QLabel *&title,
                       const QString &caption, const QString &collapseTip,
-                      const QString &titleTip, QHBoxLayout *&hb, bool withCombo = false);
+                      const QString &titleTip, QHBoxLayout *&hb);
     void syncBandFromList();               // band count + eye <- the drop-down
     static int submaskSettingsIndent();    // caption indent of the submask's settings
 
@@ -196,6 +199,9 @@ private:
     BarBtn      *levelSubtractBtn  = nullptr;   // band [-]: subtract a submask
     BarBtn      *levelIntersectBtn = nullptr;   // band [n]: intersect a submask
     QLabel      *levelCountLabel = nullptr;   // ": n" after "Submasks"
+    QWidget     *pickRow     = nullptr;    // "Submask [drop-down]" under the band
+    QLabel      *pickLabel   = nullptr;
+    QSettings   *setting     = nullptr;    // remembers the Mask attributes fold
     BarBtn      *levelEyeBtn  = nullptr;   // band eye: the selected submask
     BarBtn      *levelMenuBtn = nullptr;   // band [:]: add / show-hide all / reset / help
     QWidget     *attrBandWrap   = nullptr;    // "Mask attributes" band's wrapper
@@ -208,14 +214,16 @@ private:
     bool         attrCollapsed  = false;   // the Mask attributes band is folded
     QWidget     *levelBody   = nullptr;    // maskLevelEditor's wrapper, above the band
     SubmaskList *submaskList = nullptr;    // the mask's contents, above the settings
-    QWidget     *scopeRow    = nullptr;    // scopeLabel + toolHelpBtn
-    QLabel      *scopeLabel  = nullptr;    // "changes apply to ..." above the settings
+    QWidget     *scopeRow    = nullptr;    // toolHelpBtn, right-aligned
     BarBtn      *toolHelpBtn = nullptr;    // the selected tool's [?] (setToolHelp)
     QLabel      *toolNote    = nullptr;    // the tool's state (Segmenter progress / help)
     MaskEditor  *maskEditor  = nullptr;    // tree-rendered settings of the selected one
     QWidget     *objBtns     = nullptr;    // Object: [Build Mask] [Cancel] + its note
     QPushButton *buildBtn    = nullptr;
     QPushButton *objCancelBtn = nullptr;
+    QPushButton *doneBtn     = nullptr;    // floats level with the last row: close, as Return
+    QWidget     *doneSpacer  = nullptr;    // [Done]'s own row when it cannot sit level
+    void placeDone();
     QLabel      *objNote     = nullptr;    // what the trace needs next
     bool         objPending  = false;
     QWidget     *attrWrap    = nullptr;    // the maskEditor's wrapper (hidden when none)

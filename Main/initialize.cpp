@@ -39,6 +39,7 @@
 #include "ImageFormats/Raw/pmrid.h"
 #include "Utilities/fileops.h"
 #include "Utilities/gradientheader.h"
+#include "Views/keywordspanelmenu.h"
 #include "Cache/devpreviewcache.h"
 #include "Datamodel/userdb.h"
 #include "File/netfetch.h"
@@ -3822,7 +3823,7 @@ void MW::createDevelopDock()
 
        Because the tree is a detail of the scope control it can no longer scroll itself:
        it fits its content height and scrolls with the panels above it in developScroll. */
-    MaskPanel *maskPanel = new MaskPanel(developContainer);
+    MaskPanel *maskPanel = new MaskPanel(developContainer, settings);
     maskPanel->setVisible(false);
     developScopeHeader->setRowDetail(maskPanel, ScopeHeader::MaskDetail);
     developProperties->bindMaskPanel(maskPanel);
@@ -4525,6 +4526,7 @@ void MW::createKeywordsDock()
     keywordTree = new KeywordTree(keywordVocab, keywordsDock);
 
     QWidget *body = new QWidget(keywordsDock);
+    body->setObjectName(KeywordsPanelMenu::kBodyName);  // found by the panel menus
     QVBoxLayout *bodyLayout = new QVBoxLayout(body);
     bodyLayout->setContentsMargins(4, 4, 4, 4);
     bodyLayout->setSpacing(4);
@@ -4561,6 +4563,22 @@ void MW::createKeywordsDock()
     matchLbl->setStyleSheet(G::labelCss(G::textColor, G::strFontSize.toInt()));
     matchLbl->setVisible(false);
     listHeader->addTrailingWidget(matchLbl);
+    /*  The [:] flyout and a right-click on the band are the Keyword list's own menu
+        (KeywordTree::showMenu, on the current selection), the same one a right-click in
+        the list gives. */
+    BarBtn *listMenuBtn = new BarBtn();
+    listMenuBtn->setIcon(":/images/icon16/ellipsis_vertical.png", G::iconOpacity);
+    listMenuBtn->setIconSize(QSize(16, 16));
+    listMenuBtn->setToolTip(tr("Keyword list actions"));
+    listHeader->addTrailingSpacing(G::headerBtnGap);
+    listHeader->addTrailingWidget(listMenuBtn);
+    connect(listMenuBtn, &BarBtn::clicked, this, [this, listMenuBtn] {
+        keywordTree->showMenu(listMenuBtn->mapToGlobal(QPoint(0, listMenuBtn->height())));
+    });
+    listHeader->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(listHeader, &QWidget::customContextMenuRequested, this, [this] {
+        keywordTree->showMenu(QCursor::pos());
+    });
     treeOuter->addWidget(listHeader);
     treeOuter->addWidget(listBody, 1);
 
@@ -4789,6 +4807,16 @@ void MW::createKeywordsDock()
         the filmstrip, that minimum held the strip shorter than its thumbnails (see
         GripSqueeze in Utilities/resizegrip.h). */
     GripSqueeze::Attach(body);
+
+    /*  THE PANEL'S OWN MENU, on any blank space: a right-click nothing under the pointer
+        takes (the tags and Suggested bands, gaps, their empty parts) travels up to here.
+        The Shelf and the Keyword list have their own (which include these items); see
+        Views/keywordspanelmenu.h. */
+    body->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(body, &QWidget::customContextMenuRequested, this, [body] {
+        KeywordsPanelMenu::Show(body, QCursor::pos());
+    });
+
     keywordsDock->setFloating(false);
     keywordsDock->setVisible(false);
     connect(keywordsDock, &DockWidget::focus, this, &MW::focusOnDock);
@@ -4824,7 +4852,6 @@ void MW::createKeywordsDock()
     connect(keywordTree, &KeywordTree::assignToPaths, this, &MW::applyKeywordToPaths);
     connect(keywordTree, &KeywordTree::tidyRequested, this, &MW::tidyKeywords);
     connect(keywordTree, &KeywordTree::auditRequested, this, &MW::auditKeywords);
-    connect(keywordTree, &KeywordTree::helpRequested, this, &MW::helpKeywordList);
     /*  QUEUED: the drop is still inside the dragged tag's QDrag::exec(), and
         refreshKeywordsDock rebuilds the tag zone -- deleting that very tag under it. */
     connect(keywordTree, &KeywordTree::tagFiled, this,

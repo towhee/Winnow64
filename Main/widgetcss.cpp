@@ -74,7 +74,7 @@ void WidgetCSS::styleGlobals()
     G::pickColor = QColor(0,255,0);                          // #00ff00, green, picked: thumb + loupe badge
     G::rejectColor = QColor(255,0,0);                        // #ff0000, red, rejected: thumb + loupe badge
     G::ingestedColor = QColor(0,0,255);                      // #0000ff, blue, thumb: ingested
-    G::thumbSelectedColor = QColor(200,200,200);             // #c8c8c8, light grey, thumb: selected border
+    G::thumbSelectedColor = QColor(150,150,150);             // #c8c8c8, light grey, thumb: selected border
     G::thumbUncachedColor = QColor(200,0,0);                 // #c80000, red, thumb: no preview
     G::thumbPartialPreviewColor = QColor(110,40,160);        // #6e28a0, dark purple, thumb: reduced/embedded
     G::thumbDevPreviewColor = QColor(0,200,0);               // #00c800, green, thumb: full-size preview

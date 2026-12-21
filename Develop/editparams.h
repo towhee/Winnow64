@@ -691,6 +691,15 @@ struct EditParams {
     enum class Group { Basic, Curves, Color, Calibrate, ColorGrade, Detail, Effects,
                        PointColor, Lens, Mixer };
 
+    /* The whole-image RENDERING pair, Profile and Tone mapping (the Raw panel's rows,
+       read from scope 0 only). Not part of any Group: Basic no longer holds them, so
+       Reset Basic and the Basic eye leave them alone. Hiding or resetting the whole
+       Global scope still folds them (effectiveScopeParams, resetSection(PV_Scope)). */
+    static void resetRendering(EditParams &p) {
+        const EditParams def;
+        p.viewTransform = def.viewTransform;
+        p.cameraProfile = def.cameraProfile;
+    }
     /* Force one group's fields back to their identity defaults, in place. The defaults come from a
        fresh EditParams{} so the non-zero tone-split defaults (0.25/0.50/0.75) restore correctly.
        Reset calls this on the STORED params (destructive); the Preview fold calls it on a COPY. */
@@ -708,8 +717,6 @@ struct EditParams {
             p.toneShadowCenter = def.toneShadowCenter;
             p.toneCrossover = def.toneCrossover;
             p.toneHighlightCenter = def.toneHighlightCenter;
-            p.viewTransform = def.viewTransform;
-            p.cameraProfile = def.cameraProfile;
             break;
         case Group::Curves:
             /* Every channel back to the diagonal. The tone splits are NOT reset here:

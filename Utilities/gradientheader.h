@@ -66,6 +66,8 @@ public:
 
     /*  A widget at the band's right end (after the stretch), e.g. a count. */
     void addTrailingWidget(QWidget *w) { layout()->addWidget(w); }
+    /*  Space between trailing widgets, e.g. G::headerBtnGap between header buttons. */
+    void addTrailingSpacing(int px) { static_cast<QHBoxLayout *>(layout())->addSpacing(px); }
 
     /*  Make the band fold body away. The saved state (settingsKey, default open) is
         applied now; onToggled runs after every change, this first one included, for a
@@ -85,6 +87,7 @@ public:
     }
 
     bool isExpanded() const { return expanded; }
+    bool isCollapsible() const { return body != nullptr; }
 
     void setExpanded(bool open, bool save = true)
     {

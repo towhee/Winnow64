@@ -1,10 +1,14 @@
 #ifndef KEYWORDSHELF_H
 #define KEYWORDSHELF_H
 
+#include "Datamodel/shelfgroups.h"
+
 #include <QStringList>
 #include <QWidget>
 
+class BarBtn;
 class KeywordVocab;
+class QComboBox;
 class QListWidget;
 class QPushButton;
 
@@ -29,6 +33,17 @@ class QPushButton;
     there must never move a keyword in the user's vocabulary.
 
     RESIZED by the grip under its buttons; the height persists ("KeywordShelfHeight").
+
+    GROUPS. A named set of keywords (Datamodel/shelfgroups.h, in userdata.db) the shelf is
+    refilled from in one pick: the combo at the top of the shelf lists them, and choosing
+    one CLEARS the shelf and fills it with that group's keywords. The header's [+] adds the
+    shelf's keywords as a new group, [-] removes the chosen group, and the [:] menu has
+    Add / Remove / Update / Rename group, Remove all groups and Keywords help. Keywords are
+    still dragged on and off freely; once the shelf no longer holds exactly the chosen
+    group's keywords the combo's text turns the unfiled-keyword red, until Update group
+    saves the shelf into the group or the group is chosen again (which restores it). The
+    chosen group persists ("KeywordShelfGroup"). A keyword renamed or re-filed in the list
+    is followed in every group, as on the shelf.
 */
 class KeywordShelf : public QWidget
 {
@@ -44,6 +59,9 @@ public:
     void addPaths(const QStringList &paths);
     void removePaths(const QStringList &paths);
 
+protected:
+    void contextMenuEvent(QContextMenuEvent *event) override;
+
 signals:
     /*  Tag pressed, or a shelf keyword double-clicked: add these to the selected images.
         Only keywords still in the Keyword list are sent. */
@@ -54,14 +72,46 @@ private:
     void save() const;
     void updateButtons();
     void tagSelected();
+    /*  Right-click on a shelf keyword: Tag, Remove. */
+    void showItemMenu(const QPoint &globalPos);
     QStringList selectedPaths() const;
     /*  A keyword renamed or re-filed in the list: follow it, and its descendants. */
     void onPathChanged(const QString &oldPath, const QString &newPath);
+
+    /*  Groups (see the class comment). */
+    void loadGroups();
+    void selectGroup(const QString &name);
+    void addGroup();
+    void removeGroup();
+    void updateGroup();
+    void renameGroup();
+    void removeAllGroups();
+    /*  The Shelf's menu: the [:] flyout, and a right-click anywhere in the Shelf that is
+        not on a keyword. Groups, the dock's panel items, Keywords help. */
+    void showGroupMenu(const QPoint &globalPos);
+    void showHelp();
+    /*  Refill the combo, color it by matchesGroup, and gate the header buttons. */
+    void updateGroupUi();
+    int groupIndex(const QString &name) const;
+    /*  The shelf holds exactly the chosen group's keywords (case ignored). */
+    bool matchesGroup() const;
+    /*  Why a group action is unavailable, or empty when it is available. */
+    QString addGroupBlocker() const;
+    QString groupBlocker() const;
+    QString updateBlocker() const;
+    /*  A store write failed: tell the user. */
+    void reportFailure(const QString &what) const;
 
     KeywordVocab *vocab = nullptr;
     QListWidget *list = nullptr;
     QPushButton *tagBtn = nullptr;
     QPushButton *clearBtn = nullptr;
+    QComboBox *groupCombo = nullptr;
+    BarBtn *addGroupBtn = nullptr;
+    BarBtn *removeGroupBtn = nullptr;
+    BarBtn *menuBtn = nullptr;
+    QList<ShelfGroups::Group> groups;
+    QString currentGroup;
     QStringList paths;
     int selectionSize = 0;
 };

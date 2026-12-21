@@ -5,6 +5,12 @@
 #include "Main/global.h"
 #include "Utilities/segmenter.h"
 
+#include "Develop/Properties/submasklist.h"   // opName / opChangeTip
+#include "Develop/editstack.h"                // MaskOp
+
+#include <QButtonGroup>
+#include <QHBoxLayout>
+#include <QRadioButton>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
@@ -32,6 +38,12 @@ void MaskEditor::showTool(const MaskComponent &m, bool firstSubmask, int effecti
     isPopulating = true;
     wheel = nullptr;                 // freed with its row by clearRows() below
     clearRows();
+
+    opGroup = nullptr;               // freed with its row by clearRows() above
+    /* What this submask does to the mask above it, first, as it is the first thing to
+       know about a submask. Not for the Refine Brush: its Mode row IS its operation. */
+    if (m.tool != int(MaskTool::RefineBrush))
+        addOpRow(effectiveOp >= 0 ? effectiveOp : m.op, firstSubmask);
 
     const QJsonObject o = QJsonDocument::fromJson(m.paramsJson.toUtf8()).object();
     const int feather = int(m.feather + 0.5f);
@@ -312,6 +324,76 @@ void MaskEditor::addColorRangeWheel(const MaskComponent &m)
     connect(wheel, &ColorRangeWheel::boundsChanged,   this, [this]{ onWheelBounds(false); });
     connect(wheel, &ColorRangeWheel::boundsCommitted, this, [this]{ onWheelBounds(true); });
     setIndexWidget(wheelIdx, wheel);
+}
+
+void MaskEditor::addOpRow(int op, bool firstSubmask)
+{
+    clearItemInfo(i);
+    i.name = "maskOp";
+    i.parIdx = QModelIndex();
+    i.parentName = "";
+    i.captionText = "Operation";
+    i.tooltip = "What this submask does to the mask above it. Changes this submask; "
+                "it does not add a new one.";
+    i.isIndent = true;
+    i.hasValue = false;
+    i.captionIsEditable = false;
+    addItem(i);
+    const QModelIndex vIdx = valIdx;
+
+    QWidget *rw = new QWidget;
+    rw->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *hb = new QHBoxLayout(rw);
+    hb->setContentsMargins(0, 0, 0, 0);
+    hb->setSpacing(10);
+    QButtonGroup *group = new QButtonGroup(rw);       // exclusive by default
+    opGroup = group;
+    int radioH = 0;
+    if (firstSubmask) op = int(MaskOp::Add);          // the first one always adds
+    for (int k = 0; k < 3; ++k) {
+        /* The same words as the Submasks band menu's items (SubmaskList::opName). */
+        QRadioButton *r = new QRadioButton(SubmaskList::opName(k), rw);
+        r->setStyleSheet("QRadioButton { background: transparent; }");  // panel background
+        QString tip = SubmaskList::opChangeTip(k);
+        if (firstSubmask && k != int(MaskOp::Add)) {
+            r->setEnabled(false);
+            tip += "\n(Not available on the first submask: there is no mask above it "
+                   "yet, so it always adds.)";
+        }
+        r->setToolTip(tip);
+        group->addButton(r, k);
+        hb->addWidget(r);
+        radioH = qMax(radioH, r->sizeHint().height());
+    }
+    hb->addStretch(1);
+    if (QAbstractButton *b = group->button(op)) b->setChecked(true);
+    connect(group, &QButtonGroup::idToggled, this, [this](int id, bool on){
+        if (!on || isPopulating) return;
+        emit settingChanged("maskOp", id);
+    });
+    if (radioH > G::propertyRowHeight())
+        model->setData(capIdx, radioH - G::propertyRowHeight(), UR_ExtraRowHeight);
+    setIndexWidget(vIdx, rw);
+}
+
+QRect MaskEditor::lastCheckboxRowRect() const
+{
+    const int n = model->rowCount();
+    if (n == 0) return QRect();
+    const QModelIndex vIdx = model->index(n - 1, ValColumn);
+    if (vIdx.data(UR_DelegateType).toInt() != DT_Checkbox) return QRect();
+    const QRect r = visualRect(model->index(n - 1, CapColumn));
+    return r.isValid() ? QRect(0, r.top(), viewport()->width(), r.height())
+                             .translated(viewport()->pos()) : QRect();
+}
+
+void MaskEditor::setOpValue(int op)
+{
+    if (!opGroup) return;
+    QAbstractButton *b = opGroup->button(op);
+    if (!b || b->isChecked()) return;
+    const QSignalBlocker block(opGroup);
+    b->setChecked(true);
 }
 
 void MaskEditor::setWheelSamples(const QVector<QPointF> &samples)

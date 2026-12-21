@@ -30,19 +30,21 @@ struct SubmaskRowInfo
 };
 
 /*
-    SubmaskList -- the active mask's submasks, IN FOLD ORDER, as a NON-editable drop-down
-    on MaskPanel's "Submasks" band (2026-12-21; until then a list of rows under the band):
+    SubmaskList -- the active mask's submasks, IN FOLD ORDER, as a NON-editable drop-down,
+    the first row under MaskPanel's "Submasks" band (2026-12-21; until then a list of
+    rows under the band):
 
-        | v Submasks: 2 [Brush          v]  [+][-][n] [eye] [:] |
-        |     Size      -----o-----                              |   <- the selected
-        |     Feather   -----o-----                              |      submask's settings
+        | v Submasks: 2            [+][-][n] [eye] [:] |
+        |     Submask   [Brush               v]        |   <- this
+        |     Operation (o) Add ( ) Subtract ...       |   <- the open submask's settings
 
-    Picking an item opens that submask for editing (its settings show under the band,
-    its handles on the canvas); nothing picked shows the placeholder. Each item wears its
+    Picking an item opens that submask for editing (its settings show under the band, its
+    handles on the canvas); with none open it shows "Choose submask". The band's arrow
+    folds the drop-down and the settings, closing the open submask. Each item wears its
     op glyph (opIcon) and says "(inverted)" / "(hidden)" when it is. While the popup is
     open, the highlighted item's footprint shows on the image (hoveredChanged).
 
-    The band's eye and [:] act on the SELECTED submask through this class
+    The band's eye and [:] act on the OPEN submask through this class
     (toggleSelectedEnabled, addSelectedActions / runSelectedAction), so the band's
     buttons need no model knowledge.
 
@@ -59,16 +61,16 @@ public:
     /* Refill the drop-down. selected == -1 means no submask is open for editing. */
     void setSubmasks(const QVector<SubmaskRowInfo> &rows, int selected);
     int  count() const { return infos.size(); }
-    int  selected() const { return selectedIndex; }
-    /* The selected submask's row, or nullptr when none is open. */
-    const SubmaskRowInfo *selectedInfo() const;
+    int  selected() const { return selectedIndex; }   // the OPEN submask, or -1
+    /* The submask the drop-down names: the open one, or -1 (the "Choose submask"
+       placeholder). The band's eye and [:] act on it. */
+    int  current() const { return currentIndex; }
+    const SubmaskRowInfo *currentInfo() const;
 
-    /* Drop the list down (the band's arrow with nothing open). No-op when empty. */
-    void showPopup();
-    /* The band eye: show or hide the selected submask. No-op with none selected. */
+    /* The band eye: show or hide the current submask. No-op with none. */
     void toggleSelectedEnabled();
-    /* The band [:]: append the selected submask's own actions (op, invert, move,
-       duplicate, delete) to menu. Nothing with none selected. runSelectedAction takes
+    /* The band [:]: append the current submask's own actions (op, invert, move,
+       duplicate, delete) to menu. Nothing with none. runSelectedAction takes
        the chosen action's data and returns false when it is not one of these. */
     void addSelectedActions(QMenu *menu);
     bool runSelectedAction(const QVariant &data);
@@ -84,6 +86,10 @@ public:
     /* Drawn like new.png. The Submasks band's [+] [-] [n] wear it too, so the op a
        submask was added with is the glyph its item shows afterwards. */
     static QIcon opIcon(int op);
+    /* Tooltip for an op CHANGE (the band menu's Add / Subtract / Intersect and the
+       settings' Operation radios): what the op does, and that it changes the existing
+       submask rather than adding one. */
+    static QString opChangeTip(int op);
 
 signals:
     void submaskSelected(int index);              // picked in the drop-down
@@ -117,6 +123,7 @@ private:
 
     QVector<SubmaskRowInfo> infos;
     int  selectedIndex = -1;
+    int  currentIndex  = -1;           // current()
 };
 
 #endif // SUBMASKLIST_H

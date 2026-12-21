@@ -423,6 +423,8 @@ set(WINNOW_SOURCES
     Views/keywordtags.h
     Views/keywordshelf.cpp
     Views/keywordshelf.h
+    Views/keywordspanelmenu.cpp
+    Views/keywordspanelmenu.h
     Utilities/modelstore.cpp
     Utilities/modelstore.h
     Dialogs/modeldownloaddlg.cpp
@@ -455,6 +457,8 @@ set(WINNOW_SOURCES
     Datamodel/duplicateok.h
     Datamodel/emptyfolders.cpp
     Datamodel/emptyfolders.h
+    Datamodel/shelfgroups.cpp
+    Datamodel/shelfgroups.h
     Datamodel/rowselection.h
     Utilities/visualaudit.cpp
     Utilities/visualaudit.h

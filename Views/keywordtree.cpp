@@ -1,4 +1,5 @@
 #include "Views/keywordtree.h"
+#include "Views/keywordspanelmenu.h"
 #ifdef Q_OS_WIN
 #include "Utilities/win.h"
 #endif
@@ -712,9 +713,16 @@ void KeywordTree::contextMenuEvent(QContextMenuEvent *event)
         clearSelection();
         setCurrentIndex(QModelIndex());
     }
+    showMenu(event->globalPos());
+    event->accept();
+}
+
+void KeywordTree::showMenu(const QPoint &globalPos)
+{
+    /*  On the current keyword(s): contextMenuEvent has made the clicked row current; the
+        band's [:] flyout uses the selection as it stands. */
     const QModelIndex idx = currentNode();
     const bool haveNode = idx.isValid();
-    const QString path = idx.data(KeywordVocab::PathRole).toString();
 
     QMenu menu(this);
 
@@ -753,10 +761,13 @@ void KeywordTree::contextMenuEvent(QContextMenuEvent *event)
 
     /*  Whole-list, not the row under the mouse: a vocabulary of a couple of thousand
         nodes is opened and closed a branch at a time otherwise. */
-    QAction *expand = menu.addAction("Expand all");
+    QAction *expand = menu.addAction("Expand all keywords");
     connect(expand, &QAction::triggered, this, &QTreeView::expandAll);
-    QAction *collapse = menu.addAction("Collapse all");
+    QAction *collapse = menu.addAction("Collapse all keywords");
     connect(collapse, &QAction::triggered, this, &QTreeView::collapseAll);
+
+    /*  The dock's panel items, as in every other section's menu. */
+    KeywordsPanelMenu::AddPanelItems(&menu, this);
 
     menu.addSeparator();
 
@@ -788,13 +799,16 @@ void KeywordTree::contextMenuEvent(QContextMenuEvent *event)
 
     menu.addSeparator();
 
-    QAction *help = menu.addAction("Keyword list help...");
-    help->setToolTip("What keywords are, and how and why to use each command here.");
-    connect(help, &QAction::triggered, this, &KeywordTree::helpRequested);
+    /*  The dock's one help item, as in every other section's menu. The Keyword list's
+        own page (every command here, for someone new to keywords) is still Tools >
+        Keywords > Keyword list help. */
+    QAction *help = menu.addAction("Keywords help");
+    help->setToolTip("How the Keywords panel works: tags, Shelf, Suggested and the "
+                     "Keyword list.");
+    connect(help, &QAction::triggered, this, [this]{ KeywordsPanelMenu::ShowHelp(this); });
 
     menu.setToolTipsVisible(true);
-    menu.exec(event->globalPos());
-    event->accept();
+    menu.exec(globalPos);
 }
 
 /*

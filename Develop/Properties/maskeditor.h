@@ -3,11 +3,13 @@
 
 #include "Develop/Properties/paneleditor.h"
 #include "Develop/editstack.h"      // MaskComponent
+#include <QPointer>
 #include <QString>
 #include <QPointF>
 #include <QVector>
 
 class ColorRangeWheel;
+class QButtonGroup;
 
 /*
     MaskEditor -- a PanelEditor that renders ONE mask tool's settings inside the MaskPanel
@@ -36,6 +38,13 @@ public:
     /* Color Range: push the pipette-sampled colors into the wheel (hue 0..360, sat
        0..1). No-op unless a Color Range tool is showing. */
     void setWheelSamples(const QVector<QPointF> &samples);
+    /* Re-check the Operation radio (op changed from the band menu, a modifier on a
+       pending submask, or undo). Programmatic: no settingChanged. */
+    void setOpValue(int op);
+    /* The last row's rect in this view's coordinates when that row is a checkbox (its
+       value column is mostly empty, so a button can sit level with it), else null.
+       MaskPanel puts [Done] there. */
+    QRect lastCheckboxRowRect() const;
     /* Build + seed the MASK-level rows -- Feather, which softens the whole folded mask,
        Edge, which grows or shrinks it, and Halo, which pulls its boundary onto the
        picture's real edge. A second MaskEditor instance renders these above the
@@ -60,10 +69,14 @@ public slots:
 
 private:
     void addColorRangeWheel(const MaskComponent &m);   // build + wire the wheel row
+    /* "Operation  (o) Add  ( ) Subtract  ( ) Intersect": settingChanged("maskOp", op).
+       Subtract / Intersect are disabled on the first submask. */
+    void addOpRow(int op, bool firstSubmask);
     void onWheelBounds(bool commit);               // wheel drag -> sliders + wheelChanged
     void syncWheelFromSliders();                   // Hue/Sat sliders -> wheel band
 
     ColorRangeWheel *wheel = nullptr;              // Color Range only; null otherwise
+    QPointer<QButtonGroup> opGroup;                // the Operation radios; null for Refine
 };
 
 #endif // MASKEDITOR_H

@@ -14,6 +14,8 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
 #include <QApplication>
 #include <QCursor>
 #include <QHBoxLayout>
@@ -27,9 +29,12 @@
     DevelopProperties::armMaskAutoCommit), so the panel is settings only.
 */
 
-MaskPanel::MaskPanel(QWidget *parent) : QWidget(parent)
+MaskPanel::MaskPanel(QWidget *parent, QSettings *settings)
+    : QWidget(parent), setting(settings)
 {
     if (G::isLogger) G::log("MaskPanel::MaskPanel");
+    /* The Mask attributes band's fold is remembered across sessions, as Raw's is. */
+    if (setting) attrCollapsed = setting->value("Develop/maskAttributesCollapsed", false).toBool();
     buildUi();
 }
 
@@ -47,9 +52,46 @@ void MaskPanel::buildUi()
        and headed both). */
     buildMaskLevel(outer);
 
-    /* Settings for the submask picked in the Submasks band's drop-down. Wrapped so the
-       whole block hides when nothing is selected (the band alone is then the end of the
-       panel). */
+    /* The Submasks panel's first row: "Submask  [drop-down]", caption and combo in the
+       columns the settings below use, so it reads as the row above Operation. Shown while
+       the mask has submasks and the band is unfolded, whether or not one is open --
+       it is how one gets opened. */
+    pickRow = new QWidget(this);
+    pickRow->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *pr = new QHBoxLayout(pickRow);
+    /* Half a group divider under the band, as a tree section's first row sits; right
+       inset as the settings' body (10). */
+    pr->setContentsMargins(submaskSettingsIndent(), G::groupSeparatorHeight / 2, 10, 0);
+    pr->setSpacing(0);
+    pickLabel = new QLabel(tr("Submask"), pickRow);
+    pickLabel->setStyleSheet(G::labelCss(G::textColor, G::strFontSize.toInt()));
+    pickLabel->setToolTip(tr("The submask whose settings show below. Pick one to edit it."));
+    pickLabel->setFixedWidth(pickLabel->fontMetrics().horizontalAdvance("Operation") + 30);
+    pr->addWidget(pickLabel, 0, Qt::AlignVCenter);
+    /* The submasks drop-down (SubmaskList). Not editable: submasks are named by their
+       tool. */
+    submaskList = new SubmaskList(pickRow);
+    pr->addWidget(submaskList, 1, Qt::AlignVCenter);
+    connect(submaskList, &SubmaskList::submasksChanged, this, [this]{ syncBandFromList(); });
+    /* The gap UNDER the drop-down matches the gaps between the settings' rows. Those
+       rows are G::propertyRowHeight() apart with ~16 px controls (slider knob, checkbox)
+       centred in them, so the clear space between neighbours is rowH - 16. The combo is
+       much taller than those controls, so matching row PITCH (as first tried) leaves its
+       bottom edge too close to the Operation radios; match the CLEAR SPACE instead:
+         clear = bottom margin + 2 (attrWrap's top margin) + (rowH - radioH) / 2
+       where the last term is how far below its row's top Operation's radio sits. */
+    const int rowH = G::propertyRowHeight();
+    const int radioH = QRadioButton().sizeHint().height();
+    const int clear = rowH - 16;
+    const int below = qMax(0, clear - 2 - (rowH - radioH) / 2);
+    const int comboH = submaskList->sizeHint().height();
+    pr->setContentsMargins(submaskSettingsIndent(), G::groupSeparatorHeight / 2, 10, below);
+    pickRow->setFixedHeight(G::groupSeparatorHeight / 2 + comboH + below);
+    pickRow->setVisible(false);
+    outer->addWidget(pickRow);
+
+    /* Settings for the submask picked in the drop-down above. Wrapped so the whole block
+       hides when nothing is open (the drop-down is then the end of the panel). */
     attrWrap = new QWidget(this);
     /* Translucent, like levelWrap above: under the app stylesheet a plain QWidget fills
        its background opaquely, which would cover the panel's content background
@@ -76,18 +118,7 @@ void MaskPanel::buildUi()
     body->setSpacing(4);
     bl->addLayout(body);
 
-    /* Header row: what a change to the settings below will AFFECT. A brush's attributes
-       are baked per stroke, so the same slider reaches the submask's strokes when it is
-       SELECTED, the next stroke while one is being ADDED, and the last stroke when Shift
-       is held there -- with no way to tell which, and a slider that silently does nothing
-       reads as broken. DevelopProperties keeps the text current, Shift included. */
-    scopeLabel = new QLabel(attrWrap);
-    scopeLabel->setWordWrap(true);
-    /* Lined up with the submask settings' captions below it (see maskEditor). */
-    scopeLabel->setContentsMargins(submaskSettingsIndent(), 2, 0, 2);
-    scopeLabel->setStyleSheet(G::labelCss(G::disabledColor,
-                                          qMax(7, G::strFontSize.toInt() - 1)));
-    sr->addWidget(scopeLabel, 1);       // shown or hidden with its row (syncScopeRow)
+    sr->addStretch(1);                  // the [?] sits at the right
 
     toolHelpBtn = new BarBtn();
     toolHelpBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
@@ -173,6 +204,24 @@ void MaskPanel::buildUi()
     objBtns->setVisible(false);
     setObjectPending(false, false, false);
 
+    /* [Done] at the right of the settings: the on-screen form of Return -- the submask
+       lands (if it is still settling) and its settings and canvas tool close. Styled like
+       the Object row's buttons. It FLOATS (no layout): placeDone() sets it level with the
+       last row when that row is a checkbox (Invert, Auto mask), whose value column is
+       empty to the right; otherwise it sits in doneSpacer, a row reserved under the
+       settings. */
+    doneSpacer = new QWidget(attrWrap);
+    doneSpacer->setAttribute(Qt::WA_TranslucentBackground);
+    body->addWidget(doneSpacer);
+    doneBtn = new QPushButton(tr("Done"), attrWrap);
+    doneBtn->setStyleSheet(btnCss);
+    doneBtn->setFocusPolicy(Qt::NoFocus);    // Return already means Done; no focus ring
+    doneBtn->setToolTip(tr("Close submask panel and submask tool (Return or Esc)"));
+    connect(doneBtn, &QPushButton::clicked, this, [this]{
+        QTimer::singleShot(0, this, [this]{ emit doneRequested(); });
+    });
+    doneSpacer->setFixedHeight(doneBtn->sizeHint().height() + 6);
+
     /* The overlay's APPEARANCE (color + grayscale background) is not edited here
        either: it belongs to the veil, not to a submask, and lives on the Develop action
        row's tint button (left-click toggles the veil, right-click picks the color /
@@ -249,26 +298,16 @@ void MaskPanel::hideEvent(QHideEvent *e)
    its collapse (eventFilter). */
 QWidget *MaskPanel::makeBand(QWidget *parent, BarBtn *&collapseBtn, QLabel *&title,
                              const QString &caption, const QString &collapseTip,
-                             const QString &titleTip, QHBoxLayout *&hb, bool withCombo)
+                             const QString &titleTip, QHBoxLayout *&hb)
 {
     QWidget *band = new QWidget(parent);
     band->setAttribute(Qt::WA_TranslucentBackground);
     band->setCursor(Qt::PointingHandCursor);
     band->installEventFilter(this);
     hb = new QHBoxLayout(band);
-    if (withCombo) {
-        /* A band carrying a combo is sized like the Masks bar (ScopeHeader::
-           buildScopeBar): as tall as the combo, with the extra height ALL at the bottom
-           (0 / 6) so its arrow and caption sit as far from the band's top as every
-           other band's do. */
-        hb->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
-                               G::headerBtnRightInset, 6);
-    }
-    else {
-        band->setFixedHeight(G::propertyRowHeight());
-        hb->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
-                               G::headerBtnRightInset, G::headerCaptionTrim);
-    }
+    band->setFixedHeight(G::propertyRowHeight());
+    hb->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
+                           G::headerBtnRightInset, G::headerCaptionTrim);
     hb->setSpacing(0);
 
     collapseBtn = new BarBtn();
@@ -286,7 +325,7 @@ QWidget *MaskPanel::makeBand(QWidget *parent, BarBtn *&collapseBtn, QLabel *&tit
     hb->addWidget(collapseBtn, 0, vc);
     hb->addSpacing(G::decorationTitleGap);
     hb->addWidget(title, 0, vc);
-    if (!withCombo) hb->addStretch(1);     // a combo band puts its combo here instead
+    hb->addStretch(1);
     return band;
 }
 
@@ -348,15 +387,14 @@ void MaskPanel::buildMaskLevel(QVBoxLayout *outer)
     lw->setContentsMargins(0, 4, 0, 0);        // syncLevelVisible: 4 px clear of the bar
     lw->setSpacing(0);
 
-    /* "Submasks" band, laid out like the Masks bar above it:
-       arrow + "Submasks: n" + [drop-down] + [+] [-] [n] + [eye] + [:].
-       The drop-down lists the submasks and opens the picked one; the eye and the [:]'s
-       lower half act on it. The arrow folds the open submask's settings. */
+    /* "Submasks" band: arrow + "Submasks: n" + [+] [-] [n] + [eye] + [:]. The eye and
+       the [:]'s lower half act on the open submask. The arrow folds the panel under it
+       -- the Submask drop-down and the open submask's settings. */
     QHBoxLayout *hb = nullptr;
     levelBand = makeBand(levelWrap, levelCollapseBtn, levelTitle, tr("Submasks"),
-                         "Hide or show the selected submask's settings",
+                         "Hide or show this mask's submasks and their settings",
                          "The submasks this mask is built from, combined in list order",
-                         hb, true);
+                         hb);
     connect(levelCollapseBtn, &BarBtn::clicked, this, [this]{ toggleLevelCollapsed(); });
     const Qt::Alignment vc = Qt::AlignVCenter;
 
@@ -370,18 +408,7 @@ void MaskPanel::buildMaskLevel(QVBoxLayout *outer)
         + QString::number(G::iconOpacity) + ");"
         " background: transparent; font-size: " + G::strFontSize + "pt; }");
     levelCountLabel->setToolTip("Submasks in this mask");
-    hb->addWidget(levelCountLabel, 0, vc);
-    /* Two characters of clear space before the combo, as on the Masks bar. */
-    hb->addSpacing(levelTitle->fontMetrics().averageCharWidth() * 2);
-
-    /* The submasks drop-down (SubmaskList). Not editable: submasks are named by their
-       tool. */
-    submaskList = new SubmaskList(levelBand);
-    hb->addWidget(submaskList, 1, vc);
-    connect(submaskList, &SubmaskList::submasksChanged, this, [this]{ syncBandFromList(); });
-    hb->addSpacing(G::headerBtnGap);
-    /* One button width of clear space before the buttons, as on the Masks bar. */
-    hb->addSpacing(16);
+    hb->insertWidget(hb->count() - 1, levelCountLabel, 0, vc);   // before the stretch
     /* [+] [-] [n] add a submask that adds to, cuts out of or intersects the mask -- the
        primary actions, so they are on the band rather than only in the menu. Each pops
        the mask tools menu; the button is the op, so the menu only asks for the tool.
@@ -463,6 +490,10 @@ bool MaskPanel::eventFilter(QObject *watched, QEvent *event)
        children included. Answered from the cursor position rather than from the event's
        receiver, so a rebuilt submask row cannot leave the state stale. Checked first and
        cheaply -- this filter sees every Enter/Leave in the app -- and never consumed. */
+    /* The settings were rebuilt or resized (a new tool, fitHeight): re-place [Done]. */
+    if ((event->type() == QEvent::Resize || event->type() == QEvent::Show)
+        && (watched == maskEditor || watched == attrWrap || watched == objBtns))
+        QTimer::singleShot(0, this, [this]{ placeDone(); });
     if (event->type() == QEvent::Enter || event->type() == QEvent::Leave) {
         syncHovered();
         return QWidget::eventFilter(watched, event);
@@ -485,25 +516,19 @@ bool MaskPanel::eventFilter(QObject *watched, QEvent *event)
 
 void MaskPanel::toggleLevelCollapsed()
 {
-    /* The arrow is open exactly while a submask's settings show. Closing it folds them,
-       and DevelopProperties::onMaskFolded closes the submask with them (its canvas
-       handles go too). With nothing open there is nothing to unfold, so the arrow does
-       what the user is after -- it drops the list down to pick a submask from. */
-    if (attrShown && !levelCollapsed) {
-        levelCollapsed = true;
-        syncLevelVisible();
-        emit maskFoldedChanged(true);
-        return;
-    }
-    levelCollapsed = false;
+    /* Folds the Submasks panel (the drop-down and the open submask's settings).
+       DevelopProperties::onMaskFolded closes the open submask with it, canvas handles
+       included; unfolding opens nothing. */
+    levelCollapsed = !levelCollapsed;
     syncLevelVisible();
-    if (submaskList) submaskList->showPopup();
+    emit maskFoldedChanged(levelCollapsed);
 }
 
 void MaskPanel::toggleAttrCollapsed()
 {
     /* View state only, like the Submasks band's: the rows keep their values. */
     attrCollapsed = !attrCollapsed;
+    if (setting) setting->setValue("Develop/maskAttributesCollapsed", attrCollapsed);
     syncLevelVisible();
     updateAttrCollapseIcon();
 }
@@ -539,9 +564,8 @@ void MaskPanel::showAttrMenu()
 void MaskPanel::updateLevelCollapseIcon()
 {
     if (!levelCollapseBtn) return;
-    const bool open = !levelCollapsed && attrShown;
-    const QString path = open ? ":/images/branch-open-winnow.png"
-                              : ":/images/branch-closed-winnow.png";
+    const QString path = levelCollapsed ? ":/images/branch-closed-winnow.png"
+                                        : ":/images/branch-open-winnow.png";
     levelCollapseBtn->setIcon(QIcon(QPixmap(path)));
 }
 
@@ -549,11 +573,12 @@ void MaskPanel::showLevelMenu()
 {
     if (G::isLogger) G::log("MaskPanel::showLevelMenu");
     QMenu menu(this);
+    menu.setToolTipsVisible(true);       // the op items say they change, not add
     QAction *aAdd = menu.addAction(tr("New submask") + "\t"
                                    + QKeySequence("Alt+M").toString(QKeySequence::NativeText));
     /* The selected submask's own actions (op, invert, move, duplicate, delete): they used
        to be on its row's [:]. None with no submask open. */
-    if (submaskList && submaskList->selected() >= 0)
+    if (submaskList && submaskList->current() >= 0)
         submaskList->addSelectedActions(&menu);
     menu.addSeparator();
     QAction *aResetAll = menu.addAction(tr("Reset all edits"));   // panel-wide, every menu
@@ -611,6 +636,10 @@ void MaskPanel::setEditingExisting(bool existing)
 
 void MaskPanel::showAttributes(bool show)
 {
+    /* A submask closing (Done, Return, Esc, delete) folds the Submasks panel: the user
+       is finished with it, and the Submask row would otherwise stay open on its own.
+       No maskFoldedChanged -- the submask is already closed. */
+    if (!show && attrShown) levelCollapsed = true;
     attrShown = show;
     /* Opening a submask (picked in the drop-down) unfolds the band: the pick is the user
        asking for its settings. No maskFoldedChanged -- that signal closes the open
@@ -672,12 +701,45 @@ bool MaskPanel::maskFolded() const
 
 void MaskPanel::syncAttrVisible()
 {
-    /* The settings block is the open submask's, under the Submasks band; a folded band
-       takes it down. With none showing, the panel ends in the band, which stacks flush on
-       the next one (Basic) like every other band. */
+    /* Under the Submasks band: the drop-down (while there are submasks) and the open
+       submask's settings; a folded band takes both down. */
     if (!attrWrap) return;
-    attrWrap->setVisible(attrShown && !maskFolded());
-    updateLevelCollapseIcon();      // the arrow says whether settings are showing
+    const bool pickVisible = !maskFolded() && submaskList && submaskList->count() > 0;
+    const bool attrVisible = attrShown && !maskFolded();
+    if (pickRow) pickRow->setVisible(pickVisible);
+    attrWrap->setVisible(attrVisible);
+    updateLevelCollapseIcon();
+    /* Ending on the drop-down, leave half a group divider under it before the next band
+       (Basic), as a tree section leaves under its last row. Ending on the band itself (a
+       folded or empty mask), stack flush like every other band. */
+    const int gap = (pickVisible && !attrVisible) ? G::groupSeparatorHeight / 2 : 0;
+    if (layout()) layout()->setContentsMargins(0, 0, 0, gap);
+}
+
+void MaskPanel::placeDone()
+{
+    if (!doneBtn || !doneSpacer || !maskEditor || !attrWrap) return;
+    /* Level with the last row when it is a checkbox and nothing (the Object tool's
+       Build Mask row) comes after it; otherwise in the reserved row underneath. */
+    QRect r;
+    if (!(objBtns && objBtns->isVisibleTo(attrWrap))) r = maskEditor->lastCheckboxRowRect();
+    const bool level = r.isValid();
+    if (doneSpacer->isVisibleTo(attrWrap) == level) {
+        doneSpacer->setVisible(!level);   // re-lays the block; the Resize re-places us
+        return;
+    }
+    doneBtn->adjustSize();
+    const int x = attrWrap->width() - 10 - doneBtn->width();   // the settings' 10 px inset
+    int y;
+    if (level) {
+        const QRect rr(maskEditor->mapTo(attrWrap, r.topLeft()), r.size());
+        y = rr.center().y() - doneBtn->height() / 2;
+    }
+    else {
+        y = doneSpacer->mapTo(attrWrap, QPoint(0, 0)).y() + 6;
+    }
+    doneBtn->move(x, y);
+    doneBtn->raise();
 }
 
 int MaskPanel::submaskSettingsIndent()
@@ -687,29 +749,31 @@ int MaskPanel::submaskSettingsIndent()
     return G::headerLeftInset + G::subHeaderIndent + G::subHeaderIndent / 2;
 }
 
+void MaskPanel::setCaptionWidth(int w)
+{
+    /* The drop-down's caption fills the settings' caption column (less the indent the
+       column includes), so the combo starts where Operation's radios do. */
+    if (!pickLabel || w <= 0) return;
+    pickLabel->setFixedWidth(qMax(pickLabel->fontMetrics().horizontalAdvance(pickLabel->text()) + 8,
+                                  w - submaskSettingsIndent()));
+}
+
 void MaskPanel::syncBandFromList()
 {
-    /* The band's count and eye follow the drop-down: the eye shows the SELECTED
-       submask's state and is disabled, with the reason, while none is open. */
+    syncAttrVisible();              // the drop-down shows once there is a submask
+    /* The band's count and eye follow the drop-down: the eye shows the OPEN submask's
+       state and is disabled, with the reason, while none is open. */
     if (!submaskList) return;
     if (levelCountLabel)
         levelCountLabel->setText(": " + QString::number(submaskList->count()));
     if (!levelEyeBtn) return;
-    const SubmaskRowInfo *r = submaskList->selectedInfo();
+    const SubmaskRowInfo *r = submaskList->currentInfo();
     levelEyeBtn->setEnabled(r != nullptr);
     levelEyeBtn->setIcon(!r || r->enabled ? ":/images/icon16/eye.png"
                                           : ":/images/icon16/eye_off.png", G::iconOpacity);
     levelEyeBtn->setToolTip(r ? tr("Show or hide this submask's contribution to the mask")
-                              : tr("Show or hide the selected submask\n"
+                              : tr("Show or hide the open submask\n"
                                    "(Choose a submask in the list first.)"));
-}
-
-void MaskPanel::setAttributeScope(const QString &text)
-{
-    if (!scopeLabel) return;
-    if (scopeLabel->text() == text) return;      // called on every Shift press/release
-    scopeLabel->setText(text);
-    syncScopeRow();
 }
 
 void MaskPanel::setToolHelp(const QString &tip)
@@ -722,10 +786,9 @@ void MaskPanel::setToolHelp(const QString &tip)
 
 void MaskPanel::syncScopeRow()
 {
-    /* Up when either half has something to show; with only the [?] the label still
-       takes the row's width, so the button stays at the right edge. */
+    /* Up only for a tool with a [?] of its own. */
     if (!scopeRow) return;
-    scopeRow->setVisible(!scopeLabel->text().isEmpty() || !toolHelpBtn->toolTip().isEmpty());
+    scopeRow->setVisible(!toolHelpBtn->toolTip().isEmpty());
 }
 
 void MaskPanel::setToolNote(const QString &text)
