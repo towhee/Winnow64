@@ -4760,6 +4760,12 @@ void MW::createKeywordsDock()
         btnRow->addWidget(b, 1);
     }
     treeLayout->addLayout(btnRow);
+    /*  TAG IS THE LIST'S DEFAULT (2026-12-21, user request): drawn as the default
+        button, because Return or Enter in the list does what it does (KeywordTree::
+        keyPressEvent -> assignRequested). The focus stays in the list, so the arrow keys
+        and Cmd+G keep working; setDefault is only the look here (outside a dialog no
+        button answers Return on its own). */
+    keywordTagBtn->setDefault(true);
     connect(keywordTagBtn, &QPushButton::clicked, this, [this] {
         const QStringList paths = keywordTree->selectedPaths();
         if (paths.isEmpty()) return;

@@ -183,10 +183,7 @@ public:
     std::function<void(const QStringList &)> onDraggedAway;
     /*  Right-click on a keyword: its menu (Tag, Remove), at globalPos. */
     std::function<void(const QPoint &globalPos)> onItemMenu;
-    /*  A left press, after the selection has followed it: hand the focus to Tag. */
-    std::function<void()> onPressed;
-    /*  Return or Enter while the list itself has the focus (Tag was disabled when it
-        was clicked): tag, as the Tag button would. */
+    /*  Return or Enter in the list: tag, as the Tag button (the default) would. */
     std::function<void()> onReturn;
 
     /*  How tall the list must be to show every keyword with no scroll bar, at its
@@ -210,12 +207,6 @@ protected:
         if (!itemAt(event->pos()) || !onItemMenu) { event->ignore(); return; }
         onItemMenu(event->globalPos());
         event->accept();
-    }
-
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        QListWidget::mousePressEvent(event);
-        if (event->button() == Qt::LeftButton && onPressed) onPressed();
     }
 
     void keyPressEvent(QKeyEvent *event) override
@@ -384,11 +375,10 @@ KeywordShelf::KeywordShelf(KeywordVocab *vocab, QWidget *parent)
         b->setFocusPolicy(Qt::NoFocus);
         btnRow->addWidget(b, 1);
     }
-    /*  TAG TAKES THE SHELF'S FOCUS: clicking a shelf keyword moves the focus to Tag
-        (ShelfList::onPressed, updateButtons), so Return or Enter tags. autoDefault is
-        what makes a QPushButton answer Return outside a dialog. */
-    tagBtn->setFocusPolicy(Qt::ClickFocus);
-    tagBtn->setAutoDefault(true);
+    /*  TAG IS THE SHELF'S DEFAULT, as in the Keyword list: drawn as the default button
+        because Return or Enter in the list tags (ShelfList::keyPressEvent). The focus
+        stays in the list; setDefault is only the look outside a dialog. */
+    tagBtn->setDefault(true);
     bl->addLayout(btnRow);
 
     /*  The grip sets the LIST's fixed height (and restores the saved one): the space it
@@ -401,9 +391,6 @@ KeywordShelf::KeywordShelf(KeywordVocab *vocab, QWidget *parent)
 
     grip->SetFitHeight([shelfList] { return shelfList->contentHeight(); });
     shelfList->onItemMenu = [this](const QPoint &at) { showItemMenu(at); };
-    shelfList->onPressed = [this] {
-        if (tagBtn->isEnabled()) tagBtn->setFocus(Qt::MouseFocusReason);
-    };
     shelfList->onReturn = [this] { tagSelected(); };
     shelfList->onAdd = [this](const QStringList &p) { addPaths(p); };
     /*  QUEUED: this runs inside the list's own startDrag, and rebuild clears the list
@@ -566,9 +553,6 @@ void KeywordShelf::updateButtons()
     const QString kw = nKeys == 1 ? tr("keyword") : tr("keywords");
 
     tagBtn->setEnabled(nKeys > 0 && selectionSize > 0);
-    /*  The images were selected after the shelf keyword was clicked: Tag can take the
-        focus the list was holding for it. */
-    if (tagBtn->isEnabled() && list->hasFocus()) tagBtn->setFocus(Qt::OtherFocusReason);
     tagBtn->setToolTip(
         nKeys == 0 ? (paths.isEmpty()
                          ? tr("Drag keywords onto the shelf from the Keyword list first.")
