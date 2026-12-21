@@ -159,7 +159,7 @@ public:
     void setMaskPanelHovered(bool hovered);   // MaskPanel::hoverChanged
     void noteMaskInteraction();               // a mask edit: engage
     void noteNonMaskInteraction();            // anything else: disengage
-    /* "O" / the Mask band's tint swatch override the rule. The override stands until the
+    /* "O" / the Mask attributes band's tint swatch override the rule. The override stands until the
        user's attention actually moves, so it covers the moment it was asked for without
        becoming a sticky mode they have to remember they are in. MW calls it after
        toggling, with the veil's resulting state. */
@@ -646,7 +646,7 @@ public slots:
     void syncSharpenMaskPreview();
     /* ImageView showed/hid the mask overlay tint; sync the scope menu's check state. */
     void setMaskOverlayShown(bool shown);
-    /* Set the overlay color / grayscale-under-the-veil flag (the Mask band tint
+    /* Set the overlay color / grayscale-under-the-veil flag (the Mask attributes band tint
        button's context menu): updates G::, persists and asks for the matching redraw --
        a color needs the veil rebuilt, grayscale is view-only. */
     void setMaskOverlayColor(const QColor &c);
@@ -694,7 +694,7 @@ public slots:
     void newScope();                              // [+] tools menu, then a scope named for the tool
     void deleteScope();                           // [-] remove the selected scope (not Global)
     /* Pop the mask tools menu and begin the chosen tool, combining with the mask by op
-       (MaskOp; the Mask band's [+] [-] [n] pass theirs, everything else adds). */
+       (MaskOp; the Submasks band's [+] [-] [n] pass theirs, everything else adds). */
     void showMaskMenu(int op = int(MaskOp::Add));
     void onScopePreviewToggled(bool shown);       // [E] show/ignore the whole scope
     void onScopeEnabledToggled(int index, bool on); // the scope bar's show/hide eye
@@ -705,7 +705,7 @@ public slots:
        group; editsHelp / submasksHelp serve the two bands that are not tree sections. */
     void sectionHelp(int group);                  // Basic / Curves / ... section help
     void editsHelp();                             // Edits (scope list) band help
-    void submasksHelp();                          // Mask band help (the submasks page)
+    void submasksHelp();                          // Submasks band help (the submasks page)
     void maskToolHelp();                          // selected submask's [?] (Refine Brush)
     void rawHelp();                               // Raw panel help ([?] and its context menu)
     void transformHelp();                         // Transform panel help ([?] and its context menu)
@@ -1930,7 +1930,7 @@ private:
        way every other disclosure in the dock does. One that has not settled yet lands
        first rather than refusing: closing it IS the user saying they are done. */
     void reopenSubmask(int index);
-    /* The Mask band folded the submask rows: close the open submask with them (handles
+    /* The Submasks band folded the submask rows: close the open submask with them (handles
        off the canvas, settings gone), so unfolding is pure disclosure with nothing
        selected. */
     void onMaskFolded(bool folded);
@@ -1958,7 +1958,7 @@ private:
        handler because it must work with NO submask selected -- it edits the scope, not a
        component. */
     void onMaskLevelSetting(const QString &key, const QVariant &value);
-    /* Mask band [:] "Reset mask Edge and Halo": both back to 0 on the active scope. The
+    /* Mask attributes band [:] "Reset mask Edge and Halo": both back to 0 on the active scope. The
        submasks' own Edge values are untouched -- this row is the mask-level pair, and
        silently flattening the parts would be a much bigger edit than the menu says. */
     void resetMaskLevel();

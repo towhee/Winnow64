@@ -3980,7 +3980,7 @@ void MW::createDevelopDock()
     refreshDevelopMaskTintBtn();
     /* It does NOT go in this action row. The swatch acts on one thing -- the mask --
        and up here it sat among the Scope / Transform / Spot buttons with nothing around
-       it to say so. The MaskPanel takes it onto the "Mask" band instead; MW keeps the
+       it to say so. The MaskPanel takes it onto the "Mask attributes" band instead; MW keeps the
        button and all its behaviour. */
     developProperties->placeMaskTintButton(developMaskTintBtn);
 

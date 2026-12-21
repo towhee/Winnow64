@@ -10,6 +10,7 @@
 #include "Develop/Properties/submasklist.h"
 
 class QHBoxLayout;
+class QVBoxLayout;
 class QLabel;
 class QPushButton;
 class BarBtn;
@@ -19,25 +20,25 @@ class MaskEditor;
     MaskPanel -- the active mask's editor, directly below the Edits scope bar. It is up
     whenever a mask is the active scope, not only while a submask is being built:
 
-        | Edits  [Mask 2 v] [+] [-] [eye] [:]     |   <- the scope bar (ScopeHeader)
-        | |  v Mask                  [+] [■] [:]  |   <- MASK level: [+] adds a submask
-        | |    Feather   -----o-----              |
-        | |    Edge      -----o-----              |
-        | |    Halo      -----o-----              |
-        | |  -------------------------------      |
-        | |  > Linear Gradient Submask   [eye][:] |   <- SubmaskList: the mask's contents
-        | |  v Brush Submask          [-][eye][:] |   <- selected -> settings below
-        | |    Feather   -----o-----              |   <- embedded MaskEditor (submask)
-        | |    Invert    [ ]                      |
-        | |    Edge      -----o-----              |
+        | Edits  [Mask 2 v] [+] [-] [eye] [:]          |   <- the scope bar (ScopeHeader)
+        | |  v Mask attributes            [■] [:]      |   <- MASK level: the whole mask
+        | |    Feather   -----o-----                   |
+        | |    Edge      -----o-----                   |
+        | |  v Submasks: 2 [Brush v] [+][-][n] [eye][:]|   <- SubmaskList drop-down + add
+        | |    Feather   -----o-----                   |   <- embedded MaskEditor: the
+        | |    Invert    [ ]                           |      submask picked in the list
 
-    There is no "Submasks" band (removed 2026-10-14): its [+] moved onto the Mask band,
-    left of the overlay swatch, and its Show / Hide all moved into the Mask band's [:].
-    The Mask band's arrow therefore folds the submask rows as well as Edge/Halo.
+    History: until 2026-10-14 a "Mask" band headed the mask-level rows and a separate
+    "Submasks" band headed the list; they merged into the "Mask" band. On 2026-12-21 that
+    band moved below the mask-level rows, directly above the list, and was renamed
+    "Submasks": its arrow folds the submask rows and settings, not the mask-level rows.
+    The same day a "Mask attributes" band went above the mask-level rows; it folds them and
+    carries the overlay tint swatch. Also that day the submask rows became a drop-down on
+    the Submasks band (SubmaskList), with the open submask's settings directly below.
 
     The overlay's APPEARANCE (color, grayscale background) is NOT here: it describes the
-    veil rather than any submask, and is edited from the tint swatch on the Mask band
-    (right-click). Only the palette still lives with this class -- overlayColors().
+    veil rather than any submask, and is edited from the tint swatch on the Mask
+    attributes band (right-click). Only the palette still lives with this class -- overlayColors().
 
     Terms: the MASK is what the scope applies; each SUBMASK is a building block folded
     into it, in list order. The submask's SETTINGS render in the embedded MaskEditor so
@@ -78,7 +79,7 @@ public:
     void setEditingExisting(bool existing);
     /* Show or hide the settings block. Hidden when no submask is selected, so
        the panel shows just the list (and the mask's overlay controls). Also hidden while
-       the Mask band is FOLDED: the settings belong to a submask in the list it folds. */
+       the Submasks band is FOLDED: the settings belong to a submask in the list it folds. */
     void showAttributes(bool show);
     /* The header row above the settings, naming WHAT a change to them will affect --
        "Attribute adjustment applies to 7 strokes" / "to next stroke" / "to last stroke" /
@@ -103,22 +104,22 @@ public:
     /* The embedded tree that renders the submask's settings (Size/Feather/etc.) --
        populated and wired by DevelopProperties so it edits the mask model. */
     MaskEditor *editor() const { return maskEditor; }
-    /* The MASK-level settings (Edge, Halo), rendered under the "Mask" band ABOVE the
-       submask rows -- they act on the whole mask, not on anything in the list. A second
+    /* The MASK-level settings (Feather, Edge, Halo, Opacity, Invert), rendered under the
+       "Mask attributes" band, ABOVE the "Submasks" band and the submask rows -- they act on the whole mask, not on anything in the list. A second
        editor rather than rows inside `editor()`, because that one is rebuilt per selected
        submask and hides when none is. */
     MaskEditor *levelEditor() const { return maskLevelEditor; }
-    /* Place the mask-overlay tint swatch on the "Mask" band, beside its [:]. MW keeps
+    /* Place the mask-overlay tint swatch on the "Mask attributes" band, beside its [:]. MW keeps
        ownership and all the behaviour; the panel only decides where it sits. */
     void setTintButton(QWidget *btn);
-    /* Show the Edge/Halo rows (unless the band is folded). Hidden when the mask has no
-       submasks: there is no mask to grow or shrink, so the controls would be no-ops with
-       nothing to explain them. The Mask BAND itself always shows -- its [+] is how the
+    /* Show the mask-level rows. Hidden when the mask has no submasks: there is no mask to
+       reshape, so the controls would be no-ops with nothing to explain them. The Submasks
+       BAND itself always shows -- its [+] is how the
        first submask gets made. */
     void showMaskLevel(bool show);   // also enables [-] [n]: they need a submask
     /* The mask's submasks. DevelopProperties pushes rows in and binds its signals. */
     SubmaskList *list() const { return submaskList; }
-    /* THE overlay-color palette. Static because the Mask band's tint swatch
+    /* THE overlay-color palette. Static because the Mask attributes band's tint swatch
        context menu offers the same colors: one list, so the two pickers cannot drift. */
     static const QVector<QColor> &overlayColors();
     /* Display names for overlayColors(), same order (a menu needs words, chips do
@@ -126,21 +127,21 @@ public:
     static const QStringList &overlayColorNames();
 
 signals:
-    /* Mask band [:]: put the folded mask back to Feather 0 / Edge 0 / Halo 0. The panel holds no
+    /* Submasks band [:]: put the folded mask back to Feather 0 / Edge 0 / Halo 0. The panel holds no
        model state, so DevelopProperties does the zeroing and pushes the rows back. */
     void resetMaskLevelRequested();
     /* Any [:] menu in the Develop dock offers the panel-wide "Reset all edits". */
     void resetAllEditsRequested();
-    /* Mask band [:] last item, as on every band in the dock: the submasks help page
+    /* Submasks band [:] last item, as on every band in the dock: the submasks help page
        (Edge and Halo are documented there). */
     void helpRequested();
     /* The selected tool's [?] (setToolHelp): DevelopProperties opens that tool's page. */
     void toolHelpRequested();
-    /* Mask band [+] [-] [n] (and its [:] "Add submask"): append a submask that combines
+    /* Submasks band [+] [-] [n] (and its [:] "Add submask"): append a submask that combines
        with the mask by op (MaskOp: Add / Subtract / Intersect). DevelopProperties pops
        the mask tools menu for it. */
     void addSubmaskRequested(int op);
-    /* The Mask band's arrow folded (true) or unfolded the mask. A fold hides the
+    /* The Submasks band's arrow folded (true) or unfolded the list. A fold hides the
        submask rows, so DevelopProperties closes the open submask with them. */
     void maskFoldedChanged(bool folded);
     /* The cursor entered or left the panel, CHILDREN INCLUDED. DevelopProperties reads
@@ -153,7 +154,7 @@ signals:
     void cancelObjectRequested();
 
 protected:
-    void paintEvent(QPaintEvent *) override;      // gradient behind the "Mask" band
+    void paintEvent(QPaintEvent *) override;      // gradient behind the "Submasks" band
     bool eventFilter(QObject *watched, QEvent *event) override;   // band click=collapse
     void hideEvent(QHideEvent *e) override;                       // a Leave that never comes
 
@@ -168,28 +169,44 @@ private:
     bool hovered = false;
 
     void buildUi();
-    void buildMaskLevel(QVBoxLayout *outer);   // the "Mask" band + its Edge/Halo rows
+    void buildMaskLevel(QVBoxLayout *outer);   // both bands + the mask-level rows
     void syncAttrVisible();                // attrShown, mask not folded
     void syncScopeRow();                   // scope line or [?] -> row shown
     void syncLevelVisible();               // levelShown, and the band's own collapse
     void syncOpButtons();                  // [-] [n] enabled + tooltip <- levelShown
-    bool maskFolded() const;               // the "Mask" band's arrow is closed
+    bool maskFolded() const;               // the "Submasks" band's arrow is closed
     void toggleLevelCollapsed();
     void updateLevelCollapseIcon();
-    void showLevelMenu();                  // Mask band [:]: add, show/hide all, reset, help
+    void showLevelMenu();                  // Submasks band [:]: add, show/hide all, help
+    void toggleAttrCollapsed();
+    void updateAttrCollapseIcon();
+    void showAttrMenu();                   // Mask attributes [:]: reset, help
+    QWidget *makeBand(QWidget *parent, BarBtn *&collapseBtn, QLabel *&title,
+                      const QString &caption, const QString &collapseTip,
+                      const QString &titleTip, QHBoxLayout *&hb, bool withCombo = false);
+    void syncBandFromList();               // band count + eye <- the drop-down
+    static int submaskSettingsIndent();    // caption indent of the submask's settings
 
     MaskEditor  *maskLevelEditor = nullptr;// mask-level settings (Edge/Halo), above list
-    QWidget     *levelWrap   = nullptr;    // band + sliders
+    QWidget     *levelWrap   = nullptr;    // the Submasks band's wrapper
     QWidget     *levelBand   = nullptr;    // "Mask" header row (gradient, click=collapse)
     BarBtn      *levelCollapseBtn = nullptr;
     QLabel      *levelTitle  = nullptr;
     BarBtn      *levelAddBtn  = nullptr;   // band [+]: add a submask
     BarBtn      *levelSubtractBtn  = nullptr;   // band [-]: subtract a submask
     BarBtn      *levelIntersectBtn = nullptr;   // band [n]: intersect a submask
+    QLabel      *levelCountLabel = nullptr;   // ": n" after "Submasks"
+    BarBtn      *levelEyeBtn  = nullptr;   // band eye: the selected submask
     BarBtn      *levelMenuBtn = nullptr;   // band [:]: add / show-hide all / reset / help
-    QHBoxLayout *levelBandLayout = nullptr;   // so setTintButton can insert into it
-    int          levelTintSlot   = -1;        // where the tint swatch goes
-    QWidget     *levelBody   = nullptr;    // maskLevelEditor's wrapper (collapses)
+    QWidget     *attrBandWrap   = nullptr;    // "Mask attributes" band's wrapper
+    QWidget     *attrBand    = nullptr;    // "Mask attributes" header row
+    BarBtn      *attrCollapseBtn = nullptr;
+    QLabel      *attrTitle   = nullptr;
+    BarBtn      *attrMenuBtn = nullptr;    // [:]: reset the mask-level rows, help
+    QHBoxLayout *attrBandLayout = nullptr; // so setTintButton can insert into it
+    int          attrTintSlot   = -1;      // where the tint swatch goes
+    bool         attrCollapsed  = false;   // the Mask attributes band is folded
+    QWidget     *levelBody   = nullptr;    // maskLevelEditor's wrapper, above the band
     SubmaskList *submaskList = nullptr;    // the mask's contents, above the settings
     QWidget     *scopeRow    = nullptr;    // scopeLabel + toolHelpBtn
     QLabel      *scopeLabel  = nullptr;    // "changes apply to ..." above the settings
@@ -207,8 +224,8 @@ private:
     bool         editingExisting = false;  // the open submask has already landed
     bool         attrShown  = false;       // a submask is selected (collapse aside)
     bool         levelShown = false;       // the mask has at least one submask
-    /* Open by default: the band folds the whole mask -- Edge/Halo and the submask rows
-       -- so a collapsed band would hide the whole point of the panel. */
+    /* Open by default: the band folds the submask rows and settings, so a collapsed band
+       would hide most of the panel. */
     bool         levelCollapsed = false;
 };
 

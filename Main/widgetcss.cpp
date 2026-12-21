@@ -254,7 +254,7 @@ void WidgetCSS::styleGlobals()
        arrow and caption on the row LESS this many pixels at the bottom (its r4), which
        sits them fractionally high in the band -- the tree's own look. The widget-built
        header bands (RawPanel, MaskPanel, SubmaskList) reproduce it as their layout's
-       bottom margin, with no top margin, so "Raw" and "Mask" sit at the same height in
+       bottom margin, with no top margin, so "Raw" and "Submasks" sit at the same height in
        their bands as "Basic" and "Color" do in theirs. 0 centres everything instead. */
     G::headerCaptionTrim = 3;
     /* ABOVE/BELOW SLIDERS (G::sliderAboveBelow): height of the slider band under a slider

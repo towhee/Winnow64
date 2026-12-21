@@ -47,8 +47,8 @@ public:
     int  sliderInt(const QString &key) const;          // current int value of a row
     void setCaptionWidth(int w);   // align the value column to the main tree
     /* Size the view to its rows (call after building), plus `slack` px below the last
-       row. 0 when the panel's own spacing sets the gap under it (the Mask band's
-       Edge/Halo, whose rule below must sit at the tree's divider spacing). */
+       row. 0 when the panel's own spacing sets the gap under it (the MaskPanel's
+       mask-level rows, whose bottom margin spaces the Submasks band below them). */
     void fitHeight(int slack = 6);
     void refreshSliderLayout() override;    // + re-fit, if fitHeight sized the view
 

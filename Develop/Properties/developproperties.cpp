@@ -1168,7 +1168,7 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
        (the other half is having just edited one) -- see maskVeilEngaged. */
     connect(maskPanel, &MaskPanel::hoverChanged, this, &DevelopProperties::setMaskPanelHovered);
     /* The overlay's color / grayscale controls are NOT in this panel (they are on the
-       Mask band tint swatch's context menu, which calls setMaskOverlayColor /
+       Mask attributes band tint swatch's context menu, which calls setMaskOverlayColor /
        setMaskOverlayGrayscale directly), so there is nothing to connect for them. */
 
     /* The panel's embedded tree edits the tool being built; route its changes into the
@@ -1194,12 +1194,10 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
         connect(sl, &SubmaskList::moveRequested,     this, &DevelopProperties::moveSubmask);
         connect(sl, &SubmaskList::duplicateRequested, this, &DevelopProperties::duplicateSubmask);
         connect(sl, &SubmaskList::deleteRequested,   this, &DevelopProperties::deleteMask);
-        connect(sl, &SubmaskList::resetAllEditsRequested,
-                this, &DevelopProperties::resetAllEdits);
         connect(sl, &SubmaskList::hoveredChanged,    this, &DevelopProperties::setHoveredSubmask);
     }
 
-    /* The Mask band: its [+] (and [:] "Add submask") appends a submask, and its arrow
+    /* The Submasks band: its [+] (and [:] "Add submask") appends a submask, and its arrow
        folds the submask rows. Its help opens the submasks page: Edge and Halo are
        documented there, and one mask page beats two half ones. */
     connect(maskPanel, &MaskPanel::addSubmaskRequested, this, &DevelopProperties::showMaskMenu);
@@ -1253,12 +1251,13 @@ void DevelopProperties::syncMaskPanel()
     for (int i = 0; i < scope->components.size(); ++i) {
         const MaskComponent &m = scope->components.at(i);
         SubmaskRowInfo r;
-        /* "Brush Submask", not "Brush Mask": each row is a submask of the mask the
-           Mask band above names. maskToolName stays "... Mask" for the history, the
-           canvas legend and the add dialog. */
+        /* "Brush", not "Brush Mask": the item sits in the Submasks band's drop-down,
+           which already says what it is (2026-12-21; "Brush Submask" as a row).
+           maskToolName stays "... Mask" for the history, the canvas legend and the add
+           dialog. */
         r.toolName = maskToolName(m);
         if (r.toolName.endsWith(" Mask"))
-            r.toolName = r.toolName.chopped(5) + " Submask";
+            r.toolName.chop(5);
         /* An auto (AI) submask whose model found nothing to select says so, or it reads
            as a working mask that mysteriously changes nothing. */
         if (autoSubmaskIsNull(m.tool)) r.toolName += " (null)";
@@ -1334,9 +1333,9 @@ void DevelopProperties::autoMaskResultsChanged()
 void DevelopProperties::onMaskFolded(bool folded)
 {
 /*
-    The Mask band folded the submask rows away, so anything open inside them closes with
+    The Submasks band folded the submask rows away, so anything open inside them closes with
     them. (This was the Submasks section's collapse until that band was folded into the
-    Mask band, 2026-10-14.)
+    Submasks band, 2026-10-14.)
 
     Collapsing used to hide the ROWS and nothing else: selectedMaskIndex survived, so the
     open submask's handles stayed live on the canvas (a submask being edited with no row
@@ -2219,7 +2218,7 @@ bool DevelopProperties::pendingMaskCoversNothing(const MaskComponent &m) const
     beginMaskTool built), that dropped a centred gradient as "not one the user made". It
     went with the tools menu (2026-10-31): picking a tool IS making the mask, and the test
     silently discarded a fresh Beam the moment anything flushed it -- renaming the scope,
-    folding the Mask band. It had already needed a carve-out for the one-click AI masks
+    folding the Submasks band. It had already needed a carve-out for the one-click AI masks
     (a fresh Sky flushed away by the next Add, 2026-10-07) for the same reason.
 */
     const QJsonObject o = QJsonDocument::fromJson(m.paramsJson.toUtf8()).object();
@@ -3261,7 +3260,7 @@ void DevelopProperties::noteNonMaskInteraction()
 void DevelopProperties::setMaskVeilOverride(bool shown)
 {
 /*
-    "O" (or the Mask band's tint swatch) just toggled the veil behind our back. Record the
+    "O" (or the Mask attributes band's tint swatch) just toggled the veil behind our back. Record the
     veil's REAL state as the one engagement is measured against, and the override falls
     out for free: engagement no longer disagrees with the screen, so nothing is emitted
     until the user's attention actually moves -- and that first genuine transition is
@@ -3950,7 +3949,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 {
 /*
     The mask tools menu, popped at the cursor: what KIND of submask to add. The op is not
-    asked here -- it is the button that raised the menu ([+] [-] [n] on the Mask band, or
+    asked here -- it is the button that raised the menu ([+] [-] [n] on the Submasks band, or
     Add for New mask and M), so the menu is a single question. Returns the MaskTool, or
     -1 when the menu is dismissed.
 
@@ -4123,7 +4122,7 @@ void DevelopProperties::showMaskMenu(int op)
 /*
     Add a submask to the active mask scope: pop the mask tools menu and begin the chosen
     tool, combining with the mask by op. The op is decided by what raised the menu (the
-    Mask band's [+] [-] [n]; New mask, M and the menus add), and the modifiers stay as the
+    Submasks band's [+] [-] [n]; New mask, M and the menus add), and the modifiers stay as the
     shortcut: holding one still overrides it while shaping (latchMaskOp), and releasing it
     falls back to the op chosen here (chosenMaskOp) rather than to Add. An empty mask has
     nothing to subtract from or intersect with, so beginMaskTool forces Add there.
@@ -4532,7 +4531,7 @@ void DevelopProperties::setMaskOverlayShown(bool shown)
 
 void DevelopProperties::setMaskOverlayColor(const QColor &c)
 {
-    /* The overlay color, set from the Mask band tint swatch's context menu: persist it
+    /* The overlay color, set from the Mask attributes band tint swatch's context menu: persist it
        and rebuild the veil so it repaints in the new color. The image is untouched. */
     if (G::isLogger) G::log("DevelopProperties::setMaskOverlayColor");
     if (!c.isValid()) return;

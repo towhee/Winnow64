@@ -284,8 +284,8 @@ void MaskEditor::showMaskLevel(float featherVal, float edgeVal, float haloVal,
                 "Apply this mask's adjustments everywhere the mask does NOT reach.");
     setCheckboxValue("scopeInvert", invertedVal);
     isPopulating = false;
-    /* No slack under the last row: the rule below it (SubmaskList::setTopRule) is spaced like
-       the tree's group dividers, and the default 6px would push it further away. */
+    /* No slack under the last row: MaskPanel's mask-level wrapper spaces the Submasks
+       band below it, and the default 6px would push the band further away. */
     fitHeight(0);
 }
 

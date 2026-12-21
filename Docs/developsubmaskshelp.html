@@ -10,7 +10,7 @@
 <h2>What it does</h2>
 <p>A mask selects part of the image, and it is built out of <b>submasks</b>: a
 gradient, a brush stroke, a color range, an AI selection.  Each one is a shape or a
-selection in its own right, and the submask list under the <b>Mask</b> band is where they
+selection in its own right, and the submask list under the <b>Submasks</b> band is where they
 are combined into the one mask.</p>
 
 <p>The terms are worth keeping straight: the <b>mask</b> is what limits the edits; each
@@ -72,11 +72,11 @@ run on the image is quick; the first part a model is asked for takes a few secon
 about ten on a typical computer).</p>
 
 <h2>Adding one</h2>
-<p>The <b>Mask</b> band has three buttons, one for each thing a submask can do to the
+<p>The <b>Submasks</b> band has three buttons, one for each thing a submask can do to the
 mask.  Each opens a menu of mask tools; pick one to add it.</p>
 
 <ul>
-<li><b>[+] Add</b>: the new area joins the mask.  <b>Opt/Alt + M</b>, and <b>Add submask</b> in the
+<li><b>[+] Add</b>: the new area joins the mask.  <b>Opt/Alt + M</b>, and <b>New submask</b> in the
 band's <b>[&#8942;]</b> menu, do the same.</li>
 <li><b>[-] Subtract</b>: the new area is cut out of it.</li>
 <li><b>[&#8745;] Intersect</b>: only where the new area and the mask overlap
@@ -102,34 +102,38 @@ to imagine it.</p>
 <p>The old keyboard shortcut still works if you prefer it: hold <b>Opt/Alt</b> while you
 paint or drag to override the chosen op with Subtract, <b>Shift+Opt/Alt</b> for Intersect.
 The override sticks once you shape with it held, and letting the key go returns to the op
-of the button you added it with.  Once the submask has landed its op is changed on its own row
-instead, and changing your mind about the whole thing is <b>[&#8942;]</b> &rarr;
-<b>Delete</b> on the row (or Cmd+Z / History in the Recipes panel).</p>
+of the button you added it with.  Once the submask has landed its op is changed in the Submasks band's
+<b>[&#8942;]</b> menu instead, and changing your mind about the whole thing is
+<b>[&#8942;]</b> &rarr; <b>Delete</b> there (or Cmd+Z / History in the Recipes panel).</p>
 
 <h2>The list</h2>
-<p>Each row shows the tool, its combine op and whether it is inverted.  Click the row to
-re-open that submask for editing, and click the open row again to close its settings and
-put its handles away.  A submask that has not landed yet lands first &mdash; closing it
-is you saying you are done with it.  Then:</p>
+<p>The <b>Submasks</b> band carries a drop-down list of the mask's submasks, in the order
+they combine, the way the Masks bar lists the masks.  Unlike the masks, submasks cannot
+be renamed: each is named by its tool.  Each item shows the tool, its combine op
+(<b>+</b>, <b>&minus;</b> or <b>&#8745;</b>) and whether it is inverted or hidden.</p>
+
+<p>Pick a submask in the list to open it: its settings show under the band and its
+handles come up on the image.  The band's arrow closes it again and puts the handles
+away.  A submask that has not landed yet lands first &mdash; closing it is you saying you
+are done with it.  With nothing open, the arrow drops the list down.</p>
+
+<p>The band's buttons, right of the list:</p>
 
 <ul>
-<li>The <b>op button</b> left of the eye (<b>+</b>, <b>&minus;</b> or <b>&#8745;</b>) shows
-what the submask does to the mask above it; click it to cycle <b>Add</b> &rarr;
-<b>Subtract</b> &rarr; <b>Intersect</b>.  The first submask has none &mdash; it starts the
-mask, so it always adds.</li>
-<li>The <b>eye</b> shows or hides that submask's contribution &mdash; a one-click A / B of
-what it is actually doing to the mask.  <b>Show all submasks</b> / <b>Hide all
-submasks</b> in the Mask band's <b>[&#8942;]</b> menu do the same for all of them.</li>
-<li>The <b>[&#8942;]</b> menu holds <b>Edit</b>, the op (<b>Add</b> / <b>Subtract</b> /
-<b>Intersect</b>, offered from the second row down), <b>Invert</b>, <b>Move up</b> /
+<li><b>[+] [&minus;] [&#8745;]</b> add a new submask (see Adding one, above).</li>
+<li>The <b>eye</b> shows or hides the open submask's contribution &mdash; a one-click A / B
+of what it is actually doing to the mask.  It is greyed out until you open a
+submask.</li>
+<li>The <b>[&#8942;]</b> menu holds <b>New submask</b> and, for the open submask, the op (<b>Add</b> / <b>Subtract</b> / <b>Intersect</b>, offered from the second submask
+down; the first starts the mask, so it always adds), <b>Invert</b>, <b>Move up</b> /
 <b>Move down</b>, <b>Duplicate</b> and <b>Delete</b>.</li>
 </ul>
 
 <p><b>Order matters.</b>  Submasks fold together from the top down, so subtracting before
 you add gives a different mask than adding then subtracting.  If a result surprises you,
-walk the list with the row eyes.</p>
+open each submask in turn and try its eye.</p>
 
-<p>A row that reads <b>(null)</b> &mdash; <b>Subject Submask (null)</b>, <b>Sky Submask
+<p>An item that reads <b>(null)</b> &mdash; <b>Subject (null)</b>, <b>Sky
 (null)</b> &mdash; is an automatic submask that found nothing in this picture: no sky in
 an indoor shot, no clear subject, or (for Background) a subject filling the whole frame.
 It selects nothing, so it changes nothing; delete it, or use a brush or gradient
@@ -170,14 +174,15 @@ your subject and leaves a pale halo of background, an Edge of +2 pushes the cuto
 it. On a Color or Luminance Range, a small negative Edge is a quick way to drop the speckle
 that any content-based selection picks up, and a small positive one closes pinholes.</p>
 
-<p>At the top of the panel, in the <b>Mask</b> section above the submask list, there is a
-second <b>Edge</b> belonging to the mask as a whole. It grows or shrinks the finished mask
+<p>At the top of the panel, in the <b>Mask attributes</b> section under the Masks bar and
+above the <b>Submasks</b> band, there is a second <b>Edge</b> belonging to the mask as a whole. It grows or shrinks the finished mask
 &mdash; every submask folded together &mdash; so you can choke or spread the assembled
 result without visiting each submask in turn.</p>
 
 <p>The two add up: a submask at +5 inside a
 mask at &minus;3 ends up 2 pixels out. The section appears as soon as the mask has a
-submask to work on; its <b>[:]</b> menu puts its Feather, Edge and Halo back to zero, leaving each submask's own Feather and Edge alone.</p>
+submask to work on; <b>Reset attributes</b> in its
+<b>[:]</b> menu puts them back, leaving each submask's own Feather and Edge alone.</p>
 
 <p><b>Feather</b>, at the top of that Mask section, softens the finished mask as a whole
 &mdash; every submask folded together &mdash; so a mask built from several pieces can be
@@ -209,7 +214,7 @@ from, and there the control is greyed out.</p>
 half, everywhere at once, without changing the shape of the mask.  It is the quick way to
 tone a mask down after you have set its sliders.  It also fades the mask's pattern
 and, with <b>Show masked areas only</b> on, how solidly the masked area shows.
-The Mask band's <b>Reset mask Feather, Edge, Halo and Opacity</b> puts it back to 100.</p>
+The Mask attributes band's <b>Reset attributes</b> puts it back to 100.</p>
 
 <p><b>Invert</b>, under Opacity, flips the whole mask: its adjustments apply everywhere the
 mask does <i>not</i> reach, and the overlay shows the flipped mask.  It acts on the finished
@@ -231,22 +236,23 @@ override lasts until your attention moves again.</p>
 <p>The overlay shows <b>only the mask itself</b>: the area your adjustments affect.
 A <b>Subtract</b> or <b>Intersect</b> submask can only take tint away, never add it.</p>
 
-<p>To see one submask on its own, <b>hover the cursor over its row</b> in the Mask panel.
-While the cursor stays there, that submask's area shows in full-strength tint over a
+<p>To see one submask on its own, <b>open the Submasks list and rest the pointer on
+it</b>.  While the pointer stays there, that submask's area shows in full-strength tint over a
 faint copy of the mask, so you can see where the two meet.  This works on a Subtract
 submask, whose area adds nothing to the mask, and on a submask whose eye is off.  It
-works even when the overlay is turned off with <b>O</b>.  Move off the row and the mask
+works even when the overlay is turned off with <b>O</b>.  Close the list and the mask
 comes back.</p>
 
 <p>When you open a submask, a white outline flashes briefly along its edge to show which
 one you are working on.  On a Color or Luminance Range submask, whose edges are scattered
-over the whole frame, the outline is left off.  Hover its row instead.</p>
+over the whole frame, the outline is left off.  Rest the pointer on it in the open list
+instead.</p>
 
-<p>The swatch at the right-hand end of the <b>Mask</b> band is the veil's switch:
+<p>The swatch at the right-hand end of the <b>Mask attributes</b> band is the veil's switch:
 click it to show or hide the overlay (the same as <b>O</b>), and right-click it to pick
 the tint color or turn on the grayscale backdrop.  Those two describe the veil as a
-whole rather than any one submask, which is why they sit on the mask's own band and not
-on a submask's row.</p>
+whole rather than any one submask, which is why they sit on the Mask attributes band and not
+with the submasks.</p>
 
 <h2>What is saved</h2>
 <p>The submask list &mdash; each tool, its op, its inverted and enabled flags, its feather
