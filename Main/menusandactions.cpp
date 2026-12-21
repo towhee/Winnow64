@@ -2147,6 +2147,25 @@ void MW::createViewActions()
     addAction(zoomToggleAction);
     connect(zoomToggleAction, &QAction::triggered, this, &MW::zoomToggle);
 
+    /* Limit fit to 100%: when checked, fitting the image to the loupe never magnifies it
+       past 100%.  Unchecked, fit fills the loupe however small the image.  Drives
+       ImageView::limitFit100Pct, which is saved in settings. */
+    limitFit100PctAction = new QAction(tr("Limit fit to 100%"), this);
+    limitFit100PctAction->setObjectName("limitFit100Pct");
+    limitFit100PctAction->setCheckable(true);
+    limitFit100PctAction->setChecked(imageView->limitFit100Pct);
+    limitFit100PctAction->setStatusTip(tr("Fitting the image to the loupe never "
+                                          "magnifies it beyond 100%.  Untick to fill the "
+                                          "loupe with small images."));
+    limitFit100PctAction->setToolTip(limitFit100PctAction->statusTip());
+    limitFit100PctAction->setShortcutVisibleInContextMenu(true);
+    addAction(limitFit100PctAction);
+    connect(limitFit100PctAction, &QAction::toggled, this, [this](bool on) {
+        imageView->limitFit100Pct = on;
+        settings->setValue("limitFit100Pct", on);
+        if (imageView->isFit) imageView->refresh();
+    });
+
     panFocusToggleAction = new QAction(tr("Toggle Pan to Predicted Focus"), this);
     panFocusToggleAction->setObjectName("togglePanToFocus");
     panFocusToggleAction->setCheckable(true);
@@ -3586,6 +3605,7 @@ void MW::createViewMenu()
     zoomSubMenu->addAction(zoomInAction);
     zoomSubMenu->addAction(zoomOutAction);
     zoomSubMenu->addAction(zoomToggleAction);
+    zoomSubMenu->addAction(limitFit100PctAction);
     zoomSubMenu->addAction(panFocusToggleAction);
     viewThumbsMenu = viewMenu->addMenu(tr("Thumbnails"));
     viewThumbsMenu->addAction(thumbsEnlargeAction);

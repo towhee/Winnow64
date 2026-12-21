@@ -2,11 +2,16 @@
 #define GRADIENTHEADER_H
 
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
+#include <QMouseEvent>
+#include <QSettings>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QString>
 #include <QWidget>
+
+#include <functional>
 
 #include "Main/global.h"
 
@@ -19,8 +24,14 @@
     button row off it. A panel that wants nothing but the title has no reason to carry a
     fourth copy of the gradient, so it uses this.
 
-    PLAIN QWidget WITH NO _Q_OBJECT: it overrides paintEvent and declares no signals, so
-    it needs no moc and can live entirely in this header.
+    COLLAPSIBLE ON REQUEST (setCollapsible): an arrow at the left, the same
+    branch-open / branch-closed glyph the History dock's section bands use, and a click
+    anywhere on the band hides or shows the body. The band itself never hides, so the
+    section can always be got back. The state persists under a QSettings key.
+
+    PLAIN QWidget WITH NO _Q_OBJECT: it overrides paintEvent and mouseReleaseEvent and
+    declares no signals (the collapse reports through a callback), so it needs no moc and
+    can live entirely in this header.
 */
 class GradientHeader : public QWidget
 {
@@ -35,6 +46,15 @@ public:
         QHBoxLayout *hb = new QHBoxLayout(this);
         hb->setContentsMargins(4, 3, G::headerBtnRightInset, 3);
         hb->setSpacing(0);
+        arrow = new QLabel(this);
+        arrow->setFixedSize(9, 16);
+        arrow->setVisible(false);
+        hb->addWidget(arrow, 0, Qt::AlignVCenter);
+        arrowGap = new QWidget(this);
+        arrowGap->setFixedWidth(6);
+        arrowGap->setAttribute(Qt::WA_TranslucentBackground);
+        arrowGap->setVisible(false);
+        hb->addWidget(arrowGap);
         label = new QLabel(text, this);
         label->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
         hb->addWidget(label);
@@ -47,7 +67,47 @@ public:
     /*  A widget at the band's right end (after the stretch), e.g. a count. */
     void addTrailingWidget(QWidget *w) { layout()->addWidget(w); }
 
+    /*  Make the band fold body away. The saved state (settingsKey, default open) is
+        applied now; onToggled runs after every change, this first one included, for a
+        caller that must also re-share space when the body goes. */
+    void setCollapsible(QWidget *body, const QString &settingsKey,
+                        std::function<void(bool expanded)> onToggled = {})
+    {
+        this->body = body;
+        this->key = settingsKey;
+        this->onToggled = onToggled;
+        arrow->setVisible(true);
+        arrowGap->setVisible(true);
+        setCursor(Qt::PointingHandCursor);
+        const bool open = !(G::settings && !key.isEmpty())
+                          || G::settings->value(key, true).toBool();
+        setExpanded(open, false);
+    }
+
+    bool isExpanded() const { return expanded; }
+
+    void setExpanded(bool open, bool save = true)
+    {
+        expanded = open;
+        const QString path = open ? ":/images/branch-open-winnow.png"
+                                  : ":/images/branch-closed-winnow.png";
+        arrow->setPixmap(QIcon(path).pixmap(QSize(9, 9), devicePixelRatioF()));
+        /*  On the arrow, not the band: a band's own tooltip says what the section is. */
+        arrow->setToolTip(open ? "Click to hide this section" : "Click to show this section");
+        if (body) body->setVisible(open);
+        if (save && G::settings && !key.isEmpty()) G::settings->setValue(key, open);
+        if (onToggled) onToggled(open);
+    }
+
 protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (body && event->button() == Qt::LeftButton
+            && rect().contains(event->position().toPoint()))
+            setExpanded(!expanded);
+        else QWidget::mouseReleaseEvent(event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
@@ -59,6 +119,12 @@ protected:
 
 private:
     QLabel *label = nullptr;
+    QLabel *arrow = nullptr;
+    QWidget *arrowGap = nullptr;
+    QWidget *body = nullptr;
+    QString key;
+    std::function<void(bool)> onToggled;
+    bool expanded = true;
 };
 
 #endif // GRADIENTHEADER_H

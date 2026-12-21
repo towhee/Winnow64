@@ -10,6 +10,7 @@
 #include "Cache/catalog.h"
 #include "Cache/pathkey.h"
 #include "Utilities/foldertree.h"
+#include "Datamodel/emptyfolders.h"
 #include <QSet>
 #include <QElapsedTimer>
 #include <QProgressDialog>
@@ -1135,7 +1136,106 @@ bool libraryFolderOpAllowed(const QString &folder, const QString &what)
     if (refuseCacheFolder(folder)) return false;
     return true;
 }
+
+/*  Why name cannot be a folder's name, or empty when it can. A name is one component,
+    so a separator would silently make it a path; Windows refuses more characters. */
+QString badFolderName(const QString &name)
+{
+    if (name == "." || name == "..") return "That is not a folder name.";
+    QString bad = "/\\";
+#ifdef Q_OS_WIN
+    bad += ":*?\"<>|";
+#endif
+    for (const QChar c : bad)
+        if (name.contains(c)) return QString("A folder name cannot contain %1").arg(c);
+    return QString();
+}
 }  // namespace
+
+void MW::newLibraryFolder(const QString &parent)
+{
+/*
+    "New folder inside..." on a Folders row in the Library: make an empty folder in
+    parent and put it in the Folders tree at once (Filters::addEmptyFolder), so
+    thumbnails can be dragged onto it -- the catalog knows only folders that hold
+    images, so no rebuild would list it otherwise; EmptyFolders keeps it in userdata.db
+    so it is listed after a restart too. Refused, with the reason, when the
+    new folder would not be in the Library (an exclude row in the scope table covers
+    it): images moved there would leave the Library. Undo removes it while it is still
+    empty.
+*/
+    if (G::isLogger) G::log("MW::newLibraryFolder", parent);
+    if (!libraryFolderOpAllowed(parent, "add a folder to")) return;
+    const QString parentName = QFileInfo(parent).fileName().isEmpty()
+                                   ? QDir::toNativeSeparators(parent)
+                                   : QFileInfo(parent).fileName();
+
+    bool ok = false;
+    const QString name = InputBox::getText(
+        this, tr("New Folder"), tr("Name for the new folder inside \"%1\":").arg(parentName),
+        QLineEdit::Normal, tr("untitled folder"), &ok).trimmed();
+    resetFocus();
+    if (!ok || name.isEmpty()) return;
+    const QString bad = badFolderName(name);
+    if (!bad.isEmpty()) {
+        G::popup->showPopup(bad, 3000);
+        return;
+    }
+
+    const QString path = FolderTree::normalize(QDir(parent).filePath(name));
+    if (QFileInfo::exists(path)) {
+        G::popup->showPopup(tr("There is already a folder called \"%1\" in \"%2\".")
+                                .arg(name.toHtmlEscaped(), parentName.toHtmlEscaped()),
+                            4000);
+        return;
+    }
+    if (!isCatalogScopeFolder(path)) {
+        G::popup->showPopup(tr("A new folder \"%1\" would not be in the Library: the "
+                               "Library's folders exclude it (Manage Catalog). Images "
+                               "moved into it would leave the Library.")
+                                .arg(name.toHtmlEscaped()), 5000);
+        return;
+    }
+    if (refuseCacheFolder(path)) return;
+
+    auto make = [this, path]() -> bool {
+        if (!QDir().mkdir(path)) {
+            const QString msg = tr("Could not make the folder \"%1\". The folder it "
+                                   "goes in may be protected or read-only.")
+                                    .arg(QFileInfo(path).fileName().toHtmlEscaped());
+            G::issue("Warning", msg, "MW::newLibraryFolder", -1, path);
+            G::popup->showPopup(msg, 4000);
+            return false;
+        }
+        EmptyFolders::Add(path);        // listed again after a restart
+        if (filters) filters->addEmptyFolder(path);
+        return true;
+    };
+    if (!make()) return;
+    G::popup->showPopup(tr("Made \"%1\" inside \"%2\". Drag thumbnails onto it in "
+                           "Folders to move them there.")
+                            .arg(name.toHtmlEscaped(), parentName.toHtmlEscaped()), 3000);
+
+    undoManager->push(new CheckedCommand(tr("New Folder"),
+        [this, path] {
+            /* rmdir removes only an empty folder: once images are in it, undo refuses
+               rather than taking them with it. */
+            if (!QDir().rmdir(path)) {
+                G::popup->showPopup(tr("\"%1\" is no longer empty, so it was not "
+                                       "removed.")
+                                        .arg(QFileInfo(path).fileName().toHtmlEscaped()),
+                                    3500);
+                return false;
+            }
+            EmptyFolders::Remove(path);
+            if (filters) filters->forgetEmptyFolder(path);
+            return true;
+        },
+        [make, path] {
+            return libraryFolderOpAllowed(QFileInfo(path).absolutePath(),
+                                          "add a folder to") && make();
+        }));
+}
 
 void MW::renameLibraryFolder(const QString &folder)
 {
@@ -1157,19 +1257,11 @@ void MW::renameLibraryFolder(const QString &folder)
     resetFocus();
     if (!ok || name.isEmpty() || name == oldName) return;
 
-    /* The characters no platform allows in a name, and the ones Windows adds. A name is
-       one component, so a separator would silently make it a move. */
-    QString bad = "/\\";
-#ifdef Q_OS_WIN
-    bad += ":*?\"<>|";
-#endif
-    for (const QChar c : bad) {
-        if (name.contains(c)) {
-            G::popup->showPopup(tr("A folder name cannot contain %1").arg(c), 3000);
-            return;
-        }
+    const QString bad = badFolderName(name);
+    if (!bad.isEmpty()) {
+        G::popup->showPopup(bad, 3000);
+        return;
     }
-    if (name == "." || name == "..") return;
 
     const QString to = info.dir().filePath(name);
     if (!relocateLibraryFolder(folder, to, "Rename")) return;
@@ -1235,6 +1327,8 @@ void MW::trashLibraryFolder(const QString &folder)
     if (G::isLogger) G::log("MW::trashLibraryFolder", folder);
     if (!libraryFolderOpAllowed(folder, "delete")) return;
     deleteFolderPath(folder);
+    // an empty folder made this session holds no images, so no rebuild removes its row
+    if (filters && !QFileInfo::exists(folder)) filters->forgetEmptyFolder(folder);
 }
 
 bool MW::relocateLibraryFolder(const QString &from, const QString &to, const QString &verb)
@@ -1323,6 +1417,8 @@ bool MW::relocateLibraryFolder(const QString &from, const QString &to, const QSt
 
     // everything keyed on the old paths
     FileOps::onFolderMoved(from, to);
+    // empty folders made this session (Filters::addEmptyFolder) follow
+    if (filters) filters->relocateEmptyFolders(from, to);
 
     // the scope table rows that name the folder or a folder under it
     bool scopeChanged = false;

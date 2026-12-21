@@ -1,11 +1,13 @@
 #include "Views/keywordtags.h"
 
 #include "Datamodel/keywordvocab.h"
+#include "Views/keywordshelf.h"
 #include "Main/global.h"
 #include "Metadata/keywordpaths.h"
 #include "Utilities/flowlayout.h"
 #include "Utilities/gradientheader.h"
 #include "Utilities/popup.h"
+#include "Utilities/resizegrip.h"
 #include "Utilities/visualaudit.h"
 
 #include <QApplication>
@@ -240,6 +242,22 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
     QVBoxLayout *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(3);
+    /*  NEVER TALLER THAN ITS CONTENT. Every section here has a height of its own (a
+        grip, or what it holds), and the dock's spare height belongs to the Keyword list
+        below -- so a section that grows or shrinks moves the ones under it and the list
+        takes up the difference, rather than two sections trading space. */
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+
+    /*  EVERY SECTION FOLDS: its band stays, a click on it hides the body under it
+        (GradientHeader::setCollapsible), and the state persists. */
+    auto section = [this, outer]() {
+        QWidget *body = new QWidget(this);
+        QVBoxLayout *bl = new QVBoxLayout(body);
+        bl->setContentsMargins(0, 0, 0, 0);
+        bl->setSpacing(3);
+        outer->addWidget(body);
+        return std::make_pair(body, bl);
+    };
 
     /*  The band names WHOSE keywords these are, which is the one thing a tag cannot say
         for itself: the zone follows the SELECTION, so the same tag means something
@@ -247,22 +265,25 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
         it. */
     header = new GradientHeader(headerText(), this);
     outer->addWidget(header);
+    auto [tagBody, tagLayout] = section();
 
     /*  THE ADD FIELD HEADS THE ZONE, above the tags rather than under them. The zone now
         sits on top of the dock, so a field at its foot would land against the tree's
         "Find keyword" box with only the dim legend between them -- two text fields in a
         row, doing opposite things. */
-    addEdit = new QLineEdit(this);
+    addEdit = new QLineEdit(tagBody);
     addEdit->setPlaceholderText("Add keyword from your list");
     addEdit->setToolTip("Type to pick a keyword from your keyword list and add it to the "
                         "selected images.\nNew keywords are created in the Keyword list "
                         "below.");
     addEdit->setClearButtonEnabled(true);
-    outer->addWidget(addEdit);
+    tagLayout->addWidget(addEdit);
 
     /*  Scrolled, because an image can carry twenty keywords and the dock is not tall.
-        widgetResizable so the flow layout is asked for its height at the real width. */
-    QScrollArea *scroll = new QScrollArea(this);
+        widgetResizable so the flow layout is asked for its height at the real width.
+        Its height is the grip's (below), not a share of the dock. */
+    QScrollArea *scroll = new QScrollArea(tagBody);
+    tagScroll = scroll;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -271,7 +292,28 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
     flow = new FlowLayout(tagArea, 2, 4, 3);
     tagArea->setLayout(flow);
     scroll->setWidget(tagArea);
-    outer->addWidget(scroll, 1);
+    tagLayout->addWidget(scroll);
+
+    legend = new QLabel(tagBody);
+    legend->setEnabled(false);
+    /*  THE LEGEND MUST NEVER WIDEN THE DOCK. An unwrapped QLabel's minimum width is its
+        whole text, and the legend's lines ("... (click it, or drop a keyword on it, to
+        replace it)", "Replacing <path> ...") are long -- so the layout forced the dock
+        wider whenever one appeared. Wrapped, and Ignored horizontally, it takes the
+        width the dock has and grows DOWN instead. */
+    legend->setWordWrap(true);
+    legend->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    tagLayout->addWidget(legend);
+    tagLayout->addWidget(new ResizeGrip(scroll, "KeywordTagsHeight", 84, 30, 800,
+                                        tagBody));
+    header->setCollapsible(tagBody, "KeywordsDock/Expanded/Tags");
+
+    /*  SHELF: keywords the user expects to need, kept at hand between the tags they go
+        onto and the suggestions (see keywordshelf.h). Its Tag sends the same one-pass
+        add a multi-keyword drop does. It folds itself. */
+    shelf = new KeywordShelf(vocab, this);
+    connect(shelf, &KeywordShelf::tagRequested, this, &KeywordTags::addManyRequested);
+    outer->addWidget(shelf);
 
     /*  SUGGESTED: keywords for the current image from Audit keywords' model and the
         image's session (KeywordSuggester). Its own band, because these are NOT on the
@@ -283,30 +325,21 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
                                  "your images carrying them, and ones most images from "
                                  "the same session carry. Click to add; x to dismiss."));
     outer->addWidget(suggestHeader);
-    suggestArea = new QWidget(this);
+    auto [suggestBody, suggestLayout] = section();
+    suggestArea = new QWidget(suggestBody);
     suggestFlow = new FlowLayout(suggestArea, 2, 4, 3);
     suggestArea->setLayout(suggestFlow);
-    outer->addWidget(suggestArea);
+    suggestLayout->addWidget(suggestArea);
     /*  ENABLED, with the grey set on the text: a disabled QLabel takes no mouse events,
         so its "Audit keywords..." link highlighted but never fired linkActivated. */
-    suggestStatus = new QLabel(this);
+    suggestStatus = new QLabel(suggestBody);
     suggestStatus->setWordWrap(true);
     suggestStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     suggestStatus->setTextFormat(Qt::RichText);
     suggestStatus->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
     connect(suggestStatus, &QLabel::linkActivated, this, [this] { emit auditRequested(); });
-    outer->addWidget(suggestStatus);
-
-    legend = new QLabel(this);
-    legend->setEnabled(false);
-    /*  THE LEGEND MUST NEVER WIDEN THE DOCK. An unwrapped QLabel's minimum width is its
-        whole text, and the legend's lines ("... (click it, or drop a keyword on it, to
-        replace it)", "Replacing <path> ...") are long -- so the layout forced the dock
-        wider whenever one appeared. Wrapped, and Ignored horizontally, it takes the
-        width the dock has and grows DOWN instead. */
-    legend->setWordWrap(true);
-    legend->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    outer->addWidget(legend);
+    suggestLayout->addWidget(suggestStatus);
+    suggestHeader->setCollapsible(suggestBody, "KeywordsDock/Expanded/Suggested");
 
     completer = new QCompleter(this);
     completer->setCaseSensitivity(Qt::CaseInsensitive);
@@ -561,6 +594,7 @@ void KeywordTags::setSelection(const QMap<QString, int> &counts, int selectionSi
     }
     this->counts = counts;
     this->selectionSize = selectionSize;
+    shelf->setSelectionSize(selectionSize);
     rebuild();
 }
 
@@ -678,8 +712,48 @@ void KeywordTags::rebuild()
 
 void KeywordTags::dragEnterEvent(QDragEnterEvent *event)
 {
+    /*  A Shelf drag is entered ANYWHERE, so dragMoveEvent can decide by position: the
+        tag zone holds the Suggested band too, and a drop there is "elsewhere". */
+    if (event->mimeData()->hasFormat(KeywordShelf::mimeType)) {
+        event->acceptProposedAction();
+        return;
+    }
     if (event->mimeData()->hasFormat(kVocabNodeMime) && selectionSize > 0)
         event->acceptProposedAction();
+}
+
+bool KeywordTags::overTagBand(const QPoint &pos) const
+{
+    /*  The band always counts; the tags' body only while it is open. */
+    QRect r = header->geometry();
+    if (tagScroll->isVisibleTo(this))
+        r = r.united(QRect(tagScroll->mapTo(this, QPoint(0, 0)), tagScroll->size()));
+    return r.contains(pos);
+}
+
+void KeywordTags::dropShelf(const QByteArray &data)
+{
+    /*  THE SHELF IS KEPT whatever happens here: the drop was accepted, so the drag reads
+        it as "used". With nothing selected that is still right -- the user aimed at the
+        tags, and losing the keywords for want of a selection would be a trap. */
+    if (selectionSize == 0) {
+        G::popup->showPopup("No images are selected. Select the images to tag first.",
+                            2500);
+        return;
+    }
+    QStringList paths;
+    int skipped = 0;
+    for (const QByteArray &p : data.split('\n')) {
+        const QString path = QString::fromUtf8(p);
+        if (path.isEmpty()) continue;
+        if (vocab->indexForPath(path).isValid()) paths << path;
+        else ++skipped;
+    }
+    if (skipped) {
+        G::popup->showPopup(QString("%1 shelf keyword(s) no longer in your keyword list "
+                                    "were skipped.").arg(skipped), 3500);
+    }
+    if (!paths.isEmpty()) emit addManyRequested(paths);
 }
 
 /*  The unfiled tag under pos (this widget's coordinates), or null. childAt finds the
@@ -704,6 +778,11 @@ void KeywordTags::setDropTarget(QWidget *tag)
 
 void KeywordTags::dragMoveEvent(QDragMoveEvent *event)
 {
+    if (event->mimeData()->hasFormat(KeywordShelf::mimeType)) {
+        if (overTagBand(event->position().toPoint())) event->acceptProposedAction();
+        else event->ignore();
+        return;
+    }
     if (!event->mimeData()->hasFormat(kVocabNodeMime) || selectionSize == 0) return;
     setDropTarget(unfiledTagAt(tagArea, this, event->position().toPoint()));
     event->acceptProposedAction();
@@ -717,6 +796,14 @@ void KeywordTags::dragLeaveEvent(QDragLeaveEvent *)
 void KeywordTags::dropEvent(QDropEvent *event)
 {
     setDropTarget(nullptr);
+    if (event->mimeData()->hasFormat(KeywordShelf::mimeType)) {
+        if (!overTagBand(event->position().toPoint())) { event->ignore(); return; }
+        /*  Accepted BEFORE the add: applying keywords can show dialogs and rebuild the
+            dock, and the shelf must read this drop as used, not as dropped elsewhere. */
+        event->acceptProposedAction();
+        dropShelf(event->mimeData()->data(KeywordShelf::mimeType));
+        return;
+    }
     const QByteArray data = event->mimeData()->data(kVocabNodeMime);
     if (data.isEmpty()) return;
 

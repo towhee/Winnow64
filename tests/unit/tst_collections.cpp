@@ -12,6 +12,7 @@
 #include "Cache/pathkey.h"
 #include "Datamodel/collectionstore.h"
 #include "Datamodel/savedpicks.h"
+#include "Datamodel/emptyfolders.h"
 #include "Datamodel/userdb.h"
 #include "Undo/undomanager.h"
 
@@ -56,6 +57,7 @@ private slots:
     void anOldCollectionsDbIsRenamedNotLost();
     void theVocabularyIsImportedFromTheIndexOnce();
     void savedPicksWriteThroughAndFollowFiles();
+    void emptyFoldersPersistAndFollowFolders();
     void undoPutsEveryEditBack();
 
 private:
@@ -480,14 +482,15 @@ void tst_collections::anOldCollectionsDbIsRenamedNotLost()
 
     QSqlQuery q(UserDb::instance().db());
     QVERIFY(q.exec("PRAGMA user_version") && q.next());
-    QCOMPARE(q.value(0).toInt(), 5);
-    /* migrated: the vocab table exists, schema 3's audit tables, schema 4's picks and
-       schema 5's okayed duplicates */
+    QCOMPARE(q.value(0).toInt(), 6);
+    /* migrated: the vocab table exists, schema 3's audit tables, schema 4's picks,
+       schema 5's okayed duplicates and schema 6's empty folders */
     QVERIFY(q.exec("SELECT COUNT(*) FROM vocab") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM audit_verdict") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM audit_skip") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM saved_pick") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM duplicate_ok") && q.next());
+    QVERIFY(q.exec("SELECT COUNT(*) FROM empty_folder") && q.next());
 }
 
 void tst_collections::theVocabularyIsImportedFromTheIndexOnce()
@@ -613,6 +616,60 @@ void tst_collections::savedPicksWriteThroughAndFollowFiles()
     reopen();
     QVERIFY(SavedPicks::Keys().isEmpty());
     SavedPicks::Close();
+}
+
+void tst_collections::emptyFoldersPersistAndFollowFolders()
+{
+    /*  The Library's "New folder inside..." folders: kept across a reopen, carried by
+        a folder move Winnow makes (the folder itself and one inside it), dropped by a
+        folder delete, and pruned at Open once gone from disk while its parent is there
+        (deleted outside Winnow). */
+    const QString root = QDir(images.path()).absoluteFilePath("ef");
+    const QString a = root + "/a", inner = root + "/a/inner", b = root + "/b";
+    QVERIFY(QDir().mkpath(inner));
+    QVERIFY(QDir().mkpath(b));
+
+    UserDb &u = UserDb::instance();
+    auto reopen = [&] {
+        EmptyFolders::Close();
+        u.setPath(QString());
+        u.setPath(dbPath());
+        EmptyFolders::Open();
+    };
+    auto sorted = [] { QStringList l = EmptyFolders::Paths(); l.sort(); return l; };
+
+    EmptyFolders::Open();
+    QVERIFY(EmptyFolders::Paths().isEmpty());
+    EmptyFolders::Add(a);
+    EmptyFolders::Add(inner);
+    EmptyFolders::Add(b + "/");                 // normalized
+    reopen();
+    QCOMPARE(sorted(), QStringList({a, inner, b}));
+
+    // a folder move carries it and the folder inside it
+    const QString moved = root + "/c";
+    QVERIFY(QDir().rename(a, moved));
+    EmptyFolders::OnFolderMoved(a, moved);
+    reopen();
+    QCOMPARE(sorted(), QStringList({b, moved, moved + "/inner"}));
+
+    // a folder delete takes everything at or under it
+    EmptyFolders::OnFolderDeleted(moved);
+    reopen();
+    QCOMPARE(sorted(), QStringList({b}));
+
+    // gone from disk with its parent there: pruned at Open
+    QVERIFY(QDir().rmdir(b));
+    reopen();
+    QVERIFY(EmptyFolders::Paths().isEmpty());
+
+    // a parent that is missing too (unplugged drive): kept
+    const QString offline = images.path() + "/not-mounted/x";
+    EmptyFolders::Add(offline);
+    reopen();
+    QCOMPARE(EmptyFolders::Paths(), QStringList({offline}));
+    EmptyFolders::Close();
+    QDir(root).removeRecursively();
 }
 
 void tst_collections::undoPutsEveryEditBack()

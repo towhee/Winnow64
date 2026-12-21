@@ -26,6 +26,7 @@ struct FilterOp {
         UnfilteredCount,    // Filters::updateUnfilteredCountPerItem(map, item)
         FilteredCount,      // Filters::updateFilteredCountPerItem(map, item, excluded)
         CategoryItems,      // Filters::updateCategoryItems(map, item)
+        RecentItems,        // Filters::setRecentItems(date, map)
         Update,             // Filters::update()
         TextColor,          // Filters::setEachCatTextColor()
         MenuUpdate,         // emit updateFilterMenu(src)
@@ -37,6 +38,7 @@ struct FilterOp {
     bool flag = false;                  // SearchCount: isFiltered
     QString src;                        // MenuUpdate
     QMap<QString,int> excluded;         // FilteredCount: rows each exclusion removes
+    QDate date;                         // RecentItems: the newest capture date
 };
 typedef QVector<FilterOp> FilterOps;
 
@@ -171,6 +173,14 @@ private:
     QMap<QString,int> countKeywords(const FilterSnapshot &snap,
                                     bool filtered, int facetColumn = -1,
                                     bool excludedOnly = false) const;
+    /*  MOST RECENT (Filters::recents). The newest capture date of the whole set, and
+        how many rows each window ending on it holds (Filters::recentStart) -- all rows
+        but the hidden raw halves, or with filtered the rows the proxy admits. A row's
+        date is its Year, Month and Day slots, the same capture date the windows' query
+        (captured:a..b) reads. */
+    QDate newestCaptureDate(const FilterSnapshot &snap) const;
+    QMap<QString,int> countRecents(const FilterSnapshot &snap, const QDate &last,
+                                   bool filtered) const;
 
     /*  dispatchOps hands the recorded ops to the GUI thread -- inline when the
         caller already IS the GUI thread (updateCategory's runSync path), else

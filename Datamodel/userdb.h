@@ -21,6 +21,10 @@
       o Audit Keywords' verdicts and excluded keywords -- tables audit_verdict and
         audit_skip (Datamodel/keywordauditstore.h), schema 3
       o picks not yet ingested -- table saved_pick (Datamodel/savedpicks.h), schema 4
+      o okayed Library duplicates -- table duplicate_ok (Datamodel/duplicateok.h),
+        schema 5
+      o empty folders made in the Library -- table empty_folder
+        (Datamodel/emptyfolders.h), schema 6
 
     SO THIS FILE IS NEVER MOVED ASIDE. One it cannot open, or one written by a newer
     Winnow, leaves its features unavailable -- each panel greys with unavailableReason()

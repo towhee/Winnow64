@@ -5524,7 +5524,7 @@ void DataModel::setCreatedParts(int row, const QDateTime &createdDT)
     setData(index(row, G::MonthColumn), Catalog::monthLabel(createdDT.date().month()));
     /*  The day of the MONTH, "1".."31", not the date: Year, Month and Day are three
         independent categories that AND together, so "the 15th of every month" is a
-        filter, and one date is the three items checked together (MW::filterLastDay). */
+        filter, and one date is the three items checked together. */
     setData(index(row, G::DayColumn), QString::number(createdDT.date().day()));
 }
 

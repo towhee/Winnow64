@@ -6,6 +6,7 @@
 #include "Datamodel/collectionstore.h"
 #include "Datamodel/savedpicks.h"
 #include "Datamodel/duplicateok.h"
+#include "Datamodel/emptyfolders.h"
 #include "Develop/History/historystore.h"
 #include "Main/global.h"
 #include "Cache/pathkey.h"
@@ -572,6 +573,7 @@ int FileOps::onFolderDeleted(const QString &folder)
     CollectionStore::instance().onFolderDeleted(folder);
     SavedPicks::OnFolderDeleted(folder);
     DuplicateOk::OnFolderDeleted(folder);
+    EmptyFolders::OnFolderDeleted(folder);
     HistoryStore::onFolderDeleted(folder);
     return Catalog::instance().forgetUnder(folder, /*recurse*/true);
 }
@@ -596,6 +598,7 @@ int FileOps::onFolderMoved(const QString &from, const QString &to)
     CollectionStore::instance().onFolderMoved(f, t);
     SavedPicks::OnFolderMoved(f, t);
     DuplicateOk::OnFolderMoved(f, t);
+    EmptyFolders::OnFolderMoved(f, t);
     HistoryStore::onFolderMoved(f, t);
     return Catalog::instance().onFolderMoved(f, t);
 }

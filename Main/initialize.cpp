@@ -12,6 +12,7 @@
 #include "Main/rightedgepin.h"
 #include <QDir>
 #include <QStandardPaths>
+#include "Datamodel/emptyfolders.h"
 #ifdef Q_OS_LINUX
 #include "Utilities/linux.h"
 #endif
@@ -367,6 +368,12 @@ void MW::createDataModel()
     connect(filters, &Filters::moveImagesToFolderRequested, this, &MW::moveImagesToFolder);
     // Library: a Folders row's Rename / Move / Move to trash (Filters::addFolderActions)
     connect(filters, &Filters::renameFolderRequested, this, &MW::renameLibraryFolder);
+    connect(filters, &Filters::newFolderRequested, this, &MW::newLibraryFolder);
+    // the empty folders made in the Library in earlier sessions (userdata.db)
+    if (!QStandardPaths::isTestModeEnabled()) {
+        EmptyFolders::Open();
+        filters->setEmptyFolders(EmptyFolders::Paths());
+    }
     connect(filters, &Filters::revealFolderRequested, this, &MW::revealInFileBrowser);
     connect(filters, &Filters::moveFolderRequested, this, &MW::moveLibraryFolder);
     connect(filters, &Filters::trashFolderRequested, this, &MW::trashLibraryFolder);
@@ -4521,17 +4528,24 @@ void MW::createKeywordsDock()
     bodyLayout->setContentsMargins(4, 4, 4, 4);
     bodyLayout->setSpacing(4);
 
-    /*  A splitter rather than two stacked widgets, so the tag zone is resizable and the
-        user decides how much of the dock the vocabulary gets. */
-    QSplitter *splitter = new QSplitter(Qt::Vertical, body);
-    keywordTags = new KeywordTags(keywordVocab, splitter);
-    splitter->addWidget(keywordTags);
+    /*  STACKED, NOT SPLIT. The sections above the Keyword list (tags, Shelf, Suggested)
+        each have their own height -- a grip under the tags and the Shelf, content for
+        Suggested -- and the Keyword list takes whatever the dock has left. A splitter
+        here made the tag zone one pane whose height its sections SHARED, so shrinking
+        the Shelf only grew the tags beside it. Each section folds (its band stays). */
+    keywordTags = new KeywordTags(keywordVocab, body);
+    bodyLayout->addWidget(keywordTags);
 
     /*  The Find field travels WITH the tree rather than sitting at the top of the dock:
         it filters the vocabulary and nothing else, and a search box floating above the
         tags would read as searching them. */
-    QWidget *treePane = new QWidget(splitter);
-    QVBoxLayout *treeLayout = new QVBoxLayout(treePane);
+    QWidget *treePane = new QWidget(body);
+    QVBoxLayout *treeOuter = new QVBoxLayout(treePane);
+    treeOuter->setContentsMargins(0, 0, 0, 0);
+    treeOuter->setSpacing(4);
+    /*  Everything under the band, which is what folds. */
+    QWidget *listBody = new QWidget(treePane);
+    QVBoxLayout *treeLayout = new QVBoxLayout(listBody);
     treeLayout->setContentsMargins(0, 0, 0, 0);
     treeLayout->setSpacing(4);
 
@@ -4546,7 +4560,8 @@ void MW::createKeywordsDock()
     matchLbl->setStyleSheet(G::labelCss(G::textColor, G::strFontSize.toInt()));
     matchLbl->setVisible(false);
     listHeader->addTrailingWidget(matchLbl);
-    treeLayout->addWidget(listHeader);
+    treeOuter->addWidget(listHeader);
+    treeOuter->addWidget(listBody, 1);
 
     /*  FIND SEARCHES; FILTERING IS A CHOICE. By default the whole list stays in place
         with the matches drawn bold, the first one selected and centred; Prev and Next
@@ -4737,7 +4752,6 @@ void MW::createKeywordsDock()
     });
     connect(keywordTree, &KeywordTree::keywordSelectionChanged,
             this, &MW::updateKeywordListButtons);
-    splitter->addWidget(treePane);
 
     /*  THE LIST IS THE USER'S OWN WORK, kept in userdata.db (Datamodel/userdb.h) with the
         collections. A file that cannot be used greys the list with the reason above it,
@@ -4747,7 +4761,7 @@ void MW::createKeywordsDock()
         QLabel *reason = new QLabel(UserDb::instance().unavailableReason(), treePane);
         reason->setWordWrap(true);
         reason->setStyleSheet(QString("color: %1;").arg(G::disabledColor.name()));
-        treeLayout->insertWidget(1, reason);
+        treeLayout->insertWidget(0, reason);
         filterEdit->setEnabled(false);
         wholeWordBtn->setEnabled(false);
         filterListBtn->setEnabled(false);
@@ -4756,20 +4770,17 @@ void MW::createKeywordsDock()
     updateKeywordListButtons();
     updateFindUi(-1, 0);
 
-    splitter->setStretchFactor(0, 0);
-    splitter->setStretchFactor(1, 1);
-    /*  The tags get enough for two or three rows and the tree the rest: the tags are
-        what the user glances at, the vocabulary is what they browse. */
-    splitter->setSizes({120, 420});
-    /*  THE SPLIT PERSISTS. Saved the moment the user drags it rather than at quit, so a
-        crash or a Dock/logout quit does not lose it; restored over the default above. */
-    const QString splitKey = "KeywordsDockSplitter";
-    if (settings && settings->contains(splitKey))
-        splitter->restoreState(settings->value(splitKey).toByteArray());
-    connect(splitter, &QSplitter::splitterMoved, this, [this, splitter, splitKey] {
-        if (settings) settings->setValue(splitKey, splitter->saveState());
+    /*  The list takes the dock's spare height; folded, a stretch under it does, so the
+        bands stay together at the top instead of the list's band floating mid-dock. */
+    bodyLayout->addWidget(treePane, 1);
+    bodyLayout->addStretch(0);
+    listHeader->setCollapsible(listBody, "KeywordsDock/Expanded/KeywordList",
+                               [bodyLayout, treePane](bool open) {
+        bodyLayout->setStretchFactor(treePane, open ? 1 : 0);
+        bodyLayout->setStretch(bodyLayout->count() - 1, open ? 0 : 1);
     });
-    bodyLayout->addWidget(splitter, 1);
+    /*  The old tag-zone / list split (QSplitter state): no longer used. */
+    if (settings) settings->remove("KeywordsDockSplitter");
 
     keywordsDock->setWidget(body);
     keywordsDock->setFloating(false);
@@ -4798,8 +4809,10 @@ void MW::createKeywordsDock()
             this, &MW::refreshFilterVocabMarking);
     connect(keywordVocab, &KeywordVocab::pathChanged,
             this, &MW::refreshFilterVocabMarking);
-    connect(keywordTree, &KeywordTree::assignRequested, this, [this](const QString &p) {
-        applyKeywordsToSelection({p}, {});
+    connect(keywordTree, &KeywordTree::assignRequested, this,
+            [this](const QStringList &paths) {
+        /*  ONE pass for every selected keyword, like the Tag button. */
+        applyKeywordsToSelection(paths, {});
         refreshKeywordsDock();
     });
     connect(keywordTree, &KeywordTree::assignToPaths, this, &MW::applyKeywordToPaths);

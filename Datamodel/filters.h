@@ -57,6 +57,9 @@ public:
     QTreeWidgetItem *keywords = nullptr;
     QTreeWidgetItem *focalLengths = nullptr;
     QTreeWidgetItem *isos = nullptr;
+    /*  MOST RECENT: Day, Week and Month, each a window ending on the newest capture
+        date of the loaded set. See setRecentItems. */
+    QTreeWidgetItem *recents = nullptr;
     QTreeWidgetItem *years = nullptr;
     QTreeWidgetItem *months = nullptr;
     QTreeWidgetItem *days = nullptr;      // day of the month
@@ -83,6 +86,7 @@ public:
     QString catCollection = "Collections";
     QString catQuery = "Queries";
     QString catFolder = "Folders";
+    QString catRecent = "Most recent";
     QString catYear = "Years";
     QString catMonth = "Months of year";
     QString catDay = "Days of month";
@@ -357,12 +361,29 @@ public:
     void disableAllHeaders(bool disable);
     void disableColorAllHeaders(bool disable);
     void setProgressBarStyle();
-    bool isOnlyMostRecentDayChecked();
-    /*  "Most recent day" is ONE DATE, but Days of month is the day of the month, so the
-        date is its Year, Month and Day items checked together (they AND across
-        categories). Checks or unchecks all three; false if any is not in the panel. */
-    bool setMostRecentDay(const QDate &date, bool checked);
-    QDate mostRecentDay;
+    /*  MOST RECENT (Time group): Day, Week and Month, ROLLING WINDOWS ending on the
+        newest capture date of the loaded set -- Day is that date, Week the 7 days ending
+        on it, Month the days after the same date a month earlier, through it. The three
+        items are permanent (created with the category); what changes with the set is
+        each one's date range, carried as a query (QueryTextRole, "captured:a..b") and
+        evaluated like a Query item (SortFilter::compileFilters), so the windows are exact
+        across a month or year boundary, which Years / Months of year / Days of month
+        cannot say. Filter > Most recent day (Shift+D) is the Day item. */
+    static inline const QString recentDay = "Day";
+    static inline const QString recentWeek = "Week";
+    static inline const QString recentMonth = "Month";
+    static QStringList recentLabels() { return {recentDay, recentWeek, recentMonth}; }
+    //  The first date of a window ending on last; invalid for an unknown label.
+    static QDate recentStart(const QDate &last, const QString &label);
+    /*  Set the windows from the newest capture date (invalid: none, which hides the
+        category and clears its checks) and the unfiltered counts. Emits filterChange when
+        a CHECKED item's range moved, because the check now admits other rows. GUI
+        thread; BuildFilters' FilterOp::RecentItems. */
+    void setRecentItems(const QDate &last, const QMap<QString, int> &counts);
+    //  Check (include) or uncheck one Most recent item. False when there is no date.
+    bool setRecentChecked(const QString &label, bool checked);
+    bool isRecentChecked(const QString &label) const;
+    QDate recentLast;                   // the newest capture date the windows end on
 
     /* Set one item to include (Qt::Checked), exclude (Qt::PartiallyChecked) or off, then
        restyle it and emit filterChange. The one way an item's filter state changes. */
@@ -475,6 +496,8 @@ signals:
         move or trash that real folder. MW asks, does it and refreshes -- see
         MW::renameLibraryFolder, MW::moveLibraryFolder, MW::trashLibraryFolder. */
     void renameFolderRequested(const QString &folder);
+    // a Library Folders row's "New folder inside...": MW::newLibraryFolder
+    void newFolderRequested(const QString &parent);
     // a Folders row's Reveal (either scope): MW::revealInFileBrowser
     void revealFolderRequested(const QString &folder);
     void moveFolderRequested(const QString &folder);
@@ -511,6 +534,19 @@ public slots:
         The next restore() carries a saved Folders check at or under from to the new path,
         or drops it, instead of keeping it on an empty item. See restore. */
     void relocateFolderChecks(const QString &from, const QString &to);
+    /*  A folder Winnow just made in the Library ("New folder inside..."). It holds no
+        images, so no build would list it: it is put in the Folders tree now, under its
+        parent, and remembered so every rebuild keeps it while it is on disk -- it is
+        there to drop thumbnails on. MW stores it across sessions (EmptyFolders,
+        userdata.db). forgetEmptyFolder takes it out again (undo of the new folder). */
+    void addEmptyFolder(const QString &path);
+    void forgetEmptyFolder(const QString &path);
+    /*  The empty folders remembered from earlier sessions (EmptyFolders, userdata.db),
+        set once at startup; the next build lists them. */
+    void setEmptyFolders(const QStringList &paths);
+    /*  A Library folder renamed or moved (to = its new path) by Winnow: the empty
+        folders made this session at or under from follow it. */
+    void relocateEmptyFolders(const QString &from, const QString &to);
     /*  Freeze the panel's painting across a rebuild of the SAME set, so it shows the
         old tree until the new one is complete. See holdPaint in filters.cpp. */
     void holdPaint(bool hold, const QString &src);
@@ -829,6 +865,7 @@ private:
     struct FolderActions {
         QString path;
         QAction *reveal = nullptr;
+        QAction *newFolder = nullptr;
         QAction *rename = nullptr;
         QAction *move = nullptr;
         QAction *trash = nullptr;
@@ -890,6 +927,11 @@ private:
         so turning it off puts the tree back instead of leaving everything expanded. */
     QSet<QString> expandedBeforeUnfiled;
     QStringList folderAnchors;          // see setFolderAnchors
+    QSet<QString> emptyFolders;         // see addEmptyFolder; normalized paths
+    // the Folders node for an empty folder: found, or made under its parent's node
+    QTreeWidgetItem *emptyFolderNode(const QString &path);
+    // remove the Folders node for path if it is still an empty leaf
+    void removeEmptyFolderNode(const QString &path);
     bool folderDrives = false;          // see setFolderDrives
     /* A drive row's label: the volume's name, or its root's last part. */
     QString driveLabel(const QString &root) const;

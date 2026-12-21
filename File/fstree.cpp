@@ -2394,6 +2394,10 @@ void FSTree::contextMenuEvent(QContextMenuEvent *event)
 void FSTree::dragEnterEvent(QDragEnterEvent *event)
 {
     if (G::isLogger) G::log("FSTree::dragEnterEvent");
+    /*  Files only. Accepting every drag claimed in-app drags that carry no files (a
+        Keywords Shelf drag, which is cleared only by a drop nothing accepts) and showed
+        a "Copy to folder" popup over them. */
+    if (!event->mimeData()->hasUrls()) { event->ignore(); return; }
 
     bool isInternal;
     QString msg;

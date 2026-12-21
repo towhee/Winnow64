@@ -47,6 +47,7 @@ private slots:
     void keywordMatchModeTravelsAndResets();
     void flatOrderIsTheGroupOrder();
     void burstItemsCompareAsTheBool();
+    void mostRecentWindowsEndOnTheNewestDate();
     void groupsHoldTheirCategories();
     void checksSurviveRegroupingAndSaveRestore();
     void filteringLightsTheGroupAndSignals();
@@ -639,7 +640,7 @@ static QStringList headerNames(QTreeWidgetItem *parent, Filters &f)
 
 static const QStringList kFlatOrder {
     "Search", "Folders", "Collections", "Queries", "File types",
-    "Years", "Months of year", "Days of month",
+    "Most recent", "Years", "Months of year", "Days of month",
     "Picks", "Ratings", "Color classes",
     "Camera models", "Lenses", "Focal lengths", "ISO",
     "Titles", "Creators", "GPS", "Places", "Map pin", "Keywords",
@@ -658,6 +659,47 @@ void tst_filters::burstItemsCompareAsTheBool()
     QCOMPARE(f.filterValueFor(f.bursts, Filters::burstLabel(false)), QVariant(false));
     QVERIFY(Filters::burstLabel(true) != Filters::burstLabel(false));
     QCOMPARE(f.filterCategoryToDmColumn.value(f.catBursts), int(G::InBurstColumn));
+}
+
+void tst_filters::mostRecentWindowsEndOnTheNewestDate()
+{
+/*
+    Time > Most recent: Day, Week and Month are date-range queries ending on the newest
+    capture date, so Week crosses a month boundary that Years / Months / Days cannot.
+    Day is what Filter > Most recent day (Shift+D) checks.
+*/
+    Filters f(nullptr);
+    QVERIFY2(f.recents->isHidden(), "nothing to offer before a build finds a date");
+    QVERIFY2(!f.setRecentChecked(Filters::recentDay, true), "no date, no check");
+
+    const QDate last(2026, 12, 3);
+    QCOMPARE(Filters::recentStart(last, Filters::recentDay), last);
+    QCOMPARE(Filters::recentStart(last, Filters::recentWeek), QDate(2026, 11, 27));
+    QCOMPARE(Filters::recentStart(last, Filters::recentMonth), QDate(2026, 11, 4));
+
+    f.setRecentItems(last, {{"Day", 2}, {"Week", 5}, {"Month", 9}});
+    QVERIFY(!f.recents->isHidden());
+    QCOMPARE(f.recents->childCount(), 3);
+    QTreeWidgetItem *day = f.recents->child(0);
+    QTreeWidgetItem *week = f.recents->child(1);
+    QCOMPARE(f.queryTextFor(day), QString("captured:2026-12-03"));
+    QCOMPARE(f.queryTextFor(week), QString("captured:2026-11-27..2026-12-03"));
+    QCOMPARE(week->data(3, Qt::EditRole).toInt(), 5);
+
+    QVERIFY(f.setRecentChecked(Filters::recentDay, true));
+    QVERIFY(f.isRecentChecked(Filters::recentDay));
+    QVERIFY(!f.isRecentChecked(Filters::recentWeek));
+
+    // a newer date moves a checked window: the check now admits other rows
+    QSignalSpy spy(&f, &Filters::filterChange);
+    f.setRecentItems(QDate(2026, 12, 5), {});
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(f.queryTextFor(day), QString("captured:2026-12-05"));
+
+    // no date at all: hidden, and the check (which would match nothing) cleared
+    f.setRecentItems(QDate(), {});
+    QVERIFY(f.recents->isHidden());
+    QVERIFY(!f.isRecentChecked(Filters::recentDay));
 }
 
 void tst_filters::flatOrderIsTheGroupOrder()

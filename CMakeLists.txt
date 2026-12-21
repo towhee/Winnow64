@@ -413,6 +413,7 @@ set(WINNOW_SOURCES
     Utilities/flowlayout.cpp
     Utilities/flowlayout.h
     Utilities/gradientheader.h
+    Utilities/resizegrip.h
     Utilities/panelbuttonbar.h
     Datamodel/keywordvocab.cpp
     Datamodel/keywordvocab.h
@@ -420,6 +421,8 @@ set(WINNOW_SOURCES
     Views/keywordtree.h
     Views/keywordtags.cpp
     Views/keywordtags.h
+    Views/keywordshelf.cpp
+    Views/keywordshelf.h
     Utilities/modelstore.cpp
     Utilities/modelstore.h
     Dialogs/modeldownloaddlg.cpp
@@ -450,6 +453,8 @@ set(WINNOW_SOURCES
     Datamodel/savedpicks.h
     Datamodel/duplicateok.cpp
     Datamodel/duplicateok.h
+    Datamodel/emptyfolders.cpp
+    Datamodel/emptyfolders.h
     Datamodel/rowselection.h
     Utilities/visualaudit.cpp
     Utilities/visualaudit.h

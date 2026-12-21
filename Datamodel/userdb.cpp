@@ -22,7 +22,7 @@ const char *kOldDbName = "collections.db";
       2  vocab (the keyword vocabulary), imported once from index.db
       3  audit_verdict, audit_skip (Audit Keywords: findings judged, keywords excluded)
       4  saved_pick (picks, written through as they change) */
-constexpr int kSchemaVersion = 5;
+constexpr int kSchemaVersion = 6;
 
 }  // namespace
 
@@ -271,6 +271,16 @@ bool UserDb::migrate(QSqlDatabase &d)
             not in the rebuildable index. */
         const QStringList ddl = {
             "CREATE TABLE IF NOT EXISTS duplicate_ok ("
+            "  path TEXT PRIMARY KEY) WITHOUT ROWID",
+        };
+        if (!runAll(ddl)) { d.rollback(); return false; }
+    }
+    if (version < 6) {
+        /*  EMPTY FOLDERS (Datamodel/emptyfolders.h). Folders the user made in the
+            Library to move images into: the Folders tree lists only folders that hold
+            images, so these are remembered to be listed while still empty. */
+        const QStringList ddl = {
+            "CREATE TABLE IF NOT EXISTS empty_folder ("
             "  path TEXT PRIMARY KEY) WITHOUT ROWID",
         };
         if (!runAll(ddl)) { d.rollback(); return false; }

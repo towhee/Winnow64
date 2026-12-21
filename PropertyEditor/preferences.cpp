@@ -511,6 +511,11 @@ void Preferences::itemChange(QModelIndex idx)
 
     if (source == "limitFit100Pct") {
         mw->imageView->limitFit100Pct = v.toBool();
+        // View > Zoom > Limit fit to 100% shows this preference
+        if (mw->limitFit100PctAction) {
+            QSignalBlocker block(mw->limitFit100PctAction);
+            mw->limitFit100PctAction->setChecked(v.toBool());
+        }
         mw->imageView->refresh();
     }
 

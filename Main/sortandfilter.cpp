@@ -1208,7 +1208,7 @@ void MW::syncActionsWithFilters()
     filterGreenAction->setChecked(filters->isLabelChecked("Green"));
     filterBlueAction->setChecked(filters->isLabelChecked("Blue"));
     filterPurpleAction->setChecked(filters->isLabelChecked("Purple"));
-    filterLastDayAction->setChecked(filters->isOnlyMostRecentDayChecked());
+    filterLastDayAction->setChecked(filters->isRecentChecked(Filters::recentDay));
 }
 
 bool MW::isSortFilter()
@@ -1417,7 +1417,10 @@ void MW::setFilterGroups()
 void MW::filterLastDay()
 {
 /*
-.
+    Filter > Most recent day (Shift+D): checks or unchecks Filters > Time > Most recent >
+    Day, the images of the newest capture date in the set. BuildFilters sets that item's
+    date range (Filters::setRecentItems) from the whole set, in Folder and Catalog scope
+    alike, so the filters are built first when they have not been.
 */
     if (G::isLogger) G::log("MW::filterLastDay");
     if (dm->sf->rowCount() == 0 && filterLastDayAction->isChecked()) {
@@ -1442,25 +1445,9 @@ void MW::filterLastDay()
 //    if (!filters->days->childCount()) launchBuildFilters();
     }
 
-    /*  The most recent capture date. Days of month is the day of the month, not the
-        date, so the date is found here and checked as its Year, Month and Day items
-        together. Catalog scope asks the index, which is where its items came from;
-        folder scope reads the date the row store derives from those three columns. */
-    QDate last;
-    if (filters->categorySource() == Filters::FromCatalog) {
-        last = Catalog::instance().mostRecentCaptureDate();
-    }
-    else {
-        for (int row = 0; row < dm->rowCount(); ++row) {
-            const QDate date = QDate::fromString(
-                dm->index(row, G::DateColumn).data().toString(), "yyyy-MM-dd");
-            if (date.isValid() && (!last.isValid() || date > last)) last = date;
-        }
-    }
-
-    // if there still are no days then tell user and return
-    if (!filters->setMostRecentDay(last, filterLastDayAction->isChecked())) {
-        G::popup->showPopup("No days are available to filter", 2000);
+    // no capture date anywhere in the set: tell the user, as before
+    if (!filters->setRecentChecked(Filters::recentDay, filterLastDayAction->isChecked())) {
+        G::popup->showPopup("No capture dates are available to filter", 2000);
         filterLastDayAction->setChecked(false);
         return;
     }

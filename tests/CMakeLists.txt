@@ -42,6 +42,8 @@ set(WINNOW_CORE_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/Datamodel/savedpicks.cpp
     # ...and the okayed Library duplicates (Datamodel/duplicateok.h), kept the same way.
     ${CMAKE_SOURCE_DIR}/Datamodel/duplicateok.cpp
+    # ...and the empty folders made in the Library (Datamodel/emptyfolders.h).
+    ${CMAKE_SOURCE_DIR}/Datamodel/emptyfolders.cpp
     # ...and Develop history (the History dock's undo steps), keyed on the path the same
     # way. Qt Core + Sql only; the entries are header-only EditStack JSON.
     ${CMAKE_SOURCE_DIR}/Develop/History/historystore.cpp

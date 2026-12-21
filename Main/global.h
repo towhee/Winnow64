@@ -895,6 +895,7 @@ Q_NAMESPACE
     extern QColor overLimitColor;       // orange: folder over the subfolder limit
     extern QColor selectedOptionColor;  // yellow: the selected option in "A | B" choices
     extern QColor attentionColor;       // yellow: "look here" (filtering, scope caption)
+    extern QColor mostSelectedColor;    // light grey: the current (most selected) thumb border
     extern QColor accentTealColor;      // Develop accent: curve points, region handles
     extern QColor glyphColor;           // the grey drawn into toolbar glyph pngs
     extern QColor resetGlyphColor;      // the red drawn into reset.png

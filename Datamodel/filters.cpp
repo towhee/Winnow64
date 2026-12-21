@@ -323,6 +323,8 @@ Filters::Filters(QWidget *parent) : QTreeWidget(parent)
     /* Queries read no one column: each item carries an expression (QueryTextRole). -1
        is no column; compileFilters never fetches it for an expression-only category. */
     filterCategoryToDmColumn[catQuery] = -1;
+    /* Most recent reads no one column either: its items are date-range queries. */
+    filterCategoryToDmColumn[catRecent] = -1;
     filterCategoryToDmColumn[catYear] = G::YearColumn;
     filterCategoryToDmColumn[catMonth] = G::MonthColumn;
     filterCategoryToDmColumn[catDay] = G::DayColumn;
@@ -507,6 +509,7 @@ void Filters::createDynamicFilters()
     ratings = new QTreeWidgetItem();
     labels = new QTreeWidgetItem();
     types = new QTreeWidgetItem();
+    recents = new QTreeWidgetItem();
     years = new QTreeWidgetItem();
     months = new QTreeWidgetItem();
     days = new QTreeWidgetItem();
@@ -540,6 +543,23 @@ void Filters::createDynamicFilters()
     collections->setToolTip(0, tr("Your collections, from the Collections panel.\n"
                                   "Check one to show only its images; it combines with "
                                   "every other filter.\nLibrary only."));
+    createFilter(recents, catRecent);
+    recents->setToolTip(0, tr("The images taken most recently, counted back from the "
+                              "newest capture date in the set.\nDay is that date, Week "
+                              "the 7 days ending on it and Month the month ending on it."
+                              "\nFilter > Most recent day (Shift+D) checks Day."));
+    /*  PERMANENT ITEMS, like the predefined Picks: a set changes their date ranges and
+        counts (setRecentItems), never which items there are. Hidden until a build finds
+        a capture date. */
+    for (const QString &label : recentLabels()) {
+        QTreeWidgetItem *item = new QTreeWidgetItem(recents);
+        item->setText(0, label);
+        item->setCheckState(0, Qt::Unchecked);
+        item->setData(1, Qt::EditRole, label);
+        item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+        item->setTextAlignment(3, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    recents->setHidden(true);
     createFilter(years, catYear);
     createFilter(months, catMonth);
     createFilter(days, catDay);
@@ -605,7 +625,7 @@ void Filters::createGroups()
         groups << g;
     };
     add(tr("Folders and files"), {folders, collections, queries, types});
-    add(tr("Time"),              {years, months, days});
+    add(tr("Time"),              {recents, years, months, days});
     add(tr("Selection"),         {picks, ratings, labels});
     add(tr("Camera"),            {models, lenses, focalLengths, isos});
     add(tr("Metadata"),          {titles, creators, gps, places, mapPins, keywords});
@@ -899,6 +919,7 @@ void Filters::setCategoryBackground()
     setCategoryBackground(folders);
     setCategoryBackground(collections);
     setCategoryBackground(queries);
+    setCategoryBackground(recents);
     setCategoryBackground(years);
     setCategoryBackground(months);
     setCategoryBackground(days);
@@ -1144,61 +1165,91 @@ bool Filters::anyFilterUnlocked(const QTreeWidgetItem *category)
     return false;
 }
 
-bool Filters::isOnlyMostRecentDayChecked()
+QDate Filters::recentStart(const QDate &last, const QString &label)
 {
-/*
-    This is used to sync MW filters menu check state with Filters panel (here): true when
-    the only checked Year, Month and Day items are the ones setMostRecentDay checked.
-*/
-    if (G::isLogger) G::log("Filters::isOnlyMostRecentDayChecked");
-    if (debugFilters)
-        qDebug() << "Filters::isOnlyMostRecentDayChecked"
-                    ;
-    if (!mostRecentDay.isValid()) return false;
-    const QStringList want {
-        QString::number(mostRecentDay.year()),
-        Catalog::monthLabel(mostRecentDay.month()),
-        QString::number(mostRecentDay.day())
-    };
-    const QList<QTreeWidgetItem *> cats {years, months, days};
-    for (int c = 0; c < cats.size(); ++c) {
-        int nChecked = 0;
-        bool wantChecked = false;
-        for (int i = 0; i < cats[c]->childCount(); ++i) {
-            /* Qt::Checked only: an EXCLUDED item (PartiallyChecked) is not one the user
-               asked to see, and would otherwise read as one because it is non-zero. */
-            QTreeWidgetItem *child = cats[c]->child(i);
-            if (child->checkState(0) != Qt::Checked) continue;
-            ++nChecked;
-            if (child->text(0) == want[c]) wantChecked = true;
-        }
-        if (nChecked != 1 || !wantChecked) return false;
-    }
-    return true;
+    if (!last.isValid()) return QDate();
+    if (label == recentDay)   return last;
+    if (label == recentWeek)  return last.addDays(-6);
+    if (label == recentMonth) return last.addMonths(-1).addDays(1);
+    return QDate();
 }
 
-bool Filters::setMostRecentDay(const QDate &date, bool checked)
+void Filters::setRecentItems(const QDate &last, const QMap<QString, int> &counts)
 {
-    if (G::isLogger) G::log("Filters::setMostRecentDay");
-    if (!date.isValid()) return false;
-    const QStringList want {
-        QString::number(date.year()),
-        Catalog::monthLabel(date.month()),
-        QString::number(date.day())
-    };
-    const QList<QTreeWidgetItem *> cats {years, months, days};
-    QList<QTreeWidgetItem *> items;
-    for (int c = 0; c < cats.size(); ++c) {
-        QTreeWidgetItem *found = nullptr;
-        for (int i = 0; i < cats[c]->childCount() && !found; ++i)
-            if (cats[c]->child(i)->text(0) == want[c]) found = cats[c]->child(i);
-        if (!found) return false;
-        items << found;
+/*
+    See the declaration. The query is the published "captured" field, so a check saved
+    as a query (activeFiltersAsQuery) says the same dates in the Query Builder.
+*/
+    if (G::isLogger) G::log("Filters::setRecentItems", last.toString(Qt::ISODate));
+    bool checkedChanged = false;
+    {
+        QMutexLocker locker(&mutex);
+        recentLast = last;
+        for (int i = 0; i < recents->childCount(); ++i) {
+            QTreeWidgetItem *item = recents->child(i);
+            const QString label = item->text(0);
+            const QDate from = recentStart(last, label);
+            QString query;
+            if (from.isValid()) {
+                const QString a = from.toString("yyyy-MM-dd");
+                const QString b = last.toString("yyyy-MM-dd");
+                query = from == last ? "captured:" + b : "captured:" + a + ".." + b;
+                const QString range = from == last
+                    ? QLocale().toString(last, QLocale::LongFormat)
+                    : tr("%1 to %2").arg(QLocale().toString(from, QLocale::ShortFormat),
+                                         QLocale().toString(last, QLocale::ShortFormat));
+                item->setToolTip(0, tr("%1, the newest capture date in the set.\n"
+                                       "Click to show only these images. Opt+click to "
+                                       "exclude them.").arg(range));
+            }
+            else {
+                item->setToolTip(0, QString());
+                // nothing to admit: a check would match nothing at all
+                if (item->checkState(0) != Qt::Unchecked) {
+                    item->setCheckState(0, Qt::Unchecked);
+                    applyItemStyle(item);
+                    checkedChanged = true;
+                }
+            }
+            if (item->checkState(0) != Qt::Unchecked
+                && item->data(0, QueryTextRole).toString() != query)
+                checkedChanged = true;
+            item->setData(0, QueryTextRole, query);
+            item->setData(3, Qt::EditRole, counts.value(label, 0));
+        }
     }
-    for (QTreeWidgetItem *item : items)
+    const bool hide = !last.isValid();
+    if (recents->isHidden() != hide) {
+        recents->setHidden(hide);
+        updateGroupVisibility();
+    }
+    // a programmatic change, not a click still to be interpreted (see dataChanged)
+    itemCheckStateHasChanged = false;
+    if (checkedChanged) emit filterChange("Filters::setRecentItems");
+}
+
+bool Filters::setRecentChecked(const QString &label, bool checked)
+{
+    if (G::isLogger) G::log("Filters::setRecentChecked", label);
+    if (checked && !recentLast.isValid()) return false;
+    for (int i = 0; i < recents->childCount(); ++i) {
+        QTreeWidgetItem *item = recents->child(i);
+        if (item->text(0) != label) continue;
         item->setCheckState(0, checked ? Qt::Checked : Qt::Unchecked);
-    mostRecentDay = date;
-    return true;
+        applyItemStyle(item);
+        itemCheckStateHasChanged = false;
+        setEachCatTextColor();
+        return true;
+    }
+    return false;
+}
+
+bool Filters::isRecentChecked(const QString &label) const
+{
+    for (int i = 0; i < recents->childCount(); ++i)
+        if (recents->child(i)->text(0) == label)
+            return recents->child(i)->checkState(0) == Qt::Checked;
+    return false;
 }
 
 void Filters::setSearchNewFolder()
@@ -2752,6 +2803,28 @@ Filters::FolderActions Filters::addFolderActions(QMenu &menu, QTreeWidgetItem *i
         }
     }
 
+    /*  NEW FOLDER INSIDE: a whole drive is fine here (only its own rename/move/trash
+        is the system's), so only loading or a missing folder greys it. */
+    fa.newFolder = menu.addAction("New folder inside...");
+    if (G::isModifyingDatamodel || G::isLoadRunning || buildingFilters) {
+        fa.newFolder->setEnabled(false);
+        fa.newFolder->setText(fa.newFolder->text() + " - Library is loading");
+        fa.newFolder->setToolTip("Wait until the Library has finished loading and its "
+                                 "filters are built.");
+    }
+    else if (!info.isDir()) {
+        fa.newFolder->setEnabled(false);
+        fa.newFolder->setText(fa.newFolder->text() + " - folder not available");
+        fa.newFolder->setToolTip(QDir::toNativeSeparators(path) + " is not on disk. If "
+                                 "it is on a drive that is not connected, connect the "
+                                 "drive first.");
+    }
+    else {
+        fa.newFolder->setToolTip("Make a new, empty folder inside \"" + name + "\". It "
+                                 "appears here, under \"" + name + "\", ready for "
+                                 "thumbnails to be dragged onto it.");
+    }
+
     fa.rename = menu.addAction("Rename folder...");
     fa.move = menu.addAction("Move folder...");
     fa.trash = menu.addAction("Move folder to " + G::trash);
@@ -2810,6 +2883,7 @@ bool Filters::runFolderAction(const FolderActions &fa, QAction *chosen)
     if (!chosen || fa.path.isEmpty()) return false;
     void (Filters::*request)(const QString &) = nullptr;
     if (chosen == fa.reveal)      request = &Filters::revealFolderRequested;
+    else if (chosen == fa.newFolder) request = &Filters::newFolderRequested;
     else if (chosen == fa.rename) request = &Filters::renameFolderRequested;
     else if (chosen == fa.move)   request = &Filters::moveFolderRequested;
     else if (chosen == fa.trash)  request = &Filters::trashFolderRequested;
@@ -3150,6 +3224,8 @@ void Filters::showAllCategories()
         too; updateGroupVisibility below settles them. */
     for (QTreeWidgetItem *c : categoryHeaders()) c->setHidden(false);
     for (const Group &g : std::as_const(groups)) g.item->setHidden(false);
+    // Most recent has nothing to offer until a build finds a capture date
+    recents->setHidden(!recentLast.isValid());
     /*  SEARCH IS A CATEGORY AGAIN, in both scopes. It was hidden for a while because the
         Filter panel carried a QLineEdit above the tree, which made the query a thing
         beside the filters rather than one of them -- and left the two rows the category
@@ -3428,7 +3504,8 @@ Query::Expr Filters::activeFiltersAsQuery(QStringList *notSaved) const
 
     for (QTreeWidgetItem *cat : categoryHeaders()) {
         if (cat == nullptr) continue;
-        const bool isQueryCat = cat == search || cat == queries;
+        // Most recent items are date-range queries too (setRecentItems)
+        const bool isQueryCat = cat == search || cat == queries || cat == recents;
         QStringList inc, exc;
         QList<Query::Node> incExprs, excExprs;
         bool incAll = false;                    // a checked Query with no rules
@@ -3513,6 +3590,8 @@ QString Filters::queryTextFor(const QTreeWidgetItem *item) const
         if (t == enterSearchString || ignoreSearchStrings.contains(t)) return QString();
         return t;
     }
+    // a Most recent item: its date range (setRecentItems)
+    if (item->parent() == recents) return item->data(0, QueryTextRole).toString();
     // a Query item at any depth
     if (categoryOf(item) != queries || item == queries) return QString();
     return item->data(0, QueryTextRole).toString();
@@ -4043,6 +4122,7 @@ void Filters::collapseAllFiltersExceptSearch()
     collapse(indexFromItem(labels));
     collapse(indexFromItem(types));
     collapse(indexFromItem(folders));
+    collapse(indexFromItem(recents));
     collapse(indexFromItem(years));
     collapse(indexFromItem(months));
     collapse(indexFromItem(days));
@@ -4266,9 +4346,22 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
         if (!path.isEmpty()) byPath.insert(path, existing);
     }
 
-    const QMap<QString, int> totals = FolderTree::expandCounts(folderCounts);
+    /*  THE EMPTY FOLDERS MADE IN THE LIBRARY (addEmptyFolder, remembered across
+        sessions by EmptyFolders) hold no images, so no count names them: they are added
+        at zero while they are on disk. One on an unplugged drive is skipped, not
+        forgotten, so it is back when the drive is. */
+    QMap<QString, int> withEmpty;
+    const QMap<QString, int> *counts = &folderCounts;
+    if (!emptyFolders.isEmpty() && G::scope == G::Scope::Catalog) {
+        withEmpty = folderCounts;
+        for (const QString &e : std::as_const(emptyFolders))
+            if (!withEmpty.contains(e) && QFileInfo(e).isDir()) withEmpty.insert(e, 0);
+        counts = &withEmpty;
+    }
+
+    const QMap<QString, int> totals = FolderTree::expandCounts(*counts);
     const QVector<FolderTree::Node> nodes =
-        FolderTree::hierarchy(folderCounts.keys(), folderAnchors);
+        FolderTree::hierarchy(counts->keys(), folderAnchors);
 
     /*  DRIVES ABOVE THE ANCHORS (setFolderDrives). Each top-level node is filed under
         the drive its path names, except one that IS a drive's root -- a whole drive
@@ -4366,6 +4459,121 @@ void Filters::addFolderItems(const QMap<QString, int> &folderCounts,
     refreshDriveCounts();
     refreshOffline();
     for (QTreeWidgetItem *d : std::as_const(driveByRoot)) d->setExpanded(true);
+}
+
+void Filters::addEmptyFolder(const QString &path)
+{
+/*
+    See the header. The node goes in where a rebuild would put it -- under its parent,
+    in the natural order FolderTree::hierarchy sorts siblings in -- so the tree does not
+    reshuffle at the next build. The parent is opened and the new row scrolled to, so
+    the user sees where to drop.
+*/
+    if (G::isLogger) G::log("Filters::addEmptyFolder", path);
+    const QString p = FolderTree::normalize(path);
+    if (p.isEmpty() || !folders) return;
+    emptyFolders.insert(p);
+    QTreeWidgetItem *node = emptyFolderNode(p);
+    if (!node) return;
+    for (QTreeWidgetItem *up = node->parent(); up && up != folders; up = up->parent())
+        up->setExpanded(true);
+    if (!folders->isExpanded()) folders->setExpanded(true);
+    scrollToItem(node);
+}
+
+void Filters::setEmptyFolders(const QStringList &paths)
+{
+    for (const QString &p : paths) {
+        const QString n = FolderTree::normalize(p);
+        if (!n.isEmpty()) emptyFolders.insert(n);
+    }
+}
+
+void Filters::forgetEmptyFolder(const QString &path)
+{
+    if (G::isLogger) G::log("Filters::forgetEmptyFolder", path);
+    const QString p = FolderTree::normalize(path);
+    if (p.isEmpty()) return;
+    emptyFolders.remove(p);
+    removeEmptyFolderNode(p);
+}
+
+void Filters::relocateEmptyFolders(const QString &from, const QString &to)
+{
+/*
+    Each one at or under from is re-pathed in the set, its old node removed when it is
+    still an empty leaf, and a node made at the new path. A rebuild that follows the
+    move builds the same thing from the set.
+*/
+    const QString f = FolderTree::normalize(from);
+    const QString t = FolderTree::normalize(to);
+    if (f.isEmpty() || t.isEmpty() || emptyFolders.isEmpty()) return;
+    QStringList moved;
+    for (const QString &e : std::as_const(emptyFolders))
+        if (FolderTree::isAtOrUnder(e, f)) moved << e;
+    for (const QString &e : std::as_const(moved)) {
+        emptyFolders.remove(e);
+        removeEmptyFolderNode(e);
+        const QString n = t + e.mid(f.size());
+        emptyFolders.insert(n);
+        if (folders) emptyFolderNode(n);
+    }
+}
+
+QTreeWidgetItem *Filters::emptyFolderNode(const QString &p)
+{
+    QTreeWidgetItem *parent = nullptr;
+    const QString up = FolderTree::parentOf(p);
+    for (QTreeWidgetItem *item : itemsInCategory(folders)) {
+        const QString ip = item->data(1, Qt::EditRole).toString();
+        if (ip == p) return item;
+        if (ip == up) parent = item;
+    }
+
+    if (!parent) {
+        /*  No parent row (a folder between an anchor and this one that is not in the
+            tree): addFolderItems composes with the tree and makes the missing ones. */
+        addFolderItems(QMap<QString, int>{{p, 0}}, folders);
+        for (QTreeWidgetItem *item : itemsInCategory(folders))
+            if (item->data(1, Qt::EditRole).toString() == p) return item;
+        return nullptr;
+    }
+
+    QMutexLocker locker(&mutex);
+    QTreeWidgetItem *node = new FolderItem();
+    node->setText(0, FolderTree::leafOf(p));
+    node->setData(1, Qt::EditRole, p);
+    node->setCheckState(0, Qt::Unchecked);
+    node->setData(2, Qt::EditRole, 0);
+    node->setData(3, Qt::EditRole, 0);
+    node->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+    node->setTextAlignment(3, Qt::AlignRight | Qt::AlignVCenter);
+    applyItemStyle(node);
+
+    // the order FolderTree::hierarchy gives siblings
+    QCollator collator;
+    if (collator.locale().language() == QLocale::C) collator.setLocale(QLocale::English);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    int at = 0;
+    while (at < parent->childCount()
+           && collator.compare(parent->child(at)->text(0), node->text(0)) <= 0)
+        ++at;
+    parent->insertChild(at, node);
+    return node;
+}
+
+void Filters::removeEmptyFolderNode(const QString &p)
+{
+    if (!folders) return;
+    for (QTreeWidgetItem *item : itemsInCategory(folders)) {
+        if (item->data(1, Qt::EditRole).toString() != p) continue;
+        if (item->childCount() || item->data(3, Qt::EditRole).toInt() > 0) return;
+        QMutexLocker locker(&mutex);
+        if (QTreeWidgetItem *parent = item->parent()) parent->removeChild(item);
+        delete item;
+        return;
+    }
 }
 
 void Filters::refreshOffline()

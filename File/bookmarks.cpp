@@ -552,6 +552,10 @@ void BookMarks::contextMenuEvent(QContextMenuEvent *event)
 void BookMarks::dragEnterEvent(QDragEnterEvent *event)
 {
     if (G::isLogger) G::log("BookMarks::dragEnterEvent");
+    /*  Files only. Accepting every drag claimed in-app drags that carry no files (a
+        Keywords Shelf drag, which is cleared only by a drop nothing accepts) and showed
+        a "Copy to folder" popup over them. */
+    if (!event->mimeData()->hasUrls()) { event->ignore(); return; }
     QModelIndexList selectedDirs = selectionModel()->selectedRows();
 
     bool isInternal;

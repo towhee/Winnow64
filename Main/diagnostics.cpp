@@ -1160,6 +1160,7 @@ void MW::diagnosticsColors()
         {"overLimitColor", &G::overLimitColor, "orange: folder over the subfolder limit"},
         {"selectedOptionColor", &G::selectedOptionColor, "yellow: the selected option in \"A | B\" choices"},
         {"attentionColor", &G::attentionColor, "yellow: \"look here\" (filtering, scope caption)"},
+        {"mostSelectedColor", &G::mostSelectedColor, "light grey: the current (most selected) thumb border"},
         {"accentTealColor", &G::accentTealColor, "Develop accent: curve points, region handles"},
         {"glyphColor", &G::glyphColor, "the grey drawn into toolbar glyph pngs"},
         {"resetGlyphColor", &G::resetGlyphColor, "the red drawn into reset.png"},

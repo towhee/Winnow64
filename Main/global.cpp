@@ -157,6 +157,7 @@ QColor excludedColor;
 QColor overLimitColor;
 QColor selectedOptionColor;
 QColor attentionColor;
+QColor mostSelectedColor;
 QColor accentTealColor;
 QColor glyphColor;
 QColor resetGlyphColor;

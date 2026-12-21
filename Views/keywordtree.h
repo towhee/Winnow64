@@ -66,6 +66,9 @@ public:
     /*  The paths of the selected keywords, in selection order. The dock's Tag and
         Filter buttons act on these. */
     QStringList selectedPaths() const;
+    /*  What an assign on idx means: the whole selection when idx is part of it, else
+        idx alone. */
+    QStringList assignPaths(const QModelIndex &idx) const;
 
     /*  The list-wide commands, public because Tools > Keywords offers them as well as the
         context menu. dlgParent is the window their file dialogs and messages sit on: the
@@ -85,8 +88,9 @@ signals:
     /*  "Delete keyword" > Remove: the node and its subtree have already left the list;
         the dock takes the path and everything beneath it off every image. */
     void removeEverywhereRequested(const QString &path);
-    /*  The user asked to put this path on the selection (Enter, or double-click). */
-    void assignRequested(const QString &path);
+    /*  The user asked to put these keywords on the selected images (Enter, a
+        double-click, or the context menu): every selected keyword, in one pass. */
+    void assignRequested(const QStringList &paths);
     /*  "Tidy keywords...": file the legacy flat vocabulary, and unfiled branches, into
         the tree.
         Emitted rather than done here for the same reason as the rest of this class --
@@ -182,6 +186,7 @@ private:
     void restoreCurrent();
     QSet<QString> openFold;             // folded paths that were expanded
     QString currentFold;                // folded path of the current node
+    QStringList selectedFolds;          // folded paths of every selected node
 
     KeywordVocab *vocab = nullptr;
     /*  The item delegate, kept so the drop highlight can reach it. Base type: the

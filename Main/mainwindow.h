@@ -2491,6 +2491,7 @@ private:
     QAction *zoomInAction;
     QAction *zoomOutAction;
     QAction *zoomToggleAction;
+    QAction *limitFit100PctAction = nullptr;
     QActionGroup *zoomGroupAction;
     QAction *panFocusToggleAction;
     QAction *addToTargetCollectionAction = nullptr;
@@ -4579,6 +4580,9 @@ private:
         the user picks, or send it to the trash. Rename and move go through
         relocateLibraryFolder. */
     void renameLibraryFolder(const QString &folder);
+    /*  A Library Folders row's "New folder inside...": make an empty folder in parent
+        and show it in the Folders tree so images can be dragged onto it. */
+    void newLibraryFolder(const QString &parent);
     void moveLibraryFolder(const QString &folder);
     void trashLibraryFolder(const QString &folder);
     /*  A Library Folders row's Scan: catalog scan of folder and its subfolders only.

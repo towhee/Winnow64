@@ -8,7 +8,9 @@
 
 class FlowLayout;
 class GradientHeader;
+class KeywordShelf;
 class KeywordVocab;
+class QScrollArea;
 class QCompleter;
 class QLineEdit;
 class QLabel;
@@ -112,6 +114,12 @@ protected:
 private:
     void rebuild();
     void setDropTarget(QWidget *tag);        // outline the unfiled tag a drop would hit
+    /*  Is pos (this widget's coordinates) over the tags band -- header, Add field or the
+        tags themselves? Only there does a Shelf drag tag the images; anywhere else it
+        is refused, which takes the keywords off the shelf (see keywordshelf.h). */
+    bool overTagBand(const QPoint &pos) const;
+    /*  A Shelf drop on the tags: the keywords still in the list, onto the selection. */
+    void dropShelf(const QByteArray &data);
     void commitTyped();
     void endReplace();
     /*  legendBase plus, while replacing, what the Add field is doing. */
@@ -130,6 +138,8 @@ private:
     FlowLayout *flow = nullptr;
     QWidget *tagArea = nullptr;
     QLineEdit *addEdit = nullptr;
+    QScrollArea *tagScroll = nullptr;
+    KeywordShelf *shelf = nullptr;
     QLabel *legend = nullptr;
     GradientHeader *suggestHeader = nullptr;
     QWidget *suggestArea = nullptr;

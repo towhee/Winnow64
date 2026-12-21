@@ -134,7 +134,7 @@ IconViewDelegate::IconViewDelegate(QObject *parent,
     int l40 = G::backgroundShade + 40;
     int l60 = G::backgroundShade + 60;
     defaultBorderColor = QColor(l20,l20,l20);
-    currentItemColor = G::attentionColor;
+    currentItemColor = G::mostSelectedColor;
     selectedColor = G::thumbSelectedColor;
     pickColor = G::pickColor;
     rejectColor = G::rejectColor;

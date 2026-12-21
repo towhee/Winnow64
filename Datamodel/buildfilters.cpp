@@ -952,6 +952,46 @@ QMap<QString,int> BuildFilters::countKeywords(const FilterSnapshot &snap,
     return map;
 }
 
+static QDate rowCaptureDate(const FilterSnapshotRow &r)
+{
+    if (r.v[FilterCat::Year].isEmpty()) return QDate();
+    return QDate(r.v[FilterCat::Year].toInt(), r.v[FilterCat::Month].toInt(),
+                 r.v[FilterCat::Day].toInt());
+}
+
+QDate BuildFilters::newestCaptureDate(const FilterSnapshot &snap) const
+{
+    QDate last;
+    const int n = snap.rowCount();
+    for (int i = 0; i < n; ++i) {
+        if (abort) return QDate();
+        const QDate d = rowCaptureDate(snap.row(i));
+        if (d.isValid() && (!last.isValid() || d > last)) last = d;
+    }
+    return last;
+}
+
+QMap<QString,int> BuildFilters::countRecents(const FilterSnapshot &snap, const QDate &last,
+                                            bool filtered) const
+{
+    QMap<QString,int> map;
+    if (!last.isValid()) return map;
+    QVector<QPair<QString, QDate>> windows;
+    for (const QString &label : Filters::recentLabels())
+        windows.append({label, Filters::recentStart(last, label)});
+    const int n = snap.rowCount();
+    for (int i = 0; i < n; ++i) {
+        if (abort) return map;
+        const FilterSnapshotRow &r = snap.row(i);
+        if (filtered ? !snap.admitted(i) : r.hiddenRaw) continue;
+        const QDate d = rowCaptureDate(r);
+        if (!d.isValid() || d > last) continue;
+        for (const auto &w : std::as_const(windows))
+            if (d >= w.second) map[w.first]++;
+    }
+    return map;
+}
+
 void BuildFilters::updateUnfilteredSearchCount(const FilterSnapshot &snap, FilterOps &ops)
 /*
     When the search text changes then the total unfiltered that both match and do not
@@ -990,6 +1030,16 @@ void BuildFilters::updateUnfilteredCounts(const FilterSnapshot &snap, FilterOps 
     ops.append({FilterOp::UnfilteredCount, countKeywords(snap, false),
                 filters->keywords, false, QString()});
 
+    /*  Most recent: the windows move with the set's newest date, so they are set here,
+        where every row addition and removal reaches, with their totals. */
+    if (abort) return;
+    const QDate last = newestCaptureDate(snap);
+    if (abort) return;
+    FilterOp recent{FilterOp::RecentItems, countRecents(snap, last, false),
+                    filters->recents, false, QString()};
+    recent.date = last;
+    ops.append(recent);
+
     ops.append({FilterOp::Update, {}, nullptr, false, QString()});
 }
 
@@ -1019,6 +1069,14 @@ void BuildFilters::updateFilteredCounts(const FilterSnapshot &snap, FilterOps &o
     ops.append({FilterOp::FilteredCount, countKeywords(snap, true, kfc),
                 filters->keywords, false, QString(),
                 countKeywords(snap, true, kfc, true)});
+
+    /*  Most recent: the rows the proxy admits in each window. Its checks are queries
+        with no column of their own, so there is no facet to add back (as for Queries). */
+    if (abort) return;
+    const QDate last = newestCaptureDate(snap);
+    if (abort) return;
+    ops.append({FilterOp::FilteredCount, countRecents(snap, last, true),
+                filters->recents, false, QString()});
 
     ops.append({FilterOp::Update, {}, nullptr, false, QString()});
     ops.append({FilterOp::MenuUpdate, {}, nullptr, false,
@@ -1297,6 +1355,9 @@ void BuildFilters::applyOps(const FilterOps &ops)
             break;
         case FilterOp::CategoryItems:
             filters->updateCategoryItems(op.map, op.item);
+            break;
+        case FilterOp::RecentItems:
+            filters->setRecentItems(op.date, op.map);
             break;
         case FilterOp::Update:
             filters->update();

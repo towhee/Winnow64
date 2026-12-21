@@ -1,11 +1,13 @@
 WHAT'S NEW
-- Fix raw denoise failing on windows platform with insufficient GPU.
 - Faster app launch.
 - Handling mounted drives in the library.
+- Access cloud and network drives.
 - Fit inside dimensions option added when exporting.
 - Inpainting now cached to improve subesquent edit performance.
 - Merge HDR and Panorama.
+- Group stacks.
 - Windows crash handler.
+- Fix raw denoise failing on windows platform with insufficient GPU.
 
 
 

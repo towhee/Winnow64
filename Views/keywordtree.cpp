@@ -36,6 +36,8 @@
 #include <QStyledItemDelegate>
 #include <QTextDocument>
 
+#include <algorithm>
+
 /*
     See keywordtree.h for what this is and what it deliberately does not do.
 */
@@ -132,10 +134,12 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
         is what the disclosure arrow is for, and the fast gesture should do the thing the
         panel is for. */
     setExpandsOnDoubleClick(false);
-    /*  ONE KEYWORD AT A TIME. Tag, Filter, drag and the Find steps all act on the one
-        selected row; a second selected row only ever arrived by accident (a step taken
-        with Cmd held toggled rows under ExtendedSelection). */
-    setSelectionMode(QAbstractItemView::SingleSelection);
+    /*  SEVERAL KEYWORDS AT ONCE (Shift / Cmd click). Tag, Filter, Return, double-click
+        and drag act on every selected keyword; Rename, New keyword inside and Delete
+        stay with the one row clicked. It was SingleSelection for a while because a Find
+        step taken with Cmd held toggled rows -- revealPath now selects through the
+        selection model with ClearAndSelect, so a step always replaces the selection. */
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     appliedDelegate = new AppliedKeywordDelegate(this);
     setItemDelegate(appliedDelegate);
@@ -163,8 +167,8 @@ KeywordTree::KeywordTree(KeywordVocab *vocab, QWidget *parent)
     setDragDropMode(QAbstractItemView::DragDrop);
 
     connect(this, &QTreeView::doubleClicked, this, [this](const QModelIndex &idx) {
-        const QString path = idx.data(KeywordVocab::PathRole).toString();
-        if (!path.isEmpty()) emit assignRequested(path);
+        const QStringList paths = assignPaths(idx);
+        if (!paths.isEmpty()) emit assignRequested(paths);
     });
 
     /*  A SINGLE CLICK ONLY SELECTS. It used to filter on the keyword, which hid the
@@ -227,6 +231,17 @@ QStringList KeywordTree::selectedPaths() const
     return paths;
 }
 
+QStringList KeywordTree::assignPaths(const QModelIndex &idx) const
+{
+    /*  The row acted on is part of the selection: the whole selection. Otherwise (a
+        double-click on an unselected row with Cmd held) just that row. */
+    const QModelIndex name = idx.sibling(idx.row(), KeywordVocab::NameColumn);
+    if (name.isValid() && selectionModel()->isRowSelected(name.row(), name.parent()))
+        return selectedPaths();
+    const QString p = name.data(KeywordVocab::PathRole).toString();
+    return p.isEmpty() ? QStringList() : QStringList{p};
+}
+
 void KeywordTree::rememberOpenBranches()
 {
 /*
@@ -271,6 +286,8 @@ void KeywordTree::rememberOpenBranches()
     const QModelIndex cur = currentIndex();
     if (cur.isValid())
         currentFold = keywordFold(cur.data(KeywordVocab::PathRole).toString());
+    selectedFolds.clear();
+    for (const QString &p : selectedPaths()) selectedFolds << keywordFold(p);
 }
 
 void KeywordTree::restoreOpenBranches()
@@ -308,7 +325,18 @@ void KeywordTree::restoreCurrent()
     if (currentFold.isEmpty() || !vocab) return;
     const QModelIndex idx = vocab->indexForPath(currentFold);
     if (idx.isValid()) {
-        setCurrentIndex(idx);
+        /*  Through the selection model with explicit commands, not setCurrentIndex,
+            which reads the live modifiers (see revealPath). The rest of a multiple
+            selection comes back with it. */
+        selectionModel()->setCurrentIndex(
+            idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        for (const QString &f : std::as_const(selectedFolds)) {
+            if (f == currentFold) continue;
+            const QModelIndex other = vocab->indexForPath(f);
+            if (other.isValid())
+                selectionModel()->select(
+                    other, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
         scrollTo(idx, QAbstractItemView::EnsureVisible);
     }
 }
@@ -672,7 +700,14 @@ void KeywordTree::contextMenuEvent(QContextMenuEvent *event)
         top-level keyword. Rename, Delete and the rest read currentNode(), so the clicked
         row is made current rather than passed along. */
     const QModelIndex hit = indexAt(event->pos());
-    if (hit.isValid()) setCurrentIndex(hit);
+    /*  A row already in a multiple selection keeps the selection (so "Add" can mean all
+        of it); any other row becomes the whole selection. */
+    if (hit.isValid()) {
+        const bool inSel = selectionModel()->isRowSelected(hit.row(), hit.parent());
+        selectionModel()->setCurrentIndex(
+            hit, inSel ? QItemSelectionModel::NoUpdate
+                       : QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
     else if (event->reason() == QContextMenuEvent::Mouse) {
         clearSelection();
         setCurrentIndex(QModelIndex());
@@ -683,12 +718,16 @@ void KeywordTree::contextMenuEvent(QContextMenuEvent *event)
 
     QMenu menu(this);
 
-    QAction *assign = menu.addAction(haveNode
-        ? QString("Add \"%1\" to selected images").arg(idx.data().toString())
-        : QString("Add to selected images"));
-    assign->setEnabled(haveNode);
-    connect(assign, &QAction::triggered, this, [this, path]{
-        if (!path.isEmpty()) emit assignRequested(path);
+    const QStringList assignList = haveNode ? assignPaths(idx) : QStringList();
+    QAction *assign = menu.addAction(
+        assignList.size() > 1
+            ? QString("Add %1 keywords to selected images").arg(assignList.size())
+        : haveNode
+            ? QString("Add \"%1\" to selected images").arg(idx.data().toString())
+            : QString("Add to selected images"));
+    assign->setEnabled(!assignList.isEmpty());
+    connect(assign, &QAction::triggered, this, [this, assignList]{
+        if (!assignList.isEmpty()) emit assignRequested(assignList);
     });
 
     menu.addSeparator();
@@ -842,8 +881,8 @@ void KeywordTree::keyPressEvent(QKeyEvent *event)
         return;
     case Qt::Key_Return:
     case Qt::Key_Enter: {
-        const QString path = currentNode().data(KeywordVocab::PathRole).toString();
-        if (!path.isEmpty()) { emit assignRequested(path); return; }
+        const QStringList paths = assignPaths(currentNode());
+        if (!paths.isEmpty()) { emit assignRequested(paths); return; }
         break;
     }
     default: break;
@@ -1108,21 +1147,28 @@ void KeywordTree::dragMoveEvent(QDragMoveEvent *event)
         the one thing it will not do. */
     if (event->mimeData()->hasFormat(kVocabNodeMime)) {
         const QByteArray data = event->mimeData()->data(kVocabNodeMime);
+        /*  Onto one of the dragged keywords or their descendants: a cycle, refused.
+            Onto a keyword's own parent: a move to where it already is, skipped at the
+            drop -- refused only when that is true of EVERY dragged keyword, so a mixed
+            selection can still be gathered under one of their parents. */
+        int moves = 0;
+        /*  The name column: indexAt over the count column gives column 1, which would
+            never equal a parent index. */
+        const QModelIndex t0 = target.isValid() ? target.siblingAtColumn(0) : target;
         for (const QByteArray &raw : data.split('\n')) {
             const QModelIndex src = vocab->indexForPath(QString::fromUtf8(raw));
             if (!src.isValid()) continue;
-            /*  Onto itself, onto its own parent (a move to where it already is) or onto
-                one of its own descendants: all no-ops or cycles. */
-            if (src == target || src.parent() == target) {
+            if (src == t0 || vocab->wouldCycle(src, target)) {
                 setDropRow(QModelIndex());
                 event->ignore();
                 return;
             }
-            if (vocab->wouldCycle(src, target)) {
-                setDropRow(QModelIndex());
-                event->ignore();
-                return;
-            }
+            if (src.parent() != t0) ++moves;
+        }
+        if (moves == 0) {
+            setDropRow(QModelIndex());
+            event->ignore();
+            return;
         }
         setDropRow(target);
         event->acceptProposedAction();
@@ -1167,8 +1213,8 @@ void KeywordTree::dropEvent(QDropEvent *event)
         /*  THE TARGET IS REMEMBERED AS A PATH, NOT AS AN INDEX, and that is the whole
             reason this is not one line.
 
-            The loop is written for a drag carrying several keywords (the tree once
-            allowed ExtendedSelection; it is SingleSelection now), and every pass of the loop below calls reparent or reparentMerging -- both of
+            The loop is written for a drag carrying several keywords (the tree is
+            ExtendedSelection), and every pass of the loop below calls reparent or reparentMerging -- both of
             which wrap their work in beginResetModel/endResetModel, and both of which call
             reload() when a write fails. A reset invalidates every QModelIndex taken
             before it; reload() goes further and clearTree()s, DELETING every node. The
@@ -1188,10 +1234,24 @@ void KeywordTree::dropEvent(QDropEvent *event)
         const QString targetPath = target.data(KeywordVocab::PathRole).toString();
 
         const QByteArray data = event->mimeData()->data(kVocabNodeMime);
+        /*  A KEYWORD DRAGGED WITH ITS OWN ANCESTOR TRAVELS WITH IT, not on its own:
+            moving "Bird" and "Bird|Heron" together must not pull Heron out of Bird.
+            Only the topmost of the dragged keywords are moved. */
+        QStringList dragged;
+        for (const QByteArray &raw : data.split('\n'))
+            if (!raw.isEmpty()) dragged << QString::fromUtf8(raw);
+        QStringList tops;
+        for (const QString &p : std::as_const(dragged)) {
+            const QString f = keywordFold(p);
+            const bool under = std::any_of(dragged.cbegin(), dragged.cend(),
+                [&f](const QString &q) { return f.startsWith(keywordFold(q) + "|"); });
+            if (!under) tops << p;
+        }
         // every keyword dragged, and the retags accepted for them: one Edit > Undo step
         UndoMacro undoStep(UndoManager::app(), tr("Move Keyword"));
-        for (const QByteArray &raw : data.split('\n')) {
-            const QModelIndex src = vocab->indexForPath(QString::fromUtf8(raw));
+        for (const QString &top : std::as_const(tops)) {
+            const QByteArray raw = top.toUtf8();
+            const QModelIndex src = vocab->indexForPath(top);
             if (!src.isValid()) continue;
 
             /*  RE-RESOLVED EVERY PASS, because the previous one reset the model. See the
@@ -1199,6 +1259,7 @@ void KeywordTree::dropEvent(QDropEvent *event)
             const QModelIndex tgt = toRoot ? QModelIndex()
                                            : vocab->indexForPath(targetPath);
             if (!toRoot && !tgt.isValid()) break;       // merged away by an earlier pass
+            if (src.parent() == tgt) continue;          // already there (multi-drag)
 
             /*  A NAME ALREADY TAKEN IN THE DESTINATION IS A MERGE, NOT A DEAD END. This
                 used to warn and stop, on the reasoning that merging is a bigger operation

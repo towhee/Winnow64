@@ -101,13 +101,21 @@ HtmlWindow::HtmlWindow(const QString &title,
     addAction(copyAction);
     connect(copyAction, &QAction::triggered, text, &QTextBrowser::copy);
 
-    // Calculate the new position to center w over MW
-    // if (mwRect.isEmpty()) mwRect = screenRect;
-    int x = mwRect.x() + (mwRect.width() - windowSize.width()) / 2;
-    int y = mwRect.y() + (mwRect.height() - windowSize.height()) / 2;
+    /* The screen to open on. mwRect can reach off every screen: the Develop panel
+       passes its whole widget rect, which with many sections expanded runs far below
+       the bottom of the screen, so screenAt(center) is null (crashed on Windows).
+       Fall back to the rect's top left, the parent's screen, then the primary. */
+    QScreen *scr = QGuiApplication::screenAt(mwRect.center());
+    if (!scr) scr = QGuiApplication::screenAt(mwRect.topLeft());
+    if (!scr && parent) scr = parent->screen();
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    const QRect screenRect = scr ? scr->availableGeometry() : mwRect;
 
-    // Get the available geometry of the screen where MW is located
-    QRect screenRect = QGuiApplication::screenAt(mwRect.center())->availableGeometry();
+    // Center w over the part of mwRect that is on that screen
+    QRect over = mwRect.intersected(screenRect);
+    if (over.isEmpty()) over = screenRect;
+    int x = over.x() + (over.width() - windowSize.width()) / 2;
+    int y = over.y() + (over.height() - windowSize.height()) / 2;
 
     // Adjust if w extends outside the current monitor
     if (x + windowSize.width() > screenRect.right()) {

@@ -5946,8 +5946,9 @@ void ImageView::scale(bool isNewImage)
         fitInView(pmItem, Qt::KeepAspectRatio);
         zoom = viewportTransform().m11() * G::actDevicePixelRatio;
 
-        // 2. Constraint: Do not exceed 100% (G::actDevicePixelRatio)
-        if (zoom > 1.0) {
+        /* 2. Constraint: do not exceed 100% (G::actDevicePixelRatio) unless View > Zoom >
+              Limit fit to 100% is off, when fit fills the view however small the image. */
+        if (limitFit100Pct && zoom > 1.0) {
             zoom = 1.0;
             transform.reset();
             // High DPI 100% is 1.0 / actDevicePixelRatio
@@ -6536,7 +6537,9 @@ void ImageView::zoomToggle()
     QString srcFun = "ImageView::zoomToggle";
     // qDebug().noquote() << srcFun.leftJustified(40);
 
-    if (isFit && zoomFit >= toggleZoom) {
+    /* With the fit limit off a small image fits above toggleZoom; toggling then goes
+       down to toggleZoom, so only a limited fit can already be there. */
+    if (isFit && limitFit100Pct && zoomFit >= toggleZoom) {
         QString toggleZoomPct = QString::number(toggleZoom * 100) + "%";
         G::popup->showPopup("Already at " + toggleZoomPct, 1000);
         isLocalMouseClick = false;

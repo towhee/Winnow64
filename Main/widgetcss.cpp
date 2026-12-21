@@ -33,7 +33,8 @@ void WidgetCSS::styleGlobals()
     G::excludedColor = QColor(208,96,96);                    // #d06060, red, excluded Filters/LibTree/Catalog item, bad query
     G::overLimitColor = QColor(255,165,0);                   // #ffa500, orange, FSTree/Bookmarks folder over the limit
     G::selectedOptionColor = QColor(240,196,25);             // #f0c419, yellow, Library | Folders, Module dock, map pin
-    G::attentionColor = QColor(225,225,225);                 // #e1e1e1, light grey, filtering, current thumb, scope caption, zoom
+    G::attentionColor = QColor(255,255,0);                   // #ffff00, yellow, filtering, scope caption, zoom
+    G::mostSelectedColor = QColor(225,225,225);              // #e1e1e1, light grey, current thumb border
     G::accentTealColor = QColor(120,200,195);                // #78c8c3, teal, curve/region handles, mask brush tint
     G::glyphColor = QColor(184,184,184);                     // #b8b8b8, grey, the grey drawn into the icon pngs
     G::resetGlyphColor = QColor(221,60,55);                  // #dd3c37, red, the red drawn into reset.png
