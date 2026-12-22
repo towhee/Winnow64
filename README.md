@@ -67,12 +67,12 @@ Get the latest version from the
 - See where your images were taken on an OpenStreetMap map, with clustered pins.
 - Filter the library by a map region, and drag images onto the map to geotag them.
 
-### Also included
-- **Focus stacking** to combine a series of shots into one sharp image.
-- **HDR merge
-- **Panorama merge
-- **Embellish** for borders, text and graphics on exported images.
-- **Slide show.**
+### Tools
+- Focus stacking to combine a series of shots into one sharp image.
+- HDR merge.
+- Panorama merge.
+- Embellish to add borders, text and graphics to images.
+- Slide show.
 
 ## Screenshots
 
