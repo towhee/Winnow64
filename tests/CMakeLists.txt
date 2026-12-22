@@ -298,11 +298,18 @@ winnow_add_unit_test(tst_maskedge unit/tst_maskedge.cpp)
 winnow_add_unit_test(tst_maskhalo unit/tst_maskhalo.cpp)
 winnow_test_link_opencv(tst_maskhalo PRIVATE opencv_core opencv_imgproc)
 # tst_skyrefine tests Utilities/skyrefine.h, the two-model sky matte behind Select Sky:
-# the calibration / region-gate / agreement rules on synthetic input, and the canopy matte
+# the calibration / region-gate / agreement rules and the sky-through-gaps rules on
+# synthetic input (a stand-in answers for the close-up model), and the canopy matte
 # on a real photograph with the two models' real outputs (fixtures/sky/). Header-only,
 # OpenCV core + imgproc like tst_maskhalo; no model runs.
 winnow_add_unit_test(tst_skyrefine unit/tst_skyrefine.cpp)
 winnow_test_link_opencv(tst_skyrefine PRIVATE opencv_core opencv_imgproc)
+# tst_skyfill tests Paint missed sky, the brush inside a Sky submask: the engine
+# (Develop/skyfill.h) on a drawn tree full of soft gaps scored against their true share of
+# sky, what it must refuse, and the strokes, store and builder around it
+# (Develop/skypaint.h). Header-only like tst_skyrefine; no model runs.
+winnow_add_unit_test(tst_skyfill unit/tst_skyfill.cpp)
+winnow_test_link_opencv(tst_skyfill PRIVATE opencv_core opencv_imgproc)
 # tst_visualaudit tests Utilities/visualaudit.cpp, the scoring behind Audit Keywords,
 # on synthetic embeddings with planted mistakes: a mislabel is caught with the right
 # alternative, a mislabelled burst is ONE finding, ancestors are never reported missing,

@@ -17,8 +17,11 @@ class QCryptographicHash;
     Asks to download one or more ONNX models, then downloads them -- one modal dialog with
     two states rather than a message box followed by a progress box:
 
-        confirm   "Select Sky needs to download skyseg.onnx (168 MB)."   [Download][Not now]
+        confirm   "Select Sky needs to download 2 AI model files."       [Download][Not now]
         progress   a bar, "Downloading 1 of 2 - 42 MB of 128 MB"         [Cancel]
+
+    Neither names a model or its file (user's call, 2026-12-22): the feature is what the
+    user asked for. The issue log has the file.
 
     accept() only on every model verified onto disk, so ModelStore::ensure can treat
     Accepted as "the bytes are really there".
@@ -50,7 +53,7 @@ private slots:
 
 private:
     void startNext();
-    void failWith(const QString &message);
+    void failWith(const QString &message, const QString &detail = QString());
 
     QVector<ModelStore::Model> models;
     int     index = 0;              // which model is in flight

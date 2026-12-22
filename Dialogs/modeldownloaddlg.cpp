@@ -35,12 +35,10 @@ ModelDownloadDlg::ModelDownloadDlg(const QVector<ModelStore::Model> &models, QWi
     for (ModelStore::Model m : models) totalBytes += ModelStore::info(m).bytes;
 
     /* One feature may need two models (Object Mask = SAM 2 encoder + decoder), so name the
-       feature once and the files after it. */
+       feature and count the files. */
     const QString feature = QString::fromLatin1(ModelStore::info(models.first()).feature);
-    QStringList names;
     bool anyStale = false;
     for (ModelStore::Model m : models) {
-        names << QString::fromLatin1(ModelStore::info(m).fileName);
         const ModelStore::State s = ModelStore::state(m);
         if (s == ModelStore::State::Stale || s == ModelStore::State::Corrupt) anyStale = true;
     }
@@ -50,11 +48,12 @@ ModelDownloadDlg::ModelDownloadDlg(const QVector<ModelStore::Model> &models, QWi
     const QString what = anyStale
         ? tr("<b>%1</b> needs an updated model.").arg(feature)
         : tr("<b>%1</b> needs to download %2.")
-              .arg(feature, names.size() == 1 ? names.first() : tr("%1 files").arg(names.size()));
+              .arg(feature, models.size() == 1 ? tr("an AI model")
+                                               : tr("%1 AI model files").arg(models.size()));
 
     messageLabel = new QLabel(
         what + "<br><br>" +
-        tr("Download size: <b>%1</b>  (%2)").arg(formatBytes(totalBytes), names.join(", ")) +
+        tr("Download size: <b>%1</b>").arg(formatBytes(totalBytes)) +
         "<br><br>" +
         tr("The model is stored in your Winnow application data folder and is only "
            "downloaded once. You can remove it later from Help &gt; Manage AI Models."),
@@ -136,10 +135,8 @@ void ModelDownloadDlg::startNext()
     hash = new QCryptographicHash(QCryptographicHash::Sha256);
 
     detailLabel->setText(models.size() == 1
-        ? tr("%1 - 0 of %2").arg(QString::fromLatin1(mi.fileName), formatBytes(mi.bytes))
-        : tr("Downloading %1 of %2: %3")
-              .arg(index + 1).arg(models.size())
-              .arg(QString::fromLatin1(mi.fileName)));
+        ? tr("0 of %1").arg(formatBytes(mi.bytes))
+        : tr("File %1 of %2").arg(index + 1).arg(models.size()));
 
     reply = netManager->get(QNetworkRequest(QUrl(ModelStore::url(models.at(index)))));
     connect(reply, &QNetworkReply::readyRead,         this, &ModelDownloadDlg::onReadyRead);
@@ -164,12 +161,10 @@ void ModelDownloadDlg::onProgress(qint64 received, qint64 total)
     if (totalBytes > 0)
         progressBar->setValue(int((doneBytes + received) * 100 / totalBytes));
 
-    const QString where = models.size() == 1
-        ? QString::fromLatin1(mi.fileName)
-        : tr("%1 of %2: %3").arg(index + 1).arg(models.size())
-                            .arg(QString::fromLatin1(mi.fileName));
-    detailLabel->setText(tr("%1 - %2 of %3")
-                         .arg(where, formatBytes(received), formatBytes(expected)));
+    const QString size = tr("%1 of %2").arg(formatBytes(received), formatBytes(expected));
+    detailLabel->setText(models.size() == 1
+        ? size
+        : tr("File %1 of %2: %3").arg(index + 1).arg(models.size()).arg(size));
 }
 
 void ModelDownloadDlg::onFinished()
@@ -189,7 +184,11 @@ void ModelDownloadDlg::onFinished()
     if (r->error() != QNetworkReply::NoError) {
         if (file) { file->cancelWriting(); delete file; file = nullptr; }
         delete hash; hash = nullptr;
-        failWith(tr("The download failed:<br>%1").arg(r->errorString()));
+        /* An HTTP error's own text quotes the address, which names the model. */
+        const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        failWith(tr("The download failed:<br>%1").arg(http >= 400
+                     ? tr("the server answered with error %1.").arg(http)
+                     : r->errorString()), r->errorString());
         return;
     }
 
@@ -221,8 +220,7 @@ void ModelDownloadDlg::onFinished()
     delete file;
     file = nullptr;
     if (!committed) {
-        failWith(tr("Could not finish saving %1:<br>%2").arg(QString::fromLatin1(mi.fileName),
-                                                          why));
+        failWith(tr("Could not finish saving the model:<br>%1").arg(why));
         return;
     }
 
@@ -242,12 +240,15 @@ void ModelDownloadDlg::onCancelClicked()
     reject();               // still on the confirm page: "Not now"
 }
 
-void ModelDownloadDlg::failWith(const QString &message)
+void ModelDownloadDlg::failWith(const QString &message, const QString &detail)
 {
     /* Every failure ends here, so this is where it reaches the issue log: the dialog's
-       text without its markup. */
+       text without its markup, and what the dialog leaves out -- the file, the detail. */
     QString plain = message;
     plain.replace("<br>", " ").remove(QRegularExpression("<[^>]*>"));
+    if (index < models.size())
+        plain += QString(" [%1]").arg(ModelStore::info(models.at(index)).fileName);
+    if (!detail.isEmpty()) plain += ' ' + detail;
     G::issue("Warning", "AI model download failed: " + plain.simplified(),
              "ModelDownloadDlg");
     QMessageBox box(QMessageBox::Warning, tr("Download AI Model"), message,

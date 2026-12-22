@@ -67,6 +67,7 @@
 #include "Develop/subjectmask.h"
 #include "Develop/aimaskprobe.h"
 #include "Develop/skymask.h"
+#include "Develop/skypaint.h"
 #include "Develop/editrotate.h"     // EditRotate::turnBlur: blur centre/angle -> source
 #include "Develop/artblur.h"        // ArtBlur::reach: the Detail patch's padding
 #include "Develop/depthmask.h"
@@ -158,6 +159,7 @@ struct RefineAntsMask {
     double scale = 1.0;                     // a full-resolution pixel, in pixels of this
     cv::Mat distance;                       // MaskRefine::edgeDistance
     std::shared_ptr<const std::vector<float>> paint, erase;     // the strokes, or null
+    EdgeMatte::Kept kept;                   // what the removals by hand leave
 };
 
 void MW::updateDockTabGraphics(QTabBar *tabBar)
@@ -12267,6 +12269,7 @@ struct CompDesc {
     bool isSubject = false;         // Subject OR Background (Background = subjectBaseInvert)
     bool subjectBaseInvert = false; // Background: select 1 - subject saliency
     bool isSky = false;
+    std::shared_ptr<const SkyMask::SkyRef> skyRef;  // the Sky mask, with painted sky if any
     bool isDepth = false;           // Depth Range: band [rlo,rhi] over the depth field
     bool isObject = false;          // Object Mask (SAM 2): per-brush ObjectRef (not shared by path)
     std::shared_ptr<const ObjectMask::ObjectRef> objRef;  // this component's decoded coverage
@@ -12321,7 +12324,6 @@ MaskRefine::Mode refineModeOf(const MaskComponent &m)
 inline float evalCompAt(const CompDesc &d, double onx, double ony, size_t k,
                         const RangeMask::RangeRef *refp,
                         const SubjectMask::SubjectRef *subjp,
-                        const SkyMask::SkyRef *skyp,
                         const DepthMask::DepthRef *depthp,
                         double Wo, double Ho)
 {
@@ -12338,7 +12340,7 @@ inline float evalCompAt(const CompDesc &d, double onx, double ony, size_t k,
         return SubjectMask::coverage(*subjp, d.fmap.get(), onx, ony,
                                      d.inverted ^ d.subjectBaseInvert);
     if (d.isSky)
-        return SkyMask::coverage(*skyp, d.fmap.get(), onx, ony, d.inverted);
+        return SkyMask::coverage(*d.skyRef, d.fmap.get(), onx, ony, d.inverted);
     if (d.isDepth)
         return DepthMask::coverage(*depthp, onx, ony, d.rlo, d.rhi, d.feather,
                                    d.inverted);
@@ -13012,10 +13014,6 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             subjRef = SubjectMask::getRef(fPath); break;
         }
 
-    std::shared_ptr<const SkyMask::SkyRef> skyRef;
-    for (const MaskComponent &m : components)
-        if (m.tool == int(MaskTool::Sky)) { skyRef = SkyMask::getRef(fPath); break; }
-
     std::shared_ptr<const DepthMask::DepthRef> depthRef;
     for (const MaskComponent &m : components)
         if (m.tool == int(MaskTool::Depth)) { depthRef = DepthMask::getRef(fPath); break; }
@@ -13110,15 +13108,17 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             comps.append(d);
         }
         else if (m.tool == int(MaskTool::Sky)) {
-            if (!skyRef || !skyRef->valid()) {            // sky not ready -> no effect
+            /* Per submask: one with Paint missed sky strokes has a map of its own. */
+            const auto skyRef = SkyPaint::componentRef(fPath, m.paramsJson, &refsHereReady);
+            if (!skyRef) {                                // sky not ready -> no effect
                 AiMaskProbe::note(QString("buildMaskBuffer: sky ref MISSING for %1 "
                                           "(%2x%3 @%4) -> component skipped")
                                   .arg(QFileInfo(fPath).fileName()).arg(w).arg(h).arg(degrees));
-                refsHereReady = false;
                 continue;
             }
             CompDesc d;
             d.isSky     = true;
+            d.skyRef    = skyRef;
             d.op        = m.op;
             d.inverted  = m.inverted;
             d.feather   = m.feather;
@@ -13196,7 +13196,6 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
     }
     const RangeMask::RangeRef *refp = ref ? ref.get() : nullptr;
     const SubjectMask::SubjectRef *subjp = subjRef ? subjRef.get() : nullptr;
-    const SkyMask::SkyRef *skyp = skyRef ? skyRef.get() : nullptr;
     const DepthMask::DepthRef *depthp = depthRef ? depthRef.get() : nullptr;
 
     const double invW = 1.0/w, invH = 1.0/h;
@@ -13221,7 +13220,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                 float m = row[x];
                 for (int di = c0; di < c1; ++di) {
                     const CompDesc &d = comps.at(di);
-                    const float c = evalCompAt(d, onx, ony, k, refp, subjp, skyp, depthp,
+                    const float c = evalCompAt(d, onx, ony, k, refp, subjp, depthp,
                                                Wo, Ho);
                     /* Sequential fold: Subtract removes, Intersect keeps overlap,
                        Add unions. */
@@ -13267,7 +13266,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                     }
                     const size_t k = size_t(y) * w + x;
                     edgeBuf[k] = MaskEdge::toU16(
-                        evalCompAt(d, onx, ony, k, refp, subjp, skyp, depthp, Wo, Ho));
+                        evalCompAt(d, onx, ony, k, refp, subjp, depthp, Wo, Ho));
                 }
             }
         });
@@ -14596,6 +14595,18 @@ bool stackHasSkyMask(const DevelopProperties::StackRenderJob &job)
     return false;
 }
 
+/* The paramsJson of every enabled Sky submask with Paint missed sky strokes: each needs
+   its own coverage (MW::ensureSkyFill), after ensureSkyMask and before the composite. */
+QStringList paintedSkyParams(const DevelopProperties::StackRenderJob &job)
+{
+    QStringList out;
+    for (const DevelopProperties::StackRenderJob::Scope &L : job.scopes)
+        for (const MaskComponent &m : L.components)
+            if (m.tool == int(MaskTool::Sky) && SkyPaint::hasStrokes(m.paramsJson))
+                out << m.paramsJson;
+    return out;
+}
+
 /* True if the render needs the depth field (ensureDepthMask): any enabled scope carries
    an AI Depth Range mask, or Global's Lens Blur is on (or shown as depth). */
 bool stackHasDepthMask(const DevelopProperties::StackRenderJob &job)
@@ -14837,6 +14848,8 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
         if (developProperties) developProperties->autoMaskResultsChanged(); });
 }
 
+static constexpr int kSkyMatteLongEdge = 4096;  // the Sky mask's map, and its guide
+
 void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
                        const EditParams &base, int degrees)
 {
@@ -14847,10 +14860,11 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
 
     Two models plus a color matte (Utilities/skypredictor + skyrefine.h), at up to
     kSkyMatteLongEdge px -- the matte's edge detail is the point, so it is built near
-    render resolution rather than at the 1024 the other AI masks use. ~1.5-2 s on the
-    CPU, once per image, so it says so (progress over one second) -- synchronous on the
-    GUI thread because the full-res render and export callers need the alpha before they
-    composite.
+    render resolution rather than at the 1024 the other AI masks use, and a closer look
+    for sky through gaps where there may be some. ~2-5 s on the CPU, once per image, so it
+    says so (progress over one second) -- synchronous on the GUI thread because the
+    full-res render and export callers need the alpha before they composite. What the user
+    paints into it afterwards is ensureSkyFill's.
 */
     if (G::isLogger) G::log("MW::ensureSkyMask");
     noteLensGeometry(fPath, work, base);
@@ -14886,7 +14900,6 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
         return;
     }
 
-    constexpr int kSkyMatteLongEdge = 4096;
     QElapsedTimer skyStep;
     skyStep.start();
     WorkingImage lowRes = WorkingImageCache::downscaled(work, kSkyMatteLongEdge);
@@ -14916,11 +14929,88 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
     r->markEmpty();                 // "(null)" in the Submasks list when no sky was found
     SkyMask::putRef(fPath, r);
     developSkyRefPath = fPath;
+    developSkyPaint.reset();        // it belongs to the map this one replaces
     logMaskTiming("Sky", fPath, skyClock.elapsed(), skyGuideMs, skyModelMs);
-    AiMaskProbe::note(probeTag + QString("BUILT %1x%2 noSky=%3 deg=%4")
-                      .arg(r->w).arg(r->h).arg(r->noSky).arg(degrees));
+    AiMaskProbe::note(probeTag + QString("BUILT %1x%2 noSky=%3 deg=%4; %5")
+                      .arg(r->w).arg(r->h).arg(r->noSky).arg(degrees)
+                      .arg(skyPredictor->note));
     QTimer::singleShot(0, this, [this]{       // queued, as ensureSubjectMask
         if (developProperties) developProperties->autoMaskResultsChanged(); });
+}
+
+void MW::ensureSkyFill(const QString &fPath, const WorkingImage &work,
+                       const EditParams &base, int degrees, const QString &paramsJson)
+{
+/*
+    PAINT MISSED SKY (Develop/skypaint.h): build the coverage of a Sky submask whose
+    paramsJson holds strokes -- the photo's Sky mask with the sky found under each stroke
+    joined in -- and store it for buildMaskBuffer. Call after ensureSkyMask; a no-op
+    without strokes, without a Sky mask, or when it is already there.
+
+    A new stroke costs ~0.1 s. The first one on a photo also develops the guide the colors
+    are read from (~0.5 s in all), which is then kept for that photo's next strokes.
+    Synchronous on the GUI thread, as ensureSkyMask, behind a busy cursor; opening a photo
+    with many strokes can take longer, and says so.
+
+    A stroke the user just painted that finds nothing says so: the overlay simply not
+    changing reads as the tool being broken.
+*/
+    const QJsonArray strokes = SkyPaint::strokesOf(paramsJson);
+    const SkyPaint::Ref sky = SkyMask::getRef(fPath);
+    if (strokes.isEmpty() || !sky || !sky->valid()) return;
+    const QString key = SkyPaint::keyOf(fPath, strokes);
+    if (SkyPaint::get(key, sky)) return;
+    if (G::isLogger) G::log("MW::ensureSkyFill");
+
+    QElapsedTimer clock;
+    clock.start();
+    const bool needGuide = !developSkyPaint || developSkyPaint->base != sky;
+    if (needGuide) {
+        developSkyPaint = std::make_shared<SkyPaint::Session>();
+        developSkyPaint->base = sky;
+    }
+    const bool slow = (needGuide ? 5 : 0) + SkyPaint::pending(*developSkyPaint, strokes) > 8;
+    if (slow && G::popup) G::popup->showPopupNow("Finding the painted sky...", 0, true, 0.75);
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    qint64 guideMs = -1;
+    if (needGuide) {
+        WorkingImage lowRes = WorkingImageCache::downscaled(work, kSkyMatteLongEdge);
+        correctGuideForLens(lowRes, fPath, base);
+        int fw = lowRes.width, fh = lowRes.height;
+        if (degrees == 90 || degrees == 270) std::swap(fw, fh);
+        const QImage img = developComposite(lowRes, guideParams(base), degrees,
+                                            /*fullRes*/true, fw, fh);
+        if (!img.isNull()) {
+            cv::Mat rgb = MaskModelUtil::rgb8(img);
+            if (rgb.cols != sky->w || rgb.rows != sky->h)
+                cv::resize(rgb, rgb, cv::Size(sky->w, sky->h), 0, 0, cv::INTER_AREA);
+            const cv::Mat matte(sky->h, sky->w, CV_8U,
+                                const_cast<uint8_t *>(sky->cov.data()));
+            developSkyPaint->guide = SkyFill::prepare(rgb, matte);
+        }
+        guideMs = clock.elapsed();
+    }
+    SkyPaint::Report report;
+    const SkyPaint::Ref painted = SkyPaint::build(*developSkyPaint, strokes, &report);
+    if (painted) SkyPaint::put(key, sky, painted);
+    QGuiApplication::restoreOverrideCursor();
+    if (slow && G::popup) G::popup->reset();
+    if (needGuide) logMaskTiming("Painted sky", fPath, clock.elapsed(), guideMs);
+    AiMaskProbe::note(QString("painted sky %1: %2 strokes, %3 computed, last +%4% of the "
+                              "photo, %5 ms, guide %6")
+                      .arg(QFileInfo(fPath).fileName()).arg(strokes.size())
+                      .arg(report.computed).arg(100.0 * report.lastGain, 0, 'f', 3)
+                      .arg(clock.elapsed())
+                      .arg(developSkyPaint->guide.valid() ? "ok" : "NONE"));
+
+    /* Only for the stroke just painted: the render paths come through here too. */
+    if (!G::popup || !developProperties || !developProperties->isSkyPainting()
+        || developProperties->currentPath() != fPath) return;
+    if (!developSkyPaint->guide.valid())
+        G::popup->showPopup("There is too little sky in the Sky mask to match its colors, "
+                            "so nothing was added.", 4000);
+    else if (report.lastComputed && report.lastGain < 2e-6)     // ~20 px of the map
+        G::popup->showPopup("No missed sky found under that stroke.", 2500);
 }
 
 void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
@@ -15141,7 +15231,7 @@ void MW::ensureObjectMask(const QString &fPath, const WorkingImage &work,
 
     /* Keyed on the trace, so each new trace that fails or finds nothing says so once. */
     const QString noticeKey = "object|" + refKey;
-    const QString toolName = sam21 ? "Object Mask (SAM 2.1)" : "Object Mask";
+    const QString toolName = "Object Mask";
     QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
     auto r = std::make_shared<ObjectMask::ObjectRef>();
     const bool ok = sam21
@@ -15201,7 +15291,7 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
        why (maskNotice, once per image until the user re-opens the submask). A missing
        model file stays silent: the download is offered on the gesture. */
     const QString noticeKey = "objectenc|" + fPath;
-    const QString toolName = sam21 ? "Object Mask (SAM 2.1)" : "Object Mask";
+    const QString toolName = "Object Mask";
     bool busyUp = false;
     auto beginBusy = [&busyUp]{
         if (busyUp) return;
@@ -15236,7 +15326,7 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
                 G::issueDedup("Error", "Object (SAM 2.1) trial unavailable: the encoder or "
                               "decoder did not load", "MW::ensureObjectMask", -1, encPath);
         }
-        if (!sam21Predictor->isLoaded()) return fail("the SAM 2.1 model did not load.");
+        if (!sam21Predictor->isLoaded()) return fail("its model did not load.");
     }
     else {
     if (!objectMaskPredictor) {             // downloaded on demand -- see ensureSubjectMask
@@ -15249,7 +15339,7 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
             G::issueDedup("Error", "Object mask unavailable: the SAM 2 encoder or decoder did "
                           "not load", "MW::ensureObjectMask", -1, encPath);
     }
-    if (!objectMaskPredictor->isLoaded()) return fail("the SAM 2 model did not load.");
+    if (!objectMaskPredictor->isLoaded()) return fail("its model did not load.");
     }
     QString &cachedPath = sam21 ? sam21ImagePath : developObjectImagePath;
     QRectF  &cachedRoi  = sam21 ? sam21Roi : developObjectRoi;
@@ -15404,7 +15494,7 @@ void MW::startSegmenter()
     if (enc.isEmpty() || dec.isEmpty()) {
         /* Greyed with the reason rather than a popup after the fact: the tool stays
            open, and says what it is missing and how to get it. */
-        segmenterNote(tr("The Segmenter needs the SAM 2 object model, which is not "
+        segmenterNote(tr("The Segmenter needs its object model, which is not "
                          "downloaded. Close this submask and open it again to download "
                          "it."),
                       tr("Segmenter: the object model is not downloaded"));
@@ -15665,7 +15755,7 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     auto fail = [&](const QString &why) {
         QGuiApplication::restoreOverrideCursor();
         if (G::popup) G::popup->reset();        // reset LAST, then say why
-        G::issueDedup("Warning", ModelMask::label(paramsJson) + ": " + why,
+        G::issueDedup("Warning", ModelMask::label(paramsJson) + " [" + model + "]: " + why,
                       "MW::ensureModelMask", -1, fPath);
         modelMaskFailed.insert(failKey);
         maskNotice(noticeKey, ModelMask::label(paramsJson) + " failed: " + why + ".");
@@ -15674,11 +15764,11 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     if (model == QLatin1String("birefnet")) {                         // M1
         if (!c.birefnet) c.birefnet = std::make_unique<BiRefNet>(
                              ModelStore::path(ModelStore::Model::BiRefNetLite));
-        if (!c.birefnet->isLoaded()) { fail("BiRefNet did not load"); return; }
+        if (!c.birefnet->isLoaded()) { fail("its model did not load"); return; }
         if (!c.haveSubject) {
             const QImage g = segmenterGuideImage(fPath, work, base, degrees, 2048);
             if (g.isNull() || !c.birefnet->predict(g, c.subject, c.sw, c.sh)) {
-                fail("BiRefNet failed");
+                fail("its model could not run");
                 return;
             }
             c.subjectAt = QRectF(0, 0, 1, 1);
@@ -15725,12 +15815,12 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     else if (model == QLatin1String("eomt")) {                        // M2
         if (!c.eomt) c.eomt = std::make_unique<EomtScene>(
                          ModelStore::path(ModelStore::Model::EomtCoco));
-        if (!c.eomt->isLoaded()) { fail("EoMT did not load"); return; }
+        if (!c.eomt->isLoaded()) { fail("its model did not load"); return; }
         if (!c.haveScene) {
             c.sceneGuide = segmenterGuideImage(fPath, work, base, degrees,
                                                EomtScene::kWork);
             if (c.sceneGuide.isNull() || !c.eomt->run(c.sceneGuide, c.scene)) {
-                fail("EoMT failed");
+                fail("its model could not run");
                 return;
             }
             c.haveScene = true;
@@ -15762,7 +15852,7 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
         if (!c.sam3) c.sam3 = std::make_unique<Sam3People>(
                          ModelStore::path(M::Sam3Encoder), ModelStore::path(M::Sam3Decoder),
                          ModelStore::path(M::Sam3Presets));
-        if (!c.sam3->isLoaded()) { fail("SAM 3 did not load"); return; }
+        if (!c.sam3->isLoaded()) { fail("its model did not load"); return; }
         /* Custom: any phrase, through the language encoder (loaded on its first phrase,
            ~1 s, under the popup above), and always the whole picture -- the cascades
            are the People parts' own. The image's encoding is shared with them. */
@@ -15780,11 +15870,11 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
         if (c.preview2048.isNull()
             || !c.sam3->find(c.preview2048, c.hiRes4096, imgKey, route, part, cov, w, h,
                              &note)) {
-            fail("SAM 3 failed" + (note.isEmpty() ? QString() : ": " + note));
+            fail(note.isEmpty() ? QString("its model could not run") : note);
             return;
         }
     }
-    else { fail("unknown model " + model); return; }
+    else { fail("this version of Winnow does not have its model"); return; }
     QGuiApplication::restoreOverrideCursor();
     if (G::popup) G::popup->reset();
 
@@ -16084,6 +16174,30 @@ static bool edgeMatteCurrent(const EdgeMatteRequest &q)
     return ref && ref->recipe == q.recipe;
 }
 
+/* What a mask's submasks take away, at the size Refine Edge is working at (see "What the
+   user took out stays out" in Develop/edgematte.h): kept is what the removals made by
+   hand leave, and paint loses what a Subtract found in the picture took. fold =
+   buildMaskBuffer for a list of submasks at that size. */
+template <class Fold>
+static void refineRemovals(const QVector<MaskComponent> &components, Fold &&fold,
+                           EdgeMatte::Kept &kept,
+                           std::shared_ptr<const std::vector<float>> &paint)
+{
+    const auto coverage = [&](MaskComponent m) {
+        m.op = int(MaskOp::Add);                    // its own shape, not its effect
+        return fold(QVector<MaskComponent>{m});
+    };
+    kept.all = EdgeMatte::keepOf(components, EdgeMatte::Removal::ByHand, coverage);
+    kept.brushed = EdgeMatte::keepOf(components, EdgeMatte::Removal::Brushed, coverage);
+    if (!paint) return;
+    const std::vector<float> found =
+        EdgeMatte::keepOf(components, EdgeMatte::Removal::Found, coverage);
+    if (found.empty()) return;
+    auto p = std::make_shared<std::vector<float>>(*paint);
+    EdgeMatte::limit(*p, found);
+    paint = p;
+}
+
 /* Make and store the matte for one request (Develop/edgematte.h says how). Seconds long:
    worker threads only, one at a time -- the model needs 2 GB while it runs, so it is
    loaded here and let go at the end. Returns "" when stored, "cancelled" or "not ready"
@@ -16111,6 +16225,12 @@ static QString makeEdgeMatte(EdgeMatteRequest &q)
         ready = ready && ok;
         return m;
     };
+    const QVector<MaskComponent> base = EdgeMatte::baseOf(q.components);
+    auto removals = [&](int w, int h, EdgeMatte::Kept &kept,
+                        std::shared_ptr<const std::vector<float>> &paint) {
+        refineRemovals(q.components, [&](const QVector<MaskComponent> &c) {
+            return fold(c, w, h); }, kept, paint);
+    };
     auto radiusAt = [&](int w, int h) {
         return double(q.radius) * std::max(w, h) / fullLong * double(work.renderScale);
     };
@@ -16120,10 +16240,12 @@ static QString makeEdgeMatte(EdgeMatteRequest &q)
     const int cw = std::max(1, int(fw * cs)), ch = std::max(1, int(fh * cs));
     std::shared_ptr<const std::vector<float>> paint, erase;
     refineStrokeRasters(q.strokes, cw, ch, 0, q.fPath, paint, erase);
+    EdgeMatte::Kept kept;
+    removals(cw, ch, kept, paint);
     const double coarseRadius = q.radius > 0.0f ? std::max(1.5, radiusAt(cw, ch)) : 0.0;
     const QRectF roi = EdgeMatte::roi(
-        MaskRefine::refineRegion(fold(q.components, cw, ch), cw, ch, coarseRadius,
-                                 paint.get(), erase.get()), cw, ch);
+        EdgeMatte::usedRegion(fold(base, cw, ch), cw, ch, coarseRadius, paint.get(),
+                              erase.get(), kept), cw, ch);
     if (!ready) return QStringLiteral("not ready");
     EdgeMatte::Ref ref;
     if (!roi.isNull()) {
@@ -16155,16 +16277,17 @@ static QString makeEdgeMatte(EdgeMatteRequest &q)
         const int gw = guide.width(), gh = guide.height();
         EdgeMatte::Input in;
         in.rgb = MaskModelUtil::rgb8(guide);
-        in.mask = fold(q.components, gw, gh);
+        in.mask = fold(base, gw, gh);
         QVector<MaskComponent> mattes;
-        for (const MaskComponent &m : q.components) {
+        for (const MaskComponent &m : base) {
             QString model, part;
             if (m.tool == int(MaskTool::Model)) ModelMask::parse(m.paramsJson, model, part);
             if (model == QLatin1String("birefnet")) mattes.append(m);
         }
-        if (mattes.size() == q.components.size()) in.matte = in.mask;
+        if (mattes.size() == base.size()) in.matte = in.mask;
         else if (!mattes.isEmpty()) in.matte = fold(mattes, gw, gh);
         refineStrokeRasters(q.strokes, gw, gh, 0, q.fPath, in.paint, in.erase);
+        removals(gw, gh, in.kept, in.paint);
         in.radiusPx = radiusAt(gw, gh);
         in.at = EdgeMatte::pixels(roi, gw, gh);
         if (q.cancel) return QStringLiteral("cancelled");
@@ -16212,6 +16335,8 @@ void MW::ensureMaskRefs(const QString &fPath, const WorkingImage &work,
             ensureEmbeddedMask(fPath, m.paramsJson);
         else if (m.tool == int(MaskTool::Model))
             ensureModelMask(fPath, work, base, degrees, m.paramsJson);
+        else if (m.tool == int(MaskTool::Sky) && SkyPaint::hasStrokes(m.paramsJson))
+            ensureSkyFill(fPath, work, base, degrees, m.paramsJson);
     }
 }
 
@@ -16641,12 +16766,18 @@ void MW::updateMaskOverlayTint()
        it is. Only a PENDING one shows the modifier hint: the modifiers
        are inert on a landed submask (its op is changed on its row), and on a Refine
        Brush always (its Mode row sets the mode). */
-    if (hasFocus)
+    if (hasFocus) {
+        /* An open Sky submask offers its brush right where the missed sky is. */
+        const bool offerPaint = masks[focusIdx].tool == int(MaskTool::Sky)
+                                && developProperties->canPaintSky()
+                                && !developProperties->isSkyPainting();
         imageView->setMaskLegend(DevelopProperties::maskToolName(masks[focusIdx].tool),
                                  hasPending ? developProperties->pendingMaskOp()
                                             : masks[focusIdx].op,
                                  hasPending && pendIdx > 0
-                                     && masks[focusIdx].tool != int(MaskTool::RefineBrush));
+                                     && masks[focusIdx].tool != int(MaskTool::RefineBrush),
+                                 offerPaint ? tr("Missed some? Paint over it") : QString());
+    }
     else
         imageView->setMaskLegend(QString(), -1, false);
 }
@@ -16988,20 +17119,25 @@ void MW::updateRefineAnts(bool on)
         a->h = std::max(1, int(fh * s));
         a->scale = double(std::max(a->w, a->h)) / fullLong * double(work->renderScale);
         bool ready = true;
-        const std::vector<float> m = buildMaskBuffer(masks, a->w, a->h, 0, fPath, &ready,
-                                                     nullptr, a->scale);
+        auto fold = [&](const QVector<MaskComponent> &c) {
+            return buildMaskBuffer(c, a->w, a->h, 0, fPath, &ready, nullptr, a->scale);
+        };
+        const std::vector<float> m = fold(EdgeMatte::baseOf(masks));
         if (!ready) return;
-        a->distance = MaskRefine::edgeDistance(m, a->w, a->h);
         refineStrokeRasters(developProperties->activeScopeMaskRefineStrokes(), a->w, a->h, 0,
                             fPath, a->paint, a->erase);
+        refineRemovals(masks, fold, a->kept, a->paint);
+        /* As EdgeMatte::usedRegion, in two steps: the distances once, then each radius. */
+        a->distance = MaskRefine::edgeDistance(EdgeMatte::lessBrushed(m, a->kept), a->w, a->h);
         refineAnts = a;
     }
     const RefineAntsMask &a = *refineAnts;
     /* No thinner than a line can show: 1 px on a 45 MP photo is a fifth of one here. */
     const double r = radius > 0.0f ? std::max(1.5, double(radius) * a.scale) : 0.0;
-    imageView->setRefineAnts(RefineAnts::outline(
-        MaskRefine::regionFrom(a.distance, a.w, a.h, r, a.paint.get(), a.erase.get()),
-        a.w, a.h));
+    std::vector<float> region = MaskRefine::regionFrom(a.distance, a.w, a.h, r,
+                                                       a.paint.get(), a.erase.get());
+    EdgeMatte::dropRemoved(region, a.kept);
+    imageView->setRefineAnts(RefineAnts::outline(region, a.w, a.h));
 }
 
 void MW::onRefineEdgeWanted()
@@ -17156,6 +17292,8 @@ void MW::renderDevelopPreview(bool fullRes)
     if (stackHasRangeMask(mj)) ensureRangeRef(fPath, *work, mj.global, degrees);
     if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, mj.global, degrees);
     if (stackHasSkyMask(mj)) ensureSkyMask(fPath, *work, mj.global, degrees);
+    for (const QString &json : paintedSkyParams(mj))
+        ensureSkyFill(fPath, *work, mj.global, degrees, json);
     if (stackHasDepthMask(mj)) ensureDepthMask(fPath, *work, mj.global, degrees);
     if (stackHasObjectMask(mj))
         for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
@@ -18493,6 +18631,8 @@ void MW::renderDevelopFullResAsync()
     if (stackHasRangeMask(mj)) ensureRangeRef(fPath, *work, mj.global, degrees);
     if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, mj.global, degrees);
     if (stackHasSkyMask(mj)) ensureSkyMask(fPath, *work, mj.global, degrees);
+    for (const QString &json : paintedSkyParams(mj))
+        ensureSkyFill(fPath, *work, mj.global, degrees, json);
     if (stackHasDepthMask(mj)) ensureDepthMask(fPath, *work, mj.global, degrees);
     if (stackHasObjectMask(mj))
         for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
@@ -19416,7 +19556,8 @@ bool MW::rawDenoiseAvailable(const QString &fPath, QString *reason) const
 */
     if (!PMRID::IsSupportedBuild()) {
         if (reason)
-            *reason = tr("Not available in this build (needs ONNX Runtime and pmrid.onnx).");
+            *reason = tr("Not available in this build of Winnow: its AI model or the software "
+                         "that runs it is missing.");
         return false;
     }
     if (rawDenoiseUnavailable) {     // present, but the model would not load / run
@@ -21160,6 +21301,8 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
             if (stackHasRangeMask(mj))   ensureRangeRef(fPath, *work, mj.global, degrees);
             if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, mj.global, degrees);
             if (stackHasSkyMask(mj))     ensureSkyMask(fPath, *work, mj.global, degrees);
+            for (const QString &json : paintedSkyParams(mj))
+                ensureSkyFill(fPath, *work, mj.global, degrees, json);
             if (stackHasDepthMask(mj))   ensureDepthMask(fPath, *work, mj.global, degrees);
             if (stackHasObjectMask(mj))
                 for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)

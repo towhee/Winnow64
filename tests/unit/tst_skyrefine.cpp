@@ -10,6 +10,10 @@
     stretched into a full false sky), the region gate (smooth bokeh that only skyseg
     calls sky is dropped), and agreement (sky both models see is kept).
 
+    The SKY THROUGH GAPS cases pin SkyRefine::matte() and findGaps(): a window in a tree is
+    found, and each thing that was wrongly taken on a real photo while the rules were
+    worked out (2026-12-22) is refused.
+
     The fixture case is EVIDENCE, not a mock: fixtures/sky/oak.png is a real photograph
     of a bare oak against blue sky (640 px), and oak_skyseg.png / oak_segformer.png are
     the two models' REAL outputs on it at their native 320x320 and 128x128 -- the exact
@@ -67,6 +71,12 @@ private slots:
     void skysegOnlyRegionIsDropped();
     void agreedSkyIsKept();
     void realCanopyMatte();
+    void windowInTreeIsFound();
+    void snowbankIsNotAGap();
+    void largeAreaIsLeftAlone();
+    void groundInSkyColorsStandsDown();
+    void openSkyNeedsNoCloseUp();
+    void failedCloseUpChangesNothing();
 };
 
 /* A picture where skyseg peaks at 0.016 (a real no-sky case had exactly that) must not
@@ -156,6 +166,147 @@ void TstSkyRefine::realCanopyMatte()
     QVERIFY2(brMean < 0.22, qPrintable(msg));
     QVERIFY2(ratio < 0.90, qPrintable(msg));       // beats the raw map in the canopy
     QVERIFY2(fractional > 0.40, qPrintable(msg));  // a real matte, not a binary cutout
+}
+
+/*
+    SKY THROUGH GAPS. One scene, 1000 x 800, drawn as the photo that prompted it: sky that
+    pales toward the horizon in the upper right, a dark tree down the left with a window in
+    it that shows the sky behind, and snow from y = 480 down. The whole-frame models see
+    the open sky only. The stand-in close-up model answers what `closeUpSays` holds, and
+    each test plants one thing the rules must accept or refuse.
+*/
+namespace {
+
+struct Scene {
+    cv::Mat rgb = cv::Mat(800, 1000, CV_32FC3);     // not braces: a list of values
+    cv::Mat sky{cv::Mat::zeros(320, 320, CV_32F)};
+    cv::Mat seg{cv::Mat::zeros(128, 128, CV_32F)};
+    cv::Mat closeUpSays{cv::Mat::zeros(800, 1000, CV_32F)};
+    const cv::Rect open{450, 0, 550, 400}, window{180, 150, 24, 60};
+    int calls = 0;
+    bool works = true;
+
+    static cv::Vec3f skyAt(int y)
+    {
+        const float t = std::min(y / 400.0f, 1.0f);
+        return cv::Vec3f(0.25f + 0.35f * t, 0.45f + 0.25f * t, 0.80f + 0.05f * t);
+    }
+    void paint(const cv::Rect &r, const cv::Vec3f &c)
+    {
+        rgb(r).setTo(cv::Scalar(c[0], c[1], c[2]));
+    }
+    void paintSky(const cv::Rect &r)
+    {
+        for (int y = r.y; y < r.y + r.height; ++y)
+            for (int x = r.x; x < r.x + r.width; ++x) rgb.at<cv::Vec3f>(y, x) = skyAt(y);
+    }
+    Scene()
+    {
+        paint(cv::Rect(0, 0, 1000, 800), cv::Vec3f(0.10f, 0.12f, 0.08f));   // trees
+        paint(cv::Rect(0, 480, 1000, 320), cv::Vec3f(0.85f, 0.86f, 0.90f)); // snow
+        paintSky(open);
+        sky(cv::Rect(144, 0, 176, 160)).setTo(1.0);
+        seg(cv::Rect(58, 0, 70, 64)).setTo(0.95);
+        closeUpSays(open).setTo(1.0);
+    }
+    cv::Mat matte(SkyRefine::GapReport *report = nullptr)
+    {
+        return SkyRefine::matte(sky, seg, rgb,
+            [this](const cv::Mat &, const cv::Rect &part, cv::Mat &p) {
+                ++calls;
+                if (works) p = closeUpSays(part).clone();
+                return works; }, report);
+    }
+    static double over(const cv::Mat &a, const cv::Rect &r) { return cv::mean(a(r))[0]; }
+};
+
+cv::Rect inner(const cv::Rect &r, int d) { return {r.x + d, r.y + d, r.width - 2 * d, r.height - 2 * d}; }
+
+}   // namespace
+
+/* The window is found, whether or not the close-up model sees it (nothing else in the
+   scene has sky colors), the tree beside it is not, and no masked sky is lost. */
+void TstSkyRefine::windowInTreeIsFound()
+{
+    for (const bool backed : {true, false}) {
+        Scene s;
+        s.paintSky(s.window);
+        if (backed) s.closeUpSays(s.window).setTo(1.0);
+        const cv::Mat before = SkyRefine::refine(s.sky, s.seg, s.rgb);
+        QVERIFY(Scene::over(before, s.window) < 0.05);          // the fault this fixes
+        SkyRefine::GapReport rep;
+        const cv::Mat a = s.matte(&rep);
+        const QString msg = QString("backed %1: window %2, tree %3, kept %4 of %5 %6")
+            .arg(backed).arg(Scene::over(a, inner(s.window, 3)))
+            .arg(Scene::over(a, cv::Rect(60, 150, 100, 60))).arg(rep.kept).arg(rep.pieces)
+            .arg(rep.why);
+        QVERIFY2(Scene::over(a, inner(s.window, 3)) > 0.95, qPrintable(msg));
+        QVERIFY2(Scene::over(a, cv::Rect(60, 150, 100, 60)) < 0.02, qPrintable(msg));
+        double least = 0;
+        cv::minMaxLoc(a - before, &least);
+        QVERIFY2(least >= 0.0, qPrintable(msg));
+    }
+}
+
+/* Shaded snow in the sky's own color, which the close-up model calls sky (it did: a tile
+   has no context). It lies under the skyline, so it is not a gap. */
+void TstSkyRefine::snowbankIsNotAGap()
+{
+    Scene s;
+    const cv::Rect bank(100, 600, 200, 20);
+    s.paint(bank, Scene::skyAt(400));
+    s.closeUpSays(bank).setTo(1.0);
+    const cv::Mat a = s.matte();
+    QVERIFY2(Scene::over(a, bank) < 0.02, qPrintable(QString::number(Scene::over(a, bank))));
+}
+
+/* A sky-colored area big enough for the whole-frame models to have judged: their "no"
+   stands, however sure the close-up model is (the hazy hills under a smoky sun). */
+void TstSkyRefine::largeAreaIsLeftAlone()
+{
+    Scene s;
+    const cv::Rect hill(60, 150, 200, 200);
+    s.paintSky(hill);
+    s.closeUpSays(hill).setTo(1.0);
+    const cv::Mat a = s.matte();
+    QVERIFY2(Scene::over(a, inner(hill, 10)) < 0.02,
+             qPrintable(QString::number(Scene::over(a, inner(hill, 10)))));
+}
+
+/* Known ground full of the sky's colors: they tell nothing here, so nothing is added, not
+   even a piece the close-up model backs (a snowy tree before a snowbank). */
+void TstSkyRefine::groundInSkyColorsStandsDown()
+{
+    Scene s;
+    for (int y = 10; y < 420; y += 20) s.paintSky(cv::Rect(0, y, 400, 10));
+    const cv::Rect one(0, 210, 400, 10);
+    s.closeUpSays(one).setTo(1.0);
+    SkyRefine::GapReport rep;
+    const cv::Mat a = s.matte(&rep);
+    QVERIFY2(rep.groundLike > SkyRefine::kGapHopeless, qPrintable(QString::number(rep.groundLike)));
+    QCOMPARE(rep.kept, 0);
+    QVERIFY(Scene::over(a, one) < 0.05);
+}
+
+/* Nothing outside the mask in sky colors: the close-up model, which costs seconds, is not
+   run, and the matte is refine()'s. */
+void TstSkyRefine::openSkyNeedsNoCloseUp()
+{
+    Scene s;
+    const cv::Mat a = s.matte();
+    QCOMPARE(s.calls, 0);
+    QCOMPARE(cv::norm(a, SkyRefine::refine(s.sky, s.seg, s.rgb), cv::NORM_INF), 0.0);
+}
+
+/* A close-up model that fails leaves the matte as it was without gaps. */
+void TstSkyRefine::failedCloseUpChangesNothing()
+{
+    Scene s;
+    s.paintSky(s.window);
+    s.works = false;
+    const cv::Mat a = s.matte();
+    QVERIFY(s.calls > 0);
+    QCOMPARE(cv::norm(a, SkyRefine::refine(s.sky, s.seg, s.rgb), cv::NORM_INF), 0.0);
 }
 
 QTEST_MAIN(TstSkyRefine)

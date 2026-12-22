@@ -29,6 +29,20 @@
     24 photos with hand-made mattes neither was reliably better alone, and their mean was
     better more often than worse. A pixel the user painted is replaced either way, since
     they said the mask is wrong there. Numbers: notes/Documentation.md, "Refine Edge".
+
+    WHAT THE USER TOOK OUT STAYS OUT. The model knows nothing of the submasks: asked about
+    a branch brushed out of a Subject mask, it answers "subject", and the branch came
+    back.
+      - A removal drawn BY HAND (removesByHand) is final. The mask is refined without it
+        (baseOf) and what it leaves (keepOf) multiplies the answer. That also keeps the
+        fade of a gradient, which the model would answer as solid subject. A BRUSH says
+        more: the mask is wrong here. Where one took half or more the answer is not used
+        at all, or it put a thin rim back round the branch, where the stroke's feather
+        only half covers.
+      - A removal FOUND IN THE PICTURE has an edge as likely to be wrong as any other, so
+        it stays in the mask that is refined and the radius band works on it (the hair in
+        Sky less Subject). Only the painted strokes are kept off a found Subtract, because
+        they reach any distance from the edge.
 */
 
 #include <QByteArray>
@@ -44,6 +58,7 @@
 #include <vector>
 #include "opencv2/core.hpp"
 #include "opencv2/imgproc.hpp"
+#include "Develop/editstack.h"
 #include "Develop/maskrefine.h"
 
 namespace EdgeMatte {
@@ -55,6 +70,7 @@ inline constexpr int    kMaxGuide = 4096;   // the largest whole-frame guide mad
 inline constexpr int    kMinSide  = 1024;   // context a small region is given, if there is any
 inline constexpr float  kCore     = 0.6f;   // thinCore: how deep into a thin part is sure
 inline constexpr float  kKeep     = 0.5f;   // how much of an existing matte is kept
+inline constexpr float  kGone     = 0.02f;  // left by a removal by hand: as good as none
 
 struct Ref {
     std::vector<uint16_t> alpha;            // w*h, the re-solved mask, 0..65535
@@ -67,6 +83,118 @@ struct Ref {
        and changes nothing. */
     bool empty() const { return w <= 0 || h <= 0; }
 };
+
+/* ---- What the submasks took away ---- */
+
+/* A Subtract or Intersect whose shape the user drew, rather than one found in the
+   picture. */
+inline bool removesByHand(const MaskComponent &m)
+{
+    if (m.op == int(MaskOp::Add)) return false;
+    switch (MaskTool(m.tool)) {
+        case MaskTool::Brush:
+        case MaskTool::LinearGradient:
+        case MaskTool::RadialGradient:
+        case MaskTool::Beam: return true;
+        default:             return false;
+    }
+}
+
+/* The submasks whose fold is refined: all but the removals made by hand. */
+inline QVector<MaskComponent> baseOf(const QVector<MaskComponent> &components)
+{
+    QVector<MaskComponent> base;
+    for (const MaskComponent &m : components)
+        if (!removesByHand(m)) base.append(m);
+    return base;
+}
+
+/* One submask's own coverage, 0..1, at the size being worked on. */
+using Coverage = std::function<std::vector<float>(const MaskComponent &)>;
+
+enum class Removal { ByHand, Brushed, Found };      // Brushed: the brushes of ByHand
+
+/* How much of each pixel the removals of one kind leave, 0..1. An Add after a removal
+   gives back what it covers, as it does in the fold. Empty when nothing is taken away.
+   Found means Subtract only: Intersect with Subject is how a gradient is kept to the
+   subject, and hair outside that Subject is just what the user paints to bring in. */
+inline std::vector<float> keepOf(const QVector<MaskComponent> &components, Removal kind,
+                                 const Coverage &coverage)
+{
+    std::vector<float> keep;
+    for (const MaskComponent &m : components) {
+        const bool adds = m.op == int(MaskOp::Add);
+        const bool takes = kind == Removal::ByHand ? removesByHand(m)
+            : kind == Removal::Brushed ? removesByHand(m) && m.tool == int(MaskTool::Brush)
+            : m.op == int(MaskOp::Subtract) && !removesByHand(m)
+              && m.tool != int(MaskTool::RefineBrush);      // its strokes are not a shape
+        if (!takes && !(adds && !keep.empty())) continue;
+        const std::vector<float> c = coverage(m);
+        if (keep.empty()) keep.assign(c.size(), 1.0f);
+        if (c.size() != keep.size()) continue;
+        for (size_t k = 0; k < c.size(); ++k) {
+            const float v = std::clamp(c[k], 0.0f, 1.0f);
+            if (adds)                                 keep[k] += (1.0f - keep[k]) * v;
+            else if (m.op == int(MaskOp::Subtract))   keep[k] *= 1.0f - v;
+            else                                      keep[k] *= v;
+        }
+    }
+    return keep;
+}
+
+/* a *= b, for a region or a stroke raster; nothing when b is empty. */
+inline void limit(std::vector<float> &a, const std::vector<float> &b)
+{
+    if (a.size() != b.size()) return;
+    for (size_t k = 0; k < a.size(); ++k) a[k] *= b[k];
+}
+
+/* What the removals made by hand leave, 0..1 a pixel; empty = everything. */
+struct Kept {
+    std::vector<float> all;                 // keepOf ByHand
+    std::vector<float> brushed;             // keepOf Brushed
+};
+
+/* How much an answer counts where a brush left `k` of the mask: not at all at half or
+   less, easing in from there. */
+inline float brushEase(float k) { return std::clamp(2.0f * k - 1.0f, 0.0f, 1.0f); }
+
+/* Leave out of a region what was removed by hand, so the answer is not used there (nor
+   outlined): what is gone whole, as nothing there can change, and what a brush took half
+   of or more, easing back in from there. For where the answer is USED, never for the
+   trimap: left with slivers of the band beside a brushed-out twig, the model called the
+   sky in them subject. */
+inline void dropRemoved(std::vector<float> &region, const Kept &kept)
+{
+    if (region.size() == kept.all.size())
+        for (size_t k = 0; k < region.size(); ++k)
+            if (kept.all[k] < kGone) region[k] = 0.0f;
+    if (region.size() == kept.brushed.size())
+        for (size_t k = 0; k < region.size(); ++k)
+            region[k] *= brushEase(kept.brushed[k]);
+}
+
+/* The mask whose edges are still there to refine: less what was brushed out. A twig that
+   is gone has no edge, and a band round where it was only brings back the sky between its
+   buds. Eased, so the crumbs a soft stroke leaves along the twig do not count as edges.
+   */
+inline std::vector<float> lessBrushed(std::vector<float> mask, const Kept &kept)
+{
+    if (mask.size() == kept.brushed.size())
+        for (size_t k = 0; k < mask.size(); ++k) mask[k] *= brushEase(kept.brushed[k]);
+    return mask;
+}
+
+/* Where the answer is used: the region of the edges still there, less what is gone. */
+inline std::vector<float> usedRegion(const std::vector<float> &mask, int w, int h,
+                                     double radiusPx, const std::vector<float> *paint,
+                                     const std::vector<float> *erase, const Kept &kept)
+{
+    std::vector<float> used = MaskRefine::refineRegion(lessBrushed(mask, kept), w, h,
+                                                       radiusPx, paint, erase);
+    dropRemoved(used, kept);
+    return used;
+}
 
 /* ---- Building ---- */
 
@@ -143,10 +271,11 @@ inline cv::Mat thinCore(const cv::Mat &m, double radiusPx, float share = kCore)
 /* What build() works from, all at the guide's size and in the OUTPUT orientation. */
 struct Input {
     cv::Mat rgb;                                    // CV_8UC3, the developed photo
-    std::vector<float> mask;                        // the folded mask, 0..1
+    std::vector<float> mask;                        // the folded mask, 0..1 (baseOf)
     std::vector<float> matte;                       // its matting-model submasks alone;
                                                     // empty when it has none
     std::shared_ptr<const std::vector<float>> paint, erase;     // the strokes, or null
+    Kept kept;                                      // what the removals by hand leave
     double radiusPx = 0;                            // in the guide's pixels
     float core = kCore;                             // thinCore's share; 1 = no core
     cv::Rect at;                                    // the part to work on (pixels())
@@ -165,15 +294,20 @@ inline bool build(const Input &in, const Solver &solve, Ref &out)
     const std::vector<float> region = MaskRefine::refineRegion(
         in.mask, W, H, in.radiusPx, in.paint.get(), in.erase.get());
     if (region.empty()) return true;
+    std::vector<float> used = usedRegion(in.mask, W, H, in.radiusPx, in.paint.get(),
+                                         in.erase.get(), in.kept);
+    if (used.empty()) return true;
+    for (size_t k = 0; k < used.size(); ++k) used[k] = std::min(used[k], region[k]);
 
     auto crop = [&](const std::vector<float> &v) {
         return cv::Mat(H, W, CV_32F, const_cast<float *>(v.data()))(in.at);
     };
-    const cv::Mat r = crop(region), m = crop(in.mask);
-    if (cv::countNonZero(r > 0.0f) == 0) return true;
+    const cv::Mat r = crop(region), u = crop(used), m = crop(in.mask);
+    if (cv::countNonZero(u > 0.0f) == 0) return true;
 
     const bool painted = in.paint && in.paint->size() == in.mask.size();
     const cv::Mat p = painted ? crop(*in.paint) : cv::Mat();
+    const cv::Mat left = in.kept.all.size() == in.mask.size() ? crop(in.kept.all) : cv::Mat();
     const cv::Mat core = thinCore(m, in.radiusPx, in.core);
     cv::Mat tri(r.size(), CV_32F);
     for (int y = 0; y < r.rows; ++y) {
@@ -204,15 +338,17 @@ inline bool build(const Input &in, const Solver &solve, Ref &out)
     out.alpha.resize(size_t(out.w) * out.h);
     out.weight.resize(out.alpha.size());
     for (int y = 0; y < out.h; ++y) {
-        const float *ap = a.ptr<float>(y), *mp = m.ptr<float>(y), *rp = r.ptr<float>(y);
+        const float *ap = a.ptr<float>(y), *mp = m.ptr<float>(y), *up = u.ptr<float>(y);
         const float *kp = keep.empty() ? nullptr : keep.ptr<float>(y);
         const float *pp = painted ? p.ptr<float>(y) : nullptr;
+        const float *lp = left.empty() ? nullptr : left.ptr<float>(y);
         for (int x = 0; x < out.w; ++x) {
             float v = ap[x];
             if (kp) v += (mp[x] - v) * kp[x] * (pp ? 1.0f - std::clamp(pp[x], 0.0f, 1.0f) : 1.0f);
+            if (lp) v *= lp[x];                     // last: a removal by hand is final
             const size_t k = size_t(y) * out.w + x;
             out.alpha[k] = uint16_t(std::clamp(v, 0.0f, 1.0f) * 65535.0f + 0.5f);
-            out.weight[k] = uint8_t(std::clamp(rp[x], 0.0f, 1.0f) * 255.0f + 0.5f);
+            out.weight[k] = uint8_t(std::clamp(up[x], 0.0f, 1.0f) * 255.0f + 0.5f);
         }
     }
     return true;

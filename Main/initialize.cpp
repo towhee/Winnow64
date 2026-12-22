@@ -3275,6 +3275,8 @@ void MW::createDevelopDock()
     connect(developProperties, &DevelopProperties::maskEditBegin, imageView, &ImageView::beginMaskEdit);
     connect(developProperties, &DevelopProperties::refineBrushModeChanged,
             imageView, &ImageView::setRefineBrushMode);
+    connect(imageView, &ImageView::maskLegendActionClicked, developProperties,
+            [this] { developProperties->setSkyPainting(true); });
     connect(developProperties, &DevelopProperties::maskEditBegin, this, &MW::onAiMaskEditBegin);
     connect(developProperties, &DevelopProperties::maskEditEnd,   imageView, &ImageView::endMaskEdit);
     /* Segmenter: the Detail level both ways -- the panel row and [ ] on the canvas -- and

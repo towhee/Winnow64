@@ -1109,7 +1109,7 @@ bool FillMask(cv::Mat &rgb, const cv::Mat &hole, const std::function<bool()> &ab
     const cv::Rect box = cv::boundingRect(hole);
     if (box.area() == 0) return true;
     InferenceSession *s = SharedSession();
-    if (!s) return fail("the fill model (LaMa) is not available");
+    if (!s) return fail("the fill model is not available");
     const auto ins = s->InputNames();
     const std::string imgName = ins.size() > 0 ? ins[0] : "image";
     const std::string maskName = ins.size() > 1 ? ins[1] : "mask";

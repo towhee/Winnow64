@@ -24,9 +24,13 @@
                           ("Shape ... !isDynamicShape"). Verified against ONNX Runtime
                           to 3e-5 logits.
 
+    skyseg runs once on the whole photo, then on up to nine half-frame tiles, only those
+    where sky may show through gaps too small to see at 320 px (SkyRefine::findGaps). An
+    open sky with nothing in front of it costs no extra run.
+
     Both use the common segmentation convention: RGB, /255, ImageNet mean/std. Why the
     pair and how they are fused is in skyrefine.h and "SELECT SKY MASK" in
-    notes/Documentation.txt.
+    notes/Documentation.md.
 */
 class SkyPredictor : public QObject
 {
@@ -39,10 +43,11 @@ public:
        loaded or inference failed. */
     bool predict(const QImage &image, std::vector<uint8_t> &alpha, int &w, int &h);
 
+    /* What the last predict() did about sky through gaps, for the diagnostics log. */
+    QString note;
+
 private:
-    bool rgbOf(const QImage &image, cv::Mat &rgb, int &w, int &h) const;
-    bool skyProb(const cv::Mat &rgb, cv::Mat &pSky);
-    static void toAlpha(const cv::Mat &a, int w, int h, std::vector<uint8_t> &alpha);
+    bool skyProb(const cv::Mat &rgb, cv::Mat &pSky);        // skyseg on a photo or part
 
     cv::dnn::Net skyNet;
     cv::dnn::Net segNet;

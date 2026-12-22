@@ -174,6 +174,7 @@ struct KeywordRewrite;
 struct ModelMaskCache;         // model mask sessions (mainwindow.cpp)
 class QNetworkAccessManager;
 namespace LensDb { struct Shot; }
+namespace SkyPaint { struct Session; }   // Develop/skypaint.h
 namespace Segmenter { class Job; struct Segmentation; }
 struct EdgeMatteRequest;                // Refine Edge; defined in mainwindow.cpp
 class QNetworkReply;
@@ -3860,6 +3861,12 @@ private:
     void ensureSkyMask(const QString &fPath, const WorkingImage &work,
                        const EditParams &base, int degrees);
     QString developSkyRefPath;
+    /* Paint missed sky: the coverage of a Sky submask whose paramsJson holds strokes
+       (SkyPaint store), after ensureSkyMask. The session keeps what the next stroke on
+       the same photo reuses. */
+    void ensureSkyFill(const QString &fPath, const WorkingImage &work,
+                       const EditParams &base, int degrees, const QString &paramsJson);
+    std::shared_ptr<SkyPaint::Session> developSkyPaint;
     class SkyPredictor *skyPredictor = nullptr;
     /* AI depth field (DepthMask store, Depth Anything V2 Small) built once per image by
        ensureDepthMask (depth_anything.onnx, lazily loaded). Keyed on path only. The "Depth

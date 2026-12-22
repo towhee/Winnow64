@@ -198,6 +198,13 @@ public:
        untick, opening a submask, or leaving the scope or the image. */
     bool isRefinePainting() const { return refinePainting; }
     void setRefinePainting(bool on);
+    /* "Paint missed sky": the canvas brush paints into the open Sky submask, and what is
+       sky under each stroke joins it (Develop/skypaint.h). The submask stays open, with
+       its settings. Ends on Esc, the button, Done, or anything that closes or changes the
+       open submask, the scope or the image. */
+    bool isSkyPainting() const { return skyPainting; }
+    /* The open submask is a Sky one with sky in it to match. */
+    bool canPaintSky() const;
     /* Index into activeScopeComponents() of the tool whose settings are expanded (the one
        the user clicked in the scope panel), or -1. MW tints this component in its own
        color so the user can see the selected tool's share of the mask. */
@@ -550,6 +557,8 @@ public:
        inside its settle window, then ends the editing session (handles off the canvas,
        veil down). Nothing open -> nothing to do. */
     void finishSubmaskEditing();
+    /* The Paint missed sky button, and the line on the photo's submask chip. */
+    void setSkyPainting(bool on);
     /* A brush/object stroke started (true) or finished (false). The settle timer must
        not fire under the user's hand mid-stroke, so a stroke stops it and the stroke's
        end re-arms it. Driven by ImageView::maskStrokeStateChanged via MW. */
@@ -955,7 +964,8 @@ signals:
     void maskEditBegin(int tool, int op, bool inverted, const QString &paramsJson, double feather);
     /* Sent with every maskEditBegin/End: the open submask's Refine mode (0 Add, 1 Remove,
        2 Fix Edge), or -1 when it is not a Refine Brush. ImageView paints a Refine Brush as
-       the Brush, so this is how its cursor knows to show +, - or no glyph. */
+       the Brush, so this is how its cursor knows to show +, - or no glyph. 3 = painting
+       the Refine Edge area, 4 = painting missed sky (ImageView::setRefineBrushMode). */
     void refineBrushModeChanged(int mode);
     void maskEditEnd();
     /* The Segmenter's Detail row changed (0 Objects, 1 Parts, 2 Details): which level of
@@ -1931,6 +1941,8 @@ private:
     QString chosenModelParams;
     void cancelMaskTool();                   // [x]/Esc: discard the pending submask
     MaskComponent *editingMaskComp();        // the tool being built, or null
+    const MaskComponent *editingMaskComp() const
+         { return const_cast<DevelopProperties *>(this)->editingMaskComp(); }
 
     /* ---- Submask list (lab UI) ------------------------------------------------------
        A committed submask is NOT flattened away: it stays in the scope's ordered
@@ -2007,6 +2019,14 @@ private:
     QTimer *refineBandTimer = nullptr;      // ends refineBandShown after a key or typing
     QString refinePaintPath;
     int     refinePaintScope = -1;
+    /* Paint missed sky (setSkyPainting): what it was started on, for the same reason. */
+    bool    skyPainting = false;
+    QString skyPaintPath;
+    int     skyPaintScope = -1;
+    int     skyPaintIndex = -1;
+    bool    skyPaintingValid() const;
+    QString skyBrushJson() const;           // the submask's strokes + the brush size
+    void    syncSkyTool();                  // the panel's button and its note
     /* The brush JSON ImageView paints the refine region with: the stored strokes, or an
        empty brush at the remembered refine brush size. */
     QString refineBrushJson() const;

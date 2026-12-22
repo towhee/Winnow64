@@ -9,8 +9,8 @@
 
 /*
     THE MODEL MASKS: one table for what the mask tools menu offers beside Winnow's own
-    Subject, Sky and Object (a submenu per model, named for it), what a submask is
-    called, which model files it needs and how MW::ensureModelMask builds it. Ported
+    Subject, Sky and Object (a submenu per model, named for what it finds), what a submask
+    is called, which model files it needs and how MW::ensureModelMask builds it. Ported
     from greycard (greycard trials M1-M4 until 2026-11-30; notes/GreycardPlan.md section
     4.4). A saved submask whose model is absent renders blank (with an issue logged), as
     an AI mask with no model always has; choosing one offers the download.
@@ -29,6 +29,11 @@
     stored in sidecars and presets: append, never rename (CLAUDE.md, the published
     format). For SAM 3 the part IS the phrase the model is asked.
 
+    NO MODEL NAMES ON SCREEN (user's call, 2026-12-22): a label, tip or notice says what a
+    mask finds or how it does it ("Subject (detailed)"), never BiRefNet, EoMT or SAM. The
+    issue log and the license notices do name them. tst_modelmasks checks this table,
+    tst_modelstore the download titles.
+
     CUSTOM (SAM 3) is model "sam3text", its part the phrase the user typed, as typed. It
     is not in sections(): the menu offers it as one item (chooseMaskTool asks for the
     phrase), and the panel's Find row changes it. A separate model id so only a Custom
@@ -45,7 +50,7 @@ struct Entry {
 
 inline const char *kSam21 = "sam2.1s";      // Object (SAM 2.1)'s "model" value
 inline const char *kSam3Text = "sam3text";  // Custom (SAM 3)'s "model" value
-inline const char *kCustomLabel = "Custom (SAM 3)";
+inline const char *kCustomLabel = "Custom";
 
 /* The menu's sections, in order, each a heading and its entries. An alternative
    section is not a submenu: its entries are other models for tools Winnow already has,
@@ -60,35 +65,35 @@ struct Section {
 inline const QVector<Section> &sections()
 {
     static const QVector<Section> s = {
-        {"Subject (BiRefNet)", {
-            {"birefnet", "subject", "Subject (BiRefNet)",
+        {"Subject", {
+            {"birefnet", "subject", "Subject (detailed)",
              "The one to use for hair, fur and feathers: it follows fine edges and "
              "keeps them soft. Slower than Subject (fast)."},
-            {"birefnet", "background", "Background (BiRefNet)",
+            {"birefnet", "background", "Background (detailed)",
              "Everything but the subject that Subject (detailed) finds."}}, true},
-        {"Scene (EoMT)", {
+        {"Scene", {
             /* No sky: "Sky (skyseg + EoMT)" and "Sky (EoMT)" were removed for poor
                quality (2026-12-04); Winnow's Sky is the sky mask, and chooseMaskTool lists it
                in this submenu after Mountain. */
-            {"eomt", "water", "Water (EoMT)", "River, sea and water."},
-            {"eomt", "foliage", "Foliage (EoMT)", "Trees and bushes."},
-            {"eomt", "mountain", "Mountain (EoMT)", "Hills and mountains."},
-            {"eomt", "building", "Building (EoMT)", "Buildings, houses "
+            {"eomt", "water", "Water", "River, sea and water."},
+            {"eomt", "foliage", "Foliage", "Trees and bushes."},
+            {"eomt", "mountain", "Mountain", "Hills and mountains."},
+            {"eomt", "building", "Building", "Buildings, houses "
              "and roofs."},
-            {"eomt", "people", "People (EoMT)", "Every person, as one "
+            {"eomt", "people", "People", "Every person, as one "
              "class (Winnow's addition; its gate is untuned)."}}},
-        {"People (SAM 3)", {
-            {"sam3", "person", "Person (SAM 3)", "Every person."},
-            {"sam3", "face", "Face (SAM 3)", ""},
-            {"sam3", "facial skin", "Facial Skin (SAM 3)", ""},
-            {"sam3", "eyebrows", "Eyebrows (SAM 3)", ""},
-            {"sam3", "eyes", "Eyes (SAM 3)", ""},
-            {"sam3", "iris of the eye", "Iris (SAM 3)",
+        {"People", {
+            {"sam3", "person", "Person", "Every person."},
+            {"sam3", "face", "Face", ""},
+            {"sam3", "facial skin", "Facial Skin", ""},
+            {"sam3", "eyebrows", "Eyebrows", ""},
+            {"sam3", "eyes", "Eyes", ""},
+            {"sam3", "iris of the eye", "Iris",
              "Found in a close crop of each eye of each face."},
-            {"sam3", "lips", "Lips (SAM 3)", "Found in a close crop of each mouth."},
-            {"sam3", "teeth", "Teeth (SAM 3)", "Found in a close crop of each mouth."},
-            {"sam3", "skin", "Skin (SAM 3)", ""},
-            {"sam3", "hair", "Hair (SAM 3)", ""}}},
+            {"sam3", "lips", "Lips", "Found in a close crop of each mouth."},
+            {"sam3", "teeth", "Teeth", "Found in a close crop of each mouth."},
+            {"sam3", "skin", "Skin", ""},
+            {"sam3", "hair", "Hair", ""}}},
     };
     return s;
 }
@@ -125,7 +130,7 @@ inline bool isCustom(const QString &json)
 }
 
 /* The submask's name: the menu's label, the phrase in quotes for a Custom one, or the
-   stored ids for one this build lacks. */
+   stored part for one this build lacks. */
 inline QString label(const QString &json)
 {
     QString model, part;
@@ -134,7 +139,7 @@ inline QString label(const QString &json)
         return part.trimmed().isEmpty() ? QString::fromUtf8(kCustomLabel)
                                         : QStringLiteral("\u201C%1\u201D").arg(part.trimmed());
     if (const Entry *e = find(model, part)) return QString::fromUtf8(e->label);
-    return QString("%1 %2").arg(model, part).trimmed();
+    return part.trimmed().isEmpty() ? QStringLiteral("Unknown") : part.trimmed();
 }
 
 /* Is an Object submask Object (SAM 2.1)'s? */

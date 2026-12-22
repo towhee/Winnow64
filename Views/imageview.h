@@ -230,7 +230,10 @@ public slots:
        It is painted as the Brush, so the cursor's centre glyph reads this to say +, - or
        nothing (DevelopProperties::refineBrushModeChanged). Mode 3 also hands the
        coverage display to the real veil throughout (maskBrushOwnsTint): a refine stroke
-       does not add its own footprint, so the brush's live preview would lie. */
+       does not add its own footprint, so the brush's live preview would lie. Mode 4 is
+       Paint missed sky: the veil stays the picture for the same reason, the stroke in
+       progress shows as a light wash, nothing is worked out until it ends, and Opt
+       always erases. */
     void setRefineBrushMode(int mode);
     /* Regenerative spot fill: arm/disarm the spot-removal brush. Stroke capture + pins
        land in the next increment; a finished stroke emits spotStrokeCommitted
@@ -386,8 +389,12 @@ public slots:
     /* Op-indicator content for the on-canvas chip, pushed by MW when it rebuilds the
        tint: the submask being defined and the op the veil is previewing (-1 = none, so
        the chip is skipped). showHint adds the modifier reminder (2nd+ submask only).
+       action is a line on the chip that can be clicked (maskLegendActionClicked): the
+       Sky submask's offer to paint what it missed. Empty = none.
        Drawn in drawForeground while the overlay is visible. */
-    void setMaskLegend(const QString &submaskName, int op, bool showHint);
+    void setMaskLegend(const QString &submaskName, int op, bool showHint,
+                       const QString &action = QString());
+    bool isPaintingSky() const { return refineBrushMode == 4; }
     /* True while a brush/object stroke is being painted. */
     bool maskStrokeInFlight() const { return maskPainting || maskObjDrawing; }
     /* True while the brush/object tool's OWN live preview stands in for the whole-mask
@@ -402,7 +409,7 @@ public slots:
         if ((maskTool != 2 && !maskIsObject()) || maskLegendOp > 0) return false;
         /* Refine Edge painting: the stroke changes the mask only where the refine says
            so, which only the real veil shows (MW rebuilds it live for this case). */
-        if (refineBrushMode == 3) return false;
+        if (refineBrushMode == 3 || isPaintingSky()) return false;
         if (maskStrokeInFlight()) return true;
         /* Past the release the stand-in only holds while it is actually being drawn:
            the per-tool draw is hover-gated, so off the image the (stale) veil is still
@@ -438,7 +445,8 @@ public slots:
     bool maskOptWouldErase() const
     {
         return G::useBrushEraseStroke && maskEditMode
-            && (maskIsBrush() || maskIsObject()) && !maskBrushStrokesJson.isEmpty();
+            && (maskIsBrush() || maskIsObject())
+            && (!maskBrushStrokesJson.isEmpty() || isPaintingSky());
     }
     /* Edit > Undo (Cmd+Z) while a Brush or Object mask is painted takes back its last
        stroke rather than a History step: MW::undoEdit tries this first and falls back
@@ -580,6 +588,7 @@ public slots:
 
 signals:
     void proofBadgeClicked();               // MW turns the soft proof off
+    void maskLegendActionClicked();         // the submask chip's action line
     void togglePick();
     void updateStatus(bool, QString, QString);
     void setCentralMessage(QString msg);
@@ -1229,6 +1238,9 @@ private:
     QString maskLegendSubmask;                      // submask being defined ("" = none)
     int     maskLegendOp = -1;                      // -1 none, 0 Add, 1 Sub, 2 Intersect
     bool    maskLegendHint = false;                 // show the Opt/Shift+Opt reminder
+    QString maskLegendAction;                       // clickable line ("" = none)
+    QRect   maskLegendActionRect;                   // where it was last drawn (viewport)
+    bool    maskLegendActionHover = false;
     void    drawMaskLegend(QPainter *painter);
     void    drawRenderingHint(QPainter &painter, const QString &text);   // chip (viewport)
     void    drawProofBadge(QPainter &painter);

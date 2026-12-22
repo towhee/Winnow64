@@ -511,9 +511,9 @@ std::shared_ptr<const Segmentation> segment(const QImage &guide, const QString &
         try {
             enc = cv::dnn::readNetFromONNX(encoderPath.toStdString());
         } catch (const cv::Exception &e) {
-            return fail(QObject::tr("The SAM 2 encoder failed to load: %1").arg(e.what()));
+            return fail(QObject::tr("The object model's encoder failed to load: %1").arg(e.what()));
         }
-        if (enc.empty()) return fail(QObject::tr("The SAM 2 encoder failed to load."));
+        if (enc.empty()) return fail(QObject::tr("The object model's encoder failed to load."));
         report(progress, 2);
         std::vector<cv::String> names = enc.getUnconnectedOutLayersNames();
         std::vector<cv::Mat> outs;
@@ -521,7 +521,7 @@ std::shared_ptr<const Segmentation> segment(const QImage &guide, const QString &
             enc.setInput(preprocess(guide, S), "image");
             enc.forward(outs, names);
         } catch (const cv::Exception &e) {
-            return fail(QObject::tr("SAM 2 could not encode the image: %1").arg(e.what()));
+            return fail(QObject::tr("The object model could not read the image: %1").arg(e.what()));
         }
         for (size_t i = 0; i < names.size() && i < outs.size(); ++i) {
             const std::string n(names[i]);
@@ -531,7 +531,7 @@ std::shared_ptr<const Segmentation> segment(const QImage &guide, const QString &
         }
     }
     if (embed.empty() || feats0.empty() || feats1.empty())
-        return fail(QObject::tr("SAM 2's encoder did not produce the expected outputs."));
+        return fail(QObject::tr("The object model's encoder did not produce the expected outputs."));
     if (cancelled(progress)) return nullptr;
     report(progress, 20);
 
@@ -630,7 +630,7 @@ std::shared_ptr<const Segmentation> segment(const QImage &guide, const QString &
         G::issueDedup("Warning", QString("Segmenter: %1 prompts failed, so objects may be "
                       "missing: %2").arg(promptFailures.load())
                       .arg(QString::fromStdString(promptError)), "Segmenter");
-    if (loadFailed) return fail(QObject::tr("The SAM 2 decoder failed to load."));
+    if (loadFailed) return fail(QObject::tr("The object model's decoder failed to load."));
     return seg;
 }
 

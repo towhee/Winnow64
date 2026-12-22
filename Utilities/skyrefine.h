@@ -71,6 +71,7 @@
 #include "opencv2/imgproc.hpp"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <vector>
 
 namespace SkyRefine {
@@ -369,9 +370,12 @@ inline void decontaminate(cv::Mat &a, const cv::Mat &rgb)
 /*
     The whole sky matte. rawSky: skyseg d0 (CV_32F, any size, 0..1). rawSeg: SegFormer's
     sky softmax (CV_32F, any size, 0..1). rgb: the developed photo as CV_32FC3, RGB
-    order, 0..1, at the resolution the matte should have. Returns CV_32F alpha, rgb-sized.
+    order, 0..1, at the resolution the matte should have. gaps (optional, CV_32F, any
+    size): 1 where findGaps() found sky, which both models are then taken to agree on.
+    Returns CV_32F alpha, rgb-sized. The app calls matte(), below.
 */
-inline cv::Mat refine(const cv::Mat &rawSky, const cv::Mat &rawSeg, const cv::Mat &rgb)
+inline cv::Mat refine(const cv::Mat &rawSky, const cv::Mat &rawSeg, const cv::Mat &rgb,
+                      const cv::Mat &gaps = cv::Mat())
 {
     const int w = rgb.cols, h = rgb.rows, L = std::max(w, h);
     const cv::Size full(w, h);
@@ -380,6 +384,12 @@ inline cv::Mat refine(const cv::Mat &rawSky, const cv::Mat &rawSeg, const cv::Ma
     cv::resize(rawSeg, pF, full, 0, 0, cv::INTER_LINEAR);
     clamp01(pS);
     clamp01(pF);
+    if (!gaps.empty()) {
+        cv::Mat g;
+        cv::resize(gaps, g, full, 0, 0, cv::INTER_LINEAR);
+        cv::max(pS, g, pS);
+        cv::max(pF, g, pF);
+    }
 
     const int rg = std::max(3, L / 64);
     const int rd = std::max(2, rg / 4);
@@ -659,6 +669,323 @@ inline cv::Mat refine(const cv::Mat &rawSky, const cv::Mat &rawSeg, const cv::Ma
 
     /* Step 8: decontaminated alpha (see decontaminate()). */
     decontaminate(out, rgb);
+    return out;
+}
+
+/*
+    SKY THROUGH GAPS (2026-12-22, from Paradise Meadows 2017-01-10_0025.ORF: blue windows
+    in snow-laden trees and a strip of horizon sky behind them, all left out).
+
+    WHY THEY WERE MISSED. skyseg sees the whole photo at 320 px, where such a window is one
+    to three pixels: it answers 0, and nothing downstream can bring that back. Run on half-
+    frame tiles it does find them, but a tile has no context, and it calls a shaded
+    snowbank sky as well. So a gap needs more than one witness:
+
+      1. COLOR. The colors the photo's own sure sky has, by height (kGapBands Lab
+         histograms, not a mean: with clouds the mean of blue and white is the grey-blue of
+         a shaded branch). Learned from SMOOTH sure sky only: 1% of an aspen photo's sure
+         sky was dark twigs, which made a dark limb a sky color.
+      2. SIZE. A piece thicker than kGapThick of the long edge is one the whole-frame
+         models could see for themselves, and their answer stands. Without this the hazy
+         hills under a smoky sun were taken.
+      3. THE SKYLINE. Sky does not go on below the lowest sure sky; a snowbank, a lake and
+         a glacier do. A piece reaching under the line (kGapBelow of it) is dropped.
+      4. A SECOND OPINION. The close-up model backs the piece, or the photo shows color
+         alone can be trusted: known ground above the skyline has sky colors under
+         kGapGround of the time. From kGapHopeless on, nothing is added: a snowy tree in
+         front of a snowbank had 43%, and the close-up model was as wrong as the color.
+         The photos this step is for have 8% or less.
+
+    What is found goes back through refine() as sky both models agree on, so its edges get
+    the same color matte, snaps and decontamination as the rest. Nothing already masked is
+    lost: matte() keeps the larger of the two answers.
+*/
+inline constexpr int    kGapWork   = 2048;      // long edge the gaps are looked for at
+inline constexpr int    kGapBands  = 8;         // heights the sky's colors are learned at
+inline constexpr double kGapSure   = 0.005;     // least sure sky (of the frame) to learn from
+inline constexpr double kGapThick  = 0.022;     // thickest piece, half-width / long edge
+inline constexpr double kGapMargin = 0.06;      // skyline: this far under the lowest sky
+inline constexpr double kGapBelow  = 0.02;      // most of a piece that may be under it
+inline constexpr double kGapGround = 0.03;      // ground in sky colors: color needs backing
+inline constexpr double kGapHopeless = 0.2;     // ... and from here nothing is added
+inline constexpr float  kGapLike   = 0.02f;     // a sky color: this share of the commonest
+inline constexpr double kGapSmooth = 8.0;       // Lab distance from the surroundings: a twig
+inline int kGapSmoothR(int L) { return std::max(2, L / 500); }
+
+/* The close-up model on part of the photo findGaps() is given: sky probability, any size,
+   CV_32F. False = it failed. */
+using CloseUp = std::function<bool(const cv::Rect &, cv::Mat &)>;
+
+/* What findGaps() did, for the log and the tests. */
+struct GapReport {
+    const char *why = "";                       // why nothing was looked for, or ""
+    double skyline = 1.0, groundLike = 0.0;     // fraction of the height; test 4's share
+    int pieces = 0, kept = 0, tiles = 0;        // pieces that passed 2-3, and 4; model runs
+};
+
+/* Lab histogram bins: 5 L x 3 a x 4 b. */
+inline constexpr int kLabL = 21, kLabA = 41, kLabB = 51, kLabN = kLabL * kLabA * kLabB;
+inline int labCode(const cv::Vec3f &c)
+{
+    const int l = std::clamp(int(c[0] / 5.0f), 0, kLabL - 1);
+    const int a = std::clamp(int(c[1] / 3.0f + 20.0f), 0, kLabA - 1);
+    const int b = std::clamp(int(c[2] / 4.0f + 25.0f), 0, kLabB - 1);
+    return (l * kLabA + a) * kLabB + b;
+}
+
+/* Blur a Lab histogram by one bin each way (sigma 1), and scale its peak to 1. */
+inline void smoothHistogram(std::vector<float> &h)
+{
+    static const float k[5] = {0.0545f, 0.2442f, 0.4026f, 0.2442f, 0.0545f};
+    const int dims[3] = {kLabL, kLabA, kLabB}, step[3] = {kLabA * kLabB, kLabB, 1};
+    std::vector<float> o(h.size());
+    for (int axis = 0; axis < 3; ++axis) {
+        for (int i = 0; i < kLabN; ++i) {
+            const int at = (i / step[axis]) % dims[axis];
+            float v = 0.0f;
+            for (int d = -2; d <= 2; ++d)
+                if (at + d >= 0 && at + d < dims[axis]) v += k[d + 2] * h[i + d * step[axis]];
+            o[i] = v;
+        }
+        h.swap(o);
+    }
+    const float peak = *std::max_element(h.begin(), h.end());
+    if (peak > 0.0f) for (float &v : h) v /= peak;
+}
+
+/* The close-up model over the half-frame tiles that hold any of `where`, blended. seen: 1
+   where a tile looked. False if the model failed. */
+inline bool closeUpProb(const cv::Mat &where, const CloseUp &closeUp, cv::Mat &prob,
+                        cv::Mat &seen, int &tiles)
+{
+    const int w = where.cols, h = where.rows, tw = (w + 1) / 2, th = (h + 1) / 2;
+    cv::Mat sum = cv::Mat::zeros(where.size(), CV_32F), wt = cv::Mat::zeros(where.size(), CV_32F);
+    auto window = [](int i, int n) {            // Hann, never quite 0
+        return 0.5f - 0.5f * std::cos(2.0f * float(CV_PI) * (i + 1) / (n + 1));
+    };
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i) {
+            const cv::Rect t(i * (w - tw) / 2, j * (h - th) / 2, tw, th);
+            if (!cv::countNonZero(where(t))) continue;
+            cv::Mat p;
+            if (!closeUp(t, p) || p.empty()) return false;
+            cv::resize(p, p, t.size(), 0, 0, cv::INTER_LINEAR);
+            ++tiles;
+            forRows(th, [&](int y) {
+                const float *pp = p.ptr<float>(y), wy = window(y, th);
+                float *sp = sum.ptr<float>(t.y + y) + t.x, *wp = wt.ptr<float>(t.y + y) + t.x;
+                for (int x = 0; x < tw; ++x) {
+                    const float k = wy * window(x, tw) + 1e-3f;
+                    sp[x] += k * pp[x];
+                    wp[x] += k;
+                }
+            });
+        }
+    seen = wt > 0.0f;
+    cv::max(wt, 1e-6f, wt);
+    prob = sum / wt;
+    return true;
+}
+
+/*
+    How much each pixel's color is one of THIS photo's sky colors at its height (step 1
+    above): like, CV_32F, compared against kGapLike. sure = CV_8U, the pixels known to be
+    sky; the colors are learned from the smooth ones only, because a pixel unlike its own
+    surroundings is a twig or a bird the matte let through. False with nothing to learn
+    from. Shared with the Paint missed sky brush (Develop/skyfill.h).
+*/
+inline bool skyLikeness(const cv::Mat &sure, const cv::Mat &rgb, cv::Mat &like)
+{
+    const int w = rgb.cols, h = rgb.rows, L = std::max(w, h);
+    cv::Mat lab, mean;
+    cv::cvtColor(rgb, lab, cv::COLOR_RGB2Lab);
+    cv::boxFilter(lab, mean, -1, cv::Size(kGapSmoothR(L) * 2 + 1, kGapSmoothR(L) * 2 + 1),
+                  cv::Point(-1, -1), true, cv::BORDER_REFLECT);
+    std::vector<std::vector<float>> hist(kGapBands, std::vector<float>(kLabN, 0.0f));
+    std::vector<double> count(kGapBands, 0.0);
+    for (int y = 0; y < h; ++y) {
+        const int b = y * kGapBands / h;
+        const uchar *sp = sure.ptr<uchar>(y);
+        const cv::Vec3f *lp = lab.ptr<cv::Vec3f>(y), *mp = mean.ptr<cv::Vec3f>(y);
+        for (int x = 0; x < w; ++x) {
+            if (!sp[x] || cv::norm(lp[x] - mp[x]) > kGapSmooth) continue;
+            hist[b][labCode(lp[x])] += 1.0f;
+            count[b] += 1.0;
+        }
+    }
+    std::vector<int> good;
+    for (int b = 0; b < kGapBands; ++b)
+        if (count[b] > 0.002 * w * h / kGapBands) good.push_back(b);
+    if (good.empty()) return false;
+    std::vector<std::vector<float>> sky(kGapBands);
+    for (int b = 0; b < kGapBands; ++b) {       // a height with no sky takes the nearest's
+        const int g = *std::min_element(good.begin(), good.end(), [b](int p, int q) {
+            return std::abs(p - b) < std::abs(q - b); });
+        sky[b] = hist[g];
+        for (int n : {g - 1, g + 1})
+            if (n >= 0 && n < kGapBands)
+                for (int i = 0; i < kLabN; ++i) sky[b][i] += 0.3f * hist[n][i];
+    }
+    cv::parallel_for_(cv::Range(0, kGapBands), [&](const cv::Range &r) {
+        for (int b = r.start; b < r.end; ++b) smoothHistogram(sky[b]);
+    });
+    like.create(h, w, CV_32F);
+    forRows(h, [&](int y) {
+        const float f = std::clamp((y + 0.5f) * kGapBands / h - 0.5f, 0.0f, kGapBands - 1.0f);
+        const int b0 = int(f), b1 = std::min(b0 + 1, kGapBands - 1);
+        const cv::Vec3f *lp = lab.ptr<cv::Vec3f>(y);
+        float *op = like.ptr<float>(y);
+        for (int x = 0; x < w; ++x) {
+            const int c = labCode(lp[x]);
+            op[x] = sky[b0][c] * (1.0f - (f - b0)) + sky[b1][c] * (f - b0);
+        }
+    });
+    return true;
+}
+
+/*
+    The sky `alpha` (a matte refine() made, CV_32F) leaves out where it shows through gaps:
+    CV_32F, 1 in the gaps, rgb-sized; empty if there are none. rgb as refine() takes it.
+*/
+inline cv::Mat findGaps(const cv::Mat &alpha, const cv::Mat &rgb, const CloseUp &closeUp,
+                        GapReport *report = nullptr)
+{
+    GapReport none;
+    GapReport &rep = report ? *report : none;
+    rep = GapReport();
+    const int w = rgb.cols, h = rgb.rows, L = std::max(w, h);
+    if (!closeUp || alpha.size() != rgb.size()) { rep.why = "no close-up"; return cv::Mat(); }
+
+    cv::Mat sure;
+    cv::erode(alpha > 0.98f, sure, cv::Mat::ones(5, 5, CV_8U));
+    if (cv::countNonZero(sure) < kGapSure * w * h) { rep.why = "too little sky"; return cv::Mat(); }
+
+    /* The skyline, from the sure sky's rows (all but its lowest 0.2%). */
+    std::vector<int> perRow(h);
+    long long total = 0;
+    for (int y = 0; y < h; ++y) total += perRow[y] = cv::countNonZero(sure.row(y));
+    int lowest = h - 1;
+    for (long long under = 0; lowest > 0 && (under += perRow[lowest]) < 0.002 * total;) --lowest;
+    const int skyline = std::min(h, int(lowest + kGapMargin * h));
+    rep.skyline = double(skyline) / h;
+
+    cv::Mat like;
+    if (!skyLikeness(sure, rgb, like)) { rep.why = "no smooth sky"; return cv::Mat(); }
+
+    /* 2-3. Pieces of sky color outside the mask, by size and place. */
+    cv::Mat masked, cand;
+    cv::dilate(alpha > 0.5f, masked, cv::Mat::ones(3, 3, CV_8U));
+    cand = (like > kGapLike) & (masked == 0);
+    cv::morphologyEx(cand, cand, cv::MORPH_CLOSE, cv::Mat::ones(2, 2, CV_8U));
+    cv::Mat label, stats, centroids, deep;
+    const int n = cv::connectedComponentsWithStats(cand, label, stats, centroids, 8, CV_32S);
+    cv::distanceTransform(cand, deep, cv::DIST_L2, 3);
+    std::vector<float> thick(n, 0.0f);
+    std::vector<int> below(n, 0);
+    for (int y = 0; y < h; ++y) {
+        const int *lp = label.ptr<int>(y);
+        const float *dp = deep.ptr<float>(y);
+        for (int x = 0; x < w; ++x) {
+            thick[lp[x]] = std::max(thick[lp[x]], dp[x]);
+            if (y >= skyline) ++below[lp[x]];
+        }
+    }
+    const double least = std::max(6.0, (L / 1000.0) * (L / 1000.0));
+    std::vector<char> maybe(n, 0);
+    for (int k = 1; k < n; ++k) {
+        const int area = stats.at<int>(k, cv::CC_STAT_AREA);
+        maybe[k] = area >= least && thick[k] < kGapThick * L && below[k] < kGapBelow * area;
+        rep.pieces += maybe[k];
+    }
+    if (!rep.pieces) { rep.why = "nothing in sky colors"; return cv::Mat(); }
+
+    /* 4. The close-up model where there are pieces, and how far to trust color here. */
+    cv::Mat where(h, w, CV_8U);
+    forRows(h, [&](int y) {
+        const int *lp = label.ptr<int>(y);
+        uchar *op = where.ptr<uchar>(y);
+        for (int x = 0; x < w; ++x) op[x] = maybe[lp[x]] ? 1 : 0;
+    });
+    cv::Mat prob, seen;
+    if (!closeUpProb(where, closeUp, prob, seen, rep.tiles)) {
+        rep.why = "the close-up failed";
+        return cv::Mat();
+    }
+    long long ground = 0, groundLike = 0;
+    for (int y = 0; y < skyline; ++y) {
+        const float *ap = alpha.ptr<float>(y), *pp = prob.ptr<float>(y), *lp = like.ptr<float>(y);
+        const uchar *sp = seen.ptr<uchar>(y);
+        for (int x = 0; x < w; ++x)
+            if (sp[x] && ap[x] < 0.02f && pp[x] < 0.1f) {
+                ++ground;
+                groundLike += lp[x] > kGapLike;
+            }
+    }
+    rep.groundLike = ground ? double(groundLike) / ground : 0.0;    // no ground: 4 decides
+    if (rep.groundLike > kGapHopeless) {
+        rep.why = "the ground has the sky's colors";
+        return cv::Mat();
+    }
+    const bool colorTells = ground > 0.01 * w * h && rep.groundLike < kGapGround;
+
+    std::vector<double> sumP(n, 0.0), sumL(n, 0.0);
+    std::vector<float> maxP(n, 0.0f);
+    for (int y = 0; y < h; ++y) {
+        const int *lp = label.ptr<int>(y);
+        const float *pp = prob.ptr<float>(y), *kp = like.ptr<float>(y);
+        for (int x = 0; x < w; ++x) {
+            const int k = lp[x];
+            if (!maybe[k]) continue;
+            sumP[k] += pp[x];
+            sumL[k] += kp[x];
+            maxP[k] = std::max(maxP[k], pp[x]);
+        }
+    }
+    std::vector<float> keep(n, 0.0f);
+    for (int k = 1; k < n; ++k) {
+        if (!maybe[k]) continue;
+        const double area = stats.at<int>(k, cv::CC_STAT_AREA);
+        const double p = sumP[k] / area, l = sumL[k] / area;
+        if ((maxP[k] > 0.5f && p > 0.25) || (colorTells && (p > 0.03 || l > 0.12))) {
+            keep[k] = 1.0f;
+            ++rep.kept;
+        }
+    }
+    if (!rep.kept) return cv::Mat();
+    cv::Mat out(h, w, CV_32F);
+    forRows(h, [&](int y) {
+        const int *lp = label.ptr<int>(y);
+        float *op = out.ptr<float>(y);
+        for (int x = 0; x < w; ++x) op[x] = keep[lp[x]];
+    });
+    return out;
+}
+
+/*
+    The sky matte the app uses: refine(), then the gaps, looked for at up to kGapWork, and
+    refine() again with them. closeUp's rectangle is in `work`, the photo at that size.
+    rawSky, rawSeg and rgb as refine() takes them.
+*/
+inline cv::Mat matte(const cv::Mat &rawSky, const cv::Mat &rawSeg, const cv::Mat &rgb,
+                     const std::function<bool(const cv::Mat &work, const cv::Rect &,
+                                              cv::Mat &)> &closeUp,
+                     GapReport *report = nullptr)
+{
+    const cv::Mat first = refine(rawSky, rawSeg, rgb);
+    if (!closeUp) return first;
+    const double s = std::min(1.0, double(kGapWork) / std::max(rgb.cols, rgb.rows));
+    cv::Mat work = rgb, lowAlpha = first;
+    if (s < 1.0) {
+        const cv::Size z(std::max(1, int(std::lround(rgb.cols * s))),
+                         std::max(1, int(std::lround(rgb.rows * s))));
+        cv::resize(rgb, work, z, 0, 0, cv::INTER_AREA);
+        cv::resize(first, lowAlpha, z, 0, 0, cv::INTER_AREA);
+    }
+    const cv::Mat gaps = findGaps(lowAlpha, work, [&](const cv::Rect &r, cv::Mat &p) {
+        return closeUp(work, r, p); }, report);
+    if (gaps.empty()) return first;
+    cv::Mat out;
+    cv::max(first, refine(rawSky, rawSeg, rgb, gaps), out);
     return out;
 }
 

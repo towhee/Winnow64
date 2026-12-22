@@ -97,6 +97,10 @@ public:
        progress while it finds the objects, then how to use them, or why it cannot run.
        Empty text hides the row. */
     void setToolNote(const QString &text);
+    /* Sky submask: the [Paint missed sky] button, first thing under the Submask row, and
+       the line under it that says what it is for (or how to use it, while on). A reason
+       turns the button off and takes that line's place. */
+    void setSkyTool(bool on, bool painting = false, const QString &reason = QString());
     /* Object submask: the [Build Mask (Return)] [Cancel (Esc)] row at the bottom of the
        settings, as the Replace panel's Fill / Inpaint has. The perimeter strokes wait in
        ImageView until Build Mask; the row's note says what the trace needs next. */
@@ -154,6 +158,8 @@ signals:
        last build (or, with none, close the submask as Esc does). */
     void buildObjectRequested();
     void cancelObjectRequested();
+    /* Sky submask: start (true) or stop painting missed sky. */
+    void paintSkyRequested(bool on);
     /* The settings' [Done]: finish with the open submask, as Return does. */
     void doneRequested();
 
@@ -219,6 +225,9 @@ private:
     BarBtn      *toolHelpBtn = nullptr;    // the selected tool's [?] (setToolHelp)
     QLabel      *toolNote    = nullptr;    // the tool's state (Segmenter progress / help)
     MaskEditor  *maskEditor  = nullptr;    // tree-rendered settings of the selected one
+    QWidget     *skyTool     = nullptr;    // Sky: [Paint missed sky] + its note
+    QPushButton *skyBtn      = nullptr;
+    QLabel      *skyNote     = nullptr;
     QWidget     *objBtns     = nullptr;    // Object: [Build Mask] [Cancel] + its note
     QPushButton *buildBtn    = nullptr;
     QPushButton *objCancelBtn = nullptr;

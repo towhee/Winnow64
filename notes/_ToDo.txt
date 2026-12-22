@@ -1,5 +1,6 @@
 WHAT'S NEW
-
+- Improved subject(detailed) mask.
+- Refine edges and refine edges brush.
 
 BUGS / TO DO
 - Review previews: Developed / camera / original.  Seems confusing still.
@@ -13,7 +14,6 @@ BUGS / TO DO
 - Add synonyms to keywords
 - Fix refine brush
 - Check out camera looks. Profile vs tone mapping.
-- Refine edges review (check if greycard algorithm better)
 - Winnow help link to videos.
 - Check denoise (Faster vs Better) for Fuji files
 - Add Actions (record, list, replay a series of steps)

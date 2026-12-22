@@ -44,7 +44,7 @@ MODELS=(
     # SAM 3's encoder, converted by tools/export_sam3_fp32.py (People (SAM 3) mask;
     # ported from greycard). Better's learned denoise networks are NOT here: they come
     # from greycard's Hugging Face commit (directUrl), not winnow.ca.
-    "sam3_image_encoder_fp32|People (SAM 3)|0"
+    "sam3_image_encoder_fp32|People / Custom|0"
 )
 
 ALL=0

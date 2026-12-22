@@ -2,7 +2,7 @@
 #include "Utilities/msgbox.h"
 #include "Utilities/waitcursor.h"
 #include "Develop/subjectmask.h"     // autoSubmaskIsNull: the AI refs' "found nothing"
-#include "Develop/skymask.h"
+#include "Develop/skypaint.h"
 #include "Develop/bodybaseline.h"
 #include "Develop/embeddedmask.h"
 #include "Develop/modelmask.h"
@@ -1214,6 +1214,7 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
             this, &DevelopProperties::resetAllEdits);
     connect(maskPanel, &MaskPanel::toolHelpRequested, this, &DevelopProperties::maskToolHelp);
     connect(maskPanel, &MaskPanel::doneRequested, this, &DevelopProperties::finishSubmaskEditing);
+    connect(maskPanel, &MaskPanel::paintSkyRequested, this, &DevelopProperties::setSkyPainting);
 }
 
 /*
@@ -1253,6 +1254,7 @@ void DevelopProperties::syncMaskPanel()
                            || refinePaintPath != currentImagePath
                            || refinePaintScope != activeScopeIndex))
         refinePainting = false;
+    if (skyPainting && !skyPaintingValid()) skyPainting = false;
     if (!isMask) {
         maskPanel->hide();
         return;
@@ -1323,6 +1325,7 @@ void DevelopProperties::syncMaskPanel()
     /* Object: the Build Mask / Cancel row (its pending state comes from ImageView). */
     maskPanel->setObjectTool(open && scope->components.at(selectedMaskIndex).tool
                                          == int(MaskTool::Object));
+    syncSkyTool();
     maskPanel->setVisible(true);
 }
 
@@ -2980,8 +2983,6 @@ void DevelopProperties::newScope()
         autoName = "Embedded " + EmbeddedMask::label(chosenEmbeddedMatte);
     if (tool == int(MaskTool::Model) && !chosenModelParams.isEmpty())
         autoName = ModelMask::label(chosenModelParams);
-    if (tool == int(MaskTool::Object) && chosenModelParams == ModelMask::kSam21)
-        autoName = "Object (SAM 2.1)";
     if (autoName.endsWith(" Mask")) autoName.chop(5);
 
     /* Adding a scope switches to it, so it leaves any pending submask behind on the
@@ -3121,8 +3122,6 @@ QString DevelopProperties::maskToolName(const MaskComponent &m)
         if (!urn.isEmpty()) return "Embedded " + EmbeddedMask::label(urn) + " Mask";
     }
     if (m.tool == int(MaskTool::Model)) return ModelMask::label(m.paramsJson) + " Mask";
-    if (m.tool == int(MaskTool::Object) && ModelMask::isSam21Object(m.paramsJson))
-        return "Object (SAM 2.1) Mask";
     return maskToolName(m.tool);
 }
 
@@ -3441,6 +3440,80 @@ void DevelopProperties::setRefinePainting(bool on)
     updateMaskEdit();                   // the brush onto / off the canvas
     emit maskOverlayRefreshRequested();
     noteMaskInteraction();              // the veil stays up while the user paints
+}
+
+/* ---- Paint missed sky (Develop/skypaint.h) ---- */
+
+bool DevelopProperties::canPaintSky() const
+{
+    const MaskComponent *mm = editingMaskComp();
+    if (!mm || mm->tool != int(MaskTool::Sky) || currentImagePath.isEmpty()) return false;
+    const auto r = SkyMask::getRef(currentImagePath);
+    return r && r->valid() && !r->noSky;
+}
+
+bool DevelopProperties::skyPaintingValid() const
+{
+    const MaskComponent *mm = editingMaskComp();
+    return mm && mm->tool == int(MaskTool::Sky) && skyPaintPath == currentImagePath
+        && skyPaintScope == activeScopeIndex && skyPaintIndex == selectedMaskIndex;
+}
+
+QString DevelopProperties::skyBrushJson() const
+{
+    const MaskComponent *mm = editingMaskComp();
+    const double size =
+        qBound(0.1, setting->value("Develop/skyBrushSize", 6.0).toDouble(), 100.0);
+    QJsonObject o;
+    o["size"] = size;
+    o["flow"] = 100;
+    o["autoMask"] = false;
+    o["strokes"] = mm ? SkyPaint::strokesOf(mm->paramsJson) : QJsonArray();
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+void DevelopProperties::syncSkyTool()
+{
+    if (!maskPanel) return;
+    const MaskComponent *mm = editingMaskComp();
+    const bool sky = mm && mm->tool == int(MaskTool::Sky);
+    QString reason;                         // why the button is off, in its place
+    if (sky && !canPaintSky())
+        reason = autoSubmaskIsNull(mm->tool)
+            ? tr("No sky was found in this photo, so there is no sky color to match.")
+            : tr("Available once the sky has been found.");
+    maskPanel->setSkyTool(sky, skyPainting, reason);
+}
+
+void DevelopProperties::setSkyPainting(bool on)
+{
+/*
+    "Paint missed sky" pressed, in the panel or on the photo. While on, the canvas brush
+    paints into the open Sky submask: ImageView is handed the Brush tool with the
+    submask's strokes (updateMaskEdit) and every stroke it sends back lands in them
+    (setActiveMaskParams). Unlike Refine Edge painting the submask stays open, so its
+    settings are still there to use.
+
+    A submask that has not settled lands first: until then Opt previews Subtract, and here
+    Opt erases.
+*/
+    if (G::isLogger) G::log("DevelopProperties::setSkyPainting");
+    if (on && !canPaintSky()) on = false;
+    if (on == skyPainting) { syncSkyTool(); return; }
+    if (on) {
+        flushMaskAutoCommit();
+        if (!canPaintSky()) { syncSkyTool(); return; }
+        skyPaintPath = currentImagePath;
+        skyPaintScope = activeScopeIndex;
+        skyPaintIndex = selectedMaskIndex;
+        skyPainting = true;
+        emit maskOverlayShowRequested();    // the gaps have to be seen to be painted
+    }
+    else skyPainting = false;
+    syncMaskPanel();
+    updateMaskEdit();                       // the brush onto / off the canvas
+    emit maskOverlayRefreshRequested();     // and the chip on the photo with it
+    noteMaskInteraction();
 }
 
 bool DevelopProperties::activeScopeMaskInverted() const
@@ -4138,13 +4211,6 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     constexpr bool kOfferRefineBrush = false;
     QVector<int> refineGroup;
     if (kOfferRefineBrush && !newMask) refineGroup << int(MaskTool::RefineBrush);
-    /* The model a menu name is built on, "(SAM 2.1)", is shown only to Rory: everyone
-       else sees "Object". */
-    auto shown = [](const QString &name) {
-        if (G::isRory) return name;
-        static const QRegularExpression source("\\s*\\([^)]*\\)\\s*$");
-        return QString(name).remove(source);
-    };
     const QVector<QVector<int>> groups = {
         {int(MaskTool::LinearGradient), int(MaskTool::RadialGradient),
          int(MaskTool::Beam), int(MaskTool::Brush)},
@@ -4155,7 +4221,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     for (int g = 0; g < groups.size(); ++g) {
         if (g) menu.addSeparator();
         /* More models, after the Automatic group (Develop/modelmask.h): a submenu per
-           model named for it -- Scene (EoMT), People (SAM 3) -- beside Winnow's own
+           model, named for what it finds -- Scene, People -- beside Winnow's own
            Subject, Sky and Object rather than in place of them. Submenus keep the parts
            from crowding the list. The alternative models for tools Winnow already has
            (Section::alternative) sit in the Automatic group instead, as the
@@ -4163,10 +4229,10 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         if (g == groups.size() - 1) {
             for (const ModelMask::Section &sec : ModelMask::sections()) {
                 if (sec.alternative) continue;
-                QMenu *sub = menu.addMenu(shown(sec.heading));
+                QMenu *sub = menu.addMenu(sec.heading);
                 sub->setToolTipsVisible(true);
                 for (const ModelMask::Entry &e : sec.entries) {
-                    QAction *a = sub->addAction(shown(e.label));
+                    QAction *a = sub->addAction(e.label);
                     a->setData(int(MaskTool::Model));
                     a->setProperty("modelParams", ModelMask::paramsJson(e.model, e.part));
                     if (*e.tip) a->setToolTip(e.tip);
@@ -4178,12 +4244,12 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
             }
             /* Custom (SAM 3): find whatever the user describes. One item, not a
                submenu -- the phrase is asked once it is chosen. */
-            QAction *custom = menu.addAction(shown(ModelMask::kCustomLabel) + "...");
+            QAction *custom = menu.addAction(QString(ModelMask::kCustomLabel) + "...");
             custom->setData(int(MaskTool::Model));
             custom->setProperty("modelParams",
                                 ModelMask::paramsJson(ModelMask::kSam3Text, QString()));
             custom->setToolTip("Type what to select -- \"red car\", \"clouds\", \"the "
-                               "dog\" -- and SAM 3 finds every one in the photo.");
+                               "dog\" -- to find every one in the photo.");
             if (!groups.at(g).isEmpty() || !mattes.isEmpty()) menu.addSeparator();
         }
         /* The camera's own mattes, just above the Refine Brush (the last group). */
@@ -4356,6 +4422,7 @@ bool DevelopProperties::escapeMaskTool()
        submask's row [:] > Delete (or History) is the way back. */
     /* Refine Edge painting is the innermost tool when it is on. */
     if (refinePainting) { setRefinePainting(false); return true; }
+    if (skyPainting) { setSkyPainting(false); return true; }
     if (maskPanelOpen) { cancelMaskTool(); return true; }
     /* A committed submask has nothing to discard: Esc just closes its editing session. */
     if (selectedMaskIndex >= 0) {
@@ -4378,7 +4445,7 @@ void DevelopProperties::cancelCanvasTools()
     setCurveSamplerActive(false);
     /* escapeMaskTool steps down one level per call (discard a pending submask, close a
        committed submask's session, collapse the tool) -- run it until nothing is left. */
-    for (int i = 0; i < 3 && escapeMaskTool(); ++i) {}
+    for (int i = 0; i < 4 && escapeMaskTool(); ++i) {}
 }
 
 QString DevelopProperties::defaultMaskParams(int tool)
@@ -4559,6 +4626,11 @@ void DevelopProperties::setActiveBrushSize(double size)
     if (refinePainting) {
         const double s = qBound(0.1, qRound(size * 10.0) / 10.0, 100.0);
         setting->setValue("Develop/refineBrushSize", s);
+        return;
+    }
+    if (skyPainting) {                      // likewise (skyBrushJson)
+        setting->setValue("Develop/skyBrushSize",
+                          qBound(0.1, qRound(size * 10.0) / 10.0, 100.0));
         return;
     }
     if (!l || selectedMaskIndex < 0 || selectedMaskIndex >= l->components.size()) return;
@@ -4747,6 +4819,18 @@ void DevelopProperties::updateMaskEdit()
     }
     /* The scope menu's "Show mask overlay" row only applies while a tool is expanded. */
     if (scopeHeader) scopeHeader->setMaskOverlayAvailable(maskOverlayActive());
+    /* Paint missed sky: the canvas brush paints into the open Sky submask. A hard ring --
+       the stroke is where to look, and what it covers is decided by the photo. */
+    if (skyPainting && !skyPaintingValid()) {
+        skyPainting = false;
+        syncSkyTool();
+    }
+    if (skyPainting) {
+        emit refineBrushModeChanged(4);
+        emit maskEditBegin(int(MaskTool::Brush), int(MaskOp::Add), false,
+                           skyBrushJson(), 0.0f);
+        return;
+    }
     /* First, so the cursor's glyph is right on the begin that follows. */
     const bool haveSel = scope && selectedMaskIndex >= 0
                          && selectedMaskIndex < scope->components.size();
@@ -4800,6 +4884,13 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
     }
     if (!scope || selectedMaskIndex < 0 || selectedMaskIndex >= scope->components.size()) return;
     QString incoming = paramsJson;
+    /* Paint missed sky: only the strokes are the submask's; the brush's size is
+       remembered on its own. */
+    if (skyPainting) {
+        if (!skyPaintingValid()) return;
+        incoming = SkyPaint::withStrokes(scope->components[selectedMaskIndex].paramsJson,
+                                         SkyPaint::strokesOf(paramsJson));
+    }
     /* ImageView paints a Refine Brush as a plain brush, so the JSON it sends back has no
        "mode" -- carry the submask's own across or every stroke would reset Fix Edge. */
     if (scope->components[selectedMaskIndex].tool == int(MaskTool::RefineBrush)) {
@@ -4834,8 +4925,12 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
         syncMaskSlider("maskBeamTaper", o.value("taper").toDouble(0.0));
     }
     /* One entry per tool being shaped, not per drag tick / per brush stroke. */
-    noteEdit("Edit " + maskToolName(scope->components[selectedMaskIndex]),
-             QString(), QString("mask/geom/%1").arg(selectedMaskIndex));
+    if (skyPainting)
+        noteEdit(tr("Paint missed sky"), QString(),
+                 QString("mask/skyPaint/%1").arg(selectedMaskIndex));
+    else
+        noteEdit("Edit " + maskToolName(scope->components[selectedMaskIndex]),
+                 QString(), QString("mask/geom/%1").arg(selectedMaskIndex));
     /* A Color Range pipette pick/remove arrives here too -> refresh the wheel dots
        (bounds unchanged). No tree rebuild, so the wheel survives and just repaints.
        Legacy: the tree's colorRangeWheel; lab: the MaskPanel's embedded editor wheel. */
@@ -12814,6 +12909,31 @@ bool DevelopProperties::isPortableScope(const EditScope &l)
 
 namespace {
 
+/* Paint missed sky strokes trace ONE photo's gaps, as a Brush's would, so they neither
+   count as a change to the linked mask nor travel with it. */
+QString linkedParams(const MaskComponent &m)
+{
+    return m.tool == int(MaskTool::Sky) ? SkyPaint::withStrokes(m.paramsJson, {})
+                                        : m.paramsJson;
+}
+
+/* The linked mask's submasks for another photo, which keeps its own painted sky: the nth
+   Sky submask there passes its strokes to the nth one that replaces it. */
+QVector<MaskComponent> linkedComponents(const EditScope &from, const EditScope &to)
+{
+    QVector<QJsonArray> own;
+    for (const MaskComponent &m : to.components)
+        if (m.tool == int(MaskTool::Sky)) own << SkyPaint::strokesOf(m.paramsJson);
+    QVector<MaskComponent> out = from.components;
+    int n = 0;
+    for (MaskComponent &m : out) {
+        if (m.tool != int(MaskTool::Sky)) continue;
+        m.paramsJson = SkyPaint::withStrokes(m.paramsJson, own.value(n));
+        ++n;
+    }
+    return out;
+}
+
 bool sameComponents(const EditScope &a, const EditScope &b)
 {
     if (a.components.size() != b.components.size()) return false;
@@ -12821,7 +12941,7 @@ bool sameComponents(const EditScope &a, const EditScope &b)
         const MaskComponent &x = a.components.at(i), &y = b.components.at(i);
         if (x.tool != y.tool || x.op != y.op || x.enabled != y.enabled ||
             x.inverted != y.inverted || x.feather != y.feather || x.edge != y.edge ||
-            x.paramsJson != y.paramsJson)
+            linkedParams(x) != linkedParams(y))
             return false;
     }
     return true;
@@ -12956,6 +13076,7 @@ void DevelopProperties::applyLinkedScopes(const EditStack &src, EditStack &t,
                the current image and means nothing on this one. */
             if (!portable) continue;
             EditScope copy = from;
+            copy.components = linkedComponents(from, EditScope());
             QSet<QString> names;
             for (const EditScope &l : t.scopes) names.insert(l.name);
             for (int n = 2; names.contains(copy.name); ++n)
@@ -12966,7 +13087,7 @@ void DevelopProperties::applyLinkedScopes(const EditStack &src, EditStack &t,
         EditScope &to = t.scopes[ti];
         copyParamFields(from.params, to.params, d.fields);
         if (d.state) copyScopeState(from, to);
-        if (d.mask && portable) to.components = from.components;
+        if (d.mask && portable) to.components = linkedComponents(from, to);
     }
 }
 

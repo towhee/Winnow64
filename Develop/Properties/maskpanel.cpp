@@ -128,6 +128,43 @@ void MaskPanel::buildUi()
     sr->addWidget(toolHelpBtn, 0, Qt::AlignTop);
     scopeRow->setVisible(false);
 
+    /* As the Replace panel's buttons: transparent on the lifted background, and
+       min-width: 0 so the global 100 px button minimum does not floor the dock. */
+    const QString btnCss =
+        "QPushButton { background: transparent; min-width: 0; padding: 2px 12px; }"
+        "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }";
+
+    /* Sky: [Paint missed sky], directly under the Submask row, because the fix for a sky
+       mask with holes has to be found by someone looking at the holes. The photo's
+       submask chip offers the same thing (ImageView::drawMaskLegend). Framed and filled,
+       unlike the other buttons here, and its line in the normal text color: both have to
+       catch the eye. Checked while painting, with the blue border an active tool has. */
+    skyTool = new QWidget(attrWrap);
+    skyTool->setAttribute(Qt::WA_TranslucentBackground);
+    QVBoxLayout *sv = new QVBoxLayout(skyTool);
+    sv->setContentsMargins(submaskSettingsIndent(), 4, 0, 6);
+    sv->setSpacing(4);
+    skyBtn = new QPushButton(tr("Paint missed sky"), skyTool);
+    skyBtn->setCheckable(true);
+    skyBtn->setFocusPolicy(Qt::NoFocus);    // keys stay with the canvas brush
+    skyBtn->setStyleSheet(
+        "QPushButton { min-width: 0; padding: 4px 14px; background: "
+            + G::pushButtonBackgroundColor.name() + "; border: 1px solid "
+            + G::disabledColor.name() + "; }"
+        "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }"
+        "QPushButton:checked { border: 1px solid " + G::appleBlue.name() + "; }");
+    /* Queued: starting may land a pending submask, which rebuilds the panel. */
+    connect(skyBtn, &QPushButton::clicked, this, [this](bool on){
+        QTimer::singleShot(0, this, [this, on]{ emit paintSkyRequested(on); });
+    });
+    sv->addWidget(skyBtn, 0, Qt::AlignLeft);
+    skyNote = new QLabel(skyTool);
+    skyNote->setWordWrap(true);
+    skyNote->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
+    sv->addWidget(skyNote);
+    skyTool->setVisible(false);
+    body->addWidget(skyTool);
+
     /* A tool's own state, in words, where its settings are: the Segmenter's "Finding
        objects... 45%", how to use it once the objects are found, or why it cannot run
        (model not downloaded). Same dim style and indent as the scope line above. */
@@ -178,11 +215,6 @@ void MaskPanel::buildUi()
     QHBoxLayout *orow = new QHBoxLayout(objRow);
     orow->setContentsMargins(0, 0, 0, 0);
     orow->setSpacing(8);
-    /* As the Replace panel's buttons: transparent on the lifted background, and
-       min-width: 0 so the global 100 px button minimum does not floor the dock. */
-    const QString btnCss =
-        "QPushButton { background: transparent; min-width: 0; padding: 2px 12px; }"
-        "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }";
 #ifdef Q_OS_MAC
     const QString enterKey = tr("Return");
 #else
@@ -798,6 +830,29 @@ void MaskPanel::setToolNote(const QString &text)
     if (toolNote->text() == text) return;       // the Segmenter's progress ticks it
     toolNote->setText(text);
     toolNote->setVisible(!text.isEmpty());
+}
+
+void MaskPanel::setSkyTool(bool on, bool painting, const QString &reason)
+{
+    if (!skyTool) return;
+#ifdef Q_OS_MAC
+    const QString eraseKey = tr("Opt");
+#else
+    const QString eraseKey = tr("Alt");
+#endif
+    skyBtn->setEnabled(reason.isEmpty());
+    skyBtn->setChecked(painting);
+    skyBtn->setText(painting ? tr("Finish painting (Esc)") : tr("Paint missed sky"));
+    skyBtn->setToolTip(!reason.isEmpty() ? reason
+        : painting ? tr("Stop painting and keep the sky that was added  (Esc)")
+                   : tr("Brush over places where the mask missed some sky, such as gaps "
+                        "between branches. Only the sky under the brush is added."));
+    skyNote->setText(!reason.isEmpty() ? reason
+        : painting ? tr("Paint roughly over trees where sky shows through. Only the sky "
+                        "joins the mask. %1+paint takes it away again. The bracket keys "
+                        "change the brush size.").arg(eraseKey)
+                   : tr("Sky missing between branches? Paint over it."));
+    skyTool->setVisible(on);
 }
 
 void MaskPanel::setObjectTool(bool on)

@@ -824,7 +824,8 @@ QString Metadata::devPreviewKey(const QString &blob)
                     + denoiseAmountsKeyPart()
                     + denoiserKeyPart(render, blob)
                     + demosaicKeyPart(render)
-                    + RawRender::appleKeyPart(render);
+                    + RawRender::appleKeyPart(render)
+                    + DevelopRevision::skyMaskKeyPart(blob);
     const QByteArray h = QCryptographicHash::hash(d.toLatin1(),
                                                   QCryptographicHash::Sha1);
     return QString::fromLatin1(h.toHex().left(12));

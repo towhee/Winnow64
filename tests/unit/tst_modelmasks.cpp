@@ -177,13 +177,23 @@ void TestModelMasks::customMaskLabelAndFiles()
 
 void TestModelMasks::modelMaskTable()
 {
-    /* Every entry round-trips through its paramsJson and names its files. */
-    for (const ModelMask::Section &s : ModelMask::sections())
+    /* Every entry round-trips through its paramsJson and names its files, and nothing
+       the user reads names a model. */
+    static const QRegularExpression named("birefnet|eomt|\\bsam\\b|skyseg",
+                                          QRegularExpression::CaseInsensitiveOption);
+    QVERIFY(!QString(ModelMask::kCustomLabel).contains(named));
+    for (const ModelMask::Section &s : ModelMask::sections()) {
+        QVERIFY2(!QString(s.heading).contains(named), s.heading);
         for (const ModelMask::Entry &e : s.entries) {
             const QString j = ModelMask::paramsJson(e.model, e.part);
             QCOMPARE(ModelMask::label(j), QString::fromUtf8(e.label));
+            QVERIFY2(!QString(e.label).contains(named) && !QString(e.tip).contains(named),
+                     e.label);
             QVERIFY(!ModelMask::files(e.model).isEmpty());
         }
+    }
+    /* A mask from a model this build lacks is named for its part alone. */
+    QCOMPARE(ModelMask::label(ModelMask::paramsJson("sam9", "hat")), QString("hat"));
     QVERIFY(ModelMask::isSam21Object(R"({"size":8,"strokes":[],"model":"sam2.1s"})"));
     QVERIFY(!ModelMask::isSam21Object(R"({"size":8,"strokes":[]})"));
     /* The SAM 3 parts' ids are the phrases the table holds. */

@@ -112,10 +112,16 @@ private slots:
        rows, listed for everyone under the feature that uses them. */
     void portedModelsNamedByFeature()
     {
-        for (const ModelStore::ModelInfo &mi : ModelStore::catalog())
+        /* The download prompt shows `feature`: what it is for, never the model's name. */
+        static const QRegularExpression model(
+            "birefnet|eomt|\\bsam\\b|u2net|skyseg|segformer|lama|gan\\b|vitmatte|siglip|"
+            "pmrid|clip|anything", QRegularExpression::CaseInsensitiveOption);
+        for (const ModelStore::ModelInfo &mi : ModelStore::catalog()) {
             QVERIFY2(!QByteArray(mi.feature).contains("trial"), mi.fileName);
+            QVERIFY2(!QString::fromLatin1(mi.feature).contains(model), mi.fileName);
+        }
         QCOMPARE(QByteArray(ModelStore::info(Model::Sam3Encoder).feature),
-                 QByteArray("People (SAM 3)"));
+                 QByteArray("People / Custom"));
         QVERIFY(!ModelStore::info(Model::Sam3Encoder).directUrl);   // winnow.ca-hosted
     }
 

@@ -366,7 +366,7 @@ bool Sam3People::encodePhrase(const QString &text, Phrase &out, QString *why)
         language = std::make_unique<InferenceSession>(languagePath, InferenceDevice::CPU);
     }
     if (!tokenizer || !language || !language->IsLoaded()) {
-        if (why) *why = "the SAM 3 language encoder did not load";
+        if (why) *why = "its language model did not load";
         return false;
     }
     bool truncated = false;
@@ -382,12 +382,12 @@ bool Sam3People::encodePhrase(const QString &text, Phrase &out, QString *why)
     if (!language->Run({"tokens"}, {in}, {"text_attention_mask", "text_memory"}, o)
         || o.size() != 2 || o[0].data.size() != size_t(kContext)
         || o[1].data.size() != size_t(kContext) * kWidth) {
-        if (why) *why = "the SAM 3 language encoder failed";
+        if (why) *why = "its language model could not run";
         return false;
     }
     for (float v : o[1].data)
         if (!std::isfinite(v)) {
-            if (why) *why = "the SAM 3 language encoder answered values that are not finite";
+            if (why) *why = "its language model gave no usable answer";
             return false;
         }
     out.text = text;

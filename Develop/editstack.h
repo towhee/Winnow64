@@ -4,6 +4,8 @@
 #include <QString>
 #include <QByteArray>
 #include <QVector>
+#include <QRegularExpression>
+#include <QSet>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -761,6 +763,20 @@ struct EditStack {
         return g;
     }
 
+    /* A mask nobody renamed was once named for the model that made it, "Person (SAM 3) 2"
+       (2026-11-30 to 2026-12-22). Models are not named on screen any more, so such a name
+       reads as it would be given today. Any other name comes back as it is. */
+    static QString plainScopeName(const QString &name) {
+        static const QRegularExpression named(
+            "^([A-Z][A-Za-z ]*) \\((BiRefNet|EoMT|skyseg \\+ EoMT|SAM 3|SAM 2\\.1)\\)(?=$| )");
+        const QRegularExpressionMatch m = named.match(name);
+        if (!m.hasMatch()) return name;
+        return m.captured(1)
+               + (m.captured(2) == QLatin1String("BiRefNet") ? QStringLiteral(" (detailed)")
+                                                             : QString())
+               + name.mid(m.capturedEnd());
+    }
+
     static EditStack fromJson(const QJsonObject &in) {
         EditStack s;
         /* Bring an older recipe up to the current schema BEFORE any value is parsed,
@@ -778,10 +794,18 @@ struct EditStack {
             s.spots.append(fs);
         }
         const QJsonArray arr = o.value("scopes").toArray();
+        QSet<QString> names;                        // for plainScopeName: stay unique
+        for (const QJsonValue &v : arr) names.insert(v.toObject().value("name").toString());
         for (const QJsonValue &v : arr) {
             const QJsonObject lo = v.toObject();
             EditScope l;
             l.name    = lo.value("name").toString(l.name);
+            if (const QString plain = plainScopeName(l.name); plain != l.name) {
+                l.name = plain;
+                for (int n = 2; names.contains(l.name); ++n)
+                    l.name = plain + ' ' + QString::number(n);
+                names.insert(l.name);
+            }
             l.mask    = lo.value("mask").toString(l.mask);
             l.opacity = static_cast<float>(lo.value("opacity").toDouble(l.opacity));
             l.inverted = lo.value("invert").toBool(l.inverted);

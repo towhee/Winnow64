@@ -125,6 +125,7 @@ inline QString maskParams(int tool, const QString &json, int degrees)
     case MaskTool::Brush:
     case MaskTool::Object:
     case MaskTool::RefineBrush:
+    case MaskTool::Sky:             // the Paint missed sky strokes, when there are any
         if (!o.contains("strokes")) return json;
         o["strokes"] = strokes(o.value("strokes").toArray(), degrees);
         return toJson(o);

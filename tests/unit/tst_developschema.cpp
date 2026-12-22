@@ -85,10 +85,12 @@ private slots:
     void changedDefaultFillsOnlyFullRecipes();
     void newerStackPassesThrough();
     void fromJsonMigratesAndRecords();
+    void namesOfModelsLeaveSavedMasks();
     void roundTripStampsCurrent();
     void presetMigratesLikeSidecar();
     void summariesSince();
     void revisionKeyPartIsEmptyUntilBumped();
+    void skyMaskRevisionKeysOnlySkyMasks();
 };
 
 void TstDevelopSchema::releasedChainIsConsistent()
@@ -199,6 +201,24 @@ void TstDevelopSchema::fromJsonMigratesAndRecords()
     QCOMPARE(s.scopes.first().params.contrast, 10.0f);
 }
 
+void TstDevelopSchema::namesOfModelsLeaveSavedMasks()
+{
+    /* Auto names from when a mask was named for its model; the user's own are left. */
+    const QList<QPair<QString, QString>> cases = {
+        {"Global", "Global"},
+        {"Person (SAM 3)", "Person"},           {"Person (SAM 3) 2", "Person 2"},
+        {"Subject (BiRefNet)", "Subject (detailed)"},
+        {"Object", "Object"},                   {"Object (SAM 2.1)", "Object 2"},
+        {"Water (EoMT)", "Water"},              {"Water (EoMT) duplicate", "Water duplicate"},
+        {"Sky (skyseg + EoMT)", "Sky"},         {"Bird (left)", "Bird (left)"},
+        {"my hat (SAM 3)", "my hat (SAM 3)"},   {"Uncle Sam", "Uncle Sam"}};
+    QJsonArray scopes;
+    for (const auto &c : cases) scopes.append(QJsonObject{{"name", c.first}});
+    const EditStack s = EditStack::fromJson(QJsonObject{{"scopes", scopes}});
+    QCOMPARE(s.scopes.size(), cases.size());
+    for (int i = 0; i < cases.size(); ++i) QCOMPARE(s.scopes.at(i).name, cases.at(i).second);
+}
+
 void TstDevelopSchema::roundTripStampsCurrent()
 {
     ChainGuard g;
@@ -259,6 +279,29 @@ void TstDevelopSchema::revisionKeyPartIsEmptyUntilBumped()
                  QString("|dev=%1").arg(DevelopRevision::kEdited));
     if (DevelopRevision::kIdentity == 0)
         QVERIFY(DevelopRevision::keyPart("Rabc123").isEmpty());
+}
+
+/* A change to what the Sky mask finds must miss the previews of recipes that use one, on
+   or off, and leave every other edited image's key alone. */
+void TstDevelopSchema::skyMaskRevisionKeysOnlySkyMasks()
+{
+    auto blobWith = [](MaskTool tool, bool enabled) {
+        EditStack s;
+        if (s.scopes.isEmpty()) s.scopes.append(EditScope());
+        EditScope scope;
+        MaskComponent m;
+        m.tool = int(tool);
+        m.enabled = enabled;
+        scope.components.append(m);
+        s.scopes.append(scope);
+        return s.toBase64();
+    };
+    const QString part = QString("|skyMask=%1").arg(DevelopRevision::kSkyMask);
+    QCOMPARE(DevelopRevision::skyMaskKeyPart(blobWith(MaskTool::Sky, true)), part);
+    QCOMPARE(DevelopRevision::skyMaskKeyPart(blobWith(MaskTool::Sky, false)), part);
+    QVERIFY(DevelopRevision::skyMaskKeyPart(blobWith(MaskTool::Subject, true)).isEmpty());
+    QVERIFY(DevelopRevision::skyMaskKeyPart(blobWith(MaskTool::Brush, true)).isEmpty());
+    QVERIFY(DevelopRevision::skyMaskKeyPart(QString()).isEmpty());
 }
 
 QTEST_GUILESS_MAIN(TstDevelopSchema)

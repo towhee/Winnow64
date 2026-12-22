@@ -1286,6 +1286,7 @@ bool ImageView::maskFeatherKeyWants(const QKeyEvent *event) const
        Key_BracketLeft on some, so both are accepted. Auto-repeat too: a held key keeps
        feathering, as a held [ keeps resizing. */
     if (!maskEditMode || !(maskHasHandles() || maskIsBrush())) return false;
+    if (isPaintingSky()) return false;  // a sky stroke has no feather
     if (G::bareModifiers(event) != Qt::ShiftModifier) return false;
     const int k = event->key();
     return k == Qt::Key_BraceLeft || k == Qt::Key_BraceRight
@@ -2454,8 +2455,10 @@ void ImageView::clearSharpenMaskImage()
     viewport()->update();
 }
 
-void ImageView::setMaskLegend(const QString &submaskName, int op, bool showHint)
+void ImageView::setMaskLegend(const QString &submaskName, int op, bool showHint,
+                              const QString &action)
 {
+    maskLegendAction  = action;
     maskLegendSubmask = submaskName;
     maskLegendOp      = op;
     maskLegendHint    = showHint;
@@ -2478,16 +2481,26 @@ void ImageView::drawMaskLegend(QPainter *painter)
 
     /* A Refine Brush is named by its mode: Subtract and Intersect both mean Remove to
        it, and Fix Edge neither adds nor removes. */
+#ifdef Q_OS_MAC
+    const QString optKey = "Opt";
+#else
+    const QString optKey = "Alt";
+#endif
     const QString opName = refineBrushMode == 3 ? "Refine Edge"
                          : refineBrushMode == 2 ? "Fix Edge"
                          : refineBrushMode >= 0 ? (maskLegendOp > 0 ? "Remove" : "Add")
                          : maskLegendOp == 1    ? "Subtract"
                          : maskLegendOp == 2    ? "Intersect"
                                                 : "Add";
-    const QString line = opName + ": " + maskLegendSubmask;
-    const QString hint = maskLegendHint
-                       ? "Opt subtract " + QString(QChar(0x00B7)) + " Shift+Opt intersect"
+    const QString dot = " " + QString(QChar(0x00B7)) + " ";
+    const QString line = isPaintingSky() ? tr("Paint missed sky")
+                                         : opName + ": " + maskLegendSubmask;
+    const QString hint = isPaintingSky()
+                       ? optKey + " erase" + dot + "[ ] brush size" + dot + "Esc finish"
+                       : maskLegendHint
+                       ? optKey + " subtract" + dot + "Shift+" + optKey + " intersect"
                        : QString();
+    const QString action = isPaintingSky() ? QString() : maskLegendAction;
 
     painter->save();
     painter->resetTransform();
@@ -2504,7 +2517,9 @@ void ImageView::drawMaskLegend(QPainter *painter)
 
     int wMax = fm.horizontalAdvance(line);
     if (!hint.isEmpty()) wMax = qMax(wMax, hfm.horizontalAdvance(hint));
-    const QRect panel(12, 12, wMax + 2 * pad, rowH + hintH + 2 * pad - 2);
+    const int actionH = action.isEmpty() ? 0 : fm.height() + 6;
+    if (!action.isEmpty()) wMax = qMax(wMax, fm.horizontalAdvance(action));
+    const QRect panel(12, 12, wMax + 2 * pad, rowH + hintH + actionH + 2 * pad - 2);
 
     painter->setPen(Qt::NoPen);
     painter->setBrush(QColor(0, 0, 0, 150));
@@ -2519,6 +2534,18 @@ void ImageView::drawMaskLegend(QPainter *painter)
         painter->drawText(QRect(panel.left() + pad, panel.top() + pad + rowH,
                                 wMax, hintH),
                           Qt::AlignVCenter | Qt::AlignLeft, hint);
+    }
+    if (!action.isEmpty()) {
+        /* Underlined and blue, so it reads as something to click; the chip's whole line
+           takes the click (mousePressEvent). */
+        const QRect text(panel.left() + pad, panel.top() + pad + rowH + hintH, wMax,
+                         actionH);
+        f.setUnderline(true);
+        painter->setFont(f);
+        painter->setPen(maskLegendActionHover ? QColor(200, 226, 255)
+                                              : QColor(120, 185, 255));
+        painter->drawText(text, Qt::AlignVCenter | Qt::AlignLeft, action);
+        maskLegendActionRect = text.adjusted(-pad, 0, pad, pad - 2);
     }
     painter->restore();
 }
@@ -2571,6 +2598,7 @@ void ImageView::setMaskTintPeek(bool on)
 
 void ImageView::setMaskFeather(double feather)
 {
+    if (isPaintingSky()) return;        // the Sky submask's Feather, not the brush's
     maskFeather = feather;
     if (maskIsContent()) rebuildContentPreview();   // feather softens the tint edge
     /* Content tints stay visible without hover, so repaint on any edit-mode change (the dock has the
@@ -4154,6 +4182,7 @@ int ImageView::maskHitTest(QPoint vp) const
 void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
+    maskLegendActionRect = QRect();         // drawMaskLegend sets it when it draws one
     if (cropActive()) {
         const QRectF br = pmItem->boundingRect();
         if (br.width() > 0 && br.height() > 0) cropDrawOverlay(painter, br);
@@ -5090,9 +5119,15 @@ void ImageView::brushRebuildPreview(QRect region)
     if (region.isNull()) region = QRect(0, 0, maskBrushW, maskBrushH);
     region &= QRect(0, 0, maskBrushW, maskBrushH);
     if (region.isEmpty()) return;
-    const QColor base = maskTintColor();            // the one overlay color
+    /* Painting missed sky: only the stroke in progress, as a light wash (reddish while
+       erasing). It says where the brush has been -- what is sky there shows in the veil
+       a moment after the release, and the strokes before it already do. */
+    const bool wash = isPaintingSky();
+    const QColor base = !wash          ? maskTintColor()   // the one overlay color
+                      : maskBrushErase ? QColor(255, 120, 120)
+                                       : QColor(255, 255, 255);
     const int R = base.red(), Gc = base.green(), B = base.blue();
-    const double tint = 150.0 / 255.0;
+    const double tint = (wash ? 80.0 : 150.0) / 255.0;
     const double flow = qBound(0.0, maskBrushFlow, 100.0) / 100.0;
     const float *mn = maskBrushMain.data();
     const float *st = maskBrushStroke.data();
@@ -5102,7 +5137,8 @@ void ImageView::brushRebuildPreview(QRect region)
         for (int x = region.left(); x <= region.right(); ++x) {
             const size_t k = rowK + x;
             float m = mn[k];
-            if (maskPainting && st[k] > 0.0f) {            // composite the live stroke
+            if (wash) m = maskPainting ? st[k] : 0.0f;
+            else if (maskPainting && st[k] > 0.0f) {       // composite the live stroke
                 const float a = float(flow) * st[k];
                 m = maskBrushErase ? m * (1.0f - a) : m + a * (1.0f - m);
             }
@@ -5187,6 +5223,7 @@ void ImageView::scaleBrushSize(double factor)
 
 void ImageView::adjustMaskFeather(double delta)
 {
+    if (isPaintingSky()) return;        // a sky stroke has no feather
     /* Shift + wheel over a Linear/Radial/Beam gradient or the Brush. The gradient
        overlay ramp (and the Radial / Beam dashed half-coverage line) redraws from
        maskFeather at once; the brush uses it for the NEXT stroke (and its cursor's inner
@@ -5281,6 +5318,7 @@ void ImageView::ensureAutoGuide()
 
 void ImageView::toggleAutoMask()
 {
+    if (isPaintingSky()) return;        // the sky's own colors decide, not the brush's
     maskBrushAutoMask = !maskBrushAutoMask;
     if (maskBrushAutoMask) ensureAutoGuide();
     emit maskBrushAutoMaskRequested(maskBrushAutoMask);   // sync the dock checkbox + persist
@@ -5352,6 +5390,9 @@ void ImageView::maskEmitLiveGeometry(LiveEmit kind)
     if (!live) return;
     if (kind == LiveEmit::Brush && maskStrokePts.size() < 2)
         return;                                   // a single dab: nothing to render yet
+    /* Each version of the stroke would be searched for sky from scratch, only to be
+       replaced by the next: worked out once, on release. */
+    if (kind == LiveEmit::Brush && isPaintingSky()) return;
     const qint64 due = maskStrokeLiveClock.isValid()
                        ? kMaskStrokeLiveMs - maskStrokeLiveClock.elapsed() : 0;
     if (due > 0) {
@@ -5605,7 +5646,9 @@ void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint
     brushEnsureBuffers();           // heal if the pixmap size changed since beginMaskEdit
     /* 1) Tint preview image over the photo (scene coords, scales with the image). Skipped when the
        whole-mask composite tint is already shown (drawTint=false): only the brush cursor is drawn. */
-    if (drawTint && !maskBrushPreview.isNull()) maskDrawSpaceImage(painter, maskBrushPreview);
+    const bool drawStrokes = isPaintingSky() ? maskPainting : drawTint;
+    if (drawStrokes && !maskBrushPreview.isNull())
+        maskDrawSpaceImage(painter, maskBrushPreview);
     /* 2) Brush-size cursor circle (viewport coords, scales with zoom, constant pen). */
     if (maskBrushCursorOn) {
         const double imgLong = maskNormLongEdgeItemPx();
@@ -5646,8 +5689,8 @@ void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint
             && ((altNow && (mods & Qt::ShiftModifier)) || maskLegendOp == 2);
         /* Only the Mode row sets a Refine Brush's mode -- no modifier does -- so its
            glyph reads the mode alone. */
-        const bool subtractNow = refine
-            ? (refineBrushMode == 1)
+        const bool subtractNow = isPaintingSky() ? eraseNow
+            : refine ? (refineBrushMode == 1)
             : (!intersectNow && (eraseNow || altNow || maskLegendOp == 1));
         const bool noGlyph = refine && (refineBrushMode == 2 || refineBrushMode == 3);
         const QColor cur = eraseNow           ? QColor(255, 170, 170, 235)   // erase
@@ -6955,6 +6998,7 @@ void ImageView::enterEvent(QEnterEvent *event)
 void ImageView::leaveEvent(QEvent *event)
 {
     wheelSpinningOnEntry = false;
+    maskLegendActionHover = false;
     emit cursorLeftImage();     // clear the Develop scopes readout marker
     if (maskEditMode && maskHover && !maskPainting && !maskObjDrawing) {   // hide on leave (not mid-stroke/lasso)
         maskHover = false;
@@ -7358,6 +7402,15 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    /* The submask chip's action line, likewise. Queued: it changes the canvas tool. */
+    if (!spacePanOverride && event->button() == Qt::LeftButton
+        && !maskLegendActionRect.isNull()
+        && maskLegendActionRect.contains(event->position().toPoint())) {
+        suppressClickZoom = true;
+        QTimer::singleShot(0, this, [this]{ emit maskLegendActionClicked(); });
+        event->accept();
+        return;
+    }
 
     /* White-balance dropper: a left click reports the normalized point and consumes the
        event so the canvas cannot pan. Checked FIRST -- while the dropper is armed it owns
@@ -7601,7 +7654,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
                means Subtract whatever is under way (see global.cpp). */
             maskBrushErase = G::useBrushEraseStroke
                              && (event->modifiers() & Qt::AltModifier)
-                             && !maskBrushStrokesJson.isEmpty();
+                             && (!maskBrushStrokesJson.isEmpty() || isPaintingSky());
             emit maskStrokeStateChanged(true);   // after maskBrushErase: MW reads it
             /* Latch the combine op held right now -- unless Opt is erasing: then the key
                belongs to the stroke, and latching it would ALSO turn the submask into a
@@ -7780,6 +7833,21 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
     static QPoint prevPos = event->pos();
 
     applyDeferredSpacePan();    // a Space change stashed mid-gesture applies at hover
+
+    /* The submask chip's action line: a hand over it, and the line lights up. */
+    const bool overAction = !spacePanOverride && event->buttons() == Qt::NoButton
+        && !maskLegendActionRect.isNull()
+        && maskLegendActionRect.contains(event->position().toPoint());
+    if (overAction != maskLegendActionHover) {
+        maskLegendActionHover = overAction;
+        if (!overAction) unsetCursor();
+        viewport()->update();
+    }
+    if (overAction) {
+        setCursor(Qt::PointingHandCursor);
+        event->accept();
+        return;
+    }
 
     /* White-balance dropper: RE-ASSERT the pipette cursor on every move and consume the
        move so the canvas cannot pan while sampling. Setting the cursor once in

@@ -68,23 +68,23 @@ const QVector<ModelInfo> &table()
            model, the store id greycard uses, because a graph names its .onnx_data by
            file name. */
 #define GC_HF(repo, commit, path) "https://huggingface.co/" repo "/resolve/" commit "/" path
-        { Model::BiRefNetLite, "birefnet-lite-2024-fp16/model_fp16.onnx", "Subject (BiRefNet)", 1,
+        { Model::BiRefNetLite, "birefnet-lite-2024-fp16/model_fp16.onnx", "Subject (Detailed)", 1,
           114538221LL, "d39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402", false,
           GC_HF("onnx-community/BiRefNet_lite-ONNX", "de15b22ba131738a16dff04aab8bdf8dc32e3ac1", "onnx/model_fp16.onnx") },
-        { Model::EomtCoco, "eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx", "Scene (EoMT)", 1,
+        { Model::EomtCoco, "eomt-s-coco-panoptic-640/eomt-s-coco-640.onnx", "Scene", 1,
           96025182LL,  "805ed0fb363784811a7f3979335c2c64a7d40f91ae943326f79a56ff477f372d", false,
           GC_HF("jessolmstead/greycard-sky", "c30732066a8e738b971a458906af01ca02174728", "eomt-s-coco-640.onnx") },
 #define GC_SAM21(path) GC_HF("onnx-community/sam2.1-hiera-small-ONNX", "a7df49d8de14b9d2e4504d1687b0d568f905fd8d", path)
-        { Model::Sam21Encoder, "sam2.1-hiera-small-fp32/vision_encoder.onnx", "Object (SAM 2.1)", 1,
+        { Model::Sam21Encoder, "sam2.1-hiera-small-fp32/vision_encoder.onnx", "Object Mask", 1,
           467440LL,    "aacf1f7137bb6fffcf6bf166abcfabe28f57a76059254f3fb611c4a64a208119", false,
           GC_SAM21("onnx/vision_encoder.onnx") },
-        { Model::Sam21EncoderData, "sam2.1-hiera-small-fp32/vision_encoder.onnx_data", "Object (SAM 2.1)", 1,
+        { Model::Sam21EncoderData, "sam2.1-hiera-small-fp32/vision_encoder.onnx_data", "Object Mask", 1,
           162476288LL, "260fd1f0a34e72a3dc79a739e563b4facc0ba75504818b433a1f808e66637456", false,
           GC_SAM21("onnx/vision_encoder.onnx_data") },
-        { Model::Sam21Decoder, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx", "Object (SAM 2.1)", 1,
+        { Model::Sam21Decoder, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx", "Object Mask", 1,
           213114LL,    "079c59b261f723ff5c6a125e69b0170a957b21c58738c28d2b0394ecd0587d7f", false,
           GC_SAM21("onnx/prompt_encoder_mask_decoder.onnx") },
-        { Model::Sam21DecoderData, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx_data", "Object (SAM 2.1)", 1,
+        { Model::Sam21DecoderData, "sam2.1-hiera-small-fp32/prompt_encoder_mask_decoder.onnx_data", "Object Mask", 1,
           20958208LL,  "f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864", false,
           GC_SAM21("onnx/prompt_encoder_mask_decoder.onnx_data") },
 #define GC_SAM3(path) GC_HF("jessolmstead/greycard-sam3", "1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3", path)
@@ -92,12 +92,12 @@ const QVector<ModelInfo> &table()
            tools/export_sam3_fp32.py (7.3 s an encoding on the CPU against 10.5 s, and
            Homebrew's ORT cannot load the fp16 graph), so Winnow hosts it, flat, through
            tools/gen_model_catalog.sh. The decoder and phrase table stay greycard's. */
-        { Model::Sam3Encoder, "sam3_image_encoder_fp32.onnx", "People (SAM 3)", 1,
+        { Model::Sam3Encoder, "sam3_image_encoder_fp32.onnx", "People / Custom", 1,
           1945019569LL, "16f46cb3f3542eee6c43e31315f2193e2ff78dc8ae4877379dd802487c3a6c72", false },
-        { Model::Sam3Decoder, "sam3-fp16-top16-1/sam3_decoder.onnx", "People (SAM 3)", 1,
+        { Model::Sam3Decoder, "sam3-fp16-top16-1/sam3_decoder.onnx", "People / Custom", 1,
           129854990LL, "7c205232b0698d532731fd5fa206cdea694717de69c0d8e88997a14027425564", false,
           GC_SAM3("sam3_decoder.onnx") },
-        { Model::Sam3Presets, "sam3-fp16-top16-1/sam3_presets.bin", "People (SAM 3)", 1,
+        { Model::Sam3Presets, "sam3-fp16-top16-1/sam3_presets.bin", "People / Custom", 1,
           524962LL,    "a1c205ef7e4374a6a9072928339d957eb78f78efa01b5cf170fe0f6ff92d6917", false,
           GC_SAM3("sam3_presets.bin") },
         /* Better's raw denoise (ImageFormats/Raw/learneddenoise.h): greycard's balanced
@@ -121,10 +121,10 @@ const QVector<ModelInfo> &table()
            greycard's sixteen phrases it reproduces sam3_presets.bin to cosine 1.000000
            (largest difference 0.006). The merge list is CLIP's (MIT), unchanged since
            OpenAI's bpe_simple_vocab_16e6. */
-        { Model::Sam3Language, "sam3-language-fp16/sam3_language_encoder_fp16.onnx", "Custom (SAM 3)", 1,
+        { Model::Sam3Language, "sam3-language-fp16/sam3_language_encoder_fp16.onnx", "Custom", 1,
           808772401LL, "7cec8f527d75461e3f0c2e97134d38d9f57194929b8f5a3e81f03555aaab1588", false,
           GC_HF("wkentaro/sam3-onnx-models-v0.7.0", "4a4f8eebd08633b2921458695d6122502d274420", "sam3_language_encoder_fp16.onnx") },
-        { Model::ClipMerges, "clip-bpe/merges.txt", "Custom (SAM 3)", 1,
+        { Model::ClipMerges, "clip-bpe/merges.txt", "Custom", 1,
           524657LL,    "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85", false,
           GC_HF("openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268", "merges.txt") },
         /* The mask-level Refine Edge (Develop/edgematte.h): ViTMatte-S, the Composition-1k

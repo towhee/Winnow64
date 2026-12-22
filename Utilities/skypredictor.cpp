@@ -6,7 +6,7 @@
 
 /*
     Two-model sky segmentation via OpenCV DNN. See the header, Utilities/skyrefine.h and
-    SELECT SKY MASK in notes/Documentation.txt.
+    SELECT SKY MASK in notes/Documentation.md.
 */
 
 namespace {
@@ -67,30 +67,12 @@ SkyPredictor::SkyPredictor(const QString &skysegPath, const QString &segformerPa
 {
     if (G::isLogger) G::log("SkyPredictor::SkyPredictor", skysegPath + " | " + segformerPath);
     skyNet = loadNet(skysegPath, "skyseg.onnx");
-    if (!segformerPath.isEmpty())           // empty: the skyseg-only trial (M2)
-        segNet = loadNet(segformerPath, "sky_segformer.onnx");
+    segNet = loadNet(segformerPath, "sky_segformer.onnx");
 }
 
 bool SkyPredictor::isLoaded() const
 {
     return !skyNet.empty() && !segNet.empty();
-}
-
-bool SkyPredictor::rgbOf(const QImage &image, cv::Mat &rgb, int &w, int &h) const
-{
-    if (image.isNull()) return false;
-    const QImage rgb8 = image.convertToFormat(QImage::Format_RGB888);
-    w = rgb8.width();
-    h = rgb8.height();
-    rgb.create(h, w, CV_32FC3);
-    for (int y = 0; y < h; ++y) {
-        const uchar *line = rgb8.constScanLine(y);
-        cv::Vec3f *o = rgb.ptr<cv::Vec3f>(y);
-        for (int x = 0; x < w; ++x)
-            o[x] = cv::Vec3f(line[x * 3] / 255.0f, line[x * 3 + 1] / 255.0f,
-                             line[x * 3 + 2] / 255.0f);
-    }
-    return true;
 }
 
 bool SkyPredictor::skyProb(const cv::Mat &rgb, cv::Mat &pSky)
@@ -106,16 +88,6 @@ bool SkyPredictor::skyProb(const cv::Mat &rgb, cv::Mat &pSky)
     const int sH = skyOut.size[skyOut.dims - 2], sW = skyOut.size[skyOut.dims - 1];
     pSky = cv::Mat(sH, sW, CV_32F, skyOut.ptr<float>()).clone();
     return true;
-}
-
-void SkyPredictor::toAlpha(const cv::Mat &a, int w, int h, std::vector<uint8_t> &alpha)
-{
-    alpha.resize(size_t(w) * h);
-    for (int y = 0; y < h; ++y) {
-        const float *ap = a.ptr<float>(y);
-        uint8_t *op = alpha.data() + size_t(y) * w;
-        for (int x = 0; x < w; ++x) op[x] = uint8_t(std::lround(ap[x] * 255.0f));
-    }
 }
 
 bool SkyPredictor::predict(const QImage &image, std::vector<uint8_t> &alpha, int &w, int &h)
@@ -134,20 +106,17 @@ bool SkyPredictor::predict(const QImage &image, std::vector<uint8_t> &alpha, int
                              line[x * 3 + 2] / 255.0f);
     }
 
-    cv::Mat skyOut, segOut;
+    /* skyseg: a sigmoid sky probability, used as is (calibrated -- see skyrefine.h step
+       1). */
+    cv::Mat pSky, segOut;
+    if (!skyProb(rgb, pSky)) return false;
     try {
-        skyOut = forwardFirst(skyNet, blob(rgb, kSkysegSize));
         segOut = forwardFirst(segNet, blob(rgb, kSegformerSize));
     } catch (const cv::Exception &e) {
         G::issueDedup("Warning", QString("Sky mask failed: ") + e.what(), "SkyPredictor");
         return false;
     }
-    if (skyOut.empty() || segOut.empty() || skyOut.dims < 3 || segOut.dims != 4) return false;
-
-    /* skyseg: [1,1,H,W] sigmoid sky probability, used as is (calibrated -- see
-       skyrefine.h step 1). */
-    const int sH = skyOut.size[skyOut.dims - 2], sW = skyOut.size[skyOut.dims - 1];
-    const cv::Mat pSky(sH, sW, CV_32F, skyOut.ptr<float>());
+    if (segOut.empty() || segOut.dims != 4) return false;
 
     /* SegFormer: [1,150,H,W] logits -> softmax probability of the sky class. */
     const int C = segOut.size[1], fH = segOut.size[2], fW = segOut.size[3];
@@ -164,7 +133,17 @@ bool SkyPredictor::predict(const QImage &image, std::vector<uint8_t> &alpha, int
         ps[i] = float(std::exp(double(lg[kAdeSkyClass * plane + i] - mx)) / sum);
     }
 
-    const cv::Mat a = SkyRefine::refine(pSky, pSeg, rgb);
+    /* The matte, with skyseg again on the parts of the photo that may hold sky seen
+       through gaps (skyrefine.h, SKY THROUGH GAPS). If that fails the matte is what it
+       was without them. */
+    SkyRefine::GapReport gaps;
+    const cv::Mat a = SkyRefine::matte(pSky, pSeg, rgb,
+        [this](const cv::Mat &work, const cv::Rect &part, cv::Mat &p) {
+            return skyProb(work(part), p); }, &gaps);
+    note = QString("gaps kept %1 of %2, tiles %3, skyline %4, ground in sky colors %5%6")
+               .arg(gaps.kept).arg(gaps.pieces).arg(gaps.tiles)
+               .arg(gaps.skyline, 0, 'f', 2).arg(gaps.groundLike, 0, 'f', 3)
+               .arg(*gaps.why ? QString(" (%1)").arg(gaps.why) : QString());
     alpha.resize(size_t(w) * h);
     for (int y = 0; y < h; ++y) {
         const float *ap = a.ptr<float>(y);

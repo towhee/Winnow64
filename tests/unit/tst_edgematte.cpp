@@ -13,6 +13,9 @@
       - the marching ants outline exactly that region, and not the photo's border;
       - a part thinner than the band keeps a sure middle, unless painted over;
       - a mask that is already a matte keeps half of itself, except where painted;
+      - what a hand-made removal took stays out, whatever the model answers, and a gradient
+        keeps its fade; a Subtract found in the picture is refined by the band, but painted
+        strokes do not undo it;
       - the answer lands in the right place at any buffer size and in all four orientations;
       - a small region is given room around it, and the guide is no bigger than it needs;
       - the store: the last radius's matte stays until its replacement, the oldest goes;
@@ -73,6 +76,62 @@ std::vector<float> refined(const EdgeMatte::Input &in, float answer)
 }
 
 float at(const std::vector<float> &m, int x, int y) { return m[size_t(y) * W + x]; }
+
+MaskComponent sub(MaskTool tool, MaskOp op)
+{
+    MaskComponent c;
+    c.tool = int(tool);
+    c.op = int(op);
+    return c;
+}
+
+/* A mask refined as MW::makeEdgeMatte does it: the submasks' shapes are given, the fold
+   and the two kinds of removal come from them. */
+struct Mask {
+    QVector<MaskComponent> parts;
+    std::vector<std::vector<float>> shapes;
+    std::shared_ptr<const std::vector<float>> paint;
+
+    void add(MaskTool tool, MaskOp op, const std::vector<float> &shape)
+    {
+        parts.append(sub(tool, op));
+        parts.last().paramsJson = QString::number(shapes.size());     // which shape is its
+        shapes.push_back(shape);
+    }
+    std::vector<float> shape(const MaskComponent &c) const
+    {
+        return shapes[size_t(c.paramsJson.toInt())];
+    }
+    std::vector<float> fold(const QVector<MaskComponent> &c) const
+    {
+        std::vector<float> m(size_t(W) * H, 0.0f);
+        for (const MaskComponent &e : c) {
+            const std::vector<float> v = shape(e);
+            for (size_t k = 0; k < m.size(); ++k)
+                m[k] = e.op == int(MaskOp::Subtract)  ? m[k] * (1.0f - v[k])
+                     : e.op == int(MaskOp::Intersect) ? m[k] * v[k] : std::max(m[k], v[k]);
+        }
+        return m;
+    }
+    std::vector<float> refined(double radius, float answer) const
+    {
+        const auto cover = [this](const MaskComponent &c) { return shape(c); };
+        EdgeMatte::Input in = input(radius);
+        in.mask = fold(EdgeMatte::baseOf(parts));
+        in.kept.all = EdgeMatte::keepOf(parts, EdgeMatte::Removal::ByHand, cover);
+        in.kept.brushed = EdgeMatte::keepOf(parts, EdgeMatte::Removal::Brushed, cover);
+        if (paint) {
+            auto p = std::make_shared<std::vector<float>>(*paint);
+            EdgeMatte::limit(*p, EdgeMatte::keepOf(parts, EdgeMatte::Removal::Found, cover));
+            in.paint = p;
+        }
+        EdgeMatte::Ref ref;
+        EdgeMatte::build(in, says(answer), ref);
+        std::vector<float> m = fold(parts);
+        EdgeMatte::apply(m, W, H, 0, ref, serial);
+        return m;
+    }
+};
 
 }   // namespace
 
@@ -205,6 +264,144 @@ private slots:
         in.paint = box({150, 70, 20, 20});
         QVERIFY(EdgeMatte::build(in, says(0.0f, &tri), ref));
         QCOMPARE(tri.at<float>(80, 160), 0.5f);
+    }
+
+    /* A branch in the subject, brushed out, under refine strokes painted earlier: the
+       model says "subject" there and must not be heard (2026-12-22, a shrike's twig). */
+    void aBrushedRemovalStaysOut()
+    {
+        const cv::Rect branch(60, 40, 20, 60);
+        Mask k;
+        k.add(MaskTool::Subject, MaskOp::Add, step());
+        k.add(MaskTool::Brush, MaskOp::Subtract, *box(branch));
+        k.paint = box({50, 30, 40, 80});
+        for (const double radius : {0.0, 12.0}) {
+            const std::vector<float> m = k.refined(radius, 1.0f);
+            for (int y = branch.y; y < branch.br().y; ++y)
+                for (int x = branch.x; x < branch.br().x; ++x) QCOMPARE(at(m, x, y), 0.0f);
+            QCOMPARE(at(m, 55, 60), 1.0f);                  // beside it, still subject
+        }
+        /* A part brushed out whole leaves no band where its edge was. */
+        Mask twig;
+        std::vector<float> shape = step();
+        for (int y = 60; y < 90; ++y)
+            for (int x = 170; x < 190; ++x) shape[size_t(y) * W + x] = 1.0f;
+        twig.add(MaskTool::Subject, MaskOp::Add, shape);
+        twig.add(MaskTool::Brush, MaskOp::Subtract, *box({168, 58, 24, 34}));
+        const std::vector<float> gone = twig.refined(12, 1.0f);
+        for (int y = 40; y < 110; ++y)
+            for (int x = 150; x < 210; ++x) QCOMPARE(at(gone, x, y), 0.0f);
+        QVERIFY(at(gone, 124, 30) > 0.99f);                 // the subject's own band is kept
+        /* The rest of the edge is refined as if there were no removal. */
+        QVERIFY(std::fabs(at(k.refined(12, 0.3f), 119, 120) - 0.3f) < 0.01f);
+        /* All of the painted area brushed out: nothing to ask the model. */
+        Mask all = k;
+        all.paint = box(branch);
+        EdgeMatte::Input in = input(0);
+        in.paint = all.paint;
+        in.kept.all = EdgeMatte::keepOf(all.parts, EdgeMatte::Removal::ByHand,
+                                        [&](const MaskComponent &c) { return all.shape(c); });
+        EdgeMatte::Ref ref;
+        bool asked = false;
+        QVERIFY(EdgeMatte::build(in, [&](const cv::Mat &, const cv::Mat &t, cv::Mat &a) {
+            asked = true; a = t.clone(); return true; }, ref));
+        QVERIFY(!asked && ref.empty());
+        /* An Add after it gives the area back, and the model is heard there again. */
+        k.add(MaskTool::Brush, MaskOp::Add, *box({60, 40, 20, 30}));
+        const std::vector<float> back = k.refined(0, 0.3f);
+        QVERIFY(std::fabs(at(back, 70, 50) - 0.3f) < 0.01f);
+        QCOMPARE(at(back, 70, 90), 0.0f);
+    }
+
+    /* Under a soft stroke the answer may not add: where it took half or more the mask is
+       left as the submasks made it, and the answer eases in as the stroke fades out. */
+    void aSoftBrushedEdgeGrowsNoRim()
+    {
+        std::vector<float> soft(size_t(W) * H, 0.0f);               // 1 at x = 140, 0 at 180
+        for (int y = 0; y < H; ++y)
+            for (int x = 140; x < 180; ++x)
+                soft[size_t(y) * W + x] = 1.0f - (x - 140) / 40.0f;
+        Mask k;
+        k.add(MaskTool::Subject, MaskOp::Add, step());
+        k.add(MaskTool::Brush, MaskOp::Subtract, soft);
+        k.paint = box({130, 40, 70, 60});
+        const std::vector<float> m = k.refined(0, 1.0f);            // "all of it is subject"
+        for (int x = 140; x <= 160; ++x) QVERIFY(at(m, x, 70) < 0.01f);
+        for (int x = 161; x < 180; ++x) QVERIFY(at(m, x, 70) >= at(m, x - 1, 70));
+        QVERIFY(at(m, 170, 70) < 0.5f);
+        QVERIFY(at(m, 185, 70) > 0.99f);
+        /* The model is still asked about all of it: cut out of the trimap, the brushed
+           part left it slivers with no context, and it called them subject. */
+        EdgeMatte::Input in = input(0);
+        in.paint = k.paint;
+        in.kept.brushed = EdgeMatte::keepOf(k.parts, EdgeMatte::Removal::Brushed,
+                                            [&](const MaskComponent &c) { return k.shape(c); });
+        cv::Mat tri;
+        EdgeMatte::Ref ref;
+        QVERIFY(EdgeMatte::build(in, says(1.0f, &tri), ref));
+        QCOMPARE(tri.at<float>(70, 145), 0.5f);
+        QCOMPARE(int(ref.weight[size_t(70) * W + 145]), 0);
+    }
+
+    /* Subject kept to a gradient: the edge follows the photo and still fades with it. */
+    void aGradientKeepsItsFade()
+    {
+        std::vector<float> fade(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) fade[size_t(y) * W + x] = 1.0f - float(y) / (H - 1);
+        for (const MaskOp op : {MaskOp::Intersect, MaskOp::Subtract}) {
+            Mask k;
+            k.add(MaskTool::Subject, MaskOp::Add, step());
+            k.add(MaskTool::LinearGradient, op, fade);
+            const std::vector<float> m = k.refined(12, 0.8f);
+            for (const int y : {20, 80, 140}) {
+                const float left = op == MaskOp::Intersect ? at(fade, 0, y) : 1 - at(fade, 0, y);
+                QVERIFY(std::fabs(at(m, 119, y) - 0.8f * left) < 0.01f);    // in the band
+                QVERIFY(std::fabs(at(m, 50, y) - left) < 0.01f);            // and inside
+            }
+        }
+    }
+
+    /* A Subtract found in the picture: the band works on its edge, painting does not
+       reach into it. Intersect is not held against the paint. */
+    void aFoundSubtractIsRefinedNotUndone()
+    {
+        const std::vector<float> all(size_t(W) * H, 1.0f);
+        Mask k;
+        k.add(MaskTool::Sky, MaskOp::Add, all);
+        k.add(MaskTool::Subject, MaskOp::Subtract, step());         // sky = right of x = 120
+        QVERIFY(std::fabs(at(k.refined(12, 0.3f), 118, 80) - 0.3f) < 0.01f);
+        QCOMPARE(at(k.refined(12, 0.3f), 60, 80), 0.0f);
+        k.paint = box({50, 60, 100, 40});
+        const std::vector<float> m = k.refined(0, 0.7f);
+        QCOMPARE(at(m, 60, 80), 0.0f);                              // deep in the subject
+        QVERIFY(std::fabs(at(m, 140, 80) - 0.7f) < 0.01f);          // stray hair in the sky
+        Mask in;
+        in.add(MaskTool::LinearGradient, MaskOp::Add, all);
+        in.add(MaskTool::Subject, MaskOp::Intersect, step());
+        in.paint = k.paint;
+        QVERIFY(std::fabs(at(in.refined(0, 0.7f), 140, 80) - 0.7f) < 0.01f);
+    }
+
+    void tellsTheRemovalsApart()
+    {
+        for (const MaskTool t : {MaskTool::Brush, MaskTool::LinearGradient,
+                                 MaskTool::RadialGradient, MaskTool::Beam}) {
+            QVERIFY(!EdgeMatte::removesByHand(sub(t, MaskOp::Add)));
+            QVERIFY(EdgeMatte::removesByHand(sub(t, MaskOp::Subtract)));
+            QVERIFY(EdgeMatte::removesByHand(sub(t, MaskOp::Intersect)));
+        }
+        for (const MaskTool t : {MaskTool::Subject, MaskTool::Object, MaskTool::Model,
+                                 MaskTool::ColorRange, MaskTool::RefineBrush})
+            QVERIFY(!EdgeMatte::removesByHand(sub(t, MaskOp::Subtract)));
+        /* Nothing taken away: no work, and nothing held back. */
+        const auto never = [](const MaskComponent &) {
+            qFatal("no coverage is needed"); return std::vector<float>(); };
+        const QVector<MaskComponent> adds{sub(MaskTool::Subject, MaskOp::Add),
+                                          sub(MaskTool::Brush, MaskOp::Add)};
+        QVERIFY(EdgeMatte::keepOf(adds, EdgeMatte::Removal::ByHand, never).empty());
+        QVERIFY(EdgeMatte::keepOf(adds, EdgeMatte::Removal::Found, never).empty());
+        QCOMPARE(EdgeMatte::baseOf(adds).size(), 2);
     }
 
     /* The matte is made in the output's orientation and used in the source's. */

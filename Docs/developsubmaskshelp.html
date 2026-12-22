@@ -56,7 +56,9 @@ pieces and <b>]</b> bigger ones while the pointer is over the photo.  The submas
 union of everything selected.</li>
 <li><b>Scene</b> and <b>People</b> &mdash; more AI selections, each in a submenu of its
 own.  Scene finds water, foliage, mountains, sky, buildings or people, and gives nothing
-when it is not sure the picture has them.  Sky, like Subject, needs nothing but a click.  People finds parts of people: a face, its
+when it is not sure the picture has them.  Sky, like Subject, needs nothing but a click, and
+it includes the sky that shows through gaps in trees.  If it leaves some out, paint it in
+(see <b>Paint missed sky</b>, below).  People finds parts of people: a face, its
 skin, eyes, irises, lips, teeth, hair, hands, and their clothing.  Each model is
 downloaded the first time you choose it.</li>
 <li><b>Custom</b> &mdash; type what to select, in a few words: &ldquo;red car&rdquo;,
@@ -69,8 +71,8 @@ downloaded the first time you choose it.</li>
 
 <p>These models sit beside Subject, Sky and Object rather than replacing
 them, so you can compare them on your own pictures.  A part of a model that has already
-run on the image is quick; the first part a model is asked for takes a few seconds (SAM 3
-about ten on a typical computer).</p>
+run on the image is quick; the first part a model is asked for takes a few seconds (People
+and Custom about ten on a typical computer).</p>
 
 <h2>Adding one</h2>
 <p>The <b>Submasks</b> band has three buttons, one for each thing a submask can do to the
@@ -157,6 +159,28 @@ Object Mask...</b>).</p>
 
 <p>If a submask fails, or finds nothing, a message says so and why.  Selecting the
 submask again tries again and repeats the message if it still cannot help.</p>
+
+<h2>Paint missed sky</h2>
+<p>The Sky submask can leave out sky that shows in very small gaps, such as between the
+needles of a tree.  <b>Paint missed sky</b>, right under the Submask row, adds it.  The
+label on the photo offers the same thing: click <b>Missed some? Paint over it</b>.</p>
+
+<p>Paint roughly over the trees where sky shows through.  When you let go, Winnow looks
+under the stroke for this photo's own sky colors and adds only those to the mask, so
+branches and trunks stay out.</p>
+
+<p>Hold <b>Opt/Alt</b> and paint to take painted sky away again.  This never removes sky
+the mask found by itself.  <b>[</b> and <b>]</b> change the brush size, and Cmd+Z / Ctrl+Z
+takes back the last stroke.</p>
+
+<p>Press Esc, or click <b>Finish painting</b>, to stop.  The painted sky is part of the Sky
+submask: its Feather, Edge, Invert and Operation apply to it too.</p>
+
+<p>Paint only where sky really shows through.  Snow, water or haze in the same color as the
+sky can be added if you paint over it, and the thinnest gaps may still be missed.</p>
+
+<p>If nothing under the stroke matches the sky, a message says so.  The button is greyed out
+when no sky was found in the photo.</p>
 
 <h2>Feather, Edge, Halo and Invert</h2>
 <p>The selected submask's own settings appear below the list &mdash; Feather, Edge, Invert,
@@ -245,6 +269,15 @@ MB).</p>
 than the Refine Edge number.  Hold <b>Option</b> (Alt) and paint to leave a part of the
 edge alone.  Press Esc or untick it to stop.  It works with Refine Edge at 0 too, and then
 only where you painted.</p>
+
+<p>Paint refine area is for hair and fur.  For sky that shows between branches, use
+<b>Paint missed sky</b> in the Sky submask instead: Paint refine area would tint the
+trees.</p>
+
+<p>Paint refine area does not remove anything: it asks for a better edge where you paint, and
+what you painted stays in effect after you untick it.  To take something out of the mask,
+such as a branch beside a bird, add a <b>Subtract</b> submask, for example a Brush.  Refine
+Edge never puts back what you brush out.</p>
 
 <p><b>Opacity</b>, under Halo, sets how strongly the whole mask applies, in percent.  At
 100 the mask's adjustments land at full strength wherever it reaches; at 50 they land at

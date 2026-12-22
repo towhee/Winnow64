@@ -308,9 +308,12 @@ void MaskEditor::showMaskLevel(float featherVal, float edgeVal, float haloVal,
         setRowEnabled("scopeRefine", haloUseful);
         addCheckbox("scopeRefinePaint", "Paint refine area",
                     haloUseful
-                        ? "Paint over hair or fur that reaches past the Refine Edge "
-                          "radius, to re-solve the mask there too. Option-paint takes "
-                          "refine area away. Esc or untick to stop painting."
+                        ? "For hair and fur: paint where it reaches past the Refine "
+                          "Edge radius, to re-solve the mask there too. Option-paint "
+                          "takes refine area away. Esc or untick to stop painting. "
+                          "For sky missed between branches, open the Sky submask and "
+                          "use Paint missed sky instead. To take something out of the "
+                          "mask, use a Subtract submask."
                         : "Needs an edge in the picture to work from. This mask is all "
                           "gradient, so there is none.");
         setCheckboxValue("scopeRefinePaint", refinePainting);

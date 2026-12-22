@@ -202,11 +202,10 @@ void ManageModelsDlg::onDeleteClicked()
     const ModelStore::ModelInfo &mi = ModelStore::info(m);
 
     QMessageBox box(QMessageBox::Question, tr("Manage AI Models"),
-                    tr("Delete %1 (%2)?<br><br>%3 will download it again the next time "
-                       "it is needed.")
-                        .arg(QString::fromLatin1(mi.fileName),
-                             ModelDownloadDlg::formatBytes(mi.bytes),
-                             QString::fromLatin1(mi.feature)),
+                    tr("Delete the selected %1 model file (%2)?<br><br>%1 will download it "
+                       "again the next time it is needed.")
+                        .arg(QString::fromLatin1(mi.feature),
+                             ModelDownloadDlg::formatBytes(mi.bytes)),
                     QMessageBox::Yes | QMessageBox::No, this);
     box.setTextFormat(Qt::RichText);
     box.setStyleSheet(G::css);
