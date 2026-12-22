@@ -977,6 +977,13 @@ signals:
     /* Lens Blur needs the AI depth field: the user's GESTURE (turning it on, arming the
        focus picker, Show depth), where MW may ask to download the model. */
     void depthWanted();
+    /* The mask-level Refine Edge was raised or its painting ticked: the gesture where MW
+       may ask to download its model. */
+    void refineEdgeWanted();
+    /* Outline (or stop outlining) the band Refine Edge works in: on while its slider is
+       held, and for a moment after a change made without the mouse. Sent again with true
+       on every change, so MW redraws it at the new radius. */
+    void refineBandShown(bool on);
     void detailRoiNeeded();
     /* Curves point picking: arm/disarm ImageView's "click the image to add a curve
        point" mode (see wantsCurvePointPick). Unlike the dropper and the Detail picker
@@ -1968,6 +1975,7 @@ private:
        handler because it must work with NO submask selected -- it edits the scope, not a
        component. */
     void onMaskLevelSetting(const QString &key, const QVariant &value);
+    void onRefineEdgeHeld(bool held);   // its slider was grabbed or let go
     /* Mask attributes band [:] "Reset mask Edge and Halo": both back to 0 on the active scope. The
        submasks' own Edge values are untouched -- this row is the mask-level pair, and
        silently flattening the parts would be a much bigger edit than the menu says. */
@@ -1995,6 +2003,8 @@ private:
     /* Refine Edge painting (setRefinePainting): the image and scope it was started on,
        so updateMaskEdit can end it the moment either changes. */
     bool    refinePainting = false;
+    bool    refineEdgeHeld = false;         // the mouse has the Refine Edge slider
+    QTimer *refineBandTimer = nullptr;      // ends refineBandShown after a key or typing
     QString refinePaintPath;
     int     refinePaintScope = -1;
     /* The brush JSON ImageView paints the refine region with: the stored strokes, or an

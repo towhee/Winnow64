@@ -50,6 +50,7 @@ void Slider::mousePressEvent(QMouseEvent *event)
         return;
     }
 
+    emit grabbed();
     QSlider::mousePressEvent(event);
     /* Take keyboard focus on click so arrows immediately nudge this slider. */
     setFocus(Qt::MouseFocusReason);
@@ -69,6 +70,18 @@ void Slider::mousePressEvent(QMouseEvent *event)
              << value
                 ;
                 //*/
+}
+
+void Slider::mouseReleaseEvent(QMouseEvent *event)
+{
+    QSlider::mouseReleaseEvent(event);
+    emit letGo();
+}
+
+void Slider::hideEvent(QHideEvent *event)
+{
+    QSlider::hideEvent(event);
+    emit letGo();
 }
 
 void Slider::wheelEvent(QWheelEvent *event)
@@ -133,6 +146,7 @@ void Slider::focusOutEvent(QFocusEvent *event)
 {
     QSlider::focusOutEvent(event);
     syncFocusRepaint();
+    emit letGo();
 }
 
 /* SLIDER EDITOR *****************************************************************************/
@@ -189,7 +203,10 @@ SliderEditor::SliderEditor(const QModelIndex &idx, QWidget *parent) : QWidget(pa
     logMin = logScale ? std::log(double(min)) : 0.0;
     logMax = logScale ? std::log(double(max)) : 1.0;
 
-    slider = new Slider(Qt::Horizontal, div);
+    auto *s = new Slider(Qt::Horizontal, div);
+    connect(s, &Slider::grabbed, this, &SliderEditor::grabbed);
+    connect(s, &Slider::letGo, this, &SliderEditor::letGo);
+    slider = s;
     slider->setObjectName("DisableGoActions");  // used in MW::focusChange
     slider->setMinimum(logScale ? 0 : min);
     slider->setMaximum(logScale ? kLogSteps : max);

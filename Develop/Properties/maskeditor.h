@@ -58,7 +58,7 @@ public:
        than leaving a live slider that does nothing. */
     void showMaskLevel(float feather, float edge, float halo, bool haloUseful,
                        float opacity = 1.0f, bool inverted = false);
-    /* The Refine Edge rows (MaskRefine::refineEdge), added after Halo by showMaskLevel
+    /* The Refine Edge rows (Develop/edgematte.h), added after Halo by showMaskLevel
        when kRefineEdgeEnabled: the band radius and the "Paint refine area"
        tick. Call before showMaskLevel; it seeds them. */
     void setRefineEdgeValues(float radius, bool painting)
@@ -68,6 +68,8 @@ signals:
     /* Color Range wheel dragged: hue bounds in degrees, sat bounds in 0..100, commit on
        release. */
     void wheelChanged(int hueLo, int hueHi, int satLo, int satHi, bool commit);
+    /* The Refine Edge slider was taken hold of (true) or let go (false; see Slider). */
+    void refineEdgeHeld(bool held);
 
 public slots:
     void itemChange(QModelIndex index) override;   // add wheel sync, then settingChanged

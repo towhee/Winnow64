@@ -79,8 +79,8 @@ private slots:
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
         /* + SkySegFormer, SigLipImage, learned denoise (Bayer + X-Trans), 9 greycard
-           M1-M4, Custom (SAM 3) language encoder + CLIP merges */
-        QCOMPARE(cat.size(), 24);
+           M1-M4, Custom (SAM 3) language encoder + CLIP merges, ViTMatte */
+        QCOMPARE(cat.size(), 25);
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {

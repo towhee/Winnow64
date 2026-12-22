@@ -264,13 +264,9 @@ inline bool splitUnderStroke(const cv::Mat &ic, const cv::Mat &under, const cv::
     Refine m (w*h, the mask folded so far) in place, inside roi (w*h brush coverage 0..1),
     using rgb (CV_32FC3 w x h, RGB, display-referred 0..1) as the guide.
 
-    roiIsBand (Edge only): roi IS the band to re-matte. Without it, Fix Edge re-mattes only
-    within ~L/200 of the mask's existing soft transition, whatever the stroke covers --
-    the reach limit that left stray hair untouched (2026-12-04). refineEdge passes true:
-    there the user sizes the band (Radius) and paints it wider where hair strays.
 */
 inline void apply(std::vector<float> &m, const std::vector<float> &roi, const cv::Mat &rgb,
-                  int w, int h, Mode mode, bool roiIsBand = false)
+                  int w, int h, Mode mode)
 {
     using namespace detail;
     if (w <= 0 || h <= 0 || m.size() != size_t(w) * h || roi.size() != m.size()
@@ -398,30 +394,14 @@ inline void apply(std::vector<float> &m, const std::vector<float> &roi, const cv
         }
     }
     else {                                               // Fix Edge
-        /* With a user band (refineEdge) the band is a TRIMAP's unknown: the mask and
-           background colors are learned only OUTSIDE it and filled in across it. Learned
-           from inside it too, a missed sky gap among the trees counts as "outside" and
-           becomes its own background color, so S - F vanishes there and nothing changes
-           -- the band's reach would be bought for nothing. The legacy brush keeps its
-           own (narrow-band) sampling. */
-        cv::Mat sSet = inside, fSet = outside;
-        if (roiIsBand) {
-            const cv::Mat known = rc < 0.05f;
-            sSet = inside & known;
-            fSet = outside & known;
-        }
         int nS = 0, nF = 0;
-        const cv::Mat S = fill(ic, toF(sSet), nS);
-        const cv::Mat F = fill(ic, toF(fSet), nF);
+        const cv::Mat S = fill(ic, toF(inside), nS);
+        const cv::Mat F = fill(ic, toF(outside), nF);
         if (nS < 20 || nF < 20) return;                  // no edge to work from
         cv::Mat t, sep, conf;
         project(ic, S, F, t, sep, conf);
-        cv::Mat band;
-        if (roiIsBand) band = rc > 0.01f;
-        else {
-            band = (mc > 0.02f) & (mc < 0.98f);
-            cv::dilate(band, band, SkyRefine::ellipse(std::max(2, L / 200)));
-        }
+        cv::Mat band = (mc > 0.02f) & (mc < 0.98f);
+        cv::dilate(band, band, SkyRefine::ellipse(std::max(2, L / 200)));
         result = mc.clone();
         forRows(result.rows, [&](int y) {
             float *op = result.ptr<float>(y);
@@ -444,9 +424,8 @@ inline void apply(std::vector<float> &m, const std::vector<float> &roi, const cv
 }
 
 /*
-    REFINE EDGE: the mask-level form of Fix Edge (the Mask attributes band's "Refine Edge"
-    row), after Photoshop's Refine Edge / Select and Mask. Re-mattes the FOLDED mask m
-    in a band around its boundary against the photo's colors, in place.
+    REFINE EDGE's region: where the mask-level Refine Edge re-solves the FOLDED mask m
+    (Develop/edgematte.h does the solving), w*h 0..1. Empty when there is nothing to refine.
 
     THE BAND is every pixel within radiusPx of the mask's 0.5 boundary (a distance
     transform on each side, so cost does not grow with the radius), faded over its
@@ -458,49 +437,35 @@ inline void apply(std::vector<float> &m, const std::vector<float> &roi, const cv
         fur strays past the radius. paint is the ordered raster of every stroke (erase
         strokes already applied in order), so a stroke painted after an erase still
         counts.
-    region = max(band * (1 - erase), paint), and MaskRefine::apply's Edge mode
-    re-mattes inside it (roiIsBand), blending by the region so its soft rim fades out.
+    region = max(band * (1 - erase), paint).
 
-    No-op for a radius below kMinRadius with no paint, an empty or full mask, or a
-    guide of the wrong size. Pure function of its inputs (the render caches need that).
+    A radius below kMinRadius makes no band; an empty or full mask has no boundary to put
+    one around. refineRegion does it all; regionFrom takes edgeDistance's answer, for a
+    caller that wants many radii of one mask.
 */
-inline void refineEdge(std::vector<float> &m, int w, int h, const cv::Mat &rgb,
-                       double radiusPx, const std::vector<float> *paint,
-                       const std::vector<float> *erase)
+inline std::vector<float> regionFrom(const cv::Mat &distance, int w, int h,
+                                     double radiusPx, const std::vector<float> *paint,
+                                     const std::vector<float> *erase)
 {
     const size_t n = size_t(w) * size_t(h);
-    if (w <= 0 || h <= 0 || m.size() != n) return;
-    if (rgb.cols != w || rgb.rows != h || rgb.type() != CV_32FC3) return;
+    if (w <= 0 || h <= 0) return {};
     if (paint && paint->size() != n) paint = nullptr;
     if (erase && erase->size() != n) erase = nullptr;
-    const bool haveBand = radiusPx >= kMinRadius;
-    if (!haveBand && !paint) return;
+    if (radiusPx < kMinRadius && !paint) return {};
 
     std::vector<float> region(n, 0.0f);
-    if (haveBand) {
-        const cv::Mat mFull(h, w, CV_32F, m.data());
-        const cv::Mat in = mFull >= 0.5f;
-        const int nIn = cv::countNonZero(in);
-        if (nIn > 0 && size_t(nIn) < n) {            // a boundary exists
-            cv::Mat dIn, dOut;
-            cv::distanceTransform(in, dIn, cv::DIST_L2, cv::DIST_MASK_PRECISE);
-            cv::distanceTransform(~in, dOut, cv::DIST_L2, cv::DIST_MASK_PRECISE);
-            const float r = float(radiusPx), r0 = 0.75f * r;
-            detail::forRows(h, [&](int y) {
-                const float *ip = dIn.ptr<float>(y), *op = dOut.ptr<float>(y);
-                const uchar *bp = in.ptr<uchar>(y);
-                float *gp = region.data() + size_t(y) * w;
-                const float *ep = erase ? erase->data() + size_t(y) * w : nullptr;
-                for (int x = 0; x < w; ++x) {
-                    /* Distance to the boundary: inside, to the nearest outside pixel,
-                       and vice versa, less half a pixel so the boundary itself is 0. */
-                    const float d = std::max(0.0f, (bp[x] ? ip[x] : op[x]) - 0.5f);
-                    float b = 1.0f - detail::smoothstep(r0, r, d);
-                    if (ep) b *= 1.0f - std::clamp(ep[x], 0.0f, 1.0f);
-                    gp[x] = b;
-                }
-            });
-        }
+    if (radiusPx >= kMinRadius && distance.cols == w && distance.rows == h) {
+        const float r = float(radiusPx), r0 = 0.75f * r;
+        detail::forRows(h, [&](int y) {
+            const float *dp = distance.ptr<float>(y);
+            float *gp = region.data() + size_t(y) * w;
+            const float *ep = erase ? erase->data() + size_t(y) * w : nullptr;
+            for (int x = 0; x < w; ++x) {
+                float b = 1.0f - detail::smoothstep(r0, r, dp[x]);
+                if (ep) b *= 1.0f - std::clamp(ep[x], 0.0f, 1.0f);
+                gp[x] = b;
+            }
+        });
     }
     if (paint)
         detail::forRows(h, [&](int y) {
@@ -508,7 +473,40 @@ inline void refineEdge(std::vector<float> &m, int w, int h, const cv::Mat &rgb,
             const float *pp = paint->data() + size_t(y) * w;
             for (int x = 0; x < w; ++x) gp[x] = std::max(gp[x], std::clamp(pp[x], 0.0f, 1.0f));
         });
-    apply(m, region, rgb, w, h, Mode::Edge, /*roiIsBand*/ true);
+    return region;
+}
+
+/* Every pixel's distance to m's 0.5 boundary, in pixels (CV_32F). Empty when m is all in
+   or all out: no boundary. The slow half of the region, and the same at every radius, so
+   a slider drag (Develop/refineants.h) works it out once. */
+inline cv::Mat edgeDistance(const std::vector<float> &m, int w, int h)
+{
+    if (w <= 0 || h <= 0 || m.size() != size_t(w) * size_t(h)) return cv::Mat();
+    const cv::Mat in = cv::Mat(h, w, CV_32F, const_cast<float *>(m.data())) >= 0.5f;
+    const int nIn = cv::countNonZero(in);
+    if (nIn == 0 || size_t(nIn) == m.size()) return cv::Mat();
+    cv::Mat d, dOut;
+    cv::distanceTransform(in, d, cv::DIST_L2, cv::DIST_MASK_PRECISE);
+    cv::distanceTransform(~in, dOut, cv::DIST_L2, cv::DIST_MASK_PRECISE);
+    /* Inside, to the nearest outside pixel, and vice versa, less half a pixel so the
+       boundary itself is 0. */
+    detail::forRows(h, [&](int y) {
+        float *dp = d.ptr<float>(y);
+        const float *op = dOut.ptr<float>(y);
+        const uchar *bp = in.ptr<uchar>(y);
+        for (int x = 0; x < w; ++x)
+            dp[x] = std::max(0.0f, (bp[x] ? dp[x] : op[x]) - 0.5f);
+    });
+    return d;
+}
+
+inline std::vector<float> refineRegion(const std::vector<float> &m, int w, int h,
+                                       double radiusPx, const std::vector<float> *paint,
+                                       const std::vector<float> *erase)
+{
+    if (w <= 0 || h <= 0 || m.size() != size_t(w) * size_t(h)) return {};
+    return regionFrom(radiusPx >= kMinRadius ? edgeDistance(m, w, h) : cv::Mat(),
+                      w, h, radiusPx, paint, erase);
 }
 
 }   // namespace MaskRefine

@@ -166,6 +166,13 @@ from winnow.ca (except SAM 3's image encoder, below):
   commit, and `Utilities/inference/cliptokenizer.cpp`, a port of
   [openai/CLIP](https://github.com/openai/CLIP)'s `simple_tokenizer.py`. MIT:
   [clip](licenses/clip.txt).
+- **ViTMatte-S, Composition-1k weights** (Refine Edge).
+  [hustvl/ViTMatte](https://github.com/hustvl/ViTMatte), Xenova's ONNX export, from its
+  pinned Hugging Face commit. Code MIT: [vitmatte](licenses/vitmatte.txt); the model card
+  gives the weights as Apache-2.0: [Apache-2.0](licenses/Apache-2.0.txt). They were
+  trained on Adobe's Deep Image Matting dataset (Xu, Price, Cohen and Huang, *Deep Image
+  Matting*, CVPR 2017), which is licensed for non-commercial use only, so Winnow treats
+  the weights as **non-commercial** too.
 
 The SegFormer weights may be used **for non-commercial research or evaluation purposes
 only**, under the NVIDIA Source Code License for SegFormer. That restriction applies to

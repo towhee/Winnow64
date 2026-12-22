@@ -1103,6 +1103,7 @@ void ImageView::endMaskEdit()
     const bool wasAvailable = maskTintAvailable();
     if (!scopeMaskTint.isNull()) { scopeMaskTint = QImage(); viewport()->update(); }
     setScopeMaskOutline(QImage(), false);
+    setRefineAnts(QPainterPath());
     scopeHasMask = false;
     if (!maskEditMode) {
         if (wasAvailable) emit maskTintAvailabilityChanged(false);
@@ -2357,6 +2358,48 @@ void ImageView::setScopeMaskOutline(const QImage &outline, bool flash)
     if (scopeMaskOutlineOpacity > 0.0) viewport()->update();
 }
 
+void ImageView::setRefineAnts(const QPainterPath &path)
+{
+    if (path.isEmpty() && refineAnts.isEmpty()) return;
+    refineAnts = path;
+    if (!refineAntsTimer) {
+        refineAntsTimer = new QTimer(this);
+        refineAntsTimer->setInterval(80);
+        connect(refineAntsTimer, &QTimer::timeout, this, [this] {
+            ++refineAntsStep;
+            viewport()->update();
+        });
+    }
+    if (path.isEmpty()) refineAntsTimer->stop();
+    else if (!refineAntsTimer->isActive()) refineAntsTimer->start();
+    viewport()->update();
+}
+
+void ImageView::drawRefineAnts(QPainter *painter)
+{
+    /* White dashes marching over a dark line, so they read on any photo and over the
+       overlay. The pens are cosmetic: the same width and pace at every zoom. A cosmetic
+       width is in DEVICE pixels, hence the ratio: without it they are half size on a
+       Retina screen. */
+    if (refineAnts.isEmpty() || !pmItem || !pmItem->isVisible()) return;
+    painter->save();
+    QPainterPath clip;
+    clip.addPolygon(pmItem->mapToScene(pmItem->boundingRect()));
+    painter->setClipPath(clip);
+    painter->setWorldTransform(maskNormToItem() * pmItem->sceneTransform(), true);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    QPen pen(QColor(0, 0, 0, 220));
+    pen.setCosmetic(true);
+    pen.setWidthF(1.2 * viewport()->devicePixelRatioF());
+    painter->strokePath(refineAnts, pen);
+    pen.setColor(QColor(255, 255, 255, 245));
+    pen.setCapStyle(Qt::FlatCap);
+    pen.setDashPattern({4.0, 4.0});                 // in pen widths
+    pen.setDashOffset(-(refineAntsStep % 8));
+    painter->strokePath(refineAnts, pen);
+    painter->restore();
+}
+
 void ImageView::clearScopeMaskTint()
 {
     /* MW's "nothing to tint" path: no mask on the active scope (or no image), so the
@@ -2435,7 +2478,8 @@ void ImageView::drawMaskLegend(QPainter *painter)
 
     /* A Refine Brush is named by its mode: Subtract and Intersect both mean Remove to
        it, and Fix Edge neither adds nor removes. */
-    const QString opName = refineBrushMode == 2 ? "Fix Edge"
+    const QString opName = refineBrushMode == 3 ? "Refine Edge"
+                         : refineBrushMode == 2 ? "Fix Edge"
                          : refineBrushMode >= 0 ? (maskLegendOp > 0 ? "Remove" : "Add")
                          : maskLegendOp == 1    ? "Subtract"
                          : maskLegendOp == 2    ? "Intersect"
@@ -4203,6 +4247,7 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     /* Op-indicator chip: names the submask + the op the veil is previewing. Shown while a
        submask is being defined and the overlay is not toggled off ("O"). */
     if (maskEditMode && showTint) drawMaskLegend(painter);
+    drawRefineAnts(painter);
 
     const bool content = maskIsContent();
     /* The Segmenter's selection is shown whether or not the pointer is over the view
@@ -5604,7 +5649,7 @@ void ImageView::drawBrushMask(QPainter *painter, const QRectF &br, bool drawTint
         const bool subtractNow = refine
             ? (refineBrushMode == 1)
             : (!intersectNow && (eraseNow || altNow || maskLegendOp == 1));
-        const bool noGlyph = refine && refineBrushMode == 2;
+        const bool noGlyph = refine && (refineBrushMode == 2 || refineBrushMode == 3);
         const QColor cur = eraseNow           ? QColor(255, 170, 170, 235)   // erase
                          : maskBrushAutoMask  ? QColor(150, 255, 150, 235)   // auto-mask
                                               : QColor(255, 255, 255, 235);

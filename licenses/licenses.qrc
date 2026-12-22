@@ -36,6 +36,7 @@
         <file>segformer.txt</file>
         <file>skcms.txt</file>
         <file>skyseg.txt</file>
+        <file>vitmatte.txt</file>
         <file>webp.txt</file>
         <file>xz.txt</file>
         <file>zlib.txt</file>

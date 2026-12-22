@@ -73,12 +73,16 @@ constexpr MaskTool kLastMaskTool = MaskTool::Model;
 
 /*
     REFINE EDGE (mask level, 2026-12-22; EditScope::maskRefine / maskRefineStrokes,
-    MaskRefine::refineEdge) -- THE OFF SWITCH. Set false to withdraw it again: the Mask
+    Develop/edgematte.h) -- THE OFF SWITCH. Set false to withdraw it again: the Mask
     attributes band hides its rows, the canvas cannot paint its region, and the render
     ignores whatever a sidecar stored, so a hidden control never changes a pixel. The
     stored values are kept (still read, written and copied) and come back when this is
     true again. Here, not in Develop/maskrefine.h, so the panel code that tests it does
     not pull in OpenCV.
+
+    Its first two mattes were color math and made masks worse against hand-made mattes. The
+    matting model that replaced them is measured, on photos it was not chosen on, in
+    notes/Documentation.md, "Refine Edge".
 */
 inline constexpr bool kRefineEdgeEnabled = true;
 enum class MaskOp      { Add, Subtract, Intersect };   // APPEND ONLY (serialized as int)
@@ -132,7 +136,7 @@ struct EditScope {
        Needs a real edge to find, so it is meaningless on a purely gradient mask and the
        panel disables its row there. See Develop/maskhalo.h. */
     float      maskHalo = 0.0f;
-    /* REFINE EDGE on the COMBINED mask (MaskRefine::refineEdge; the Mask attributes
+    /* REFINE EDGE on the COMBINED mask (Develop/edgematte.h; the Mask attributes
        band's "Refine Edge" row): the half-width, in FULL-RESOLUTION pixels (0..250, 0 =
        off), of a band around the folded mask's boundary that is re-matted against the
        photo's colors, so the edge lands on hair, fur and foliage. Runs on the folded

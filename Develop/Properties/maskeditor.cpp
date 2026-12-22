@@ -1,4 +1,5 @@
 #include "Develop/Properties/maskeditor.h"
+#include "PropertyEditor/propertywidgets.h"     // SliderEditor
 #include "Develop/Properties/colorrangewheel.h"
 #include "Develop/beammask.h"
 #include "Develop/modelmask.h"
@@ -283,7 +284,7 @@ void MaskEditor::showMaskLevel(float featherVal, float edgeVal, float haloVal,
     setSliderReal("scopeHalo", int(haloVal + 0.5f));
     setRowEnabled("scopeHalo", haloUseful);
 
-    /* Refine Edge (MaskRefine::refineEdge), after Halo: both pull the mask onto the
+    /* Refine Edge (Develop/edgematte.h), after Halo: both pull the mask onto the
        picture's edge, and both need one to work from. Radius is the band, in full-res
        pixels as Photoshop's is; the tick turns the canvas brush into the tool that
        widens (paint) or narrows (Opt) that band. kRefineEdgeEnabled false
@@ -291,18 +292,25 @@ void MaskEditor::showMaskLevel(float featherVal, float edgeVal, float haloVal,
     if (kRefineEdgeEnabled) {
         addSlider("scopeRefine", "Refine Edge",
                   haloUseful
-                      ? "Re-fit the mask's edge to the photo within this many pixels of "
-                        "it, so it follows hair, fur and leaves. 0 = off."
+                      ? "Re-solve the mask within this many pixels of its edge, so it "
+                        "follows hair, fur and feathers. Helps most on a hard-edged mask: "
+                        "Subject (fast), Object, a brush. Try 20 to 50 first; too wide can "
+                        "fade parts that match the background. Takes a few seconds. "
+                        "0 = off."
                       : "Needs an edge in the picture to work from. This mask is all "
                         "gradient, so there is none.",
                   0, 250);
         setSliderReal("scopeRefine", int(refineRadius + 0.5f));
+        if (SliderEditor *se = sliderEditor("scopeRefine")) {
+            connect(se, &SliderEditor::grabbed, this, [this]{ emit refineEdgeHeld(true); });
+            connect(se, &SliderEditor::letGo, this, [this]{ emit refineEdgeHeld(false); });
+        }
         setRowEnabled("scopeRefine", haloUseful);
         addCheckbox("scopeRefinePaint", "Paint refine area",
                     haloUseful
-                        ? "Paint on the photo where hair or fur reaches past the Refine "
-                          "Edge radius, to refine there too. Option-paint takes refine "
-                          "area away. Esc or untick to stop painting."
+                        ? "Paint over hair or fur that reaches past the Refine Edge "
+                          "radius, to re-solve the mask there too. Option-paint takes "
+                          "refine area away. Esc or untick to stop painting."
                         : "Needs an edge in the picture to work from. This mask is all "
                           "gradient, so there is none.");
         setCheckboxValue("scopeRefinePaint", refinePainting);

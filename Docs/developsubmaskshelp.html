@@ -38,9 +38,10 @@ model.</li>
 <li><b>Subject</b>, <b>Background</b> and <b>Object</b> &mdash; AI
 selections.  Subject and Background need nothing but a click; Object asks you to
 trace the boundary of the thing you want and refines the result to its edge.</li>
-<li>Subject and Background come in two kinds: <b>(fast)</b> is quick, and
-<b>(detailed)</b> uses a slower model that follows fine edges, such as hair, more
-closely.  Try both on a picture where one misses an edge.</li>
+<li>Subject and Background come in two kinds: <b>(fast)</b> is quick and cuts a hard edge.
+<b>(detailed)</b> is the one to use for hair, fur and feathers: it follows fine edges and
+keeps them soft.  When the subject is small in the photo it takes a second, closer look, so
+it can take a few seconds more.</li>
 <li><b>Object</b> tracing takes as many strokes as you need: the outline shows amber
 while it is still open and turns green once it closes around the object.  Nothing is
 built until you press <b>Build Mask</b> (or Return / Enter) at the bottom of the Mask
@@ -157,7 +158,7 @@ Object Mask...</b>).</p>
 <p>If a submask fails, or finds nothing, a message says so and why.  Selecting the
 submask again tries again and repeats the message if it still cannot help.</p>
 
-<h2>Feather, Edge, Halo, Refine Edge and Invert</h2>
+<h2>Feather, Edge, Halo and Invert</h2>
 <p>The selected submask's own settings appear below the list &mdash; Feather, Edge, Invert,
 and whatever else the tool needs (size for a brush, the sampled colors for a Color Range).
 <b>Feather</b> softens that submask's edge, and every mask in Winnow uses the same
@@ -219,19 +220,31 @@ trade.</p>
 <p>A mask made only of Linear, Radial or Beam Gradients has no edge in the picture to work
 from, and there the control is greyed out.</p>
 
-<p><b>Refine Edge</b>, under Halo, re-fits the mask's edge to the photo, for hair, fur,
-leaves and branches that no mask follows closely.  Its number is a distance in pixels:
-within that distance of the mask's edge, Winnow compares each pixel with the colors on
-either side and decides how much of it belongs in the mask.  Start around 10 and raise it
-until loose strands are picked up.  Too high, and parts of your subject that look like the
-background can drop out.</p>
+<p><b>Refine Edge</b>, under Halo, works the mask's edge out again from the photo, so it
+follows hair, fur and feathers strand by strand instead of cutting across them.  The number
+is how far either side of the edge it looks, in full-size pixels; 0 is off.</p>
 
-<p>Where a few strands reach further than the rest, tick <b>Paint refine area</b> and
-paint over them on the photo: the edge is refined there too, however far out they go.
-Hold Option while painting to take refine area away, where refining picked up something
-it should not.  Untick the box, or press Esc, to stop painting.  Like Halo, it needs an
-edge in the picture, so it is greyed out on a mask made only of gradients.  Reset
-attributes clears both the distance and anything you painted.</p>
+<p>Start around <b>20 to 50</b> and raise it only until the hair is covered.  Wider is not
+better: a very wide setting can fade parts of your subject that look like the background,
+such as dark feathers against a dark hedge.</p>
+
+<p>While you drag the slider, moving dashed lines show the band it will work in, on both
+sides of the edge.  Hair you want back must be inside the outer line.  The lines go when you
+let go of the slider.</p>
+
+<p>It helps most on a mask with a hard edge: <b>Subject (fast)</b>, <b>Object</b>, or one
+you painted.  <b>Subject (detailed)</b> already follows hair, so there it changes
+little.</p>
+
+<p>It takes a few seconds, once you let go of the slider.  The photo shows
+&ldquo;Refining mask edge&rdquo; while it works, and the overlay and the photo update when
+it is done.  The first time, Winnow offers to download the model it needs (about 100
+MB).</p>
+
+<p><b>Paint refine area</b>: tick it and paint over hair or fur that reaches further out
+than the Refine Edge number.  Hold <b>Option</b> (Alt) and paint to leave a part of the
+edge alone.  Press Esc or untick it to stop.  It works with Refine Edge at 0 too, and then
+only where you painted.</p>
 
 <p><b>Opacity</b>, under Halo, sets how strongly the whole mask applies, in percent.  At
 100 the mask's adjustments land at full strength wherever it reaches; at 50 they land at

@@ -203,6 +203,13 @@ int PanelEditor::sliderInt(const QString &key) const
     return vIdx.isValid() ? vIdx.data(Qt::EditRole).toInt() : 0;
 }
 
+SliderEditor *PanelEditor::sliderEditor(const QString &key) const
+{
+    const QModelIndex vIdx = sourceIdx.value(key);
+    if (!vIdx.isValid() || vIdx.data(UR_DelegateType).toInt() != DT_Slider) return nullptr;
+    return static_cast<SliderEditor*>(vIdx.data(UR_Editor).value<void*>());
+}
+
 void PanelEditor::fitHeight(int slack)
 {
     fitSlack = slack;

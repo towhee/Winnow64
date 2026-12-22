@@ -84,8 +84,18 @@ class Slider : public QSlider
 public:
     Slider(Qt::Orientation orientation, int div, QWidget *parent = nullptr);
 
+signals:
+    /* The mouse took hold of the slider: sent before the press changes the value. */
+    void grabbed();
+    /* ...and let go: the button came up, or the slider lost the focus or was hidden with
+       it still down. Also sent when no grab came first (focus moving on after a key
+       nudge), so a listener must not count them in pairs. */
+    void letGo();
+
 protected:
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     /* Nudge on Left/Right (PageUp/PageDown = larger step) and ACCEPT the key, so it does
        not propagate up to MW::eventFilter and move image selection. Needed because the
        Develop sliders use singleStep 0 (QAbstractSlider would then step by 0 and ignore). */
@@ -134,6 +144,8 @@ protected:
 signals:
     void editorValueChanged(QWidget *);
     void enableGoKeyActions(bool ok);
+    void grabbed();     // the inner slider's (see Slider)
+    void letGo();
 
 public slots:
     void fontSizeChanged(int fontSize);

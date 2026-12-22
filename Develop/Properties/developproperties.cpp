@@ -81,6 +81,9 @@ DevelopProperties::DevelopProperties(QWidget *parent, QSettings *setting) : Prop
     mw = qobject_cast<MW*>(parent);
     this->setting = setting;
     isDevelopTree = true;       // slider layout: the Develop override (before any row)
+    refineBandTimer = new QTimer(this);
+    refineBandTimer->setSingleShot(true);
+    connect(refineBandTimer, &QTimer::timeout, this, [this]{ emit refineBandShown(false); });
 
     /* The mask overlay's single color is a view preference owned by Develop, but read
        by ImageView (which has no settings handle), so it lives in G::. Seed it here,
@@ -1173,9 +1176,11 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
 
     /* The panel's embedded tree edits the tool being built; route its changes into the
        active mask component (onMaskEditorSetting mirrors the main tree's itemChange). */
-    if (MaskEditor *ed = maskPanel->levelEditor())
+    if (MaskEditor *ed = maskPanel->levelEditor()) {
         connect(ed, &MaskEditor::settingChanged,
                 this, &DevelopProperties::onMaskLevelSetting);
+        connect(ed, &MaskEditor::refineEdgeHeld, this, &DevelopProperties::onRefineEdgeHeld);
+    }
     if (MaskEditor *ed = maskPanel->editor()) {
         connect(ed, &MaskEditor::settingChanged, this, &DevelopProperties::onMaskEditorSetting);
         connect(ed, &MaskEditor::wheelChanged,   this, &DevelopProperties::onMaskEditorWheel);
@@ -1780,7 +1785,13 @@ void DevelopProperties::onMaskLevelSetting(const QString &key, const QVariant &v
     else if (key == "scopeOpacity")
         l->opacity = float(qBound(0.0, v.toDouble(), 100.0) / 100.0);
     else if (key == "scopeInvert")      l->inverted = v.toBool();
-    else if (key == "scopeRefine")      l->maskRefine = v.toFloat();
+    else if (key == "scopeRefine") {
+        l->maskRefine = v.toFloat();
+        if (l->maskRefine > 0.0f) emit refineEdgeWanted();
+        emit refineBandShown(true);
+        /* An arrow key, the wheel or a typed value has no release to end it. */
+        if (!refineEdgeHeld) refineBandTimer->start(1200);
+    }
     /* Not an edit: the tick arms the canvas brush, and the strokes it paints are.
        DEFERRED: setRefinePainting re-syncs the panel, and showMaskLevel's clearRows
        deletes this very checkbox -- inside its own stateChanged emission, which then
@@ -1794,6 +1805,14 @@ void DevelopProperties::onMaskLevelSetting(const QString &key, const QVariant &v
     noteEdit(maskSettingLabel(key), historyValueText(QModelIndex(), v), "mask/" + key);
     emit paramsChanged();
     noteMaskInteraction();
+}
+
+void DevelopProperties::onRefineEdgeHeld(bool held)
+{
+    if (G::isLogger) G::log("DevelopProperties::onRefineEdgeHeld");
+    refineEdgeHeld = held;
+    refineBandTimer->stop();
+    emit refineBandShown(held);
 }
 
 void DevelopProperties::resetMaskLevel()
@@ -3224,7 +3243,10 @@ bool DevelopProperties::maskOverlayActive() const
     /* Show the mask overlay on a mask while a tool is being edited
        (selectedMaskIndex) OR after a commit/finish latched it on (the combined result
        stays visible + 'O'-toggleable until the scope/image changes). */
-    return activeScopeIndex > 0 && (selectedMaskIndex >= 0 || maskLatched);
+    /* Refine Edge painting too: its region is drawn on the veil (MW::
+       updateMaskOverlayTint), and painting with no submask open may find nothing
+       latched. */
+    return activeScopeIndex > 0 && (selectedMaskIndex >= 0 || maskLatched || refinePainting);
 }
 
 /* ----------------------------------------------------------------------------------------
@@ -3412,6 +3434,7 @@ void DevelopProperties::setRefinePainting(bool on)
         refinePainting = true;
         refinePaintPath = currentImagePath;
         refinePaintScope = activeScopeIndex;
+        emit refineEdgeWanted();
     }
     else refinePainting = false;
     syncMaskPanel();                    // the tick follows however it changed
@@ -4188,6 +4211,8 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
             QAction *a = menu.addAction(name);
             a->setData(t);
             if (detailedPart) {
+                a->setToolTip("Quick, with a hard edge. For hair, fur or feathers use "
+                              + name.chopped(7) + " (detailed).");
                 for (const ModelMask::Section &sec : ModelMask::sections()) {
                     if (!sec.alternative) continue;
                     for (const ModelMask::Entry &e : sec.entries) {
@@ -4713,7 +4738,9 @@ void DevelopProperties::updateMaskEdit()
     }
     if (refinePainting) {
         if (scopeHeader) scopeHeader->setMaskOverlayAvailable(maskOverlayActive());
-        emit refineBrushModeChanged(-1);
+        /* Mode 3: ImageView leaves the coverage to the real veil (maskBrushOwnsTint),
+           and the cursor carries no + glyph -- a refine stroke adds nothing itself. */
+        emit refineBrushModeChanged(3);
         emit maskEditBegin(int(MaskTool::Brush), int(MaskOp::Add), false,
                            refineBrushJson(), 50.0f);
         return;

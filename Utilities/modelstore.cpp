@@ -127,6 +127,11 @@ const QVector<ModelInfo> &table()
         { Model::ClipMerges, "clip-bpe/merges.txt", "Custom (SAM 3)", 1,
           524657LL,    "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85", false,
           GC_HF("openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268", "merges.txt") },
+        /* The mask-level Refine Edge (Develop/edgematte.h): ViTMatte-S, the Composition-1k
+           weights. Trained on Adobe's Deep Image Matting set: non-commercial. */
+        { Model::ViTMatte, "vitmatte-small-composition-1k/model.onnx", "Refine Edge", 1,
+          103885865LL, "bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225", false,
+          GC_HF("Xenova/vitmatte-small-composition-1k", "6bc1297f6140f055a227b6d2cfe8c093281f35d2", "onnx/model.onnx") },
 #undef GC_DENOISE
 #undef GC_SAM3
 #undef GC_SAM21

@@ -62,8 +62,8 @@ inline const QVector<Section> &sections()
     static const QVector<Section> s = {
         {"Subject (BiRefNet)", {
             {"birefnet", "subject", "Subject (BiRefNet)",
-             "Finds the subject with a slower model than Subject (fast) that "
-             "follows fine edges, such as hair, more closely."},
+             "The one to use for hair, fur and feathers: it follows fine edges and "
+             "keeps them soft. Slower than Subject (fast)."},
             {"birefnet", "background", "Background (BiRefNet)",
              "Everything but the subject that Subject (detailed) finds."}}, true},
         {"Scene (EoMT)", {

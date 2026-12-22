@@ -226,8 +226,11 @@ public slots:
     void beginMaskEdit(int tool, int op, bool inverted, const QString &paramsJson, double feather);
     void endMaskEdit();
     /* The open submask is a Refine Brush in this mode (0 Add, 1 Remove, 2 Fix Edge), or
-       -1 for anything else. It is painted as the Brush, so the cursor's centre glyph
-       reads this to say +, - or nothing (DevelopProperties::refineBrushModeChanged). */
+       3 while the mask-level Refine Edge area is being painted, or -1 for anything else.
+       It is painted as the Brush, so the cursor's centre glyph reads this to say +, - or
+       nothing (DevelopProperties::refineBrushModeChanged). Mode 3 also hands the
+       coverage display to the real veil throughout (maskBrushOwnsTint): a refine stroke
+       does not add its own footprint, so the brush's live preview would lie. */
     void setRefineBrushMode(int mode);
     /* Regenerative spot fill: arm/disarm the spot-removal brush. Stroke capture + pins
        land in the next increment; a finished stroke emits spotStrokeCommitted
@@ -342,6 +345,10 @@ public slots:
        a drag keeps it in step while it is still showing. A null image clears it. */
     void setScopeMaskOutline(const QImage &outline, bool flash);
     void setScopeHasMask(bool hasMask);
+    /* Marching ants round the band Refine Edge works in, while its slider is worked
+       (MW::updateRefineAnts). In mask space, 0..1; an empty path stops them. Drawn whether
+       or not the overlay is shown. */
+    void setRefineAnts(const QPainterPath &path);
 
     /* The Detail panel's SHARPENING mask preview (MW::updateSharpenMaskPreview): the
        sharpen edge gate as a GRAYSCALE image -- white sharpened, black protected -- shown
@@ -393,6 +400,9 @@ public slots:
     bool maskBrushOwnsTint() const
     {
         if ((maskTool != 2 && !maskIsObject()) || maskLegendOp > 0) return false;
+        /* Refine Edge painting: the stroke changes the mask only where the refine says
+           so, which only the real veil shows (MW rebuilds it live for this case). */
+        if (refineBrushMode == 3) return false;
         if (maskStrokeInFlight()) return true;
         /* Past the release the stand-in only holds while it is actually being drawn:
            the per-tool draw is hover-gated, so off the image the (stale) veil is still
@@ -1194,6 +1204,10 @@ private:
     QImage  scopeMaskOutline;                       // focus submask boundary, same space as the tint
     qreal   scopeMaskOutlineOpacity = 0.0;          // 0 = not drawn; driven by outlineFade
     QVariantAnimation *outlineFade = nullptr;       // hold, then fade the outline out
+    void    drawRefineAnts(QPainter *painter);
+    QPainterPath refineAnts;                        // setRefineAnts; empty = none
+    QTimer *refineAntsTimer = nullptr;              // marches them
+    int     refineAntsStep = 0;
     QImage  sharpenMaskImage;                       // sharpening gate, grayscale (displayed space)
     QImage  clipOverlayImage;                       // clipping / peaking, displayed space
     /* The mask overlay tint starts HIDDEN and is shown only by an explicit toggle (the

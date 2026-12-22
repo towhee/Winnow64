@@ -50,8 +50,8 @@ bool BiRefNet::predict(const QImage &image, std::vector<float> &cov, int &w, int
             o[x] = MaskModelUtil::sigmoid(v);
         }
     }
-    const cv::Mat g = MaskModelUtil::luma(rgb);
-    const cv::Mat r = MaskModelUtil::refine(m, g, MaskModelUtil::refineRadius(g.cols), 1e-3);
+    cv::Mat r;
+    cv::resize(m, r, rgb.size(), 0, 0, cv::INTER_LINEAR);
     cov = MaskModelUtil::toVector(r);
     w = r.cols;
     h = r.rows;

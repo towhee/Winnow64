@@ -45,6 +45,7 @@ public:
     void setLineEditValue(const QString &key, const QString &text);
     void setRowEnabled(const QString &key, bool on);   // grey / enable a row
     int  sliderInt(const QString &key) const;          // current int value of a row
+    class SliderEditor *sliderEditor(const QString &key) const;     // a slider row's, or null
     void setCaptionWidth(int w);   // align the value column to the main tree
     /* Size the view to its rows (call after building), plus `slack` px below the last
        row. 0 when the panel's own spacing sets the gap under it (the MaskPanel's

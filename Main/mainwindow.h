@@ -175,6 +175,7 @@ struct ModelMaskCache;         // model mask sessions (mainwindow.cpp)
 class QNetworkAccessManager;
 namespace LensDb { struct Shot; }
 namespace Segmenter { class Job; struct Segmentation; }
+struct EdgeMatteRequest;                // Refine Edge; defined in mainwindow.cpp
 class QNetworkReply;
 
 class MW : public QMainWindow
@@ -3914,6 +3915,39 @@ private:
     std::shared_ptr<ModelMaskCache> modelMaskCache;      // defined in mainwindow.cpp
     QHash<QString, int> modelMaskDegrees;       // modelRefKey -> degrees it was built at
     QSet<QString> modelMaskFailed;              // modelRefKey|degrees that failed to build
+    /* REFINE EDGE (EditScope::maskRefine; Develop/edgematte.h): a matting model re-solves
+       the band around a mask's edge, a few seconds on edgeMattePool's one thread. Every
+       render and overlay tick asks (ensureEdgeMatte); the newest request runs once the
+       mouse is up and things are still, the loupe's chip shows its progress, and the
+       image and overlay are rebuilt when it lands. An export makes its own on its render
+       worker. onRefineEdgeWanted is the gesture that may offer the model's download. */
+    bool ensureEdgeMatte(const QString &fPath, const std::shared_ptr<const WorkingImage> &work,
+                         const EditParams &base, int degrees,
+                         const QVector<MaskComponent> &components, float radius,
+                         const QString &strokes);
+    bool ensureEdgeMattes(const QString &fPath, const std::shared_ptr<const WorkingImage> &work,
+                          const DevelopProperties::StackRenderJob &job, int degrees);
+    void startEdgeMatte();
+    void onEdgeMatteDone(const std::shared_ptr<EdgeMatteRequest> &q, const QString &why);
+    void onRefineEdgeWanted();
+    /* Outline the band Refine Edge works in with marching ants, or (false) stop: the
+       feedback while its slider is dragged, since the refine itself waits for the
+       release. Independent of the mask overlay, which may be hidden. */
+    void updateRefineAnts(bool on);
+    std::shared_ptr<struct RefineAntsMask> refineAnts;  // the mask being outlined, or null
+    /* Build every reference the submasks sample (range, AI, embedded). Cached: a no-op
+       once they are there. */
+    void ensureMaskRefs(const QString &fPath, const WorkingImage &work,
+                        const EditParams &base, int degrees,
+                        const QVector<MaskComponent> &components);
+    QThreadPool *edgeMattePool = nullptr;
+    QTimer *edgeMatteTimer = nullptr;           // starts the worker once things settle
+    QTimer *edgeMatteTick = nullptr;            // refreshes the chip's percentage
+    std::shared_ptr<EdgeMatteRequest> edgeMatteJob;              // running, or null
+    QList<std::shared_ptr<EdgeMatteRequest>> edgeMatteWanted;    // since it started
+    QSet<QString> edgeMatteFailed;              // requests not to try again
+    QString edgeModelDeclinedPath;              // download refused on this image
+    bool edgeModelAsking = false;               // the download question is on its way
     /* SEGMENTER (Utilities/segmenter.h): SAM 2 finds the objects in the image -- a few
        seconds, on segmenterJob's thread, once per image + orientation (segmenterKey) --
        and the result is cached here and handed to ImageView, whose clicks build the

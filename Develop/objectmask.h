@@ -191,6 +191,9 @@ struct ObjectRef {
     std::vector<float> cov;     // single channel 0..1, row-major, crop-local, output-oriented
     int w = 0, h = 0;
     double x0 = 0.0, y0 = 0.0, x1 = 1.0, y1 = 1.0;   // crop extent in output-normalized coords
+    /* The mask is everything BUT cov: Background (detailed), whose cov is the subject's
+       crop, so that outside the crop is all background rather than nothing. */
+    bool complement = false;
     bool valid() const {
         return w > 0 && h > 0 && cov.size() == size_t(w) * size_t(h)
                && x1 > x0 && y1 > y0;
@@ -264,12 +267,12 @@ feathered(const std::shared_ptr<const ObjectRef> &ref, float featherPct)
 }
 
 /* Coverage for the object at (onx,ony). inverted flips the selection (everything but
-   the object). */
+   the object), as does a complement ref. */
 inline float coverage(const ObjectRef &ref, const MaskFeather::Map *fm,
                       double onx, double ony, bool inverted)
 {
     const float c = fm ? fm->sample(onx, ony) : std::clamp(sampleCov(ref, onx, ony), 0.0f, 1.0f);
-    return inverted ? 1.0f - c : c;
+    return inverted != ref.complement ? 1.0f - c : c;
 }
 
 } // namespace ObjectMask

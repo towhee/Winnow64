@@ -3334,6 +3334,10 @@ void MW::createDevelopDock()
     connect(imageView, &ImageView::lensFocusPickExited,
             developProperties, &DevelopProperties::cancelLensFocusPick);
     connect(developProperties, &DevelopProperties::depthWanted, this, &MW::onDepthWanted);
+    connect(developProperties, &DevelopProperties::refineEdgeWanted,
+            this, &MW::onRefineEdgeWanted);
+    connect(developProperties, &DevelopProperties::refineBandShown,
+            this, &MW::updateRefineAnts);
     /* Curves point picker: the dock arms ImageView while its sampler toggle is on, the
        Curves panel is expanded and the mode is Point; a click comes back as a normalized
        point that MW turns into a pixel and the dock adds to the curve. Unlike the two

@@ -17,9 +17,12 @@ class InferenceSession;
     Contract (checked against the file): input "input_image" [1,3,1024,1024] float,
     the photo stretched to the square, /255, ImageNet mean and std; output
     "output_image" [1,1,1024,1024] float LOGITS (the graph is fp16 inside, float at its
-    edges). The matte is their sigmoid, brought to the photo's size and edges by the
-    guided filter at greycard's Subject rule (MaskModelUtil::refine, radius w/256,
-    eps 1e-3).
+    edges). The matte is their sigmoid, enlarged to the image's size and nothing more:
+    greycard's guided filter after it (radius w/256, eps 1e-3) was dropped 2026-12-22,
+    because against hand-made mattes it blurred the hair and fur the model had found.
+
+    1024 px is all the model sees whatever it is given, so a small subject gets a second
+    run on its own crop: MW::ensureModelMask, Utilities/inference/subjectcrop.h.
 
     CPU only (InferenceDevice::CPU): greycard found Core ML's ML Program builder refuses
     BiRefNet's dilated Conv after two minutes and more of converting (its notes §441),
@@ -32,8 +35,8 @@ public:
     ~BiRefNet();
     bool isLoaded() const;
 
-    /* image: the developed, output-oriented guide. cov: the subject matte, row-major
-       w x h at the guide's size, 0..1. False when the model is not loaded or the run
+    /* image: the developed, output-oriented guide, or a crop of it. cov: the subject
+       matte, row-major w x h at the image's size, 0..1. False when the model is not loaded or the run
        failed (logged by the backend). */
     bool predict(const QImage &image, std::vector<float> &cov, int &w, int &h);
 

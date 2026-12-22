@@ -324,6 +324,20 @@ winnow_test_link_opencv(tst_segmenter PRIVATE opencv_core opencv_imgproc opencv_
 # imgproc like tst_skyrefine (it builds on Utilities/skyrefine.h).
 winnow_add_unit_test(tst_maskrefine unit/tst_maskrefine.cpp)
 winnow_test_link_opencv(tst_maskrefine PRIVATE opencv_core opencv_imgproc)
+# tst_edgematte tests Refine Edge around its matting model: the region and trimap
+# (Develop/edgematte.h, maskrefine.h's refineRegion), blending the answer back in every
+# orientation, the store, and the model's tiling (Utilities/inference/vitmatte.cpp) --
+# with a stand-in solver, so no model file or ONNX Runtime is needed.
+winnow_add_unit_test(tst_edgematte unit/tst_edgematte.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/vitmatte.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
+winnow_test_link_opencv(tst_edgematte PRIVATE opencv_core opencv_imgproc)
+# tst_subjectcrop tests Utilities/inference/subjectcrop.h, the closer look of Subject
+# (detailed): the box it runs on, the guide's size and the check against the first look;
+# and a mask stored as a crop still covering the frame (Develop/objectmask.h).
+winnow_add_unit_test(tst_subjectcrop unit/tst_subjectcrop.cpp)
+winnow_test_link_opencv(tst_subjectcrop PRIVATE opencv_core opencv_imgproc)
 # tst_lenscorrect tests Develop/lenscorrect.h -- lateral CA correction (radial R/B scale
 # estimated from the image) and defringe (edge color pulled to the two-sided linear mix)
 # -- on synthetic scenes with known truth: a known shift recovered, clean color edges left

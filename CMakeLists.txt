@@ -506,6 +506,7 @@ set(WINNOW_SOURCES
     Utilities/inference/miganfill.cpp
     Utilities/inference/lamafill.cpp
     Utilities/inference/birefnet.cpp
+    Utilities/inference/vitmatte.cpp
     Utilities/inference/eomtscene.cpp
     Utilities/inference/sam21predictor.cpp
     Utilities/inference/sam3people.cpp

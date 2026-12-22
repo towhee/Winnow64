@@ -58,6 +58,8 @@
 #include "Develop/maskedge.h"
 #include "Develop/maskhalo.h"
 #include "Develop/maskrefine.h"
+#include "Develop/edgematte.h"      // Refine Edge: the matte, its store
+#include "Develop/refineants.h"     // ... and its band, outlined while dragging
 #include "Develop/lenscorrect.h"
 #include "Develop/lensdb.h"
 #include "Develop/maskfalloff.h"
@@ -82,6 +84,8 @@
 #include "Utilities/inference/miganfill.h"
 #include "Utilities/inference/lamafill.h"
 #include "Utilities/inference/birefnet.h"
+#include "Utilities/inference/vitmatte.h"
+#include "Utilities/inference/subjectcrop.h"
 #include "Utilities/inference/eomtscene.h"
 #include "Utilities/inference/sam21predictor.h"
 #include "Utilities/inference/sam3people.h"
@@ -128,6 +132,33 @@
    declared here because the folder-change reset runs earlier in the file. The namespace
    matters: declaring it at global scope instead makes the later call ambiguous. */
 namespace { void maskFoldCacheClear(); }
+
+/* What one Refine Edge matte is made from, captured on the GUI thread. */
+struct EdgeMatteRequest {
+    QString fPath;
+    std::shared_ptr<const WorkingImage> work;
+    EditParams base;
+    LensDb::Shot shot;
+    int degrees = 0;
+    QVector<MaskComponent> components;
+    float radius = 0;                       // full-resolution pixels
+    QString strokes;
+    QString key;                            // EdgeMatte::keyOf
+    QByteArray recipe;                      // EdgeMatte::recipeOf
+    std::atomic<bool> cancel{false};
+    std::atomic<int>  pct{0};
+    QString id() const { return key + '|' + QString::fromLatin1(recipe); }
+};
+
+/* The mask whose Refine Edge band is being outlined (MW::updateRefineAnts), upright. */
+struct RefineAntsMask {
+    QString fPath;
+    int scope = -1;
+    int w = 0, h = 0;
+    double scale = 1.0;                     // a full-resolution pixel, in pixels of this
+    cv::Mat distance;                       // MaskRefine::edgeDistance
+    std::shared_ptr<const std::vector<float>> paint, erase;     // the strokes, or null
+};
 
 void MW::updateDockTabGraphics(QTabBar *tabBar)
 {
@@ -1864,6 +1895,9 @@ void MW::closeEvent(QCloseEvent *event)
     /* And a Segmenter object search: its decoder threads run OpenCV, which exit() tears
        down under them. */
     if (segmenterJob) segmenterJob->shutdown();
+    /* And a Refine Edge matte: it ends at its next tile, a second or two. */
+    if (edgeMatteJob) edgeMatteJob->cancel = true;
+    if (edgeMattePool) edgeMattePool->waitForDone(5000);
     /* A TIFF thumbnail being embedded is finished (milliseconds); the queue is dropped,
        and those files are asked about again next session. */
     TiffThumbEmbedder::instance()->shutdown();
@@ -12775,14 +12809,14 @@ bool componentsHaveRefine(const QVector<MaskComponent> &components)
 }
 
 /* True if a scope's mask-level Refine Edge has anything to do (a radius or painted
-   strokes) and the feature is on -- the fold then needs the guide too. */
+   strokes) and the feature is on. */
 bool scopeHasRefineEdge(float radius, const QString &strokes)
 {
     return kRefineEdgeEnabled && (radius > 0.0f || !strokes.isEmpty());
 }
 
 /* The Refine Edge strokes' ERASE strokes alone, re-marked as paint, so they rasterize
-   as the area the user took away (MaskRefine::refineEdge removes the radius band under
+   as the area the user took away (MaskRefine::refineRegion removes the radius band under
    them). Empty when there are none. */
 QString refineEraseOnlyJson(const QString &strokesJson)
 {
@@ -12797,6 +12831,23 @@ QString refineEraseOnlyJson(const QString &strokesJson)
     if (kept.isEmpty()) return QString();
     o["strokes"] = kept;
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+/* The Refine Edge strokes as MaskRefine::refineRegion takes them: paint = every stroke
+   in order, erase = the erase strokes alone. Both null when there are no strokes. */
+void refineStrokeRasters(const QString &strokes, int w, int h, int degrees,
+                         const QString &fPath,
+                         std::shared_ptr<const std::vector<float>> &paint,
+                         std::shared_ptr<const std::vector<float>> &erase,
+                         MaskBuildStats *stats = nullptr)
+{
+    paint.reset();
+    erase.reset();
+    if (strokes.isEmpty()) return;
+    paint = brushRasterCached(strokes, w, h, degrees, fPath, nullptr, stats);
+    const QString eraseJson = refineEraseOnlyJson(strokes);
+    if (!eraseJson.isEmpty())
+        erase = brushRasterCached(eraseJson, w, h, degrees, fPath, nullptr, stats);
 }
 
 /*
@@ -12855,27 +12906,17 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
         if (stats) { stats->morphMs += morphProbe.elapsed(); ++stats->morphs; }
     };
 
-    /* Mask-level Refine Edge (MaskRefine::refineEdge): re-matte a band around the folded
-       mask's boundary against the photo, widened / narrowed by the painted strokes.
-       FIRST of the mask-level passes, on every exit path: it fits the boundary the
-       submasks made to the picture, and Edge then offsets THAT deliberately, as
-       Photoshop's Shift Edge follows its Refine Radius. Needs the refine guide (the same
-       one the Refine Brush uses); without it (the veil before a proxy exists) it is
-       skipped rather than guessed. The radius is full-resolution pixels, like Edge. */
+    /* Mask-level Refine Edge (Develop/edgematte.h): blend in the matte a model made for
+       this mask's edge. FIRST of the mask-level passes, on every exit path: it fits the
+       boundary the submasks made to the picture, and Edge then offsets THAT deliberately,
+       as Photoshop's Shift Edge follows its Refine Radius. The model never runs here:
+       MW::ensureEdgeMatte makes the matte on a worker and stores it, and until it lands
+       the mask shows as it was before -- unrefined, or with the last radius's matte. */
     auto applyScopeRefine = [&]() {
         if (!scopeHasRefineEdge(scopeRefine, scopeRefineStrokes)) return;
-        if (!refineGuide || refineGuide->size() != out.size() * 3) return;
-        std::shared_ptr<const std::vector<float>> paint, erase;
-        if (!scopeRefineStrokes.isEmpty()) {
-            paint = brushRasterCached(scopeRefineStrokes, w, h, degrees, fPath,
-                                      nullptr, stats);
-            const QString eraseJson = refineEraseOnlyJson(scopeRefineStrokes);
-            if (!eraseJson.isEmpty())
-                erase = brushRasterCached(eraseJson, w, h, degrees, fPath, nullptr, stats);
-        }
-        const cv::Mat rgb(h, w, CV_32FC3, const_cast<float *>(refineGuide->data()));
-        MaskRefine::refineEdge(out, w, h, rgb, double(scopeRefine) * pixelScale,
-                               paint.get(), erase.get());
+        const auto ref = EdgeMatte::get(
+            EdgeMatte::keyOf(fPath, degrees, maskComponentsSignature(components)));
+        if (ref) EdgeMatte::apply(out, w, h, degrees, *ref, par);
     };
 
     /* Mask-level Halo: pull the folded mask's transition band onto the image's real edge
@@ -14227,11 +14268,13 @@ QImage developCompositeStack(const WorkingImage &src,
                     maskKeys[i] += "#op" + QByteArray::number(double(L.opacity), 'g', 6);
                 /* Invert flips the cached buffer too; keyed the same way. */
                 if (L.inverted) maskKeys[i] += "#inv";
-                /* Refine Edge reshapes the folded mask: keyed only when it does anything,
-                   so every existing key is unchanged. */
-                if (scopeHasRefineEdge(L.maskRefine, L.maskRefineStrokes))
-                    maskKeys[i] += "#rf" + QByteArray::number(double(L.maskRefine), 'g', 6)
-                                 + ":" + QByteArray::number(qulonglong(qHash(L.maskRefineStrokes)));
+                /* Refine Edge reshapes the folded mask with a stored matte, so the key
+                   names the matte used (0 = none yet): one landing rebuilds the buffer. */
+                if (scopeHasRefineEdge(L.maskRefine, L.maskRefineStrokes)) {
+                    const auto ref = EdgeMatte::get(EdgeMatte::keyOf(
+                        fPath, degrees, maskComponentsSignature(L.components)));
+                    maskKeys[i] += "#rf" + QByteArray::number(ref ? ref->serial : 0);
+                }
                 paramsKeys[i] = QJsonDocument(EditStack::paramsToJson(L.params))
                                     .toJson(QJsonDocument::Compact);
                 /* Visualize Range is not in the sidecar JSON (it is view state), but it
@@ -14260,8 +14303,7 @@ QImage developCompositeStack(const WorkingImage &src,
         std::vector<float> refineGuide;
         for (int i = 0; i < job.scopes.size(); ++i) {
             const DevelopProperties::StackRenderJob::Scope &L = job.scopes.at(i);
-            if (componentsHaveRefine(L.components)
-                || scopeHasRefineEdge(L.maskRefine, L.maskRefineStrokes)) {
+            if (componentsHaveRefine(L.components)) {
                 buildRefineGuide(src, refineGuide);
                 break;
             }
@@ -15560,6 +15602,7 @@ struct ModelMaskCache {
     QString key;                                // path | degrees the answers are for
     bool haveSubject = false;
     std::vector<float> subject;  int sw = 0, sh = 0;
+    QRectF subjectAt{0, 0, 1, 1};               // the part of the frame it covers
     bool haveScene = false;
     EomtScene::Labels scene;
     QImage sceneGuide;                          // the guide the labels were made on
@@ -15570,10 +15613,11 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
                          const EditParams &base, int degrees, const QString &paramsJson)
 {
 /*
-    The model masks (Develop/modelmask.h): BiRefNet, EoMT and SAM 3. Built full-frame in the output
-    orientation from the developed GLOBAL scope (as ensureSubjectMask, cached by path and
-    orientation only -- slider drags never re-run a model) and registered in the Object
-    Mask's store under modelRefKey. EoMT's gates can refuse a part ("a mask on a frame
+    The model masks (Develop/modelmask.h): BiRefNet, EoMT and SAM 3. Built full-frame
+    (BiRefNet's on the subject's own crop, when that is small) in the output orientation
+    from the developed GLOBAL scope (as ensureSubjectMask, cached by path and orientation
+    only -- slider drags never re-run a model) and registered in the Object Mask's store
+    under modelRefKey. EoMT's gates can refuse a part ("a mask on a frame
     with no sky is worse than no mask"): the ref is then registered EMPTY, so the
     submask shows as nothing rather than being retried on every render, and the reason
     is logged. A model that is missing or fails registers nothing (the submask has no
@@ -15608,6 +15652,8 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
 
     std::vector<float> cov;
     int w = 0, h = 0;
+    QRectF at(0, 0, 1, 1);          // the part of the frame cov covers
+    bool complement = false;        // the mask is everything but cov
     QString note;
     QElapsedTimer clock;
     clock.start();
@@ -15635,11 +15681,46 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
                 fail("BiRefNet failed");
                 return;
             }
+            c.subjectAt = QRectF(0, 0, 1, 1);
+            /* The closer look: a subject that leaves much of the frame empty is run again
+               on its own crop, from a sharper guide (Utilities/inference/subjectcrop.h).
+               If that fails, or finds something else, the first look stands. */
+            const QRectF roi = SubjectCrop::roi(c.subject, c.sw, c.sh);
+            if (!roi.isEmpty()) {
+                if (G::popup) G::popup->showPopupNow(
+                    "Making mask: " + ModelMask::label(paramsJson)
+                    + ", closer look (2 of 2)...", 0, true, 0.75);
+                const QImage hi = segmenterGuideImage(
+                    fPath, work, base, degrees,
+                    SubjectCrop::guideLong(roi, g.width(), g.height(),
+                                           std::max(work.width, work.height)));
+                const QRect px = SubjectCrop::pixels(roi, hi.width(), hi.height());
+                std::vector<float> cc;
+                int cw = 0, ch = 0;
+                if (!px.isEmpty() && c.birefnet->predict(hi.copy(px), cc, cw, ch)) {
+                    const QRectF where(double(px.x()) / hi.width(),
+                                       double(px.y()) / hi.height(),
+                                       double(px.width()) / hi.width(),
+                                       double(px.height()) / hi.height());
+                    const double agree = SubjectCrop::agreement(c.subject, c.sw, c.sh,
+                                                                cc, cw, ch, where);
+                    const bool keep = agree >= SubjectCrop::kMinAgree;
+                    note = QString("closer look at %1x%2% of the frame, agreement %3%4")
+                               .arg(where.width() * 100.0, 0, 'f', 0)
+                               .arg(where.height() * 100.0, 0, 'f', 0)
+                               .arg(agree, 0, 'f', 2).arg(keep ? "" : ": not used");
+                    if (keep) {
+                        c.subject = std::move(cc);
+                        c.sw = cw;
+                        c.sh = ch;
+                        c.subjectAt = where;
+                    }
+                }
+            }
             c.haveSubject = true;
         }
-        cov = c.subject;  w = c.sw;  h = c.sh;
-        if (part == QLatin1String("background"))
-            for (float &v : cov) v = 1.0f - v;
+        cov = c.subject;  w = c.sw;  h = c.sh;  at = c.subjectAt;
+        complement = part == QLatin1String("background");
     }
     else if (model == QLatin1String("eomt")) {                        // M2
         if (!c.eomt) c.eomt = std::make_unique<EomtScene>(
@@ -15711,7 +15792,9 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     r->cov = std::move(cov);
     r->w = w;
     r->h = h;
-    r->x0 = 0.0; r->y0 = 0.0; r->x1 = 1.0; r->y1 = 1.0;     // the whole frame
+    r->x0 = at.left();  r->y0 = at.top();
+    r->x1 = at.right(); r->y1 = at.bottom();
+    r->complement = complement;
     if (!r->valid()) {
         modelMaskFailed.insert(failKey);
         maskNotice(noticeKey, ModelMask::label(paramsJson)
@@ -15730,9 +15813,18 @@ void MW::ensureModelMask(const QString &fPath, const WorkingImage &work,
     if (note.startsWith("refused"))
         maskNotice(noticeKey, ModelMask::label(paramsJson) + " found nothing: "
                               + note.mid(9));
-    else if (!coverageHasAny(r->cov))
-        maskNotice(noticeKey, ModelMask::label(paramsJson)
-                              + " found nothing in this image.");
+    else {
+        /* A complement ref selects what cov leaves, and everything outside its crop. */
+        bool any = coverageHasAny(r->cov);
+        if (complement) {
+            const auto left = std::count_if(r->cov.begin(), r->cov.end(),
+                                            [](float v) { return v < 0.5f; });
+            any = at != QRectF(0, 0, 1, 1) || left >= double(r->cov.size()) * 0.001;
+        }
+        if (!any)
+            maskNotice(noticeKey, ModelMask::label(paramsJson)
+                                  + " found nothing in this image.");
+    }
     QTimer::singleShot(0, this, [this]{       // queued, as ensureSubjectMask
         if (developProperties) developProperties->autoMaskResultsChanged(); });
 }
@@ -15959,6 +16051,170 @@ void MW::maskNotice(const QString &key, const QString &msg)
     if (G::popup) G::popup->showPopup(msg, 5000);
 }
 
+static std::shared_ptr<EdgeMatteRequest> edgeMatteRequest(
+    const QString &fPath, const std::shared_ptr<const WorkingImage> &work,
+    const EditParams &base, const LensDb::Shot &shot, int degrees,
+    const QVector<MaskComponent> &components, float radius, const QString &strokes)
+{
+    auto q = std::make_shared<EdgeMatteRequest>();
+    q->fPath = fPath;
+    q->work = work;
+    q->base = base;
+    q->shot = shot;
+    q->degrees = degrees;
+    q->components = components;
+    q->radius = radius;
+    q->strokes = strokes;
+    q->key = EdgeMatte::keyOf(fPath, degrees, maskComponentsSignature(components));
+    /* A range mask moves with the Global sliders though none of its settings change. */
+    QByteArray baseSig;
+    for (const MaskComponent &m : components)
+        if (m.tool == int(MaskTool::ColorRange) || m.tool == int(MaskTool::LuminanceRange)) {
+            baseSig = QJsonDocument(EditStack::paramsToJson(guideParams(base)))
+                          .toJson(QJsonDocument::Compact);
+            break;
+        }
+    q->recipe = EdgeMatte::recipeOf(radius, strokes, baseSig);
+    return q;
+}
+
+static bool edgeMatteCurrent(const EdgeMatteRequest &q)
+{
+    const auto ref = EdgeMatte::get(q.key);
+    return ref && ref->recipe == q.recipe;
+}
+
+/* Make and store the matte for one request (Develop/edgematte.h says how). Seconds long:
+   worker threads only, one at a time -- the model needs 2 GB while it runs, so it is
+   loaded here and let go at the end. Returns "" when stored, "cancelled" or "not ready"
+   (a submask's own AI mask is missing, so there is no whole mask to refine yet), else why
+   it failed. */
+static QString makeEdgeMatte(EdgeMatteRequest &q)
+{
+    static QMutex oneAtATime;
+    QMutexLocker lk(&oneAtATime);
+    if (edgeMatteCurrent(q)) return QString();       // another caller just made it
+    QElapsedTimer clock;
+    clock.start();
+
+    const WorkingImage &work = *q.work;
+    int fw = work.width, fh = work.height;
+    if (q.degrees == 90 || q.degrees == 270) std::swap(fw, fh);
+    const int fullLong = std::max(fw, fh);
+    if (fullLong <= 0) return QStringLiteral("the image is not loaded");
+    /* Folded in the OUTPUT orientation: an unrotated buffer with the output's shape. */
+    bool ready = true;
+    auto fold = [&](const QVector<MaskComponent> &c, int w, int h) {
+        bool ok = true;
+        const double scale = double(std::max(w, h)) / fullLong * double(work.renderScale);
+        auto m = buildMaskBuffer(c, w, h, 0, q.fPath, &ok, nullptr, scale);
+        ready = ready && ok;
+        return m;
+    };
+    auto radiusAt = [&](int w, int h) {
+        return double(q.radius) * std::max(w, h) / fullLong * double(work.renderScale);
+    };
+
+    /* A small fold first, only to find the part of the frame to work on. */
+    const double cs = std::min(1.0, double(EdgeMatte::kCoarse) / fullLong);
+    const int cw = std::max(1, int(fw * cs)), ch = std::max(1, int(fh * cs));
+    std::shared_ptr<const std::vector<float>> paint, erase;
+    refineStrokeRasters(q.strokes, cw, ch, 0, q.fPath, paint, erase);
+    const double coarseRadius = q.radius > 0.0f ? std::max(1.5, radiusAt(cw, ch)) : 0.0;
+    const QRectF roi = EdgeMatte::roi(
+        MaskRefine::refineRegion(fold(q.components, cw, ch), cw, ch, coarseRadius,
+                                 paint.get(), erase.get()), cw, ch);
+    if (!ready) return QStringLiteral("not ready");
+    EdgeMatte::Ref ref;
+    if (!roi.isNull()) {
+        /* The developed photo, sharp enough for that part. Kept for the next radius or
+           stroke, so its size is stepped: a slightly different part reuses it. */
+        static QString guideKey;
+        static QImage guide;
+        int L = EdgeMatte::guideLong(roi, fw, fh, fullLong);
+        if (L > 512 && L < fullLong) L = L / 256 * 256;
+        const LensProfileState lens = lensProfileState(q.shot, q.base, work.sceneReferred);
+        const QString gk = q.fPath + '|' + QString::number(q.degrees) + '|' + QString::number(L)
+                         + '|' + (lens.on ? lens.key : QString());
+        if (gk != guideKey || guide.isNull()) {
+            WorkingImage low = WorkingImageCache::downscaled(work, L);
+            if (lens.on) {
+                WorkingImage fixed;
+                applyLensProfile(low, fixed, lens);
+                low = std::move(fixed);
+            }
+            int gw = low.width, gh = low.height;
+            if (q.degrees == 90 || q.degrees == 270) std::swap(gw, gh);
+            guide = developComposite(low, guideParams(q.base), q.degrees, /*fullRes*/true,
+                                     gw, gh);
+            guideKey = gk;
+        }
+        if (guide.isNull()) return QStringLiteral("the photo could not be prepared");
+        if (q.cancel) return QStringLiteral("cancelled");
+
+        const int gw = guide.width(), gh = guide.height();
+        EdgeMatte::Input in;
+        in.rgb = MaskModelUtil::rgb8(guide);
+        in.mask = fold(q.components, gw, gh);
+        QVector<MaskComponent> mattes;
+        for (const MaskComponent &m : q.components) {
+            QString model, part;
+            if (m.tool == int(MaskTool::Model)) ModelMask::parse(m.paramsJson, model, part);
+            if (model == QLatin1String("birefnet")) mattes.append(m);
+        }
+        if (mattes.size() == q.components.size()) in.matte = in.mask;
+        else if (!mattes.isEmpty()) in.matte = fold(mattes, gw, gh);
+        refineStrokeRasters(q.strokes, gw, gh, 0, q.fPath, in.paint, in.erase);
+        in.radiusPx = radiusAt(gw, gh);
+        in.at = EdgeMatte::pixels(roi, gw, gh);
+        if (q.cancel) return QStringLiteral("cancelled");
+
+        ViTMatte net(ModelStore::path(ModelStore::Model::ViTMatte));
+        if (!net.isLoaded()) return QStringLiteral("its model did not load");
+        const bool ok = EdgeMatte::build(in, [&](const cv::Mat &rgb, const cv::Mat &tri,
+                                                 cv::Mat &alpha) {
+            return net.solve(rgb, tri, alpha, &q.cancel, &q.pct);
+        }, ref);
+        if (q.cancel) return QStringLiteral("cancelled");
+        if (!ok) return QStringLiteral("its model could not run");
+    }
+    if (G::isLogger) G::log("makeEdgeMatte", QString("%1x%2 of the edge in %3 ms")
+           .arg(ref.w).arg(ref.h).arg(clock.elapsed()));
+    ref.recipe = q.recipe;
+    EdgeMatte::put(q.key, std::move(ref));
+    return QString();
+}
+
+void MW::ensureMaskRefs(const QString &fPath, const WorkingImage &work,
+                        const EditParams &base, int degrees,
+                        const QVector<MaskComponent> &components)
+{
+    if (G::isLogger) G::log("MW::ensureMaskRefs");
+    bool needRange = false, needSubject = false, needSky = false, needDepth = false;
+    for (const MaskComponent &m : components) {
+        if      (m.tool == int(MaskTool::ColorRange) || m.tool == int(MaskTool::LuminanceRange)) needRange = true;
+        else if (m.tool == int(MaskTool::Subject)    || m.tool == int(MaskTool::Background))     needSubject = true;
+        else if (m.tool == int(MaskTool::Sky))        needSky = true;
+        else if (m.tool == int(MaskTool::Depth))      needDepth = true;
+    }
+    if (needRange)   ensureRangeRef(fPath, work, base, degrees);
+    if (needSubject) ensureSubjectMask(fPath, work, base, degrees);
+    if (needSky)     ensureSkyMask(fPath, work, base, degrees);
+    if (needDepth)   ensureDepthMask(fPath, work, base, degrees);
+    /* Object and Segmenter components are per-brush / per-selection, so build each one
+       from its own component params. */
+    for (const MaskComponent &m : components) {
+        if (m.tool == int(MaskTool::Object))
+            ensureObjectMask(fPath, work, base, degrees, m.paramsJson);
+        else if (m.tool == int(MaskTool::Segmenter))
+            ensureSegmenterMask(fPath, work, base, degrees, m.paramsJson);
+        else if (m.tool == int(MaskTool::Embedded))
+            ensureEmbeddedMask(fPath, m.paramsJson);
+        else if (m.tool == int(MaskTool::Model))
+            ensureModelMask(fPath, work, base, degrees, m.paramsJson);
+    }
+}
+
 void MW::updateMaskOverlayTint()
 {
 /*
@@ -15999,8 +16255,13 @@ void MW::updateMaskOverlayTint()
        Add, so a stroke on a landed SUBTRACT submask skipped the rebuild here while
        ImageView (keyed off the legend op, Subtract) kept drawing the stale veil -- the
        render showed the stroke and the overlay did not (2026-10-14). */
+    /* Refine Edge painting is the same case as Subtract: the brush's live preview would
+       paint the stroke's footprint as coverage, but a refine stroke only changes the mask
+       where the refine says so -- the real veil is the only honest picture, so it is
+       rebuilt live (ImageView::maskBrushOwnsTint stands aside for refineBrushMode 3). */
     if (imageView->maskStrokeInFlight()
-        && developProperties->focusSubmaskOp() == int(MaskOp::Add)) return;
+        && developProperties->focusSubmaskOp() == int(MaskOp::Add)
+        && !developProperties->isRefinePainting()) return;
     /* Every exit below that does not draw the veil forgets the outline's focus key, so
        the next veil drawn -- tint re-shown, scope revisited, same submask re-selected --
        flashes the outline again. Not the stroke early-out above: the veil is still up
@@ -16090,34 +16351,17 @@ void MW::updateMaskOverlayTint()
        scope. Driven off the FILTERED list: a disabled submask is not composited, so
        building its (costly, AI) reference would be waste -- re-checking it rebuilds on
        the next tick. */
-    bool needRange = false, needSubject = false, needSky = false, needDepth = false;
     /* The hovered submask is sampled even when its row's eye is off, so its references
        are needed too. */
     QVector<MaskComponent> needed = masks;
     if (hovering && !components.at(hoverSrcIdx).enabled)
         needed.append(components.at(hoverSrcIdx));
-    for (const MaskComponent &m : needed) {
-        if      (m.tool == int(MaskTool::ColorRange) || m.tool == int(MaskTool::LuminanceRange)) needRange = true;
-        else if (m.tool == int(MaskTool::Subject)    || m.tool == int(MaskTool::Background))     needSubject = true;
-        else if (m.tool == int(MaskTool::Sky))        needSky = true;
-        else if (m.tool == int(MaskTool::Depth))      needDepth = true;
-    }
-    if (needRange)   ensureRangeRef(fPath, *work, base, degrees);
-    if (needSubject) ensureSubjectMask(fPath, *work, base, degrees);
-    if (needSky)     ensureSkyMask(fPath, *work, base, degrees);
-    if (needDepth)   ensureDepthMask(fPath, *work, base, degrees);
-    /* Object and Segmenter components are per-brush / per-selection, so build each one
-       from its own component params. */
-    for (const MaskComponent &m : needed) {
-        if (m.tool == int(MaskTool::Object))
-            ensureObjectMask(fPath, *work, base, degrees, m.paramsJson);
-        else if (m.tool == int(MaskTool::Segmenter))
-            ensureSegmenterMask(fPath, *work, base, degrees, m.paramsJson);
-        else if (m.tool == int(MaskTool::Embedded))
-            ensureEmbeddedMask(fPath, m.paramsJson);
-        else if (m.tool == int(MaskTool::Model))
-            ensureModelMask(fPath, *work, base, degrees, m.paramsJson);
-    }
+    ensureMaskRefs(fPath, *work, base, degrees, needed);
+
+    /* The mask's Refine Edge matte, asked for here too: a mask with no adjustments yet is
+       not in the render's stack, but its overlay is showing. */
+    ensureEdgeMatte(fPath, work, base, degrees, masks, developProperties->activeScopeMaskRefine(),
+                    developProperties->activeScopeMaskRefineStrokes());
 
     /* Composite at a capped resolution (geometry is normalized, so any size is faithful) -- the tint
        is smooth-scaled onto the image, so a couple of MP is ample and keeps live drags cheap. */
@@ -16163,8 +16407,7 @@ void MW::updateMaskOverlayTint()
         buildHaloGuide(*developProxy, veilGuide);
     const float veilRefine = developProperties->activeScopeMaskRefine();
     const QString veilRefineStrokes = developProperties->activeScopeMaskRefineStrokes();
-    if (proxyOnGrid && (componentsHaveRefine(masks)
-                        || scopeHasRefineEdge(veilRefine, veilRefineStrokes)))
+    if (proxyOnGrid && componentsHaveRefine(masks))
         buildRefineGuide(*developProxy, veilRefineGuide);
 
     MaskBuildStats tintStats;
@@ -16589,6 +16832,203 @@ static auto guardedJob(QObject *ctx, const char *task, const char *src,
     };
 }
 
+bool MW::ensureEdgeMatte(const QString &fPath, const std::shared_ptr<const WorkingImage> &work,
+                         const EditParams &base, int degrees,
+                         const QVector<MaskComponent> &components, float radius,
+                         const QString &strokes)
+{
+/*
+    Ask for a mask's Refine Edge matte, if it has the setting. True when there is nothing to
+    wait for: it is stored already, or cannot be made. False when it is being made; the
+    image and overlay are rebuilt when it lands (onEdgeMatteDone).
+
+    Called on every render and overlay tick, so it only notes the request. The worker starts
+    when things have settled: 250 ms after the last request, mouse button up.
+*/
+    if (!work || fPath.isEmpty() || components.isEmpty()
+        || !scopeHasRefineEdge(radius, strokes)) return true;
+    noteLensGeometry(fPath, *work, base);
+    auto q = edgeMatteRequest(fPath, work, base, lensShotFor(fPath), degrees, components,
+                              radius, strokes);
+    if (edgeMatteCurrent(*q) || edgeMatteFailed.contains(q->id())) return true;
+    if (!ModelStore::isAvailable({ModelStore::Model::ViTMatte})) {
+        /* The download is offered on the slider or the tick (onRefineEdgeWanted). An image
+           that arrives with the setting says why nothing happens. */
+        if (!edgeModelAsking)
+            maskNotice("edgemodel|" + fPath, tr("Refine Edge has no effect: its model is not "
+                       "downloaded. Move its slider to download it."));
+        return true;
+    }
+    edgeMatteWanted.removeIf([&](const auto &o) { return o->key == q->key; });
+    edgeMatteWanted.append(q);
+    if (!edgeMatteTimer) {
+        edgeMattePool = new QThreadPool(this);
+        edgeMattePool->setMaxThreadCount(1);
+        edgeMatteTimer = new QTimer(this);
+        edgeMatteTimer->setSingleShot(true);
+        connect(edgeMatteTimer, &QTimer::timeout, this, &MW::startEdgeMatte);
+        edgeMatteTick = new QTimer(this);
+        edgeMatteTick->setInterval(200);
+        connect(edgeMatteTick, &QTimer::timeout, this, &MW::updateDevelopRenderingHint);
+    }
+    edgeMatteTimer->start(250);
+    return false;
+}
+
+bool MW::ensureEdgeMattes(const QString &fPath, const std::shared_ptr<const WorkingImage> &work,
+                          const DevelopProperties::StackRenderJob &job, int degrees)
+{
+    bool ready = true;
+    for (const DevelopProperties::StackRenderJob::Scope &L : job.scopes)
+        ready = ensureEdgeMatte(fPath, work, job.global, degrees, L.components, L.maskRefine,
+                                L.maskRefineStrokes) && ready;
+    return ready;
+}
+
+void MW::startEdgeMatte()
+{
+/*
+    Start the newest wanted matte. One runs at a time: a run nobody asked for since it began
+    is cancelled (it ends at its next tile) and onEdgeMatteDone comes back here. The other
+    requests are dropped, not queued -- the rebuild that follows each matte asks again for
+    whatever is still missing.
+*/
+    if (G::isLogger) G::log("MW::startEdgeMatte");
+    if (QGuiApplication::mouseButtons() != Qt::NoButton) {
+        edgeMatteTimer->start(150);                 // still dragging
+        return;
+    }
+    edgeMatteWanted.removeIf([&](const auto &o) {
+        return o->fPath != dm->currentKey || edgeMatteCurrent(*o); });
+    if (edgeMatteWanted.isEmpty()) return;
+    if (edgeMatteJob) {
+        for (const auto &o : std::as_const(edgeMatteWanted))
+            if (o->id() == edgeMatteJob->id()) return;
+        edgeMatteJob->cancel = true;
+        return;
+    }
+    const std::shared_ptr<EdgeMatteRequest> q = edgeMatteWanted.last();
+    edgeMatteWanted.clear();
+    edgeMatteJob = q;
+    edgeMatteTick->start();
+    updateDevelopRenderingHint();
+    edgeMattePool->start(guardedJob(this, "Refine Edge", "MW::startEdgeMatte", q->fPath,
+                                    [this, q]() {
+        const QString why = makeEdgeMatte(*q);
+        QMetaObject::invokeMethod(this, [this, q, why]() { onEdgeMatteDone(q, why); });
+    }, [this, q]() { onEdgeMatteDone(q, tr("there was not enough memory")); }));
+}
+
+void MW::onEdgeMatteDone(const std::shared_ptr<EdgeMatteRequest> &q, const QString &why)
+{
+    if (G::isLogger) G::log("MW::onEdgeMatteDone", why);
+    edgeMatteJob.reset();
+    edgeMatteTick->stop();
+    updateDevelopRenderingHint();
+    if (!edgeMatteWanted.isEmpty()) edgeMatteTimer->start(0);
+    /* Not ready: rebuilding would only ask again at once. The next edit does. */
+    if (why == QLatin1String("cancelled") || why == QLatin1String("not ready")) return;
+    if (!why.isEmpty()) {
+        edgeMatteFailed.insert(q->id());
+        maskNotice("edge|" + q->id(), tr("Refine Edge failed: %1. The mask is shown without it.")
+                                          .arg(why));
+    }
+    if (q->fPath != dm->currentKey || G::operationMode != G::OperationMode::Develop) return;
+    developParamsChange();
+    updateMaskOverlayTint();
+}
+
+void MW::updateRefineAnts(bool on)
+{
+/*
+    On every tick of the Refine Edge slider. The mask is folded and its boundary distances
+    found on the first; each radius after that is only a threshold and an outline. The mask
+    cannot change under a held slider, so nothing else is compared.
+*/
+    if (!imageView) return;
+    const QString fPath = dm->currentKey;
+    const float radius = developProperties->activeScopeMaskRefine();
+    if (!on || fPath.isEmpty() || developProperties->currentPath() != fPath
+        || G::operationMode != G::OperationMode::Develop) {
+        refineAnts.reset();
+        imageView->setRefineAnts(QPainterPath());
+        return;
+    }
+    const int scope = developProperties->activeScopeNumber();
+    if (!refineAnts || refineAnts->fPath != fPath || refineAnts->scope != scope) {
+        if (G::isLogger) G::log("MW::updateRefineAnts");
+        refineAnts.reset();
+        imageView->setRefineAnts(QPainterPath());
+        auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
+        if (!work) return;
+        /* The mask as the refine folds it: enabled submasks, with the op a pending one
+           would land with. */
+        const QVector<MaskComponent> all = developProperties->activeScopeComponents();
+        QVector<MaskComponent> masks;
+        for (int i = 0; i < all.size(); ++i) {
+            if (!all.at(i).enabled) continue;
+            masks.append(all.at(i));
+            if (i == developProperties->pendingMaskIndex())
+                masks.last().op = developProperties->pendingMaskOp();
+        }
+        if (masks.isEmpty()) return;
+        const int degrees = work->sceneReferred ? developOrientationDegrees(*work, fPath) : 0;
+        ensureMaskRefs(fPath, *work, developProperties->stackJob().global, degrees, masks);
+
+        /* Folded upright, like makeEdgeMatte: an unrotated buffer with the output's shape. */
+        int fw = work->width, fh = work->height;
+        if (degrees == 90 || degrees == 270) std::swap(fw, fh);
+        const int fullLong = std::max(fw, fh);
+        if (fullLong <= 0) return;
+        const double s = std::min(1.0, 1600.0 / fullLong);
+        auto a = std::make_shared<RefineAntsMask>();
+        a->fPath = fPath;
+        a->scope = scope;
+        a->w = std::max(1, int(fw * s));
+        a->h = std::max(1, int(fh * s));
+        a->scale = double(std::max(a->w, a->h)) / fullLong * double(work->renderScale);
+        bool ready = true;
+        const std::vector<float> m = buildMaskBuffer(masks, a->w, a->h, 0, fPath, &ready,
+                                                     nullptr, a->scale);
+        if (!ready) return;
+        a->distance = MaskRefine::edgeDistance(m, a->w, a->h);
+        refineStrokeRasters(developProperties->activeScopeMaskRefineStrokes(), a->w, a->h, 0,
+                            fPath, a->paint, a->erase);
+        refineAnts = a;
+    }
+    const RefineAntsMask &a = *refineAnts;
+    /* No thinner than a line can show: 1 px on a 45 MP photo is a fifth of one here. */
+    const double r = radius > 0.0f ? std::max(1.5, double(radius) * a.scale) : 0.0;
+    imageView->setRefineAnts(RefineAnts::outline(
+        MaskRefine::regionFrom(a.distance, a.w, a.h, r, a.paint.get(), a.erase.get()),
+        a.w, a.h));
+}
+
+void MW::onRefineEdgeWanted()
+{
+/*
+    The Refine Edge slider was raised, or "Paint refine area" ticked: the user's gesture, so
+    the one place its model's download may be offered. Waits for the mouse button, because a
+    dialog that opens under a slider being dragged takes the drag with it.
+*/
+    if (ModelStore::isAvailable({ModelStore::Model::ViTMatte})) return;
+    const QString fPath = dm->currentKey;
+    if (edgeModelDeclinedPath == fPath) return;         // asked once per image
+    edgeModelAsking = true;
+    if (QGuiApplication::mouseButtons() != Qt::NoButton) {
+        QTimer::singleShot(150, this, &MW::onRefineEdgeWanted);
+        return;
+    }
+    if (G::isLogger) G::log("MW::onRefineEdgeWanted");
+    edgeModelDeclinedPath = fPath;                      // also while the dialog is up
+    const bool have = ModelStore::ensure({ModelStore::Model::ViTMatte}, this);
+    edgeModelAsking = false;
+    if (!have) return;
+    edgeModelDeclinedPath.clear();
+    developParamsChange();
+    updateMaskOverlayTint();
+}
+
 void MW::renderDevelopPreview(bool fullRes)
 {
 /*
@@ -16734,6 +17174,10 @@ void MW::renderDevelopPreview(bool fullRes)
        guideless proxy paints the full brush and the settle snaps it to the band. */
     if (stackHasAutoMaskBrush(mj)) imageView->ensureAutoGuide();
 
+    /* Refine Edge: until its matte lands this frame shows the mask without it, so it is
+       not yet the stored recipe's picture (faithful, below). */
+    const bool edgesReady = ensureEdgeMattes(fPath, work, mj, degrees);
+
     /* ---- Hand the composite to the worker ----
        Everything above had to happen here: the orientation reads the sort/filter model,
        ensureAutoGuide reads the loupe pixmap, and the ensure*Mask builders run inference
@@ -16832,7 +17276,7 @@ void MW::renderDevelopPreview(bool fullRes)
     const OutputTransform::Proof proofStep = SoftProof::OutputStep(proof);  // GUI: builds
     const bool faithful = developProperties && developProperties->renderMatchesStoredRecipe()
                           && !developCropSuppressesCrop() && !kaleidoSuppressed
-                          && !proof.active();
+                          && !proof.active() && edgesReady;
     /* Only a faithful frame can ever be cached, so only a faithful one pays for the hash. */
     const QByteArray recipe = faithful ? developRecipeKey(fPath) : QByteArray();
     /* Arm the full-resolution settle render for the callers that re-render WITHOUT going
@@ -17910,6 +18354,7 @@ void MW::noteLensGeometry(const QString &fPath, const WorkingImage &work,
         { QMutexLocker lk(&SkyMask::refMutex());     SkyMask::refStore().clear(); }
         { QMutexLocker lk(&DepthMask::refMutex());   DepthMask::refStore().clear(); }
         { QMutexLocker lk(&ObjectMask::refMutex());  ObjectMask::refStore().clear(); }
+        EdgeMatte::clear();
         developSubjectRefPath.clear();
         developSkyRefPath.clear();
         developDepthRefPath.clear();
@@ -17931,6 +18376,7 @@ void MW::noteLensGeometry(const QString &fPath, const WorkingImage &work,
     { QMutexLocker lk(&SkyMask::refMutex());     SkyMask::refStore().remove(fPath); }
     { QMutexLocker lk(&DepthMask::refMutex());   DepthMask::refStore().remove(fPath); }
     { QMutexLocker lk(&ObjectMask::refMutex());  ObjectMask::refStore().clear(); }
+    EdgeMatte::clear();
     if (developSubjectRefPath == fPath) developSubjectRefPath.clear();
     if (developSkyRefPath == fPath) developSkyRefPath.clear();
     if (developDepthRefPath == fPath) developDepthRefPath.clear();
@@ -18009,12 +18455,12 @@ void MW::renderDevelopFullResAsync()
        it cannot be cached either. Only a faithful frame may become a devPreview. */
     const SoftProof::Spec proof = developProof;      // soft proof: see the proxy path
     const OutputTransform::Proof proofStep = SoftProof::OutputStep(proof);
-    const bool faithful = developProperties && developProperties->renderMatchesStoredRecipe()
-                          && !cropSuppressed && !kaleidoSuppressed && !proof.active();
+    bool faithful = developProperties && developProperties->renderMatchesStoredRecipe()
+                    && !cropSuppressed && !kaleidoSuppressed && !proof.active();
     /* The recipe this render depicts, captured with the job (see MW::developFrameRecipe).
        gen alone cannot stand in for it: the crop / warp / level callers re-render without
        bumping developParamsGen, so a gen match does not mean the recipe has not moved. */
-    const QByteArray recipe = faithful ? developRecipeKey(fPath) : QByteArray();
+    QByteArray recipe = faithful ? developRecipeKey(fPath) : QByteArray();
     const int degrees = work->sceneReferred ? developOrientationDegrees(*work, fPath) : 0;
     const quint64 gen = developParamsGen;
 
@@ -18063,6 +18509,12 @@ void MW::renderDevelopFullResAsync()
     /* Register the brush luminance auto-mask guide (GUI thread) before dispatching the
        worker, so the off-thread render confines the stroke the same as the proxy did. */
     if (stackHasAutoMaskBrush(mj)) imageView->ensureAutoGuide();
+    /* As in the proxy path: without its Refine Edge matte this is not yet the recipe's
+       picture. The matte landing renders again. */
+    if (!ensureEdgeMattes(fPath, work, mj, degrees)) {
+        faithful = false;
+        recipe.clear();
+    }
 
     developFullResInFlight = true;
     updateDevelopRenderingHint();
@@ -18388,6 +18840,10 @@ void MW::updateDevelopRenderingHint()
                                         ? tr("Cached preview - decoding raw")
                                         : tr("Decoding raw"));
     }
+    /* A mask's edge is being re-solved: named first, as it takes the longest and the
+       picture changes when it lands. */
+    else if (edgeMatteJob && edgeMatteJob->fPath == fPath)
+        imageView->setRenderingHint(tr("Refining mask edge %1%").arg(edgeMatteJob->pct.load()));
     else if (developFullResInFlight)  imageView->setRenderingHint(tr("Rendering full"));
     else {
         imageView->clearRenderingHint();
@@ -20739,6 +21195,21 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
                 if (!ref || !ref->valid()) missing("depth map (Depth mask, Lens Blur)");
             }
 
+            /* Refine Edge's mattes are made on the worker below: seconds each. */
+            std::vector<std::shared_ptr<EdgeMatteRequest>> edges;
+            for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
+                if (!L.components.isEmpty()
+                    && scopeHasRefineEdge(L.maskRefine, L.maskRefineStrokes)) {
+                    if (!ModelStore::isAvailable({ModelStore::Model::ViTMatte})) {
+                        missing("Refine Edge");
+                        break;
+                    }
+                    noteLensGeometry(fPath, *work, mj.global);
+                    edges.push_back(edgeMatteRequest(fPath, work, mj.global, lensShot, degrees,
+                                                     L.components, L.maskRefine,
+                                                     L.maskRefineStrokes));
+                }
+
             /* Step 3 (worker): the composite itself. src is the raw-denoised base when
                "Denoise raw" is set, else the clean one. work is kept alive alongside it
                because the mask fields registered above are keyed to those pixels. */
@@ -20746,7 +21217,7 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
             developRenderPool->start(guardedJob(this, "Develop render for export",
                                                 "MW::developPixelSource", fPath,
                                      [this, fPath, work, src, mj, degrees, depth, space,
-                                      outSpace, decodedHere, lensShot, maxEdge,
+                                      outSpace, decodedHere, lensShot, maxEdge, edges,
                                       done, times, reportTime, wantDenoise, cancel]() {
                 if (cancel && cancel->load()) {
                     QMetaObject::invokeMethod(this, [done]() { done(false, QImage()); });
@@ -20754,6 +21225,13 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
                 }
                 BackgroundPriority lowered(cancel != nullptr);
                 times->t.restart();
+                for (const std::shared_ptr<EdgeMatteRequest> &q : edges) {
+                    const QString why = makeEdgeMatte(*q);
+                    if (!why.isEmpty())
+                        G::issueDedup("Warning", "Rendered without Refine Edge: " + why,
+                                      "MW::developPixelSource", -1, fPath);
+                }
+                times->masks += times->t.restart();
                 std::shared_ptr<const WorkingImage> lensSrc =
                     lensCorrectedSource(fPath, src, mj.global, src.get(), lensShot);
                 if (maxEdge > 0 && std::max(lensSrc->width, lensSrc->height) > maxEdge)
