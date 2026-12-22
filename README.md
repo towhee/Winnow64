@@ -34,17 +34,21 @@ Get the latest version from the
 - **Pan to focus:** zoom in to check focus, and as you move from image to image Winnow
   pans straight to the subject (an eye, for example), so you see the critical detail
   without dragging around each image. A machine learning model predicts where to look.
-- Thumbnail grid, loupe, side-by-side compare and table views.
 
+### Browse
+- Thumbnail grid, loupe, side-by-side compare and table views.
+- **Versions:** virtual copies, so one master can have several developed looks.
+- Collapse similar images into stacks
+- Filter by date, camera, lens, focal length, ISO, rating, color class, keywords, GPS
+  and more.
+  
 ### Library (optional)
 - Nothing to import: the Library is an index over the folders you already have, and
   everything else in Winnow works without it.
 - Catalogs index your choice of folders, so you can search and filter hundreds of
   thousands of images without reopening folders.
-- Filter by date, camera, lens, focal length, ISO, rating, color class, keywords, GPS
-  and more. Combine filters with Collections and saved Queries.
-- Hierarchical keywording with drag-and-drop filing.
-- **Versions:** virtual copies, so one master can have several developed looks.
+- Combine filters with Collections and saved Queries.
+- Hierarchical keywording with drag-and-drop filing. 
 
 ### Develop
 - Non-destructive raw and image editing: white balance, exposure, tone, curves, color
@@ -63,10 +67,12 @@ Get the latest version from the
 - See where your images were taken on an OpenStreetMap map, with clustered pins.
 - Filter the library by a map region, and drag images onto the map to geotag them.
 
-### Also included
-- **Focus stacking** to combine a series of shots into one sharp image.
-- **Embellish** for borders, text and graphics on exported images.
-- **Slide show.**
+### Tools
+- Focus stacking to combine a series of shots into one sharp image.
+- HDR merge.
+- Panorama merge.
+- Embellish to add borders, text and graphics to images.
+- Slide show.
 
 ## Screenshots
 
