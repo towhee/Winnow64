@@ -545,7 +545,8 @@ void MaskPanel::showAttrMenu()
 {
     if (G::isLogger) G::log("MaskPanel::showAttrMenu");
     QMenu menu(this);
-    /* Feather, Edge and Halo back to 0, Opacity to 100 (Invert is left alone). */
+    /* Feather, Edge, Halo and Refine Edge (radius + painted area) back to 0, Opacity to
+       100 (Invert is left alone). */
     QAction *aReset = menu.addAction(tr("Reset attributes"));
     /* Last item, as on every band in the Develop dock. The mask attributes are
        documented on the submasks page, which is the mask's page. */

@@ -70,6 +70,17 @@ enum class MaskTool {
    was added, so every Segmenter mask was dropped on load -- and a preview top-up then
    wrote the stripped stack back to the sidecar. */
 constexpr MaskTool kLastMaskTool = MaskTool::Model;
+
+/*
+    REFINE EDGE (mask level, 2026-12-22; EditScope::maskRefine / maskRefineStrokes,
+    MaskRefine::refineEdge) -- THE OFF SWITCH. Set false to withdraw it again: the Mask
+    attributes band hides its rows, the canvas cannot paint its region, and the render
+    ignores whatever a sidecar stored, so a hidden control never changes a pixel. The
+    stored values are kept (still read, written and copied) and come back when this is
+    true again. Here, not in Develop/maskrefine.h, so the panel code that tests it does
+    not pull in OpenCV.
+*/
+inline constexpr bool kRefineEdgeEnabled = true;
 enum class MaskOp      { Add, Subtract, Intersect };   // APPEND ONLY (serialized as int)
 enum class MaskCombine { Union, Intersect };
 
@@ -121,6 +132,19 @@ struct EditScope {
        Needs a real edge to find, so it is meaningless on a purely gradient mask and the
        panel disables its row there. See Develop/maskhalo.h. */
     float      maskHalo = 0.0f;
+    /* REFINE EDGE on the COMBINED mask (MaskRefine::refineEdge; the Mask attributes
+       band's "Refine Edge" row): the half-width, in FULL-RESOLUTION pixels (0..250, 0 =
+       off), of a band around the folded mask's boundary that is re-matted against the
+       photo's colors, so the edge lands on hair, fur and foliage. Runs on the folded
+       mask BEFORE Edge, Halo and Feather. Sidecar key "maskRefine", written only when
+       non-zero. Ignored while kRefineEdgeEnabled is false. */
+    float      maskRefine = 0.0f;
+    /* The brush strokes that widen (paint) or narrow (Opt = erase) that band, in the
+       Brush tool's paramsJson format ({"size", "strokes":[...]}) so BrushStamp
+       rasterizes them as it does any brush. Empty = the radius alone. Painted on the
+       canvas while "Paint refine area" is ticked. Sidecar key "maskRefineStrokes",
+       written only when non-empty. */
+    QString    maskRefineStrokes;
     /* MULTI-IMAGE LINK. Scopes on different images that are "the same AI mask" share
        this id, so an edit made to one while several images are selected finds its
        counterpart on each of the others (DevelopProperties::queuePropagation). Set only
@@ -643,6 +667,8 @@ struct EditStack {
             lo["maskEdge"] = l.maskEdge;
             if (l.maskFeather != 0.0f) lo["maskFeather"] = l.maskFeather;
             lo["maskHalo"] = l.maskHalo;
+            if (l.maskRefine != 0.0f) lo["maskRefine"] = l.maskRefine;
+            if (!l.maskRefineStrokes.isEmpty()) lo["maskRefineStrokes"] = l.maskRefineStrokes;
             if (!l.link.isEmpty()) lo["link"] = l.link;
             /* Preview flags: only emit the non-default (false = previewed off) ones, so a normal
                untouched scope serializes exactly as before (forward/backward tolerant). */
@@ -761,6 +787,9 @@ struct EditStack {
             l.maskFeather =
                 static_cast<float>(lo.value("maskFeather").toDouble(l.maskFeather));
             l.maskHalo = static_cast<float>(lo.value("maskHalo").toDouble(l.maskHalo));
+            l.maskRefine =
+                static_cast<float>(lo.value("maskRefine").toDouble(l.maskRefine));
+            l.maskRefineStrokes = lo.value("maskRefineStrokes").toString();
             l.link = lo.value("link").toString();
             l.showScope = lo.value("showLayer").toBool(l.showScope);
             l.showBasic = lo.value("showBasic").toBool(l.showBasic);
@@ -1094,6 +1123,7 @@ struct EditStack {
             clampF(l.maskEdge, -100.0f, 100.0f, 0.0f);
             clampF(l.maskFeather, 0.0f, 100.0f, 0.0f);
             clampF(l.maskHalo, 0.0f, 100.0f, 0.0f);
+            clampF(l.maskRefine, 0.0f, 250.0f, 0.0f);
             for (int i = l.components.size() - 1; i >= 0; --i) {
                 MaskComponent &m = l.components[i];
                 /* tool / op are serialized as int and both enums are APPEND ONLY, so a

@@ -26,6 +26,9 @@ Gradient, Subject ... .  Picking one makes it active, and everything below the b
 <li>To <b>rename</b> a mask to something meaningful (Sky, Face, Foreground), type over
 its name in the dropdown and press <b>Enter</b> (<b>Esc</b> cancels).  Global cannot
 be renamed, and no mask can be named Global.</li>
+<li>To <b>change the order</b> of the masks, open the dropdown and drag a mask up or down
+the list; a line shows where it will land.  Global always stays first: it does not drag,
+and no mask can be dropped above it.  <b>Edit &gt; Undo</b> puts the order back.</li>
 <li><b>[+]</b> adds a new mask: pick a mask tool from the menu and the mask is made
 with it, named for the tool: Radial Gradient, then Radial Gradient 2 for a second
 one while the first still has that name (type over the name in the dropdown to rename
@@ -79,6 +82,8 @@ panels.</p>
 Two masks that overlap both act in the overlap, in order.  So the usual shape of an edit
 is a global rendering that is right for the frame as a whole, then masks that fix what the
 frame as a whole could not.</p>
+<p>Because order matters where masks overlap, you can change it: drag a mask to a new
+place in the Masks dropdown.</p>
 
 <h2>Submasks</h2>
 <p>A mask is built from one or more <b>submasks</b> &mdash; gradients, a brush,

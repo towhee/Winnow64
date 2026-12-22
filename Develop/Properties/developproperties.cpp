@@ -588,6 +588,7 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
             &DevelopProperties::duplicateActiveScope);
     connect(scopeHeader, &ScopeHeader::resetScopeRequested, this, &DevelopProperties::resetActiveScope);
     connect(scopeHeader, &ScopeHeader::removeScopeRequested,this, &DevelopProperties::deleteScope);
+    connect(scopeHeader, &ScopeHeader::scopeMoveRequested,  this, &DevelopProperties::moveScope);
     connect(scopeHeader, &ScopeHeader::addScopeRequested,   this, &DevelopProperties::newScope);
     connect(scopeHeader, &ScopeHeader::addMaskRequested,    this, [this]{ showMaskMenu(); });
     connect(scopeHeader, &ScopeHeader::resetAllEditsRequested, this, &DevelopProperties::resetAllEdits);
@@ -1241,6 +1242,12 @@ void DevelopProperties::syncMaskPanel()
     if (!maskPanel) return;
     EditScope *scope = activeScope();
     const bool isMask = (activeScopeIndex > 0 && scope != nullptr);
+    /* Refine Edge painting outlives none of what it was started on. Here as well as in
+       updateMaskEdit, so the tick never shows painting that has ended. */
+    if (refinePainting && (!isMask || scope->components.isEmpty() || selectedMaskIndex >= 0
+                           || refinePaintPath != currentImagePath
+                           || refinePaintScope != activeScopeIndex))
+        refinePainting = false;
     if (!isMask) {
         maskPanel->hide();
         return;
@@ -1278,6 +1285,7 @@ void DevelopProperties::syncMaskPanel()
     if (MaskEditor *ed = maskPanel->levelEditor()) {
         ed->setCaptionWidth(maskPanelCaptionWidth());
         maskPanel->setCaptionWidth(maskPanelCaptionWidth());
+        ed->setRefineEdgeValues(scope->maskRefine, refinePainting);
         ed->showMaskLevel(scope->maskFeather, scope->maskEdge, scope->maskHalo,
                           maskHasRealEdge(*scope), scope->opacity, scope->inverted);
     }
@@ -1539,6 +1547,7 @@ static QString maskSettingLabel(const QString &key)
     if (key == "scopeMaskEdge")    return "Mask edge";
     if (key == "scopeMaskFeather") return "Mask feather";
     if (key == "scopeHalo")        return "Mask halo";
+    if (key == "scopeRefine")      return "Refine edge";
     if (key == "scopeOpacity")     return "Mask opacity";
     if (key == "scopeInvert")      return "Invert mask";
     if (key == "maskInvert")       return "Invert";
@@ -1771,6 +1780,16 @@ void DevelopProperties::onMaskLevelSetting(const QString &key, const QVariant &v
     else if (key == "scopeOpacity")
         l->opacity = float(qBound(0.0, v.toDouble(), 100.0) / 100.0);
     else if (key == "scopeInvert")      l->inverted = v.toBool();
+    else if (key == "scopeRefine")      l->maskRefine = v.toFloat();
+    /* Not an edit: the tick arms the canvas brush, and the strokes it paints are.
+       DEFERRED: setRefinePainting re-syncs the panel, and showMaskLevel's clearRows
+       deletes this very checkbox -- inside its own stateChanged emission, which then
+       crashed in QObject's doActivate (2026-12-22). */
+    else if (key == "scopeRefinePaint") {
+        const bool on = v.toBool();
+        QTimer::singleShot(0, this, [this, on]{ setRefinePainting(on); });
+        return;
+    }
     else return;
     noteEdit(maskSettingLabel(key), historyValueText(QModelIndex(), v), "mask/" + key);
     emit paramsChanged();
@@ -1782,15 +1801,23 @@ void DevelopProperties::resetMaskLevel()
     if (G::isLogger) G::log("DevelopProperties::resetMaskLevel");
     EditScope *l = activeScope();
     if (!l) return;
+    refinePainting = false;             // nothing left to paint into
     if (l->maskFeather == 0.0f && l->maskEdge == 0.0f && l->maskHalo == 0.0f &&
-        l->opacity == 1.0f) return;
+        l->opacity == 1.0f && l->maskRefine == 0.0f && l->maskRefineStrokes.isEmpty()) {
+        syncMaskPanel();                // the untick, if painting was on
+        updateMaskEdit();
+        return;
+    }
     l->maskFeather = 0.0f;
     l->maskEdge = 0.0f;
     l->maskHalo = 0.0f;
     l->opacity = 1.0f;
+    l->maskRefine = 0.0f;
+    l->maskRefineStrokes.clear();
     /* No mergeKey: this is one discrete act, not a slider settling, so it gets its own
        history entry rather than folding into the last Edge drag. */
-    noteEdit(tr("Reset mask feather, edge, halo and opacity"));
+    noteEdit(tr("Reset mask attributes"));
+    updateMaskEdit();                   // painting ended: the brush off the canvas
     syncMaskPanel();                    // push the zeroed rows back into the sliders
     emit paramsChanged();
 }
@@ -2988,6 +3015,43 @@ void DevelopProperties::deleteScope()
     emit paramsChanged();                    // removing a scope changes the result
 }
 
+void DevelopProperties::moveScope(int from, int to)
+{
+/*
+    The Masks combo's drag-to-reorder: move mask scope `from` to index `to`. Masks apply
+    in stack order (Global first, then each mask on the result), so this changes the
+    render. Global (index 0) never moves and nothing goes above it.
+
+    The active scope stays active, wherever the move leaves it. A pending submask is
+    landed first, so the move is a step of its own.
+
+    propagateScopesBase gets the SAME move: diffLinkedScopes matches a scope that has no
+    link yet to its last-commit state BY POSITION, so without it two moved AI scopes
+    would each be compared with the other's baseline and read as edited -- and, with
+    other images selected, be linked and pushed to them. The order is per image: it is
+    not propagated.
+*/
+    if (G::isLogger) G::log("DevelopProperties::moveScope");
+    if (currentImagePath.isEmpty()) return;
+    flushMaskAutoCommit();
+
+    EditStack &s = stackCache[currentImagePath];
+    const int n = s.scopes.size();
+    if (from < 1 || to < 1 || from >= n || to >= n || from == to) return;
+
+    const QString movedName = s.scopes.at(from).name;
+    s.scopes.move(from, to);
+    if (propagateScopesBase.size() == n) propagateScopesBase.move(from, to);
+
+    if (activeScopeIndex == from) activeScopeIndex = to;
+    else if (from < activeScopeIndex && activeScopeIndex <= to) --activeScopeIndex;
+    else if (to <= activeScopeIndex && activeScopeIndex < from) ++activeScopeIndex;
+
+    noteScopeEdit(movedName, "Move mask", to > from ? "Down" : "Up");
+    refreshScopeList();
+    emit paramsChanged();                    // the masks now apply in the new order
+}
+
 /* ----------------------------------------------------------------------------------------
    Mask (one mask per mask, built from an ordered list of Add/Subtract tools)
 
@@ -3288,6 +3352,72 @@ float DevelopProperties::activeScopeMaskFeather() const
     const EditStack &s = it.value();
     if (activeScopeIndex < 0 || activeScopeIndex >= s.scopes.size()) return 0.0f;
     return s.scopes[activeScopeIndex].maskFeather;
+}
+
+float DevelopProperties::activeScopeMaskRefine() const
+{
+    if (!kRefineEdgeEnabled || currentImagePath.isEmpty()) return 0.0f;
+    auto it = stackCache.constFind(currentImagePath);
+    if (it == stackCache.constEnd()) return 0.0f;
+    const EditStack &s = it.value();
+    if (activeScopeIndex < 0 || activeScopeIndex >= s.scopes.size()) return 0.0f;
+    return s.scopes[activeScopeIndex].maskRefine;
+}
+
+QString DevelopProperties::activeScopeMaskRefineStrokes() const
+{
+    if (!kRefineEdgeEnabled || currentImagePath.isEmpty()) return QString();
+    auto it = stackCache.constFind(currentImagePath);
+    if (it == stackCache.constEnd()) return QString();
+    const EditStack &s = it.value();
+    if (activeScopeIndex < 0 || activeScopeIndex >= s.scopes.size()) return QString();
+    return s.scopes[activeScopeIndex].maskRefineStrokes;
+}
+
+QString DevelopProperties::refineBrushJson() const
+{
+    const double size =
+        qBound(0.1, setting->value("Develop/refineBrushSize", 5.0).toDouble(), 100.0);
+    QString json;
+    if (currentImagePath.size()) {
+        auto it = stackCache.constFind(currentImagePath);
+        if (it != stackCache.constEnd() && activeScopeIndex > 0
+            && activeScopeIndex < it.value().scopes.size())
+            json = it.value().scopes[activeScopeIndex].maskRefineStrokes;
+    }
+    if (json.isEmpty())
+        json = "{\"flow\":100,\"autoMask\":false,\"strokes\":[]}";
+    /* The NEXT stroke's size is the remembered refine brush size, whatever the last
+       stroke used -- as a Brush submask's next stroke follows Develop/brushSize. */
+    return brushWith(json, "size", size);
+}
+
+void DevelopProperties::setRefinePainting(bool on)
+{
+/*
+    "Paint refine area" ticked or unticked. While on, the canvas brush is the Refine Edge
+    region's: ImageView is handed the Brush tool with the scope's maskRefineStrokes
+    (updateMaskEdit), and every stroke it sends back lands there (setActiveMaskParams).
+    No submask can be open at the same time -- both own the canvas brush -- so ticking it
+    lands and closes the open one, and opening one ends the painting.
+*/
+    if (G::isLogger) G::log("DevelopProperties::setRefinePainting");
+    EditScope *scope = activeScope();
+    if (on && (!kRefineEdgeEnabled || activeScopeIndex <= 0 || !scope
+               || scope->components.isEmpty()))
+        on = false;
+    if (on == refinePainting) { syncMaskPanel(); return; }
+    if (on) {
+        finishSubmaskEditing();         // lands a pending submask, closes an open one
+        refinePainting = true;
+        refinePaintPath = currentImagePath;
+        refinePaintScope = activeScopeIndex;
+    }
+    else refinePainting = false;
+    syncMaskPanel();                    // the tick follows however it changed
+    updateMaskEdit();                   // the brush onto / off the canvas
+    emit maskOverlayRefreshRequested();
+    noteMaskInteraction();              // the veil stays up while the user paints
 }
 
 bool DevelopProperties::activeScopeMaskInverted() const
@@ -4199,6 +4329,8 @@ bool DevelopProperties::escapeMaskTool()
     /* Esc while a submask has not settled yet discards it. The window is short, but it
        is the one moment where "that is not what I wanted" costs nothing -- after it, the
        submask's row [:] > Delete (or History) is the way back. */
+    /* Refine Edge painting is the innermost tool when it is on. */
+    if (refinePainting) { setRefinePainting(false); return true; }
     if (maskPanelOpen) { cancelMaskTool(); return true; }
     /* A committed submask has nothing to discard: Esc just closes its editing session. */
     if (selectedMaskIndex >= 0) {
@@ -4397,6 +4529,13 @@ QString DevelopProperties::brushLastStrokeWith(const QString &paramsJson,
 void DevelopProperties::setActiveBrushSize(double size)
 {
     EditScope *l = activeScope();
+    /* Refine Edge painting: the canvas gesture sizes its next stroke. The size lives in
+       QSettings (refineBrushJson re-reads it), so nothing is stored in the scope. */
+    if (refinePainting) {
+        const double s = qBound(0.1, qRound(size * 10.0) / 10.0, 100.0);
+        setting->setValue("Develop/refineBrushSize", s);
+        return;
+    }
     if (!l || selectedMaskIndex < 0 || selectedMaskIndex >= l->components.size()) return;
     MaskComponent &m = l->components[selectedMaskIndex];
     if (!isStrokeTool(m.tool)) return;
@@ -4562,6 +4701,23 @@ void DevelopProperties::updateMaskEdit()
        tool is selected and has geometry; otherwise End. Called at the end of every rebuild, so it
        tracks image/scope switches, selection toggles, add and delete. */
     EditScope *scope = activeScope();
+    /* Refine Edge painting: the canvas brush paints the mask's refine region, not a
+       submask. It ends with the scope, the image, or a submask opening (which also
+       owns the brush) -- all of which arrive here through buildTree. */
+    if (refinePainting && (!scope || activeScopeIndex <= 0 || scope->components.isEmpty()
+                           || selectedMaskIndex >= 0
+                           || refinePaintPath != currentImagePath
+                           || refinePaintScope != activeScopeIndex)) {
+        refinePainting = false;
+        syncMaskPanel();                // untick
+    }
+    if (refinePainting) {
+        if (scopeHeader) scopeHeader->setMaskOverlayAvailable(maskOverlayActive());
+        emit refineBrushModeChanged(-1);
+        emit maskEditBegin(int(MaskTool::Brush), int(MaskOp::Add), false,
+                           refineBrushJson(), 50.0f);
+        return;
+    }
     /* The scope menu's "Show mask overlay" row only applies while a tool is expanded. */
     if (scopeHeader) scopeHeader->setMaskOverlayAvailable(maskOverlayActive());
     /* First, so the cursor's glyph is right on the begin that follows. */
@@ -4603,6 +4759,18 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
        just store + debounce. The pending (blue) tool is a real component in scope->components
        at selectedMaskIndex, so the normal path below persists it too. */
     EditScope *scope = activeScope();
+    /* Refine Edge painting: the strokes are the mask's refine region. */
+    if (refinePainting && scope && selectedMaskIndex < 0) {
+        if (scope->maskRefineStrokes == paramsJson) {
+            emit maskOverlayRefreshRequested();     // see the identical-emit note below
+            return;
+        }
+        scope->maskRefineStrokes = paramsJson;
+        noteEdit(tr("Paint refine area"), QString(), "mask/refinePaint");
+        emit paramsChanged();
+        noteMaskInteraction();
+        return;
+    }
     if (!scope || selectedMaskIndex < 0 || selectedMaskIndex >= scope->components.size()) return;
     QString incoming = paramsJson;
     /* ImageView paints a Refine Brush as a plain brush, so the JSON it sends back has no
@@ -10073,6 +10241,8 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
         lj.maskEdge = l.maskEdge;
         lj.maskHalo = l.maskHalo;
         lj.maskFeather = l.maskFeather;
+        lj.maskRefine = l.maskRefine;
+        lj.maskRefineStrokes = l.maskRefineStrokes;
         lj.opacity = l.opacity;
         lj.inverted = l.inverted;
         for (const MaskComponent &m : l.components) {
@@ -12635,6 +12805,7 @@ bool sameScopeState(const EditScope &a, const EditScope &b)
 {
     return a.combine == b.combine && a.maskEdge == b.maskEdge &&
            a.maskHalo == b.maskHalo && a.maskFeather == b.maskFeather &&
+           a.maskRefine == b.maskRefine &&
            a.enabled == b.enabled &&
            a.opacity == b.opacity && a.inverted == b.inverted &&
            a.showScope == b.showScope && a.showBasic == b.showBasic &&
@@ -12653,6 +12824,9 @@ void copyScopeState(const EditScope &src, EditScope &dst)
     dst.combine = src.combine;   dst.maskEdge = src.maskEdge;
     dst.maskHalo = src.maskHalo; dst.enabled = src.enabled;
     dst.maskFeather = src.maskFeather;
+    /* The Refine Edge radius carries; its painted strokes do not -- they trace THIS
+       image's hair, as a Brush submask's strokes would. */
+    dst.maskRefine = src.maskRefine;
     dst.opacity = src.opacity;
     dst.inverted = src.inverted;
     dst.showScope = src.showScope;           dst.showBasic = src.showBasic;

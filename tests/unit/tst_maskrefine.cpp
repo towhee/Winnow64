@@ -20,6 +20,13 @@
         only by chroma;
       - Fix Edge moves a mis-registered soft edge back onto the real one;
       - nothing outside the stroke's region changes, bit for bit.
+
+    Refine Edge (MaskRefine::refineEdge, the mask-level form of Fix Edge, 2026-12-22):
+      - its band reaches a sky gap well past the boundary, which Fix Edge's fixed
+        ~L/200 band cannot (the stray-hair limit that withdrew the Refine Brush);
+      - radius 0 with no paint changes nothing;
+      - an erase stroke takes the band away under it;
+      - a paint stroke refines past a radius too small to reach.
 */
 
 namespace {
@@ -63,6 +70,10 @@ private slots:
     void addLeavesSnowOut();
     void fixEdgeSnapsToRealEdge();
     void outsideRegionUntouched();
+    void refineEdgeReachesPastFixedBand();
+    void refineEdgeZeroIsNoOp();
+    void refineEdgeEraseRemovesBand();
+    void refineEdgePaintExtendsBand();
 };
 
 /* Whole frame is sky and masked; a snow patch inside it is wrongly masked too. The stroke
@@ -265,6 +276,86 @@ void TstMaskRefine::outsideRegionUntouched()
                 QCOMPARE(m[size_t(y) * W + x], m0[size_t(y) * W + x]);
             }
     }
+}
+
+/* Sky above y = 90, trees below, and a sky GAP among the trees (y 98..106, x 100..140)
+   that the mask -- a hard step at y = 90 -- missed. The gap sits 8..16 px past the
+   boundary. */
+namespace {
+const cv::Rect kGap(100, 98, 41, 9);
+cv::Mat gapScene()
+{
+    cv::Mat rgb = solid(kSky);
+    cv::rectangle(rgb, {0, 90}, {W - 1, H - 1}, cv::Scalar(kTrees[0], kTrees[1], kTrees[2]), -1);
+    rgb(kGap).setTo(cv::Scalar(kSky[0], kSky[1], kSky[2]));
+    return rgb;
+}
+std::vector<float> stepMask()
+{
+    std::vector<float> m(size_t(W) * H, 0.0f);
+    for (int y = 0; y < 90; ++y)
+        for (int x = 0; x < W; ++x) m[size_t(y) * W + x] = 1.0f;
+    return m;
+}
+std::vector<bool> inRect(const cv::Rect &r)
+{
+    std::vector<bool> sel(size_t(W) * H, false);
+    for (int y = r.y; y < r.y + r.height; ++y)
+        for (int x = r.x; x < r.x + r.width; ++x) sel[size_t(y) * W + x] = true;
+    return sel;
+}
+}   // namespace
+
+void TstMaskRefine::refineEdgeReachesPastFixedBand()
+{
+    const cv::Mat rgb = gapScene();
+    /* The legacy brush, painted over everything, cannot reach the gap. */
+    std::vector<float> legacy = stepMask();
+    const std::vector<float> all(legacy.size(), 1.0f);
+    MaskRefine::apply(legacy, all, rgb, W, H, MaskRefine::Mode::Edge);
+    const float legacyGap = meanWhere(legacy, inRect(kGap));
+    QVERIFY2(legacyGap < 0.2f, qPrintable(QString("legacy gap alpha %1").arg(legacyGap)));
+
+    std::vector<float> m = stepMask();
+    MaskRefine::refineEdge(m, W, H, rgb, 24.0, nullptr, nullptr);
+    const float gapA = meanWhere(m, inRect(kGap));
+    QVERIFY2(gapA > 0.8f, qPrintable(QString("refined gap alpha %1").arg(gapA)));
+    /* The trees beside the gap, inside the band, stay out. */
+    const float treesA = meanWhere(m, inRect(cv::Rect(40, 98, 40, 9)));
+    QVERIFY2(treesA < 0.1f, qPrintable(QString("trees alpha %1").arg(treesA)));
+    /* Far outside the band nothing moves. */
+    const std::vector<float> m0 = stepMask();
+    for (int y = 150; y < H; ++y)
+        for (int x = 0; x < W; ++x) QCOMPARE(m[size_t(y) * W + x], m0[size_t(y) * W + x]);
+}
+
+void TstMaskRefine::refineEdgeZeroIsNoOp()
+{
+    std::vector<float> m = stepMask();
+    MaskRefine::refineEdge(m, W, H, gapScene(), 0.0, nullptr, nullptr);
+    QVERIFY(m == stepMask());
+}
+
+void TstMaskRefine::refineEdgeEraseRemovesBand()
+{
+    const std::vector<float> erase = disk(120, 102, 22);
+    std::vector<float> m = stepMask();
+    MaskRefine::refineEdge(m, W, H, gapScene(), 24.0, nullptr, &erase);
+    const float gapA = meanWhere(m, inRect(kGap));
+    QVERIFY2(gapA < 0.05f, qPrintable(QString("erased gap alpha %1").arg(gapA)));
+}
+
+void TstMaskRefine::refineEdgePaintExtendsBand()
+{
+    /* Radius 3 stops short of the gap (8+ px out); a stroke over it reaches. */
+    std::vector<float> m = stepMask();
+    MaskRefine::refineEdge(m, W, H, gapScene(), 3.0, nullptr, nullptr);
+    QVERIFY(meanWhere(m, inRect(kGap)) < 0.05f);
+    const std::vector<float> paint = disk(120, 102, 22);
+    m = stepMask();
+    MaskRefine::refineEdge(m, W, H, gapScene(), 3.0, &paint, nullptr);
+    const float gapA = meanWhere(m, inRect(kGap));
+    QVERIFY2(gapA > 0.8f, qPrintable(QString("painted gap alpha %1").arg(gapA)));
 }
 
 QTEST_MAIN(TstMaskRefine)

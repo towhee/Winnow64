@@ -157,7 +157,7 @@ Object Mask...</b>).</p>
 <p>If a submask fails, or finds nothing, a message says so and why.  Selecting the
 submask again tries again and repeats the message if it still cannot help.</p>
 
-<h2>Feather, Edge, Halo and Invert</h2>
+<h2>Feather, Edge, Halo, Refine Edge and Invert</h2>
 <p>The selected submask's own settings appear below the list &mdash; Feather, Edge, Invert,
 and whatever else the tool needs (size for a brush, the sampled colors for a Color Range).
 <b>Feather</b> softens that submask's edge, and every mask in Winnow uses the same
@@ -218,6 +218,20 @@ trade.</p>
 
 <p>A mask made only of Linear, Radial or Beam Gradients has no edge in the picture to work
 from, and there the control is greyed out.</p>
+
+<p><b>Refine Edge</b>, under Halo, re-fits the mask's edge to the photo, for hair, fur,
+leaves and branches that no mask follows closely.  Its number is a distance in pixels:
+within that distance of the mask's edge, Winnow compares each pixel with the colors on
+either side and decides how much of it belongs in the mask.  Start around 10 and raise it
+until loose strands are picked up.  Too high, and parts of your subject that look like the
+background can drop out.</p>
+
+<p>Where a few strands reach further than the rest, tick <b>Paint refine area</b> and
+paint over them on the photo: the edge is refined there too, however far out they go.
+Hold Option while painting to take refine area away, where refining picked up something
+it should not.  Untick the box, or press Esc, to stop painting.  Like Halo, it needs an
+edge in the picture, so it is greyed out on a mask made only of gradients.  Reset
+attributes clears both the distance and anything you painted.</p>
 
 <p><b>Opacity</b>, under Halo, sets how strongly the whole mask applies, in percent.  At
 100 the mask's adjustments land at full strength wherever it reaches; at 50 they land at

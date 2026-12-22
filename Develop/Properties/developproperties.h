@@ -72,6 +72,8 @@ public:
             float                  maskEdge = 0; // grow/shrink the FOLDED mask, full-res px
             float                  maskHalo = 0; // halo suppression on the FOLDED mask
             float                  maskFeather = 0; // blur of the FOLDED mask, 0..100
+            float                  maskRefine = 0;  // Refine Edge band, full-res px
+            QString                maskRefineStrokes; // its painted widen/erase strokes
             float                  opacity = 1;  // scales the FOLDED mask (EditScope)
             bool                   inverted = false; // FOLDED mask -> 1 - mask, pre-opacity
         };
@@ -186,6 +188,16 @@ public:
     /* The active scope's mask-level Invert, so the loupe veil shows the inverted mask
        the render composites. false on Global and with no image. */
     bool activeScopeMaskInverted() const;
+    /* The active scope's Refine Edge radius and painted strokes, so the loupe veil
+       refines the composited mask exactly as the render does. 0 / empty on Global, with
+       no image, and while kRefineEdgeEnabled is false. */
+    float activeScopeMaskRefine() const;
+    QString activeScopeMaskRefineStrokes() const;
+    /* "Paint refine area" is ticked: the canvas brush paints the active mask's Refine
+       Edge region (EditScope::maskRefineStrokes) instead of a submask. Ends on Esc, the
+       untick, opening a submask, or leaving the scope or the image. */
+    bool isRefinePainting() const { return refinePainting; }
+    void setRefinePainting(bool on);
     /* Index into activeScopeComponents() of the tool whose settings are expanded (the one
        the user clicked in the scope panel), or -1. MW tints this component in its own
        color so the user can see the selected tool's share of the mask. */
@@ -692,6 +704,9 @@ public slots:
     void resetAllEdits();
     void newScope();                              // [+] tools menu, then a scope named for the tool
     void deleteScope();                           // [-] remove the selected scope (not Global)
+    /* The combo's drag-to-reorder: move mask scope from -> to (both >= 1). The active
+       scope stays active wherever it lands. One History step; per image only. */
+    void moveScope(int from, int to);
     /* Pop the mask tools menu and begin the chosen tool, combining with the mask by op
        (MaskOp; the Submasks band's [+] [-] [n] pass theirs, everything else adds). */
     void showMaskMenu(int op = int(MaskOp::Add));
@@ -1977,6 +1992,14 @@ private:
     QTimer *maskCommitTimer = nullptr;
     static constexpr int kMaskAutoCommitMs = 2000;   // quiet time before a submask lands
     bool maskStrokeActive = false;           // a brush/object stroke is in progress
+    /* Refine Edge painting (setRefinePainting): the image and scope it was started on,
+       so updateMaskEdit can end it the moment either changes. */
+    bool    refinePainting = false;
+    QString refinePaintPath;
+    int     refinePaintScope = -1;
+    /* The brush JSON ImageView paints the refine region with: the stored strokes, or an
+       empty brush at the remembered refine brush size. */
+    QString refineBrushJson() const;
     void armMaskAutoCommit();                // (re)start the settle timer for an edit
     void autoCommitPendingMask();            // the timer expired: land it
 

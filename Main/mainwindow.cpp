@@ -12774,6 +12774,31 @@ bool componentsHaveRefine(const QVector<MaskComponent> &components)
     return false;
 }
 
+/* True if a scope's mask-level Refine Edge has anything to do (a radius or painted
+   strokes) and the feature is on -- the fold then needs the guide too. */
+bool scopeHasRefineEdge(float radius, const QString &strokes)
+{
+    return kRefineEdgeEnabled && (radius > 0.0f || !strokes.isEmpty());
+}
+
+/* The Refine Edge strokes' ERASE strokes alone, re-marked as paint, so they rasterize
+   as the area the user took away (MaskRefine::refineEdge removes the radius band under
+   them). Empty when there are none. */
+QString refineEraseOnlyJson(const QString &strokesJson)
+{
+    QJsonObject o = QJsonDocument::fromJson(strokesJson.toUtf8()).object();
+    QJsonArray kept;
+    for (const QJsonValue &v : o.value("strokes").toArray()) {
+        QJsonObject so = v.toObject();
+        if (!so.value("erase").toBool(false)) continue;
+        so["erase"] = false;
+        kept.append(so);
+    }
+    if (kept.isEmpty()) return QString();
+    o["strokes"] = kept;
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
 /*
     pixelScale converts an Edge slider value (which is FULL-RESOLUTION pixels, so it means
     the same thing in the sidecar whatever this render's size) into pixels of THIS buffer:
@@ -12789,7 +12814,9 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                                    float scopeHalo = 0.0f,
                                    float scopeFeather = 0.0f,
                                    const std::vector<float> *haloGuide = nullptr,
-                                   const std::vector<float> *refineGuide = nullptr)
+                                   const std::vector<float> *refineGuide = nullptr,
+                                   float scopeRefine = 0.0f,
+                                   const QString &scopeRefineStrokes = QString())
 {
     QElapsedTimer buildProbe;
     const qint64 rasterMsOnEntry = stats ? stats->rasterMs : 0;
@@ -12826,6 +12853,29 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                 out[k] = MaskEdge::toFloat(edgeBuf[k]);
         });
         if (stats) { stats->morphMs += morphProbe.elapsed(); ++stats->morphs; }
+    };
+
+    /* Mask-level Refine Edge (MaskRefine::refineEdge): re-matte a band around the folded
+       mask's boundary against the photo, widened / narrowed by the painted strokes.
+       FIRST of the mask-level passes, on every exit path: it fits the boundary the
+       submasks made to the picture, and Edge then offsets THAT deliberately, as
+       Photoshop's Shift Edge follows its Refine Radius. Needs the refine guide (the same
+       one the Refine Brush uses); without it (the veil before a proxy exists) it is
+       skipped rather than guessed. The radius is full-resolution pixels, like Edge. */
+    auto applyScopeRefine = [&]() {
+        if (!scopeHasRefineEdge(scopeRefine, scopeRefineStrokes)) return;
+        if (!refineGuide || refineGuide->size() != out.size() * 3) return;
+        std::shared_ptr<const std::vector<float>> paint, erase;
+        if (!scopeRefineStrokes.isEmpty()) {
+            paint = brushRasterCached(scopeRefineStrokes, w, h, degrees, fPath,
+                                      nullptr, stats);
+            const QString eraseJson = refineEraseOnlyJson(scopeRefineStrokes);
+            if (!eraseJson.isEmpty())
+                erase = brushRasterCached(eraseJson, w, h, degrees, fPath, nullptr, stats);
+        }
+        const cv::Mat rgb(h, w, CV_32FC3, const_cast<float *>(refineGuide->data()));
+        MaskRefine::refineEdge(out, w, h, rgb, double(scopeRefine) * pixelScale,
+                               paint.get(), erase.get());
     };
 
     /* Mask-level Halo: pull the folded mask's transition band onto the image's real edge
@@ -13100,7 +13150,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
        dragging THAT slider changes no component signature, so this is the path it takes
        on every tick. */
     if (comps.isEmpty()) {
-        applyScopeEdge(); applyScopeHalo(); applyScopeFeather();
+        applyScopeRefine(); applyScopeEdge(); applyScopeHalo(); applyScopeFeather();
         return out;
     }
     const RangeMask::RangeRef *refp = ref ? ref.get() : nullptr;
@@ -13271,6 +13321,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
 
     /* AFTER the snapshot, never before: the prefix is a PARTIAL fold, and morphing it
        would hand every later resume a shape that is not a prefix of anything. */
+    applyScopeRefine();
     applyScopeEdge();
     applyScopeHalo();
     applyScopeFeather();
@@ -14176,6 +14227,11 @@ QImage developCompositeStack(const WorkingImage &src,
                     maskKeys[i] += "#op" + QByteArray::number(double(L.opacity), 'g', 6);
                 /* Invert flips the cached buffer too; keyed the same way. */
                 if (L.inverted) maskKeys[i] += "#inv";
+                /* Refine Edge reshapes the folded mask: keyed only when it does anything,
+                   so every existing key is unchanged. */
+                if (scopeHasRefineEdge(L.maskRefine, L.maskRefineStrokes))
+                    maskKeys[i] += "#rf" + QByteArray::number(double(L.maskRefine), 'g', 6)
+                                 + ":" + QByteArray::number(qulonglong(qHash(L.maskRefineStrokes)));
                 paramsKeys[i] = QJsonDocument(EditStack::paramsToJson(L.params))
                                     .toJson(QJsonDocument::Compact);
                 /* Visualize Range is not in the sidecar JSON (it is view state), but it
@@ -14203,7 +14259,9 @@ QImage developCompositeStack(const WorkingImage &src,
         /* Same rule for the Refine Brush's color guide. */
         std::vector<float> refineGuide;
         for (int i = 0; i < job.scopes.size(); ++i) {
-            if (componentsHaveRefine(job.scopes.at(i).components)) {
+            const DevelopProperties::StackRenderJob::Scope &L = job.scopes.at(i);
+            if (componentsHaveRefine(L.components)
+                || scopeHasRefineEdge(L.maskRefine, L.maskRefineStrokes)) {
                 buildRefineGuide(src, refineGuide);
                 break;
             }
@@ -14227,7 +14285,8 @@ QImage developCompositeStack(const WorkingImage &src,
                                         double(src.renderScale), L.maskEdge,
                                         L.maskHalo, L.maskFeather,
                                         haloGuide.empty() ? nullptr : &haloGuide,
-                                        refineGuide.empty() ? nullptr : &refineGuide);
+                                        refineGuide.empty() ? nullptr : &refineGuide,
+                                        L.maskRefine, L.maskRefineStrokes);
                     probeAiMaskBuffer("render", fPath, L.components, built,
                                       src.width, src.height, refsReady);
                     /* The mask's Invert, then its Opacity: the whole coverage, flipped
@@ -16102,7 +16161,10 @@ void MW::updateMaskOverlayTint()
                              && developProxy->width == bw && developProxy->height == bh;
     if (veilHalo >= MaskHalo::kMinAmount && proxyOnGrid)
         buildHaloGuide(*developProxy, veilGuide);
-    if (proxyOnGrid && componentsHaveRefine(masks))
+    const float veilRefine = developProperties->activeScopeMaskRefine();
+    const QString veilRefineStrokes = developProperties->activeScopeMaskRefineStrokes();
+    if (proxyOnGrid && (componentsHaveRefine(masks)
+                        || scopeHasRefineEdge(veilRefine, veilRefineStrokes)))
         buildRefineGuide(*developProxy, veilRefineGuide);
 
     MaskBuildStats tintStats;
@@ -16113,7 +16175,8 @@ void MW::updateMaskOverlayTint()
                         edgeScale, developProperties->activeScopeMaskEdge(),
                         veilHalo, developProperties->activeScopeMaskFeather(),
                         veilGuide.empty() ? nullptr : &veilGuide,
-                        veilRefineGuide.empty() ? nullptr : &veilRefineGuide);
+                        veilRefineGuide.empty() ? nullptr : &veilRefineGuide,
+                        veilRefine, veilRefineStrokes);
     probeAiMaskBuffer("veil", fPath, masks, buf, bw, bh, true);
     /* The mask-level Invert changes the mask's SHAPE, so unlike Opacity the veil shows
        it -- flipped after the probe, which checks what the model produced. */

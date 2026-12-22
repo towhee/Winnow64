@@ -3,6 +3,8 @@
 #include "Main/global.h"
 
 #include <QComboBox>
+#include <QAbstractItemView>
+#include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
 #include <QKeyEvent>
@@ -123,7 +125,9 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     scopeCombo->setToolTip("The scope the settings below belong to:\n"
                            "Global, or one of this image's masks.\n"
                            "Type over a mask's name to rename it (Enter to keep,\n"
-                           "Esc to cancel). Global cannot be renamed.");
+                           "Esc to cancel). Global cannot be renamed.\n"
+                           "Drag a mask in the open list to change the order the\n"
+                           "masks apply in. Global always stays first.");
     /* The scope name (Global, Subject, Mask 1 ...) is yellow so the thing the panel below
        is editing reads apart from the section headers and slider captions under it. Only
        the text color is set: every other QComboBox property still comes from
@@ -145,6 +149,12 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
        to nothing before the layout defended anything else. With it, the bar has an honest
        minimum width for barMinimumWidth to report. */
     scopeCombo->setMinimumWidth(scopeCombo->fontMetrics().horizontalAdvance("Subject ") + 34);
+
+    /* Drag-to-reorder in the open list: a filter on the popup list's viewport. view()
+       creates the popup container, which installs its OWN filter on that viewport (it
+       turns a release into a pick); ours is installed after it, so it runs first and can
+       swallow the release that ends a drag. */
+    scopeCombo->view()->viewport()->installEventFilter(this);
 
     /* activated (not currentIndexChanged): only a USER pick selects a scope. The refill
        in updateScopeBar is blocked as well, but activated never fires for it anyway. */
@@ -266,6 +276,8 @@ void ScopeHeader::updateEditsCollapseIcon()
 
 bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
 {
+    if (scopeCombo && obj == scopeCombo->view()->viewport() && popupDragEvent(event))
+        return true;
     /* A click on the "Masks" caption folds the details, like a band click in every other
        Develop panel. */
     /* The rename edit's Enter and Esc are handled HERE, on the COMBO, and consumed. The
@@ -319,6 +331,124 @@ void ScopeHeader::updateScopeBar()
         barCountLabel->setText(": " + QString::number(qMax(0, int(names.size()) - 1)));
     setEyeIcon(barEyeBtn, enabledStates.value(activeIndex, true));
     if (barRemoveBtn) barRemoveBtn->setVisible(activeIndex != 0);
+}
+
+bool ScopeHeader::popupDragEvent(QEvent *event)
+{
+/*
+    Drag a MASK row in the combo's open list to a new place. A press on a mask row arms
+    it; moving startDragDistance turns the drag on (closed-hand cursor, the dragged row
+    stays highlighted, a line marks the gap it would drop into). The release drops it:
+    the popup closes and scopeMoveRequested(from, to) goes out next tick. A press and
+    release without the move is an ordinary pick -- nothing here consumes it.
+
+    Global (row 0) never drags, and no gap above it is offered: popupDropGap clamps to
+    gap 1, the slot just below Global.
+*/
+    QAbstractItemView *v = scopeCombo->view();
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        endPopupDrag();
+        auto *me = static_cast<QMouseEvent*>(event);
+        if (me->button() != Qt::LeftButton) return false;
+        const QModelIndex idx = v->indexAt(me->position().toPoint());
+        /* Needs two masks: one alone has nowhere to go. */
+        if (idx.isValid() && idx.row() > 0 && scopeCombo->count() > 2) {
+            dragRow = idx.row();
+            dragPressPos = me->position().toPoint();
+        }
+        return false;                        // the list still sees the press
+    }
+    case QEvent::MouseMove: {
+        if (dragRow < 1) return false;
+        auto *me = static_cast<QMouseEvent*>(event);
+        if (!(me->buttons() & Qt::LeftButton)) { endPopupDrag(); return false; }
+        const QPoint pos = me->position().toPoint();
+        if (!dragging) {
+            if ((pos - dragPressPos).manhattanLength() < QApplication::startDragDistance())
+                return false;
+            dragging = true;
+            v->viewport()->setCursor(Qt::ClosedHandCursor);
+        }
+        /* Swallowed: the popup would otherwise move its highlight to the row under the
+           cursor, which reads as "this one will be picked". The dragged row keeps it. */
+        v->setCurrentIndex(v->model()->index(dragRow, 0));
+        showDropLine(popupDropGap(pos));
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        if (!dragging) { endPopupDrag(); return false; }
+        const int from = dragRow;
+        const int gap = dropGap;
+        endPopupDrag();
+        /* Swallowed, so the popup does not read the release as a pick. */
+        scopeCombo->hidePopup();
+        if (gap >= 1) {
+            const int to = gap > from ? gap - 1 : gap;
+            if (to != from)
+                QTimer::singleShot(0, this, [this, from, to]{
+                    emit scopeMoveRequested(from, to);
+                });
+        }
+        return true;
+    }
+    case QEvent::Hide:
+        endPopupDrag();                      // Escape / click-away mid-drag
+        return false;
+    default:
+        return false;
+    }
+}
+
+int ScopeHeader::popupDropGap(const QPoint &pos) const
+{
+    /* The insertion gap under pos: gap g sits above row g, so g == count is below the
+       last row. The upper half of a row drops above it, the lower half below. Clamped to
+       1..count so nothing can land above Global. */
+    QAbstractItemView *v = scopeCombo->view();
+    const int n = scopeCombo->count();
+    int gap;
+    const QModelIndex idx = v->indexAt(pos);
+    if (idx.isValid()) {
+        const QRect r = v->visualRect(idx);
+        gap = idx.row() + (pos.y() > r.center().y() ? 1 : 0);
+    }
+    else {
+        const QRect last = v->visualRect(v->model()->index(n - 1, 0));
+        gap = (pos.y() > last.bottom()) ? n : 1;
+    }
+    return qBound(1, gap, n);
+}
+
+void ScopeHeader::showDropLine(int gap)
+{
+    /* A gap either side of the dragged row is no move, so it gets no marker. */
+    if (gap == dragRow || gap == dragRow + 1) gap = -1;
+    dropGap = gap;
+    QWidget *vp = scopeCombo->view()->viewport();
+    if (gap < 0) { if (dropLine) dropLine->hide(); return; }
+    if (!dropLine || dropLine->parentWidget() != vp) {
+        delete dropLine;
+        dropLine = new QWidget(vp);
+        dropLine->setAttribute(Qt::WA_TransparentForMouseEvents);
+        dropLine->setStyleSheet("background: " + G::attentionColor.name() + ";");
+    }
+    QAbstractItemView *v = scopeCombo->view();
+    const int n = scopeCombo->count();
+    const int y = (gap < n) ? v->visualRect(v->model()->index(gap, 0)).top()
+                            : v->visualRect(v->model()->index(n - 1, 0)).bottom() + 1;
+    dropLine->setGeometry(0, qMax(0, y - 1), vp->width(), 2);
+    dropLine->raise();
+    dropLine->show();
+}
+
+void ScopeHeader::endPopupDrag()
+{
+    if (dragging && scopeCombo) scopeCombo->view()->viewport()->unsetCursor();
+    dragging = false;
+    dragRow = -1;
+    dropGap = -1;
+    if (dropLine) dropLine->hide();
 }
 
 void ScopeHeader::hookScopeEdit()

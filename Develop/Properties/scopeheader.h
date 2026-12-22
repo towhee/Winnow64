@@ -43,6 +43,8 @@ class BarBtn;
       - Combo pick   -> scopeSelected(name)          (makes it the active scope)
       - Combo typing -> renameToRequested(name)      (a MASK scope's combo is editable:
                         Enter / focus-out renames it, Escape reverts; Global's is not)
+      - Popup drag   -> scopeMoveRequested(from, to) (drag a mask row in the open list
+                        to reorder; Global's row does not drag and nothing drops above it)
       - [+]          -> addScopeRequested            (new mask)
       - [eye]        -> scopeEnabledToggled(i, on)   (EditScope::enabled)
       - [:]          -> the active scope's actions, plus the panel-wide "Reset all edits"
@@ -122,6 +124,10 @@ signals:
     void editsCollapseToggled(bool collapsed);
     /* A scope's show/hide eye was toggled (index into the scope stack, 0 = Global). */
     void scopeEnabledToggled(int index, bool on);
+    /* A mask row was dragged to a new place in the combo's open list. from and to are
+       scope indices, both >= 1 (Global never moves and nothing goes above it); to is the
+       index the scope ends up at. */
+    void scopeMoveRequested(int from, int to);
     /* Menu: "Masks help" -- the owner opens Docs/developeditshelp.html (this header knows
        nothing about Docs or HtmlWindow). */
     void helpRequested();
@@ -142,6 +148,11 @@ private:
     void selectScopeDeferred(const QString &name);      // emit scopeSelected next tick
     void hookScopeEdit();                     // wire the editable combo's line edit
     void commitScopeEdit();                   // Enter / focus-out: emit renameToRequested
+    /* Drag-to-reorder in the combo's open list (an event filter on its viewport). */
+    bool popupDragEvent(QEvent *event);       // true = consumed
+    int  popupDropGap(const QPoint &pos) const;   // insertion gap 1..count under pos
+    void showDropLine(int gap);               // -1 hides it
+    void endPopupDrag();
 
     /* The whole scope control on one line -- "Scope [Global v] [+] [-] [eye] [:]". It stands
        in for a panel header band, so paintEvent draws the property-header gradient
@@ -157,6 +168,14 @@ private:
        read back as a rename. */
     QLineEdit   *hookedEdit      = nullptr;
     bool         scopeEditPending = false;
+    /* Popup drag state. dragRow is the mask row pressed in the open list (-1 = none,
+       and never 0: Global does not drag); dragging turns on once the mouse has moved
+       startDragDistance; dropLine is the insertion marker drawn on the list's viewport. */
+    int          dragRow         = -1;
+    QPoint       dragPressPos;
+    bool         dragging        = false;
+    int          dropGap         = -1;
+    QWidget     *dropLine        = nullptr;
     BarBtn      *barAddBtn       = nullptr;   // [+] new mask
     BarBtn      *barRemoveBtn    = nullptr;   // [-] delete the active mask (masks only)
     BarBtn      *barEyeBtn       = nullptr;

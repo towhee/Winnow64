@@ -105,7 +105,8 @@ public:
     /* The embedded tree that renders the submask's settings (Size/Feather/etc.) --
        populated and wired by DevelopProperties so it edits the mask model. */
     MaskEditor *editor() const { return maskEditor; }
-    /* The MASK-level settings (Feather, Edge, Halo, Opacity, Invert), rendered under the
+    /* The MASK-level settings (Feather, Edge, Halo, Refine Edge, Paint refine area,
+       Opacity, Invert), rendered under the
        "Mask attributes" band, ABOVE the "Submasks" band and the submask rows -- they act on the whole mask, not on anything in the list. A second
        editor rather than rows inside `editor()`, because that one is rebuilt per selected
        submask and hides when none is. */

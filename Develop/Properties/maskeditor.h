@@ -58,6 +58,11 @@ public:
        than leaving a live slider that does nothing. */
     void showMaskLevel(float feather, float edge, float halo, bool haloUseful,
                        float opacity = 1.0f, bool inverted = false);
+    /* The Refine Edge rows (MaskRefine::refineEdge), added after Halo by showMaskLevel
+       when kRefineEdgeEnabled: the band radius and the "Paint refine area"
+       tick. Call before showMaskLevel; it seeds them. */
+    void setRefineEdgeValues(float radius, bool painting)
+        { refineRadius = radius; refinePainting = painting; }
 
 signals:
     /* Color Range wheel dragged: hue bounds in degrees, sat bounds in 0..100, commit on
@@ -77,6 +82,8 @@ private:
 
     ColorRangeWheel *wheel = nullptr;              // Color Range only; null otherwise
     QPointer<QButtonGroup> opGroup;                // the Operation radios; null for Refine
+    float refineRadius = 0.0f;      // setRefineEdgeValues
+    bool  refinePainting = false;
 };
 
 #endif // MASKEDITOR_H

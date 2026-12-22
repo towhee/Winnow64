@@ -257,6 +257,15 @@ inline bool stack(EditStack &s, int degrees)
             const QString after = maskParams(m.tool, m.paramsJson, degrees);
             if (after != m.paramsJson) { m.paramsJson = after; moved = true; }
         }
+        /* The mask-level Refine Edge strokes are Brush strokes on the same photo. */
+        if (!scope.maskRefineStrokes.isEmpty()) {
+            const QString after =
+                maskParams(int(MaskTool::Brush), scope.maskRefineStrokes, degrees);
+            if (after != scope.maskRefineStrokes) {
+                scope.maskRefineStrokes = after;
+                moved = true;
+            }
+        }
     }
     for (FillSpot &spot : s.spots) {
         const QString after = spotParams(spot.paramsJson, degrees);

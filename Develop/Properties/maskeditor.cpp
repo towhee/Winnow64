@@ -283,6 +283,32 @@ void MaskEditor::showMaskLevel(float featherVal, float edgeVal, float haloVal,
     setSliderReal("scopeHalo", int(haloVal + 0.5f));
     setRowEnabled("scopeHalo", haloUseful);
 
+    /* Refine Edge (MaskRefine::refineEdge), after Halo: both pull the mask onto the
+       picture's edge, and both need one to work from. Radius is the band, in full-res
+       pixels as Photoshop's is; the tick turns the canvas brush into the tool that
+       widens (paint) or narrows (Opt) that band. kRefineEdgeEnabled false
+       withdraws both rows. */
+    if (kRefineEdgeEnabled) {
+        addSlider("scopeRefine", "Refine Edge",
+                  haloUseful
+                      ? "Re-fit the mask's edge to the photo within this many pixels of "
+                        "it, so it follows hair, fur and leaves. 0 = off."
+                      : "Needs an edge in the picture to work from. This mask is all "
+                        "gradient, so there is none.",
+                  0, 250);
+        setSliderReal("scopeRefine", int(refineRadius + 0.5f));
+        setRowEnabled("scopeRefine", haloUseful);
+        addCheckbox("scopeRefinePaint", "Paint refine area",
+                    haloUseful
+                        ? "Paint on the photo where hair or fur reaches past the Refine "
+                          "Edge radius, to refine there too. Option-paint takes refine "
+                          "area away. Esc or untick to stop painting."
+                        : "Needs an edge in the picture to work from. This mask is all "
+                          "gradient, so there is none.");
+        setCheckboxValue("scopeRefinePaint", refinePainting);
+        setRowEnabled("scopeRefinePaint", haloUseful);
+    }
+
     /* The strength of the whole mask: the adjustment lands at this fraction of its
        coverage everywhere (EditScope::opacity). Percent here, 0..1 stored. */
     addSlider("scopeOpacity", "Opacity",
