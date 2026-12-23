@@ -33,7 +33,7 @@ void LayerTool::begin(int mode, const PixelContent &c)
     if (G::isLogger) G::log("LayerTool::begin", QString::number(mode));
     /* Changing tools on the same layer is a new session: Esc in Move goes back to where
        the layer was when MOVE was picked up. */
-    on = Mode(qBound(int(Off), mode, int(Paint)));
+    on = Mode(qBound(int(Off), mode, int(Blur)));
     content = start = c;
     drag = hover = None;
     stroking = picking = false;
@@ -71,6 +71,11 @@ void LayerTool::setColor(const QColor &newColor)
 {
     color = newColor;
     if (on == Paint) canvas.update();
+}
+
+void LayerTool::setBlur(double sigma)
+{
+    blur = qBound(0.0, sigma, 100.0);
 }
 
 /* ---- Coordinates ---- */
@@ -227,12 +232,14 @@ void LayerTool::leave()
 
 void LayerTool::emitStroke(bool done)
 {
-    QJsonObject s{{"do", on == Paint ? "paint" : restoring ? "restore" : "erase"},
+    QJsonObject s{{"do", on == Paint ? "paint" : on == Blur ? "blur"
+                         : restoring ? "restore" : "erase"},
                   {"pts", strokePts},
                   {"size", brushOnLayer(content, size, canvas.frame())},
                   {"feather", feather},
                   {"flow", flow}};
     if (on == Paint) s.insert("color", color.name());
+    if (on == Blur) s.insert("blur", brushOnLayer(content, blur, canvas.frame()));
     emit stroked(s, done);
 }
 
@@ -312,8 +319,8 @@ void LayerTool::paint(QPainter *p)
 {
 /*
     Everything is drawn twice, a dark line under a light one, so it reads on any picture.
-    The eraser shows the layer's outline too, faintly: outside it a stroke does nothing.
-    Paint goes anywhere, so it shows none.
+    The eraser and Blur show the layer's outline too, faintly: outside it a stroke does
+    nothing. Paint goes anywhere, so it shows none.
 */
     if (on == Off || canvas.frame().isEmpty()) return;
     const auto q = viewCorners();
@@ -379,6 +386,22 @@ void LayerTool::paint(QPainter *p)
                 p->setPen(QPen(QColor(0, 0, 0, 150), 1.0));
                 p->setBrush(color);
                 const double dot = qBound(2.0, r * 0.4, 6.0);
+                p->drawEllipse(pointer, dot, dot);
+            }
+            p->restore();
+            return;
+        }
+        if (on == Blur) {
+            /* A spot with no edge. Not while it blurs: it would hide what it does. */
+            if (!stroking) {
+                const double dot = qBound(4.0, r * 0.5, 9.0);
+                QRadialGradient soft(pointer, dot);
+                soft.setColorAt(0.0, QColor(255, 255, 255, 235));
+                soft.setColorAt(0.35, QColor(255, 255, 255, 170));
+                soft.setColorAt(0.75, QColor(60, 60, 60, 70));
+                soft.setColorAt(1.0, QColor(0, 0, 0, 0));
+                p->setPen(Qt::NoPen);
+                p->setBrush(soft);
                 p->drawEllipse(pointer, dot, dot);
             }
             p->restore();

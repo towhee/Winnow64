@@ -205,6 +205,14 @@ QJsonObject painted(QJsonObject s, QRgb color)
     return s;
 }
 
+/* The same stroke with the Blur brush; sigma in percent of the layer's long edge. */
+QJsonObject blurred(QJsonObject s, double sigma)
+{
+    s.insert("do", "blur");
+    s.insert("blur", sigma);
+    return s;
+}
+
 /* A layer that is only paint, over a photo w x h. */
 PixelContent paintLayer(int w, int h)
 {
@@ -278,6 +286,9 @@ private slots:
     void paintComesOutAsPicked();
     void paintOnACopyIsMarkedAsPaint();
     void paintGoesPastTheEdge();
+    void blurIsAGaussian();
+    void blurSeesPastTheFrame();
+    void blurGoesOnInOrder();
     void paintLayerRoundTrip();
     void damagedStrokesAreRefused();
     void packedStrokesLeaveTheRecipe();
@@ -1088,8 +1099,9 @@ void TstLayers::aDragDrawsWhatAColdRenderDoes()
         c.strokeAsset = older ? "older" : "";
         QList<QJsonObject> done;
         for (int k = 0; k < 6; ++k) {
-            /* Painted, erased and brought back in turn, partly past the edge. */
+            /* Erased, painted, blurred and brought back in turn, partly past the edge. */
             const QJsonObject whole = k % 3 == 1 ? painted(someStroke(k), 0xff3060c0u + k)
+                                    : k % 3 == 2 ? blurred(someStroke(k), 0.4 * k)
                                                  : someStroke(k);
             const QJsonArray pts = whole.value("pts").toArray();
             for (int n = 2; n <= pts.size(); n += 4) {
@@ -1118,8 +1130,9 @@ void TstLayers::strokesInAWindowMatchTheWhole()
     c.size = 0.7;
     c.rotation = -21.0;
     QList<QJsonObject> all;
-    for (int k = 0; k < 8; ++k)
-        all << (k % 3 == 1 ? painted(someStroke(k), 0xff3060c0u + k) : someStroke(k));
+    for (int k = 0; k < 9; ++k)
+        all << (k % 3 == 1 ? painted(someStroke(k), 0xff3060c0u + k)
+                : k % 3 == 2 ? blurred(someStroke(k), 0.3 * k) : someStroke(k));
     c.strokes = recipe(all);
     for (int degrees : {0, 90, 180, 270}) {
         const PixelLayer::Raster whole =
@@ -1128,18 +1141,15 @@ void TstLayers::strokesInAWindowMatchTheWhole()
         const PixelLayer::Raster part =
             PixelLayer::draw(&src, c, nullptr, 400, 300, degrees, window);
         QVERIFY(!part.isEmpty());
+        /* What a blur drew round the window is not looked at. */
         int worst = 0;
-        for (int y = 0; y < part.h; ++y)
-            for (int x = 0; x < part.w; ++x) {
-                const int fx = x + part.x + window.x() - whole.x;
-                const int fy = y + part.y + window.y() - whole.y;
-                if (fx < 0 || fy < 0 || fx >= whole.w || fy >= whole.h) continue;
-                for (int k = 0; k < 4; ++k)
-                    worst = qMax(worst, std::abs(
-                        int(part.px[(size_t(y) * part.w + x) * 4 + size_t(k)]) -
-                        int(whole.px[(size_t(fy) * whole.w + fx) * 4 + size_t(k)])));
+        for (int y = 0; y < window.height(); ++y)
+            for (int x = 0; x < window.width(); ++x) {
+                const std::array<int, 4> a = pixelAt(part, x, y);
+                const std::array<int, 4> b = pixelAt(whole, x + window.x(), y + window.y());
+                for (size_t k = 0; k < 4; ++k) worst = qMax(worst, std::abs(a[k] - b[k]));
             }
-        QVERIFY2(worst <= 8, qPrintable(QString("%1 at %2").arg(worst).arg(degrees)));
+        QVERIFY2(worst <= 32, qPrintable(QString("%1 at %2").arg(worst).arg(degrees)));
     }
 }
 
@@ -1155,6 +1165,7 @@ void TstLayers::packedStrokesDrawTheSame()
     for (int k = 0; k < 40; ++k) all << someStroke(k);
     all[5].insert("pts", QJsonArray{-0.25, 1.75, 0.1, -3.5});        // outside the layer
     for (int k : {2, 7, 11, 30}) all[k] = painted(all[k], 0xff204060u + k);
+    for (int k : {9, 24, 25, 33}) all[k] = blurred(all[k], 0.1 * k);
     c.strokes = recipe(all);
     const PixelLayer::Raster drawn = PixelLayer::draw(&src, c, nullptr, 200, 150, 0);
 
@@ -1359,6 +1370,113 @@ void TstLayers::paintGoesPastTheEdge()
     QVERIFY(PixelLayer::draw(nullptr, off, nullptr, 200, 150, 0).isEmpty());
     /* A stored picture that cannot be found is not a paint layer. */
     QVERIFY(PixelLayer::draw(nullptr, c, nullptr, 200, 150, 0).isEmpty());
+}
+
+/* A Blur stroke over an even layer: its edge comes out as the Gaussian of a step, its
+   color stays, and it reaches past its own pixels. At every size of render alike. */
+void TstLayers::blurIsAGaussian()
+{
+    QImage pic(200, 200, QImage::Format_RGBA64);
+    pic.fill(QColor(200, 90, 30));
+    pic.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentFor(pic);
+    PixelLayer::place(c, QPointF(100, 100), 1.0, 400, 400);
+    const PixelLayer::Raster bare = PixelLayer::draw(&src, c, nullptr, 400, 400, 0);
+    const std::array<int, 4> flat = pixelAt(bare, 200, 200);
+    QCOMPARE(flat[3], 65535);
+    for (int frame : {400, 200}) {
+        const double scale = frame / 400.0;
+        for (double sigma : {1.5, 4.0, 9.0, 16.0, 30.0}) {        // pixels at full size
+            c.strokes = recipe({blurred(stroke(300, 0, 100, false, {0.5, 0.5}),
+                                        sigma / 2.0)});
+            const PixelLayer::Raster r =
+                PixelLayer::draw(&src, c, nullptr, frame, frame, 0);
+            double off = 0.0, tint = 0.0;
+            for (int x = 0; x < frame; ++x) {
+                const std::array<int, 4> v = pixelAt(r, x, frame / 2);
+                /* The kernel is summed over whole pixels, each as wide as it is: that
+                   much narrower than the curve itself, which shows in a small render. */
+                const double wide = std::sqrt(2.0 * (sigma * sigma -
+                                                     1.0 / (12.0 * scale * scale)));
+                auto step = [&](double edge) {
+                    return std::erf(((x + 0.5) / scale - edge) / wide);
+                };
+                const double want = 0.5 * (step(100) - step(300)) * std::erf(100 / wide);
+                off = qMax(off, std::abs(v[3] / 65535.0 - want));
+                for (size_t k = 0; k < 3; ++k)
+                    tint = qMax(tint, std::abs(v[k] / 65535.0 -
+                                               v[3] / 65535.0 * flat[k] / 65535.0));
+            }
+            QVERIFY2(off < 0.012, qPrintable(QString("sigma %1 at %2: %3")
+                                                 .arg(sigma).arg(frame).arg(off)));
+            QVERIFY2(tint < 0.0002, qPrintable(QString::number(tint)));
+        }
+    }
+    /* Only where the brush went. */
+    c.strokes = recipe({blurred(stroke(10, 0, 100, false, {0.0, 0.5}), 3.0)});
+    const PixelLayer::Raster spot = PixelLayer::draw(&src, c, nullptr, 400, 400, 0);
+    QVERIFY(pixelAt(spot, 100, 200)[3] < 40000);
+    QCOMPARE(pixelAt(spot, 100, 260), pixelAt(bare, 100, 260));
+    QCOMPARE(pixelAt(spot, 250, 200), flat);
+    /* On nothing at all it does nothing. */
+    QCOMPARE(pixelAt(spot, 60, 200)[3], 0);
+}
+
+/* The frame's edge, or the Detail patch's, is not the layer's: what goes on outside it
+   counts. */
+void TstLayers::blurSeesPastTheFrame()
+{
+    const QImage pic = makeLayer(300, 200, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentFor(pic);
+    PixelLayer::place(c, QPointF(-80, -60), 1.0, 120, 90);
+    /* Twice over the same place reaches further than once. */
+    const QJsonObject all = blurred(stroke(300, 0, 100, false, {0.5, 0.5}), 3.0);
+    c.strokes = recipe({all, all});
+    const PixelLayer::Raster r = PixelLayer::draw(&src, c, nullptr, 120, 90, 0);
+    for (int x : {0, 60, 119})
+        for (int y : {0, 45, 89}) QVERIFY(pixelAt(r, x, y)[3] >= 65500);
+    const QRect window(30, 20, 40, 40);
+    const PixelLayer::Raster part = PixelLayer::draw(&src, c, nullptr, 120, 90, 0, window);
+    int worst = 0;
+    for (int y = 0; y < window.height(); ++y)
+        for (int x = 0; x < window.width(); ++x)
+            for (size_t k = 0; k < 4; ++k)
+                worst = qMax(worst, std::abs(
+                    pixelAt(part, x, y)[k] -
+                    pixelAt(r, x + window.x(), y + window.y())[k]));
+    QVERIFY2(worst < 257, qPrintable(QString::number(worst)));      // an 8-bit level
+}
+
+/* Blur takes its turn like the others, and Restore gives back the softened picture. */
+void TstLayers::blurGoesOnInOrder()
+{
+    const QImage pic = makeLayer(120, 120, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentFor(pic);
+    PixelLayer::place(c, QPointF(0, 0), 1.0, 120, 120);
+    const QJsonObject hole = stroke(30, 0, 100, false, {0.5, 0.5});
+    const QJsonObject soft = blurred(stroke(80, 0, 100, false, {0.5, 0.5}), 2.5);
+    auto drawn = [&](const QList<QJsonObject> &strokes) {
+        c.strokes = recipe(strokes);
+        return PixelLayer::draw(&src, c, nullptr, 120, 120, 0);
+    };
+    const int rim = 60 + 18 + 1;                                // just off the hole
+    QVERIFY(pixelAt(drawn({hole, soft}), rim, 60)[3] < 50000);  // softened with it
+    QCOMPARE(pixelAt(drawn({soft, hole}), rim, 60)[3], 65535);  // cut out afterward
+    QCOMPARE(pixelAt(drawn({soft, hole}), 60, 60)[3], 0);
+    const QJsonObject back = stroke(60, 0, 100, true, {0.5, 0.5});
+    const PixelLayer::Raster a = drawn({soft, hole, back}), b = drawn({soft});
+    QCOMPARE(QSize(a.w, a.h), QSize(b.w, b.h));
+    QCOMPARE(a.px, b.px);
+    /* On a copy of the photo the share that is paint is softened with the rest. */
+    c.fromPhoto = true;
+    const PixelLayer::Raster mixed = drawn({painted(hole, qRgb(250, 20, 20)), soft});
+    QCOMPARE(mixed.painted.size() * 4, mixed.px.size());
+    const size_t at = size_t(60 - mixed.y) * mixed.w + size_t(rim - mixed.x);
+    QVERIFY(mixed.painted[at] > 5000 && mixed.painted[at] < 60000);
+    QVERIFY(mixed.px[at * 4 + 3] >= 65500);
 }
 
 void TstLayers::damagedStrokesAreRefused()

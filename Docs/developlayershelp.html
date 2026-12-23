@@ -10,7 +10,8 @@
 <h2>What it does</h2>
 <p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, a
 picture file, a part of the photo itself, or something you paint.  You can move it, resize
-it, turn it, fade it and erase parts of it, and the photo underneath is never changed.</p>
+it, turn it, fade it, and erase or blur parts of it, and the photo underneath is never
+changed.</p>
 
 <p>The usual job is a round trip.  Copy a selection in Photoshop, paste it here, and clean
 up its edges with the eraser.</p>
@@ -147,6 +148,28 @@ part you erased.</p>
 <p>Paint stays strokes, so it is as sharp in a full-size export as on the screen.  You can
 move, resize, turn, fade and adjust a paint layer like any other.</p>
 
+<h2>Blurring</h2>
+<p>Press <b>Opt/Alt + B</b>, click the drop at the top of the Develop panel, or click
+<b>Blur</b> in the layer's panel.  Then drag over what should be soft.  What it blurs depends
+on what is selected.</p>
+
+<p><b>A pasted or copied layer.</b>  You soften that layer's own pixels and its edge.  This
+helps a cutout sit in the photo.  The photo under it is not touched.</p>
+
+<p><b>Base, a mask, a paint layer or a baked layer.</b>  You blur the photo.  Winnow makes a
+mask named <b>Blur</b> above the selected layer, and you paint where the photo should be soft.
+The mask's overlay is off so you can see the blur.  Press <b>O</b> to show it.</p>
+
+<p><b>Amount</b> sets how soft.  For a layer it is in the layer's panel, and it applies to the
+strokes you make next.  For the photo it is <b>Effects &gt; Blur &gt; Amount</b>, and you can
+change it at any time.</p>
+
+<p>To blur more of the photo, select the Blur mask and press <b>Opt/Alt + B</b> again.  Hold
+<b>Opt/Alt</b> while you paint to take blur away from the photo.</p>
+
+<p>On a layer, use <b>Undo</b> to take a blur stroke back.  The eraser removes the layer, not
+the blur.</p>
+
 <h2>Source</h2>
 <p><b>Source</b> is a note of where the pixels came from.  Winnow fills it in when it knows;
 otherwise type the name of the image yourself.  It is shown in the Layers list.</p>
@@ -172,8 +195,8 @@ order.</p>
 <p>Spot and Inpaint repairs, and Lens Blur, act on the photo under the layer, not on the
 layer.  The crop applies to everything.</p>
 
-<p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity and
-eraser</b> brings the pixels back as they were pasted.  Paint stays.</p>
+<p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity,
+eraser and blur</b> brings the pixels back as they were pasted.  Paint stays.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
 layer.</p>
@@ -191,7 +214,7 @@ name, such as <b>IMG_1.NEF.wlayers</b>.  Winnow copies, moves, renames and delet
 photo.  If you move photos in another app, take that file along: without it the layer cannot
 be shown.</p>
 
-<p>Its position, size, erasing, paint and source are part of the image's recipe.  The original photo
+<p>Its position, size, erasing, paint, blur and source are part of the image's recipe.  The original photo
 is never modified.</p>
 
 <p>Pixels that no version and no History step uses any more are removed from the file after you

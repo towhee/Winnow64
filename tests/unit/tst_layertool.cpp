@@ -88,6 +88,8 @@ private slots:
     void paintMarksUnderThePointer();
     void altTakesAColor();
     void aPaintLayerIsHeldByItsPaint();
+    void blurIsMeasuredOnThePhoto();
+    void aBlurStrokeCanMissTheLayer();
     void keysAreClaimedOnlyWhileActive();
 };
 
@@ -399,6 +401,60 @@ void TstLayerTool::altTakesAColor()
     tool.release();
     QCOMPARE(wanted.count(), 2);
     QCOMPARE(strokes.last().at(0).toJsonObject().value("do").toString(), QString("paint"));
+}
+
+/* As soft on a layer of any size and scale as the slider says, which speaks of the photo,
+   and Opt is nothing to it. */
+void TstLayerTool::blurIsMeasuredOnThePhoto()
+{
+    LayerTool tool(makeCanvas());
+    QSignalSpy strokes(&tool, &LayerTool::stroked), wanted(&tool, &LayerTool::colorWanted);
+    tool.setBrush(5.0, 60.0, 90.0);
+    tool.setBlur(0.25);                                 // 10 px of 4000
+    for (const PixelContent &c : {makeContent(), scaledTo(makeContent(), 2.0, kFrame)}) {
+        tool.begin(LayerTool::Blur, c);
+        QVERIFY(tool.isBrush());
+        tool.press(viewOf(QPointF(1200, 900)), Qt::AltModifier);
+        tool.release();
+        QVERIFY(strokes.last().at(1).toBool());
+        const QJsonObject s = strokes.last().at(0).toJsonObject();
+        QCOMPARE(s.value("do").toString(), QString("blur"));
+        QCOMPARE(s.value("flow").toDouble(), 90.0);
+        const double longEdge = scaleOf(c, kFrame) * std::max(c.w, c.h);
+        QVERIFY(std::abs(s.value("blur").toDouble() * longEdge / 100.0 - 10.0) < 1e-6);
+        QVERIFY(std::abs(s.value("size").toDouble() * longEdge / 100.0 - 200.0) < 1e-6);
+        QVERIFY(!s.contains("color"));
+        /* What is stored is what was said. */
+        const LayerStrokes::List back =
+            LayerStrokes::FromJson(LayerStrokes::ToJson(QJsonArray{s}));
+        QCOMPARE(int(back.size()), 1);
+        QCOMPARE(back.front().what, LayerStrokes::Do::Blur);
+        QCOMPARE(back.front().blur, s.value("blur").toDouble());
+        tool.end();
+    }
+    QCOMPARE(wanted.count(), 0);
+}
+
+void TstLayerTool::aBlurStrokeCanMissTheLayer()
+{
+    const PixelContent c = makeContent();
+    auto stroke = [](LayerStrokes::Do what, const std::vector<QPointF> &pts) {
+        LayerStrokes::Stroke s;
+        s.what = what;
+        s.size = 10.0;
+        s.blur = 1.0;
+        s.pts = pts;
+        return s;
+    };
+    using Do = LayerStrokes::Do;
+    QVERIFY(touches(c, {}, stroke(Do::Blur, {{0.5, 0.5}})));
+    QVERIFY(touches(c, {}, stroke(Do::Blur, {{-0.03, 0.5}})));          // the brush's edge
+    QVERIFY(!touches(c, {}, stroke(Do::Blur, {{-0.2, 0.5}, {-0.2, -0.5}})));
+    QVERIFY(touches(c, {}, stroke(Do::Blur, {{-0.2, 0.5}, {0.1, 0.5}})));
+    /* Round a corner: its box covers the layer's, the brush never does. */
+    QVERIFY(!touches(c, {}, stroke(Do::Blur, {{-0.2, 0.3}, {-0.2, -0.2}, {0.3, -0.2}})));
+    /* Paint beside the layer is part of it. */
+    QVERIFY(touches(c, {stroke(Do::Paint, {{-0.3, 0.5}})}, stroke(Do::Blur, {{-0.2, 0.5}})));
 }
 
 /* The handles are round what was painted, not round the photo-sized layer it is on. */

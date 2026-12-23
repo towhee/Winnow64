@@ -1939,10 +1939,58 @@ void DevelopProperties::beginMaskTool(int tool, int op)
         || tool == int(MaskTool::Model) || isSelectionTool(tool))   // as a selection does
         m.feather = 0.0f;
 
+    openPendingSubmask(m, op);
+
+    noteEdit("Add " + maskToolName(m));
+    buildTree();                 // emits maskEditBegin for the on-canvas overlay
+    /* Adding a submask engages the mask panel, so the veil comes up (maskVeilEngaged).
+       A second or later submask used to start HIDDEN, on the grounds that the tool's own
+       live preview already showed what was being added and the whole-mask veil was just
+       cost -- but the veil now distinguishes the submask being built from the rest of
+       the mask and their overlap, which is precisely what a second submask needs and
+       what its local preview cannot say. Must follow buildTree(), whose maskEditBegin
+       drives the overlay, and precede paramsChanged(), whose tick reads the visibility
+       to decide whether to build at all. */
+    noteMaskInteraction();
+    emit paramsChanged();        // overlay/tint (red committed, blue pending)
+
+    /* These start empty and wait for the user -- a traced boundary, clicks, a drag -- and
+       what they wait for is not obvious. */
+    if (tool == int(MaskTool::Object))
+        hintToolUse("Outline the object(s) with the brush, then Build Mask",
+                    "Develop/objectMaskHintCount");
+    else if (tool == int(MaskTool::Segmenter))
+        hintToolUse("Click the objects you want in the mask", "Develop/segmenterHintCount");
+    else if (tool == int(MaskTool::Lasso))
+        hintToolUse("Drag around the area, or click from point to point and double-click "
+                    "to close", "Develop/lassoHintCount");
+    else if (tool == int(MaskTool::Marquee))
+        hintToolUse("Drag a rectangle over the area", "Develop/marqueeHintCount");
+}
+
+void DevelopProperties::hintToolUse(const QString &hint, const QString &countKey)
+{
+    /* The first 3 uses get a popup; after that the hint stays in the status bar only. */
+    const int n = setting->value(countKey, 0).toInt();
+    if (n < 3) {
+        setting->setValue(countKey, n + 1);
+        if (G::popup) G::popup->showPopupNow(hint, 3000);
+    }
+    else if (G::relay) {
+        emit G::relay->updateStatus(true, hint, "DevelopProperties::hintToolUse");
+    }
+}
+
+void DevelopProperties::openPendingSubmask(const MaskComponent &m, int op)
+{
     /* Append the submask; its settings render in the panel's embedded MaskEditor. EVERY
        submask is pending until its edits settle (or Return lands it early) -- the first
        one too, which costs nothing visually (the mask IS that submask) and keeps one
        commit path. */
+    EditScope *scope = activeScope();
+    if (!scope) return;
+    const bool first = scope->components.isEmpty();
+    blurFresh = false;
     scope->components.append(m);
     selectedMaskIndex = scope->components.size() - 1;
     pendingIdx = selectedMaskIndex;
@@ -1960,54 +2008,8 @@ void DevelopProperties::beginMaskTool(int tool, int op)
         if (MaskEditor *ed = maskPanel->editor()) {
             ed->setCaptionWidth(maskPanelCaptionWidth());
             ed->showTool(m, first, op);
-            if (tool == int(MaskTool::ColorRange))
+            if (m.tool == int(MaskTool::ColorRange))
                 ed->setWheelSamples(colorRangeSamplesHS(m.paramsJson));
-        }
-    }
-
-    noteEdit("Add " + maskToolName(m));
-    buildTree();                 // emits maskEditBegin for the on-canvas overlay
-    /* Adding a submask engages the mask panel, so the veil comes up (maskVeilEngaged).
-       A second or later submask used to start HIDDEN, on the grounds that the tool's own
-       live preview already showed what was being added and the whole-mask veil was just
-       cost -- but the veil now distinguishes the submask being built from the rest of
-       the mask and their overlap, which is precisely what a second submask needs and
-       what its local preview cannot say. Must follow buildTree(), whose maskEditBegin
-       drives the overlay, and precede paramsChanged(), whose tick reads the visibility
-       to decide whether to build at all. */
-    Q_UNUSED(first)
-    noteMaskInteraction();
-    emit paramsChanged();        // overlay/tint (red committed, blue pending)
-
-    /* These start empty and wait for the user -- a traced boundary, clicks, a drag -- and
-       what they wait for is not obvious. The first 3 uses get a popup; after that the
-       hint stays in the status bar only. */
-    QString hint, countKey;
-    if (tool == int(MaskTool::Object)) {
-        hint = "Outline the object(s) with the brush, then Build Mask";
-        countKey = "Develop/objectMaskHintCount";
-    }
-    else if (tool == int(MaskTool::Segmenter)) {
-        hint = "Click the objects you want in the mask";
-        countKey = "Develop/segmenterHintCount";
-    }
-    else if (tool == int(MaskTool::Lasso)) {
-        hint = "Drag around the area, or click from point to point and double-click "
-               "to close";
-        countKey = "Develop/lassoHintCount";
-    }
-    else if (tool == int(MaskTool::Marquee)) {
-        hint = "Drag a rectangle over the area";
-        countKey = "Develop/marqueeHintCount";
-    }
-    if (!hint.isEmpty()) {
-        const int n = setting->value(countKey, 0).toInt();
-        if (n < 3) {
-            setting->setValue(countKey, n + 1);
-            if (G::popup) G::popup->showPopupNow(hint, 3000);
-        }
-        else if (G::relay) {
-            emit G::relay->updateStatus(true, hint, "DevelopProperties::beginMaskTool");
         }
     }
 }
@@ -2172,6 +2174,7 @@ void DevelopProperties::commitPendingMask(bool keepVeil)
                                : pendingOp;
     scope->components[pendingIdx].op = op;        // fold the submask in (sequential)
     const QString toolName = maskToolName(scope->components[pendingIdx]);
+    blurFresh = false;
     pendingIdx = -1;
     pendingOp = int(MaskOp::Add);
     latchedMaskOp = int(MaskOp::Add);
@@ -2265,6 +2268,7 @@ void DevelopProperties::flushMaskAutoCommit()
 void DevelopProperties::finishSubmaskEditing()
 {
     if (G::isLogger) G::log("DevelopProperties::finishSubmaskEditing");
+    if (dropBlankBlur()) return;
     flushMaskAutoCommit();       // do not make the user wait out the settle window
     closeSubmaskEditing();
 }
@@ -2306,6 +2310,9 @@ void DevelopProperties::cancelMaskTool()
        edits stay in the mask. */
     if (scope && pendingIdx >= 0 && pendingIdx < scope->components.size())
         scope->components.removeAt(pendingIdx);
+    /* A mask with no submask in it is the whole photo, which nobody asked to blur. */
+    if (scope && blurFresh && scope->components.isEmpty()) scope->params.blurAmount = 0.0f;
+    blurFresh = false;
     pendingIdx = -1;
     pendingOp = int(MaskOp::Add);
     latchedMaskOp = int(MaskOp::Add);
@@ -2395,13 +2402,17 @@ void DevelopProperties::onScopeSelected(const QString &name)
 {
     if (G::isLogger) G::log("DevelopProperties::onScopeSelected", name);
     if (currentImagePath.isEmpty()) return;
-    const int idx = currentScopeNames().indexOf(name);
+    int idx = currentScopeNames().indexOf(name);
     if (idx < 0 || idx == activeScopeIndex) return;
+    if (dropBlankBlur()) {
+        idx = currentScopeNames().indexOf(name);
+        if (idx < 0 || idx == activeScopeIndex) return;
+    }
     /* A submask still inside its settle window on the scope being LEFT: land it before
        the switch, so the timer cannot fire into a scope the user has moved on from. */
     flushMaskAutoCommit();
-    /* Move or Eraser in hand carries on to another pixel layer, picked up afresh there,
-       and Paint to any layer: it makes one where there is none to paint on. */
+    /* Move, Eraser or Blur in hand carries on to another pixel layer, picked up afresh
+       there, and Paint to any layer: it makes one where there is none to paint on. */
     const int canvasTool = layerToolMode;
     setLayerTool(0);
     activeScopeIndex = idx;
@@ -2417,7 +2428,8 @@ void DevelopProperties::onScopeSelected(const QString &name)
     refreshScopeList();          // move checkmark + re-caption actions to new scope
     buildTree();                  // swap top items (Core/masks) + repopulate sections
     if (canvasTool && l && (l->isPixelLayer() ? l->enabled
-                                              : canvasTool == LayerTool::Paint))
+                                              : canvasTool == LayerTool::Paint)
+        && (canvasTool != LayerTool::Blur || blursOnActive()))
         setLayerTool(canvasTool);
 
     /* Un-collapse the scope's own items (its mask rows). Bulk-guarded so setTreeCollapsed
@@ -3049,6 +3061,7 @@ void DevelopProperties::addMaskLayer(int tool)
 {
     if (currentImagePath.isEmpty()) return;
     setLayerTool(0);                // a layer's Move or Eraser gives up the canvas
+    dropBlankBlur();
     QString autoName = maskToolName(tool);
     if (tool == int(MaskTool::Embedded) && !chosenEmbeddedMatte.isEmpty())
         autoName = "Embedded " + EmbeddedMask::label(chosenEmbeddedMatte);
@@ -4487,13 +4500,17 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 
     /* New layer (the bar's [+], M) offers the other kind of layer too: pixels, painted
        or pasted. */
-    QAction *aPaint = nullptr, *aPaste = nullptr, *aFromFile = nullptr;
+    QAction *aPaint = nullptr, *aBlur = nullptr, *aPaste = nullptr, *aFromFile = nullptr;
     if (newMask) {
         menu.addSeparator();
         aPaint = menu.addAction(tr("Paint") + "\t" +
             QKeySequence("Shift+B").toString(QKeySequence::NativeText));
         aPaint->setToolTip(tr("Paint on the photo with a color. The first stroke makes the "
                               "layer."));
+        aBlur = menu.addAction(tr("Blur") + "\t" +
+            QKeySequence("Alt+B").toString(QKeySequence::NativeText));
+        aBlur->setToolTip(tr("Paint on the photo to blur it. This is a brush mask with "
+                             "Effects > Blur, so you can change how soft it is later."));
         aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
             QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
         const bool canPaste = ClipboardImage::Available();
@@ -4511,6 +4528,10 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     if (!chosen) return -1;
     if (chosen == aPaint) {
         QTimer::singleShot(0, this, &DevelopProperties::paintNewLayer);
+        return -1;
+    }
+    if (chosen == aBlur) {
+        QTimer::singleShot(0, this, &DevelopProperties::addBlurMask);
         return -1;
     }
     if (chosen == aPaste || chosen == aFromFile) {
@@ -4639,6 +4660,7 @@ bool DevelopProperties::escapeMaskTool()
     /* Refine Edge painting is the innermost tool when it is on. */
     if (refinePainting) { setRefinePainting(false); return true; }
     if (skyPainting) { setSkyPainting(false); return true; }
+    if (dropBlankBlur()) return true;
     if (maskPanelOpen) { cancelMaskTool(); return true; }
     /* A committed submask has nothing to discard: Esc just closes its editing session. */
     if (selectedMaskIndex >= 0) {
@@ -9026,7 +9048,7 @@ void DevelopProperties::addEffects()
     }
     addSlider("blurAmount", "Amount",
               "Strength of the blur (0 = off).",
-              parIdx, "EffectsHeader", 0, 100, 0, G::darkgray, G::lightgray, 0);
+              parIdx, "EffectsHeader", 0, 1000, 10, G::darkgray, G::lightgray, 0);
     addSlider("blurAngle", "Angle",
               "Direction of the motion, or of the tilt-shift band (degrees).\n"
               "Or drag the yellow spoke on the image.",
@@ -9056,6 +9078,19 @@ void DevelopProperties::addEffects()
     addGroupDivider(parIdx, "EffectsHeader", "EndDivider");
 
     applyEffectsChoice();
+}
+
+void DevelopProperties::showBlurEffect()
+{
+    /* Before a buildTree, which reads it. */
+    effectsChoice = EffectBlur;
+    setting->setValue("Develop/effectsChoice", effectsChoice);
+}
+
+void DevelopProperties::openEffects()
+{
+    const QModelIndex idx = findCaptionIndex("EffectsHeader");
+    if (idx.isValid() && !isExpanded(idx)) setExpanded(idx, true);
 }
 
 void DevelopProperties::applyEffectsChoice()
@@ -10396,6 +10431,10 @@ void DevelopProperties::itemChange(QModelIndex idx)
            Color/Effects sliders and any future adjustment key via applyKeyToParams. */
         noteNonMaskInteraction();   // not a mask edit: the veil gets out of the way
         applyKeyToParams(source, v, activeParams());
+        /* A Blur mask's: what the next one starts with. */
+        if (source == "blurAmount" && blurBrushIn(activeScope()) >= 0)
+            setBlurAmount(v.toDouble());
+        syncBlurInHand();
         /* The Curves panel's Parametric view DRAWS Basic's tone sliders, so any of them
            moving has to redraw the plot. Cheap (a copy + an update), and it keeps the two
            views of the same params from disagreeing. */
@@ -10797,6 +10836,7 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
        happens on its own two seconds later: navigating away a moment early is not a
        decision to throw the work out. An untouched tool is still dropped (that branch is
        inside flushMaskAutoCommit). Must run BEFORE flushImage so the sidecar gets it. */
+    dropBlankBlur();
     flushMaskAutoCommit();
     setLayerTool(0);             // nor does a layer's Move or Eraser follow the image
     maskThumbs.clear();

@@ -125,9 +125,15 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(paintBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Paint ? LayerTool::Off : LayerTool::Paint);
     });
+    blurBtn = button(tr("Blur"));
+    blurBtn->setCheckable(true);
+    connect(blurBtn, &QPushButton::clicked, this, [this] {
+        emit toolRequested(tool == LayerTool::Blur ? LayerTool::Off : LayerTool::Blur);
+    });
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
     tools->addWidget(paintBtn);
+    tools->addWidget(blurBtn);
     tools->addStretch(1);
     toolsHelp = help();                 // shown until setState: counts in the dock's width
     tools->addWidget(toolsHelp);
@@ -175,6 +181,17 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(paintRows);
     paintRows->hide();
 
+    /* ---- How soft Blur makes it ---- */
+    blurRows = new PanelEditor(this);
+    blurRows->addSlider("blurBrushAmount", tr("Amount"),
+                        tr("How soft the brush makes the layer. The same scale as "
+                           "Effects > Blur > Amount."), 1, 1000, 10);
+    blurRows->fitHeight(0);
+    connect(blurRows, &PanelEditor::settingChanged, this,
+            [this](const QString &, const QVariant &) {
+        emit blurEdited(blurRows->sliderInt("blurBrushAmount") / 10.0);
+    });
+
     /* ---- The brush. Sliders are drawn by the tree's own delegate. ---- */
     brushRows = new PanelEditor(this);
     brushRows->addSlider("brushSize", tr("Size"),
@@ -185,7 +202,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                          tr("How soft the brush's edge is. Shift with the wheel or [ ] "
                             "on the photo changes it too."), 0, 100);
     brushRows->addSlider("brushFlow", tr("Flow"),
-                         tr("How much one stroke lays down or takes away."), 1, 100);
+                         tr("How much one stroke lays down, takes away or softens."),
+                         1, 100);
     brushRows->fitHeight(0);
     connect(brushRows, &PanelEditor::settingChanged, this,
             [this](const QString &, const QVariant &) {
@@ -199,7 +217,9 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
         l->addWidget(rows);
         outer->addLayout(l);
     };
+    addRows(blurRows);
     addRows(brushRows);
+    blurRows->hide();
     brushRows->hide();
 
     /* ---- Where it sits ---- */
@@ -286,6 +306,7 @@ void LayerPanel::setState(const State &st)
     moveBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
     paintBtn->setChecked(tool == LayerTool::Paint);
+    blurBtn->setChecked(tool == LayerTool::Blur);
     sourceRow->setVisible(st.isLayer && !st.isPaint);
     toolsHelp->setVisible(!st.isLayer || st.isPaint);
     place->setVisible(st.isLayer);
@@ -316,10 +337,23 @@ void LayerPanel::setState(const State &st)
                                       .arg(QKeySequence("Shift+B").toString(
                                           QKeySequence::NativeText))
                                 : why);
+    /* On what is not a pasted layer it makes a mask that blurs, which needs no pixels. */
+    const bool blurs = drawn || !st.blursHere;
+    const QString blurKey = QKeySequence("Alt+B").toString(QKeySequence::NativeText);
+    blurBtn->setEnabled(blurs);
+    blurBtn->setToolTip(!blurs ? why
+        : st.blursHere ? tr("Paint on the layer to soften its pixels and its edge. The "
+                            "photo under it is not touched.  (%1)").arg(blurKey)
+        : st.blursMore ? tr("Paint on the photo to blur more of it, in the mask \"%1\".  "
+                            "(%2)").arg(st.name, blurKey)
+                       : tr("Paint on the photo to blur it. This makes a new mask above "
+                            "\"%1\".  (%2)").arg(st.name, blurKey));
     newLayerLbl->setText(tr("The first stroke makes a new layer above \"%1\".").arg(st.name));
     newLayerLbl->setVisible(tool == LayerTool::Paint && !st.paintsHere);
     paintRows->setVisible(tool == LayerTool::Paint);
-    brushRows->setVisible(tool == LayerTool::Erase || tool == LayerTool::Paint);
+    blurRows->setVisible(tool == LayerTool::Blur);
+    brushRows->setVisible(tool == LayerTool::Erase || tool == LayerTool::Paint ||
+                          tool == LayerTool::Blur);
     bakedLbl->setText(st.baked);
     bakedLbl->setVisible(!st.baked.isEmpty());
     problemLbl->setText(st.problem);
@@ -332,6 +366,11 @@ void LayerPanel::setBrush(double size, double feather, double flow)
     brushRows->setSliderReal("brushSize", size);
     brushRows->setSliderReal("brushFeather", feather);
     brushRows->setSliderReal("brushFlow", flow);
+}
+
+void LayerPanel::setBlur(double amount)
+{
+    blurRows->setSliderReal("blurBrushAmount", amount);
 }
 
 void LayerPanel::setPaint(const QColor &color, const QVector<QColor> &recent)
@@ -374,6 +413,7 @@ void LayerPanel::setCaptionWidth(int w)
 {
     opacityRow->setCaptionWidth(w);
     brushRows->setCaptionWidth(w);
+    blurRows->setCaptionWidth(w);
 }
 
 void LayerPanel::paintEvent(QPaintEvent *)

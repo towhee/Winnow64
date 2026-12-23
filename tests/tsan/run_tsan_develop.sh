@@ -24,9 +24,9 @@
 #
 # The driver is MW::runDevelopStressTest (--devtest). It simulates a brush drag on
 # a multi-submask scope, taking turns with a pixel layer being moved, erased, painted,
-# adjusted and sampled, while switching images, toggling the veil, re-rendering
+# blurred, adjusted and sampled, while switching images, toggling the veil, re-rendering
 # through the crop-style caller, and re-selecting the folder. Before that it draws a
-# Lasso and a Marquee by hand, with real key and mouse events, and works Paint.
+# Lasso and a Marquee by hand, with real key and mouse events, and works Paint and Blur.
 #
 # Race detection is by LOG SCAN, not exit code: --devtest ends with std::_Exit,
 # which bypasses TSan's atexit summary. Per-race WARNINGs still print live.
@@ -224,12 +224,17 @@ if [[ "$LAYER" == "1" ]]; then
              "made by it — see $LOG"
         exit 1
     fi
+    BLURRED="$(sed -n 's/^DEVTEST: blur=.* ticks=//p' "$LOG" | tail -1)"
+    if [[ "${BLURRED:-0}" -lt 10 ]]; then
+        echo "FAIL: Blur was not exercised on a layer: ${BLURRED:-0} ticks — see $LOG"
+        exit 1
+    fi
     echo "    pixel layer: $(reached layer) ticks, on $(reached pasted) images," \
          "strokes packed $(reached packs) times; $PAINTED ticks of paint," \
-         "$PAINT_LAYERS paint layers"
+         "$PAINT_LAYERS paint layers, $BLURRED ticks of blur"
 fi
 if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
-    echo "FAIL: the Lasso, the Marquee, Paint or Bake Layers did not work by hand:" \
+    echo "FAIL: the Lasso, the Marquee, Paint, Blur or Bake Layers did not work by hand:" \
          "$(sed -n 's/^DEVTEST: selections=//p' "$LOG" | tail -1) — see $LOG"
     exit 1
 fi
@@ -245,6 +250,12 @@ if ! grep -q "DEVTEST: paint=2" "$LOG"; then
 fi
 echo "    Paint: a layer made, painted, sampled, erased and undone by hand, ok" \
      "(the color shown is $(sed -n 's/^DEVTEST: paint=2 worst=//p' "$LOG" | tail -1) of 255 off)"
+if ! grep -q "DEVTEST: blur=5" "$LOG"; then
+    echo "FAIL: Blur was not worked by hand to its end — see $LOG"
+    exit 1
+fi
+echo "    Blur: a mask on the photo and a stroke on a layer, made and undone by hand, ok" \
+     "($(sed -n 's/^DEVTEST: blur=5 changed=\([0-9]*\) past=\([0-9]*\).*/\1 of 255 under the stroke, \2 far from it/p' "$LOG" | tail -1))"
 if ! grep -q "DEVTEST: baked=8" "$LOG"; then
     echo "FAIL: Bake Layers did not run to its end — see $LOG"
     exit 1

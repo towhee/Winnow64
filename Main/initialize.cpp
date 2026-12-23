@@ -3865,6 +3865,8 @@ void MW::createDevelopDock()
             layerTool, &LayerTool::setBrush);
     connect(developProperties, &DevelopProperties::layerPaintColorChanged,
             layerTool, &LayerTool::setColor);
+    connect(developProperties, &DevelopProperties::layerBlurChanged,
+            layerTool, &LayerTool::setBlur);
     connect(imageView, &ImageView::paintColorWanted, this, &MW::onPaintColorWanted);
     developProperties->sendLayerBrush();
     connect(layerTool, &LayerTool::brushChanged,
@@ -3998,6 +4000,36 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developReplaceBtn);
     developActionLayout->addSpacing(10);
 
+    /* Paint and Blur, lit while in hand. Blur is either of its two kinds: a brush on a
+       pasted layer, or a mask on the photo (DevelopProperties::toggleBlurTool). */
+    auto brushBtn = [&](BarBtn *&b, const QString &glyph, const QString &tip) {
+        b = new BarBtn();
+        b->setSide(devActSide);
+        b->setIcon(devActIcons + glyph, G::iconOpacity);
+        b->setToolTip(tip);
+        developActionLayout->addWidget(b);
+        developActionLayout->addSpacing(10);
+    };
+    auto lit = [devActIcons](BarBtn *b, const QString &glyph, bool on) {
+        b->setIcon(devActIcons + glyph, on ? 1.0 : G::iconOpacity);
+        b->setActive(on);
+    };
+    brushBtn(developPaintBtn, "brush.png",
+             tr("Paint on the photo with a color, on a layer of its own  (%1)")
+                 .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText)));
+    connect(developPaintBtn, &BarBtn::clicked, this,
+            [this] { toggleLayerTool(LayerTool::Paint); });
+    connect(developProperties, &DevelopProperties::layerToolChanged, developPaintBtn,
+            [this, lit](int mode, const PixelContent &) {
+        lit(developPaintBtn, "brush.png", mode == LayerTool::Paint);
+    });
+    brushBtn(developBlurBtn, "blur.png",
+             tr("Paint on the photo, or on the selected pasted layer, to blur it  (%1)")
+                 .arg(QKeySequence("Alt+B").toString(QKeySequence::NativeText)));
+    connect(developBlurBtn, &BarBtn::clicked, this, &MW::toggleBlur);
+    connect(developProperties, &DevelopProperties::blurInHandChanged, developBlurBtn,
+            [this, lit](bool on) { lit(developBlurBtn, "blur.png", on); });
+
     /* Screen Sampler: a 5x5 color average from ANYWHERE on screen -- another app's
        window included -- into a readout with a recent list, for comparing renders across
        apps. The WB dropper's pipette glyph, ghosted while armed like that dropper. */
@@ -4125,10 +4157,22 @@ void MW::createDevelopDock()
        in from the right edge, out from under the title bar's X. */
     const int viewGroupW = developViewGroup->sizeHint().width();
     developActionLayout->insertWidget(0, developViewGroup);
+    /* The padding gives way in a narrow dock, where the tools need the room more than the
+       middle; the gap that keeps the two groups apart does not. */
+    auto padding = [](int w) {
+        return new QSpacerItem(w, 0, QSizePolicy::Maximum, QSizePolicy::Minimum);
+    };
+    const int groupGap = 14;
+    developActionLayout->insertSpacing(1, groupGap);
     if (viewGroupW > resetAllW)
-        developActionLayout->insertSpacing(developActionLayout->indexOf(developResetAllBtn),
-                                           viewGroupW - resetAllW);
-    else developActionLayout->insertSpacing(1, resetAllW - viewGroupW);
+        developActionLayout->insertItem(developActionLayout->indexOf(developResetAllBtn),
+                                        padding(viewGroupW - resetAllW));
+    else developActionLayout->insertItem(1, padding(resetAllW - viewGroupW));
+    developActionLayout->insertSpacing(developActionLayout->indexOf(developResetAllBtn),
+                                       groupGap);
+    /* No narrower than this row either, or its last tool would go under the edge. */
+    developDock->setMinimumWidth(qMax(developDock->minimumWidth(),
+                                      developActionRow->minimumSizeHint().width()));
 
     // preferences button
     BarBtn *developGearBtn = new BarBtn();

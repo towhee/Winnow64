@@ -436,6 +436,7 @@ public:
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
     void sendLayerBrush();                        // the brush in hand, to panel, canvas
     void paintNewLayer();                         // Paint, on a layer still to be made
+    bool blurInHand() const;                      // on a layer, or in a mask on the photo
     QColor layerPaintColor() const { return paintColor; }
     void showPaintThumbs();                       // their strokes have been read
     /* A new pixel layer on top of fPath's stack, made active; false when fPath is no
@@ -818,6 +819,8 @@ public slots:
     void resetAllEdits();
     void newScope();                              // [+] tools menu, then a scope named for the tool
     void toggleSelectionTool(int tool);           // L, Shift+L: a new Lasso / Marquee mask
+    void toggleBlurTool();                        // Opt+B: whichever Blur fits the layer
+    void addBlurMask();                           // a brush mask that blurs the photo
     void deleteScope();                           // [-] remove the selected scope (not Global)
     /* The combo's drag-to-reorder: move mask scope from -> to (both >= 1). The active
        scope stays active wherever it lands. One History step; per image only. */
@@ -838,6 +841,7 @@ public slots:
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
     void setPaintColor(const QColor &color);
+    void setBlurAmount(double amount);            // the Blur brush's, 0 to 100
     /* Section help: every band [:] menu ends with "<section> help", opening that
        section's own page (Docs/develop<section>help.html). sectionHelp takes a PV_*
        group; editsHelp / submasksHelp serve the two bands that are not tree sections. */
@@ -1116,6 +1120,8 @@ signals:
     void layerContentChanged(const PixelContent &content);
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
+    void layerBlurChanged(double sigma);        // a percentage of the photo's long edge
+    void blurInHandChanged(bool on);
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
@@ -2034,6 +2040,15 @@ private:
     void saveLayerBrush();
     void resetPixelLayer();
     bool paintsOnActive() const;
+    bool blursOnActive() const;
+    int  aboveActive(const EditStack &s) const;
+    int  blurBrushIn(const EditScope *l) const;
+    bool dropBlankBlur();
+    bool blurMissed(const EditScope &l, const QJsonObject &stroke) const;
+    void showBlurEffect();                                  // choose Blur under Effects
+    void openEffects();                                     // unfold the section
+    void syncBlurInHand();
+    QString layerBrushKey() const;
     PixelContent toolContent() const;
     bool insertPaintLayer();
     void endLayerStroke();
@@ -2052,6 +2067,11 @@ private:
     struct LayerBrush { double size = 5.0, feather = 40.0, flow = 100.0; };
     LayerBrush layerEraser;
     LayerBrush layerPaint{2.0, 40.0, 100.0};
+    LayerBrush layerBlur{5.0, 60.0, 100.0};
+    double blurAmount = 3.0;                  // on the scale of Effects > Blur > Amount
+    bool blurFresh = false;                   // the pending brush is a new Blur mask's
+    int  blurFrom = 0;                        // the layer that was active before it
+    bool blurShownInHand = false;             // as last sent (blurInHandChanged)
     LayerBrush &layerBrush();                 // the one in hand
     QColor paintColor = Qt::black;
     QVector<QColor> paintRecent;              // latest first
@@ -2118,6 +2138,8 @@ private:
        chosenMaskOp, which the veil, the render and the canvas chip preview. */
     void addMaskLayer(int tool);     // newScope once the tool is known
     void beginMaskTool(int tool, int op = int(MaskOp::Add));
+    void openPendingSubmask(const MaskComponent &m, int op);
+    void hintToolUse(const QString &hint, const QString &countKey);
     void onMaskToolChosen(int tool, int op = int(MaskOp::Add));  // -> beginMaskTool
     /* The mask tools menu at the cursor, grouped by separators; the MaskTool picked, or
        -1. firstMask greys the Refine Brush (it needs a mask above it). */

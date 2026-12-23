@@ -170,6 +170,8 @@ SliderEditor::SliderEditor(const QModelIndex &idx, QWidget *parent) : QWidget(pa
     lineEditWidth = idx.data(UR_FixedWidth).toInt();
     int min = idx.data(UR_Min).toInt();
     int max = idx.data(UR_Max).toInt();
+    valueMin = min;
+    valueMax = max;
     QString sCol = idx.data(UR_Color).toString();
     QString eCol = idx.data(UR_Color1).toString();
     // qDebug() << "sCol = " << sCol;
@@ -373,9 +375,34 @@ int SliderEditor::valueTextInset() const
            + lineEdit->textMargins().right() + qtHorizontalMargin;
 }
 
+QString SliderEditor::textOf(double v) const
+{
+    if (isInt) return QString::number(v);
+    return QString::number(v, 'f', div == 10 ? 1 : 2);
+}
+
+void SliderEditor::fitValue()
+{
+/*
+    lineEditWidth is what the row asked for (50 px): room for "-5.00", not for "100.0" or
+    a larger font, which lost their first digit. The style's own margins count on both
+    sides, and Qt leaves a pixel for the cursor.
+*/
+    const QFontMetrics fm(lineEdit->font());
+    int w = 0;
+    for (int end : {valueMin, valueMax})
+        w = qMax(w, fm.horizontalAdvance(logScale ? QString::number(end)
+                                                  : textOf(double(end) / div)));
+    w = qMax(idx.data(UR_FixedWidth).toInt(), w + 2 * valueTextInset() + 2);
+    if (w == lineEditWidth) return;
+    lineEditWidth = w;
+    lineEdit->setMaximumWidth(w);
+}
+
 void SliderEditor::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    fitValue();
     if (stacked) layoutStacked();
 }
 
@@ -438,13 +465,7 @@ void SliderEditor::change(double value)
         emit editorValueChanged(this);
         return;
     }
-    double v = static_cast<double>(value) / div;
-    if (isInt) {
-        lineEdit->setText(QString::number(v));
-    }
-    else {
-        lineEdit->setText(QString::number(v, 'f', 2));
-    }
+    lineEdit->setText(textOf(value / div));
     emit editorValueChanged(this);
 }
 
@@ -499,6 +520,7 @@ void SliderEditor::fontSizeChanged(int fontSize)
     QFont f = font();
     f.setPointSize(fontSize);
     setFont(f);
+    fitValue();
 }
 
 void SliderEditor::paintEvent(QPaintEvent *event)

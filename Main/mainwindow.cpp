@@ -1429,8 +1429,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         struct Reached {
             int brush = 0, layer = 0;
             QSet<QString> pasted, packs, paintLayers;
-            int painted = 0;
+            int painted = 0, blurred = 0;
             int paintPhase = 0, paintWorst = 0;         // paintTurn
+            int blurPhase = 0, blurMost = 0, blurPast = 0;      // blurTurn
+            QImage screen;
             int step = 0, wait = 0;                     // devTestSelection
             QString wrong;
             /* The copy of what each of the two selected. */
@@ -1443,20 +1445,24 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         };
         Reached *reached = new Reached;
 
+        /* A pixel layer selected. False while the image has none yet: the first call pastes
+           one, the way Cmd+V does, and the layer worker places it. */
+        auto onPixelLayer = [this]() -> bool {
+            if (developProperties->selfTestActivateLayer(/*pixelLayer=*/true)) return true;
+            if (layerPlacing || layerFrameSize().isEmpty()) return false;
+            const QString file = VersionKey::sourceOf(dm->currentKey);
+            LayerRequest q;
+            q.name = "Devtest";
+            q.action = "Paste layer";
+            q.read = [file](QString *) { return devTestCutout(file); };
+            placeLayer(q);
+            return false;
+        };
+
         /* One tick of the pixel layer's turn, through the slots LayerTool's signals reach.
-           False while the image has no layer yet: the first call pastes one, the way
-           Cmd+V does, and the mask drag goes on while the layer worker places it. */
-        auto dragLayer = [this, reached]() -> bool {
-            if (!developProperties->selfTestActivateLayer(/*pixelLayer=*/true)) {
-                if (layerPlacing || layerFrameSize().isEmpty()) return false;
-                const QString file = VersionKey::sourceOf(dm->currentKey);
-                LayerRequest q;
-                q.name = "Devtest";
-                q.action = "Paste layer";
-                q.read = [file](QString *) { return devTestCutout(file); };
-                placeLayer(q);
-                return false;
-            }
+           While there is no layer the mask drag goes on. */
+        auto dragLayer = [this, reached, onPixelLayer]() -> bool {
+            if (!onPixelLayer()) return false;
             PixelContent c = developProperties->activePixels();
             reached->pasted.insert(dm->currentKey);
             if (!c.strokeAsset.isEmpty()) reached->packs.insert(c.strokeAsset);
@@ -1466,12 +1472,14 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             const int step = t % 15;                // a gesture is 15 ticks, one History step
             const bool done = step == 14;
             const bool brush = (t / 15) % 2 == 1;
-            const int what = (t / 30) % 3;          // paint, erase, bring back
+            const int what = (t / 30) % 4;          // paint, blur, erase, bring back
             const int tool = !brush ? int(LayerTool::Move)
-                             : what == 0 ? int(LayerTool::Paint) : int(LayerTool::Erase);
+                             : what == 0 ? int(LayerTool::Paint)
+                             : what == 1 && !c.isPaint() && !c.isBaked()
+                             ? int(LayerTool::Blur) : int(LayerTool::Erase);
             /* Every other time the paint makes a layer of its own, as the New layer menu
                does, and the next gestures are on that. */
-            if (brush && what == 0 && step == 0 && (t / 90) % 2 == 0 &&
+            if (brush && what == 0 && step == 0 && (t / 120) % 2 == 0 &&
                 developProperties->pixelLayers().size() < 2)
                 developProperties->paintNewLayer();
             if (developProperties->layerTool() != tool) developProperties->setLayerTool(tool);
@@ -1491,12 +1499,18 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     pts.append(0.1 + 0.8 * u);
                     pts.append(0.2 + 0.1 * ((t / 30) % 6) + 0.08 * qSin(u * 25.0));
                 }
-                QJsonObject stroke{{"do", what == 2 ? "restore" : "erase"}, {"pts", pts},
+                QJsonObject stroke{{"do", what == 3 ? "restore" : "erase"}, {"pts", pts},
                                    {"size", 5}, {"feather", 40}, {"flow", 80}};
                 if (what == 0) {
                     stroke.insert("do", "paint");
                     stroke.insert("color", QColor::fromHsv(t * 7 % 360, 200, 220).name());
                     ++reached->painted;
+                }
+                if (what == 1) {
+                    /* On a paint layer too: strokes of any kind may be on any layer. */
+                    stroke.insert("do", "blur");
+                    stroke.insert("blur", 0.4);
+                    ++reached->blurred;
                 }
                 developProperties->onLayerStroked(stroke, done);
                 if (developProperties->activePixels().isPaint())
@@ -1763,9 +1777,132 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             return reached->paintPhase > 1;
         };
 
+        /* Opt+B by hand: a mask on the photo, which blurs it there and nowhere else, is
+           put down, taken up and undone, and one with nothing drawn in it does not stay;
+           then the brush on a pasted layer. */
+        auto blurTurn = [this, reached, onPixelLayer]() -> bool {
+            if (reached->rendering) return false;
+            DevelopProperties *dev = developProperties;
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = "blur: " + what;
+                return true;
+            };
+            auto shot = [this](const QString &name) {
+                const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
+                if (shots.isEmpty()) return;
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+                if (developDock) developDock->grab().save(shots + "/" + name + "-dock.png");
+                imageView->viewport()->grab().save(shots + "/" + name + ".png");
+            };
+            auto render = [this, reached](QImage Reached::*into) {
+                reached->rendering = true;
+                developPixelSource(dm->currentKey, false, OutputTransform::Space::sRGB,
+                                   [reached, into](bool, const QImage &image) {
+                    reached->*into = image;
+                    reached->rendering = false;
+                });
+            };
+            auto key = [this] { return devTestKey(imageView, Qt::Key_B, Qt::AltModifier); };
+            auto inMask = [dev] {               // strokes in the open mask's brush
+                const QVector<MaskComponent> all = dev->activeScopeComponents();
+                if (all.size() != 1) return -1;
+                return int(QJsonDocument::fromJson(all.first().paramsJson.toUtf8()).object()
+                               .value("strokes").toArray().size());
+            };
+            auto onLayer = [dev] {
+                return LayerStrokes::ArrayOf(dev->activePixels().strokes);
+            };
+            /* What was asked for is on screen. */
+            const bool settled = !layerPlacing && !developProxyInFlight &&
+                                 !developProxyPending && !developProxyRenderTimer->isActive();
+            /* False until the photo on screen has changed from what it was. */
+            auto shows = [this, reached, settled] {
+                if (settled && devTestWorst(reached->screen, developFrame) >= 8) return true;
+                if (++reached->wait % 40 == 0) renderDevelopPreview(false);
+                return false;
+            };
+            switch (reached->blurPhase) {
+            case 0:
+                dev->cancelCanvasTools();
+                dev->onScopeSelected("Global");
+                dev->setBlurAmount(40.0);
+                if (!key() || !dev->blurInHand() || dev->activeLayerName() != "Blur" ||
+                    dev->layerTool() != LayerTool::Off || inMask() != 0)
+                    return wrong("Opt+B made no mask");
+                if (!key() || dev->blurInHand() || dev->activeScopeNumber() != 0)
+                    return wrong("the mask with nothing in it stayed");
+                render(&Reached::before);
+                break;
+            case 1:
+                if (!settled) return false;
+                reached->screen = developFrame;
+                reached->wait = 0;
+                key();
+                devTestDrag(imageView, {{-80, 0}, {80, 0}});
+                if (inMask() != 1) return wrong("the stroke is not in the mask");
+                render(&Reached::after);
+                break;
+            case 2: {
+                if (!shows()) return reached->wait < 1500 ? false
+                                                          : wrong("it is not on screen");
+                const QImage a = reached->before.convertToFormat(QImage::Format_RGB888);
+                const QImage b = reached->after.convertToFormat(QImage::Format_RGB888);
+                if (a.isNull() || a.size() != b.size()) return wrong("no render");
+                /* The stroke is across the middle: the top and bottom tenth are far off. */
+                for (int y = 0; y < a.height(); ++y)
+                    for (int i = 0; i < a.width() * 3; ++i) {
+                        const int d = std::abs(a.constScanLine(y)[i] - b.constScanLine(y)[i]);
+                        const bool past = y < a.height() / 10 || y >= a.height() * 9 / 10;
+                        int &most = past ? reached->blurPast : reached->blurMost;
+                        most = qMax(most, d);
+                    }
+                if (reached->blurMost < 8) return wrong("the photo is not blurred");
+                if (reached->blurPast > 1) return wrong("it is blurred off the stroke");
+                shot("blur-mask");
+                const int mask = dev->activeScopeNumber();
+                if (!key() || dev->blurInHand() || dev->activeScopeNumber() != mask)
+                    return wrong("Opt+B did not put the brush down");
+                if (!key() || !dev->blurInHand() || dev->activeScopeNumber() != mask)
+                    return wrong("Opt+B did not take the brush up again");
+                devTestDrag(imageView, {{0, -60}, {0, 60}});
+                if (inMask() != 2) return wrong("the second stroke is not in the mask");
+                for (int i = 0; i < 12 && dev->activeLayerName() == "Blur"; ++i)
+                    dev->stepHistory(-1);
+                if (dev->activeLayerName() == "Blur") return wrong("Undo left the mask");
+                reached->wait = 0;
+                break;
+            }
+            case 3:
+                if (!onPixelLayer() || !settled)
+                    return ++reached->wait < 1500 ? false : wrong("no layer");
+                reached->screen = developFrame;
+                reached->wait = 0;
+                if (!key() || dev->layerTool() != LayerTool::Blur)
+                    return wrong("Opt+B is not the brush on a pasted layer");
+                devTestDrag(imageView, {{-200, -150}, {200, 150}});
+                if (onLayer().size() != 1 ||
+                    onLayer().last().toObject().value("do") != QLatin1String("blur"))
+                    return wrong("the stroke is not on the layer");
+                break;
+            case 4:
+                if (!shows()) return reached->wait < 1500 ? false
+                                                          : wrong("the layer looks the same");
+                shot("blur-layer");
+                dev->stepHistory(-1);
+                if (!onLayer().isEmpty()) return wrong("Undo did not take back a stroke");
+                if (!key() || dev->blurInHand()) return wrong("Opt+B did not put it down");
+                dev->deleteScope();         // the turns after this start without it
+                if (!dev->pixelLayers().isEmpty()) return wrong("the layer is still there");
+                break;
+            default: return true;
+            }
+            ++reached->blurPhase;
+            return reached->blurPhase > 4;
+        };
+
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
                                                reached, dragLayer, copySelection,
-                                               bakeTurn, paintTurn]() {
+                                               bakeTurn, paintTurn, blurTurn]() {
             /* First the Lasso and the Marquee, once each, as soon as there is a photo to
                draw on, and a copy of what they select. WINNOW_DEVTEST_SHOT=<folder> also
                saves a picture of each, a few seconds later when it has been rendered. */
@@ -1790,6 +1927,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
             if (reached->paintPhase < 2 && reached->wrong.isEmpty()) {
                 if (!paintTurn()) return;
+                reached->wait = 0;
+            }
+            if (reached->blurPhase < 5 && reached->wrong.isEmpty()) {
+                if (!blurTurn()) return;
                 reached->wait = 0;
             }
             if (!reached->baked) {
@@ -1893,6 +2034,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     int(reached->paintLayers.size()));
             fprintf(stderr, "DEVTEST: paint=%d worst=%d\n", reached->paintPhase,
                     reached->paintWorst);
+            fprintf(stderr, "DEVTEST: blur=%d changed=%d past=%d ticks=%d\n",
+                    reached->blurPhase, reached->blurMost, reached->blurPast,
+                    reached->blurred);
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d packs=%d\n",
                     *tick, reached->brush, reached->layer, int(reached->pasted.size()),
                     int(reached->packs.size()));

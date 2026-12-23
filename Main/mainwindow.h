@@ -1341,6 +1341,7 @@ private slots:
     void copyPixels();                  // Cmd+C with a Lasso or Marquee open: for other apps
     bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
+    void toggleBlur();                  // Blur, on a layer or the photo; again: away
     void packStrokes();                 // the active layer's, to the .wlayers file
     void usePackedStrokes(const QString &fPath, const PixelContent &was,
                           const QString &asset);
@@ -2454,6 +2455,7 @@ private:
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
     QAction *developPaintLayerAction;   // Shift+B
+    QAction *developBlurLayerAction;    // Opt+B
     QAction *developCopyToLayerAction = nullptr;    // Cmd+J
     QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
     QAction *developBakeLayersAction = nullptr;
@@ -2475,6 +2477,8 @@ private:
        tool is on (kept in sync from the toggle handlers). */
     BarBtn *developTransformBtn = nullptr;
     BarBtn *developReplaceBtn = nullptr;
+    BarBtn *developPaintBtn = nullptr;
+    BarBtn *developBlurBtn = nullptr;
     BarBtn *developSamplerBtn = nullptr;   // Screen Sampler (pipette)
     BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), action row left
     BarBtn *developPeakBtn = nullptr;      // Focus peaking (Shift+J)

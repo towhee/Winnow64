@@ -1444,6 +1444,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Layer Blur</string>
+        </property>
+        <property name="text">
+         <string>Opt/Alt + B</string>
+        </property>
+        <property name="text">
+         <string>Blurs the selected pasted layer, or the photo with a new Blur mask, where you paint</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>New Submask</string>
         </property>
         <property name="text">

@@ -285,7 +285,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
 
 QString ScopeHeader::resetPlacementName()
 {
-    return tr("Reset size, rotation, opacity and eraser");
+    return tr("Reset size, rotation, opacity, eraser and blur");
 }
 
 QString ScopeHeader::baseName()

@@ -21,11 +21,12 @@ class QPushButton;
     submasks:
 
         Source    [ heron_0412.NEF             ] [?]
-        [ Move ] [ Eraser ] [ Paint ]
+        [ Move ] [ Eraser ] [ Paint ] [ Blur ]
         The first stroke makes a new layer above "Base".     (when it will)
         Color     [ color ]              (while Paint is on)
         Recent    [][][][][][][][]
-        Size / Feather / Flow            (while the eraser or Paint is on)
+        Amount                           (while Blur is on)
+        Size / Feather / Flow            (while the eraser, Paint or Blur is on)
         X      [ 1840 px ]    Y         [ 960 px ]
         Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]
         Opacity   ------------------o  100
@@ -54,6 +55,8 @@ public:
         bool    isLayer = true;         // a pixel layer is selected
         bool    isPaint = false;        // ...with nothing but paint on it
         bool    paintsHere = true;      // paint goes on it, not on a new one above
+        bool    blursHere = true;       // Blur softens it, not the photo with a mask
+        bool    blursMore = false;      // ...a mask that is there: the selected one
         QString name;                   // of what is selected
         QString source;
         double  x = 0, y = 0;           // photo px
@@ -71,6 +74,7 @@ public:
     void setState(const State &state);
     /* The brush in hand; size is a percentage of the photo's long edge. Silent. */
     void setBrush(double size, double feather, double flow);
+    void setBlur(double amount);        // Blur's Amount, 0 to 100. Silent.
     /* The paint, and the colors last painted with, latest first. Silent. */
     void setPaint(const QColor &color, const QVector<QColor> &recent);
     static constexpr int kRecentColors = 8;
@@ -87,6 +91,7 @@ signals:
     void toolRequested(int mode);       // LayerTool::Mode; Off = put it down
     void brushEdited(double size, double feather, double flow);
     void colorEdited(const QColor &color);
+    void blurEdited(double amount);
     void helpRequested();
 
 protected:
@@ -103,6 +108,7 @@ private:
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *paintBtn    = nullptr;
+    QPushButton    *blurBtn     = nullptr;
     QLabel         *newLayerLbl = nullptr;
     QWidget        *place       = nullptr;      // X, Y, Scale, Rotation
     QWidget        *paintRows   = nullptr;
@@ -112,6 +118,7 @@ private:
     QPointer<QColorDialog> colorDlg;
     QDoubleSpinBox *fields[4]   = {};
     PanelEditor    *opacityRow  = nullptr;
+    PanelEditor    *blurRows    = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *bakedLbl    = nullptr;
     QLabel         *problemLbl  = nullptr;

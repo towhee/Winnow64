@@ -156,6 +156,8 @@ private:
     void updateSliderWhenLineEdited();
     void layoutStacked();       // place value + slider by hand and mask the gap
     int valueTextInset() const; // value box right edge -> right edge of its text
+    QString textOf(double v) const;     // as many decimals as a step of the slider has
+    void fitValue();            // the value box is never narrower than its longest value
     bool stacked = false;
     int lineEditWidth;
     /* Log-scale mode (UR_LogScale): the slider's integer position is a point on a
@@ -171,6 +173,7 @@ private:
     bool outOfRange;
     bool isInt;
     int div;
+    int valueMin, valueMax;     // the slider's ends, before div
     QSlider *slider;
     QLineEdit *lineEdit;
     QString source;

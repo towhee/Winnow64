@@ -1427,6 +1427,12 @@ void MW::createUtilActions()
     connect(developPaintLayerAction, &QAction::triggered, this,
             [this] { toggleLayerTool(LayerTool::Paint); });
 
+    developBlurLayerAction = new QAction(tr("Layer Blur") + developKeyHint("Alt+B"), this);
+    developBlurLayerAction->setObjectName("developBlurLayer");
+    developBlurLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developBlurLayerAction);
+    connect(developBlurLayerAction, &QAction::triggered, this, &MW::toggleBlur);
+
     /* What the active mask covers. Cmd+C copies files, as everywhere, unless a Lasso or
        Marquee is open (developShortcutIntercept); syncDevelopMenuEnabled shows the key
        only then. */
@@ -3522,6 +3528,7 @@ void MW::createDevelopMenu()
     developMenu->addAction(developMoveLayerAction);
     developMenu->addAction(developEraseLayerAction);
     developMenu->addAction(developPaintLayerAction);
+    developMenu->addAction(developBlurLayerAction);
     developMenu->addSeparator();
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
@@ -5095,6 +5102,7 @@ void MW::loadDevelopShortcuts()
     bind(developMoveLayerAction,     Qt::Key_T, cmd);                       // unbound
     bind(developEraseLayerAction,    Qt::Key_E, Qt::ShiftModifier);         // unbound
     bind(developPaintLayerAction,    Qt::Key_B, Qt::ShiftModifier);         // unbound
+    bind(developBlurLayerAction,     Qt::Key_B, Qt::AltModifier);           // unbound
 
     /* No Develop-local G: the scopes strip is chosen from its right-click menu and the
        Develop menu's Scopes submenu, so G keeps its global meaning -- and in Develop that
@@ -5136,7 +5144,8 @@ void MW::syncDevelopMenuEnabled()
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
         developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
-        developEraseLayerAction, developPaintLayerAction, developCopyToLayerAction,
+        developEraseLayerAction, developPaintLayerAction, developBlurLayerAction,
+        developCopyToLayerAction,
         developCopyPixelsAction, developBakeLayersAction
     };
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
