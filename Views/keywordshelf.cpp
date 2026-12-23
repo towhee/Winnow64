@@ -304,12 +304,13 @@ KeywordShelf::KeywordShelf(KeywordVocab *vocab, QWidget *parent)
                           "from the Keyword list. Select some and press Tag (or "
                           "double-click) to add them to the selected images, or drag them "
                           "up onto the tags. Dragging them anywhere else takes them off "
-                          "the shelf. Save the shelf as a group with + and refill it "
-                          "from the group list at the top."));
+                          "the shelf. Press + to start a new group, and refill the "
+                          "shelf from the group list at the top. Changes to the shelf "
+                          "are saved in the chosen group."));
     l->addWidget(header);
 
     /*  GROUP BUTTONS at the band's right end, the Develop bands' [+] [-] [:] run (see
-        ScopeHeader): add the shelf as a group, remove the chosen group, and the menu.
+        ScopeHeader): start a new group, remove the chosen group, and the menu.
         A BarBtn takes its own click, so pressing one never folds the section. */
     addGroupBtn = new BarBtn();
     addGroupBtn->setIcon(":/images/icon16/new.png", G::iconOpacity);
@@ -343,13 +344,12 @@ KeywordShelf::KeywordShelf(KeywordVocab *vocab, QWidget *parent)
     /*  THE GROUP LIST, at the top of the shelf. Ignored horizontally like the list, so a
         long group name never widens the dock: the combo fills the dock's width and its
         drop-down is widened to the longest name (updateGroupUi). activated, not
-        currentIndexChanged: choosing the group already shown is how a changed shelf is
-        put back to the group. */
+        currentIndexChanged: only the user's own pick refills the shelf. BLANK when no
+        group is chosen (no placeholder text): that is how Clear leaves it. */
     groupCombo = new QComboBox(body);
     groupCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     groupCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     groupCombo->setMinimumContentsLength(8);
-    groupCombo->setPlaceholderText(tr("No group"));
     groupCombo->setFocusPolicy(Qt::NoFocus);
     bl->addWidget(groupCombo);
     connect(groupCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
@@ -401,9 +401,7 @@ KeywordShelf::KeywordShelf(KeywordVocab *vocab, QWidget *parent)
     };
 
     connect(tagBtn, &QPushButton::clicked, this, &KeywordShelf::tagSelected);
-    connect(clearBtn, &QPushButton::clicked, this, [this] {
-        removePaths(selectedPaths());
-    });
+    connect(clearBtn, &QPushButton::clicked, this, &KeywordShelf::clearShelf);
     connect(list, &QListWidget::itemDoubleClicked, this, [this] { tagSelected(); });
     connect(list, &QListWidget::itemSelectionChanged, this, &KeywordShelf::updateButtons);
 
@@ -422,6 +420,13 @@ KeywordShelf::KeywordShelf(KeywordVocab *vocab, QWidget *parent)
     }
     paths.removeAll(QString());
     loadGroups();
+    /*  A SHELF THAT DIFFERS FROM ITS GROUP (left by a version that did not save changes to
+        the group, or by a failed write) lets go of the group: the next change to the
+        shelf would otherwise overwrite keywords the group holds. Both keep theirs. */
+    if (!matchesGroup()) {
+        currentGroup.clear();
+        if (G::settings) G::settings->remove(kShelfGroupKey);
+    }
     rebuild();
 }
 
@@ -447,6 +452,7 @@ void KeywordShelf::addPaths(const QStringList &add)
     if (!changed) return;
     rebuild();
     save();
+    saveToGroup();
 }
 
 void KeywordShelf::removePaths(const QStringList &remove)
@@ -455,6 +461,21 @@ void KeywordShelf::removePaths(const QStringList &remove)
     const qsizetype before = paths.size();
     for (const QString &p : remove) paths.removeAll(p);
     if (paths.size() == before) return;
+    rebuild();
+    save();
+    saveToGroup();
+}
+
+void KeywordShelf::clearShelf()
+{
+/*
+    THE GROUP IS LET GO, and nothing is written to it: every other change to the shelf is
+    saved in the chosen group (saveToGroup), and saving this one would empty the group.
+    Choosing the group again brings its keywords back.
+*/
+    currentGroup.clear();
+    if (G::settings) G::settings->remove(kShelfGroupKey);
+    paths.clear();
     rebuild();
     save();
 }
@@ -482,8 +503,8 @@ void KeywordShelf::onPathChanged(const QString &oldPath, const QString &newPath)
         return changed;
     };
 
-    /*  THE GROUPS FOLLOW TOO, so a rename neither strands a group's keyword nor turns
-        the combo red for a shelf that still matches its group. */
+    /*  THE GROUPS FOLLOW TOO, chosen or not, so a rename never strands a group's
+        keyword. */
     for (ShelfGroups::Group &g : groups) {
         if (follow(g.paths) && !ShelfGroups::Save(g.name, g.paths))
             reportFailure(tr("Group \"%1\" could not follow the keyword rename").arg(g.name));
@@ -538,7 +559,8 @@ void KeywordShelf::rebuild()
         if (unfiled) {
             it->setForeground(G::unfiledKeywordColor);
             it->setToolTip(p + tr("\n\nNo longer in your keyword list, so it cannot be "
-                                  "tagged. Clear it, or drag it off the shelf."));
+                                  "tagged. Right-click it and choose Remove, or "
+                                  "drag it off the shelf."));
         }
         else it->setToolTip(p);
         if (keep.contains(p)) it->setSelected(true);
@@ -561,14 +583,6 @@ void KeywordShelf::updateButtons()
         : selectionSize == 0 ? tr("Select the images to tag first.")
         : tr("Add the selected %1 to the %2 selected image%3.")
               .arg(kw).arg(selectionSize).arg(selectionSize == 1 ? "" : "s"));
-
-    clearBtn->setEnabled(nKeys > 0);
-    clearBtn->setToolTip(
-        nKeys == 0 ? (paths.isEmpty() ? tr("The shelf is empty.")
-                                      : tr("Select keywords on the shelf to take them "
-                                           "off it."))
-        : tr("Take the selected %1 off the shelf. Your keyword list and images are not "
-             "changed.").arg(kw));
 }
 
 void KeywordShelf::tagSelected()
@@ -624,8 +638,7 @@ void KeywordShelf::selectGroup(const QString &name)
 {
 /*
     CHOOSING A GROUP REPLACES THE SHELF: cleared, then filled with the group's keywords.
-    Choosing the group already chosen does the same, which is how a shelf that has drifted
-    from its group (the red combo) is put back.
+    The group chosen before already holds its own (saveToGroup).
 */
     const int i = groupIndex(name);
     if (i < 0) return;
@@ -643,8 +656,14 @@ QString KeywordShelf::addGroupBlocker() const
     QString reason;
     if (!ShelfGroups::Available(&reason))
         return tr("Shelf groups are unavailable: %1").arg(reason);
-    if (paths.isEmpty())
-        return tr("Drag keywords onto the shelf first: a group saves the shelf's keywords.");
+    return QString();
+}
+
+QString KeywordShelf::saveShelfBlocker() const
+{
+    const QString blocker = addGroupBlocker();
+    if (!blocker.isEmpty()) return blocker;
+    if (paths.isEmpty()) return tr("Drag keywords onto the shelf first.");
     return QString();
 }
 
@@ -658,16 +677,6 @@ QString KeywordShelf::groupBlocker() const
     return QString();
 }
 
-QString KeywordShelf::updateBlocker() const
-{
-    const QString blocker = groupBlocker();
-    if (!blocker.isEmpty()) return blocker;
-    if (matchesGroup())
-        return tr("The shelf already holds exactly the keywords of \"%1\".")
-            .arg(currentGroup);
-    return QString();
-}
-
 void KeywordShelf::reportFailure(const QString &what) const
 {
     const QString msg = what + ": " + ShelfGroups::LastError();
@@ -677,6 +686,12 @@ void KeywordShelf::reportFailure(const QString &what) const
 
 void KeywordShelf::addGroup()
 {
+/*
+    A NEW GROUP STARTS EMPTY, and so does the shelf: name it, then drag its keywords on,
+    each saved in the group as it lands. Nothing changes until the name is given, so
+    Cancel leaves the shelf as it was. The group chosen before keeps its keywords. (A
+    group made FROM the shelf's keywords is saveShelfAsGroup.)
+*/
     const QString blocker = addGroupBlocker();
     if (!blocker.isEmpty()) {
         /*  Only reached from the [+] while it is disabled through a race; the button and
@@ -687,13 +702,42 @@ void KeywordShelf::addGroup()
     bool ok = false;
     const QString name = InputBox::getText(
         this, tr("Add Shelf Group"),
+        tr("Name of the new group (the shelf is cleared, ready for its keywords):"),
+        QLineEdit::Normal, QString(), &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    /*  Never replace here: an empty group over an existing one would lose its keywords. */
+    const int existing = groupIndex(name);
+    if (existing >= 0) {
+        MsgBox::warning(this, tr("Add Shelf Group"),
+                        tr("A group named \"%1\" already exists. Choose another name.")
+                            .arg(groups.at(existing).name));
+        return;
+    }
+    if (!ShelfGroups::Save(name, QStringList())) {
+        reportFailure(tr("The group \"%1\" could not be saved").arg(name));
+        return;
+    }
+    loadGroups();
+    selectGroup(name);      // chosen, and the shelf now holds its (no) keywords
+}
+
+void KeywordShelf::saveShelfAsGroup()
+{
+    const QString blocker = saveShelfBlocker();
+    if (!blocker.isEmpty()) {
+        if (G::popup) G::popup->showPopup(blocker, 3000);
+        return;
+    }
+    bool ok = false;
+    const QString name = InputBox::getText(
+        this, tr("Save Shelf as Group"),
         tr("Save the %1 keyword(s) on the shelf as a group named:").arg(paths.size()),
         QLineEdit::Normal, QString(), &ok).trimmed();
     if (!ok || name.isEmpty()) return;
     const int existing = groupIndex(name);
     if (existing >= 0) {
         const auto answer = MsgBox::question(
-            this, tr("Add Shelf Group"),
+            this, tr("Save Shelf as Group"),
             tr("A group named \"%1\" already exists.\n\nReplace its keywords with the "
                "keywords on the shelf?").arg(groups.at(existing).name),
             QMessageBox::Yes | QMessageBox::No);
@@ -732,22 +776,22 @@ void KeywordShelf::removeGroup()
     updateGroupUi();
 }
 
-void KeywordShelf::updateGroup()
+void KeywordShelf::saveToGroup()
 {
-    const QString blocker = updateBlocker();
-    if (!blocker.isEmpty()) {
-        if (G::popup) G::popup->showPopup(blocker, 3000);
+/*
+    THE GROUP IN MEMORY CHANGES ONLY IF THE WRITE DID, so choosing the group again shows
+    what is really stored. A failed write is told to the user; the next change to the
+    shelf writes the whole list again.
+*/
+    const int i = groupIndex(currentGroup);
+    if (i < 0) return;
+    if (!ShelfGroups::Save(groups.at(i).name, paths)) {
+        reportFailure(tr("The change to the shelf could not be saved in the group \"%1\"")
+                          .arg(groups.at(i).name));
         return;
     }
-    if (!ShelfGroups::Save(currentGroup, paths)) {
-        reportFailure(tr("The group \"%1\" could not be updated").arg(currentGroup));
-        return;
-    }
-    loadGroups();
+    groups[i].paths = paths;
     updateGroupUi();
-    if (G::popup)
-        G::popup->showPopup(tr("Group \"%1\" now holds the %2 keyword(s) on the shelf.")
-                                .arg(currentGroup).arg(paths.size()), 2000);
 }
 
 void KeywordShelf::renameGroup()
@@ -828,11 +872,12 @@ void KeywordShelf::showGroupMenu(const QPoint &globalPos)
                                                 : " \"" + currentGroup + "\"";
 
     QAction *aAdd = add(tr("Add group..."), addGroupBlocker(),
-                        tr("Save the keywords on the shelf as a new group."));
+                        tr("Name a new group and clear the shelf, ready for the group's "
+                           "keywords."));
+    QAction *aSaveAs = add(tr("Save shelf as group..."), saveShelfBlocker(),
+                           tr("Save the keywords now on the shelf as a new group."));
     QAction *aRemove = add(tr("Remove group%1").arg(name), groupBlocker(),
                            tr("Remove the chosen group. The shelf keeps its keywords."));
-    QAction *aUpdate = add(tr("Update group%1").arg(name), updateBlocker(),
-                           tr("Save the keywords now on the shelf into the chosen group."));
     QAction *aRename = add(tr("Rename group%1...").arg(name), groupBlocker(),
                            tr("Give the chosen group a new name."));
     QAction *aRemoveAll = add(
@@ -847,8 +892,8 @@ void KeywordShelf::showGroupMenu(const QPoint &globalPos)
     QAction *chosen = menu.exec(globalPos);
     if (!chosen) return;
     if (chosen == aAdd) addGroup();
+    else if (chosen == aSaveAs) saveShelfAsGroup();
     else if (chosen == aRemove) removeGroup();
-    else if (chosen == aUpdate) updateGroup();
     else if (chosen == aRename) renameGroup();
     else if (chosen == aRemoveAll) removeAllGroups();
     else if (chosen == aHelp) showHelp();
@@ -865,7 +910,6 @@ void KeywordShelf::updateGroupUi()
     QString dbReason;
     const bool db = ShelfGroups::Available(&dbReason);
     const int cur = groupIndex(currentGroup);
-    const bool drifted = cur >= 0 && !matchesGroup();
 
     {
         const QSignalBlocker block(groupCombo);
@@ -879,8 +923,6 @@ void KeywordShelf::updateGroupUi()
                                            .arg(g.paths.size())
                                            .arg(g.paths.join(", ")),
                                     Qt::ToolTipRole);
-            if (i == cur && drifted)
-                groupCombo->setItemData(i, G::unfiledKeywordColor, Qt::ForegroundRole);
             widest = std::max(widest, fm.horizontalAdvance(g.name));
         }
         groupCombo->setCurrentIndex(cur);
@@ -888,30 +930,22 @@ void KeywordShelf::updateGroupUi()
         groupCombo->view()->setMinimumWidth(widest + 40);
     }
 
-    /*  RED WHEN THE SHELF HAS DRIFTED from the chosen group, the color of an unfiled
-        keyword. Only the text color is set; the rest comes from WidgetCSS::comboBox(). */
-    groupCombo->setStyleSheet(
-        drifted ? "QComboBox { color: " + G::unfiledKeywordColor.name() + "; }" : QString());
-
     groupCombo->setEnabled(db && !groups.isEmpty());
     groupCombo->setToolTip(
         !db ? tr("Shelf groups are unavailable: %1").arg(dbReason)
         : groups.isEmpty()
-            ? tr("No shelf groups yet. Put keywords on the shelf and press + to save "
-                 "them as a group.")
+            ? tr("No shelf groups yet. Press + to add one.")
         : cur < 0 ? tr("Choose a group to clear the shelf and fill it with the group's "
                        "keywords.")
-        : drifted ? tr("The shelf no longer holds exactly the keywords of \"%1\". Update "
-                       "group (in the menu) saves the shelf into the group; choosing the "
-                       "group again puts the shelf back.").arg(currentGroup)
-        : tr("The shelf holds the keywords of \"%1\". Choose a group to clear the shelf "
-             "and fill it with that group's keywords.").arg(currentGroup));
+        : tr("The shelf holds the keywords of \"%1\", and changes to the shelf are saved "
+             "in it. Choose another group to fill the shelf with that group's keywords.")
+              .arg(currentGroup));
 
     const QString addBlock = addGroupBlocker();
     addGroupBtn->setEnabled(addBlock.isEmpty());
     addGroupBtn->setToolTip(addBlock.isEmpty()
-                                ? tr("Add group: save the keywords on the shelf as a new "
-                                     "group")
+                                ? tr("Add group: name a new group and clear the shelf, "
+                                     "ready for the group's keywords")
                                 : addBlock);
     const QString removeBlock = groupBlocker();
     removeGroupBtn->setEnabled(removeBlock.isEmpty());
@@ -919,14 +953,25 @@ void KeywordShelf::updateGroupUi()
                                    ? tr("Remove the group \"%1\". The shelf keeps its "
                                         "keywords.").arg(currentGroup)
                                    : removeBlock);
+
+    /*  CLEAR acts on the keywords AND the chosen group, so it is gated here, which every
+        change to either ends in. An empty group still chosen can be let go. */
+    clearBtn->setEnabled(!paths.isEmpty() || cur >= 0);
+    clearBtn->setToolTip(
+        paths.isEmpty() && cur < 0 ? tr("The shelf is empty.")
+        : cur < 0 ? tr("Take every keyword off the shelf. Your keyword list and images are "
+                       "not changed.")
+        : tr("Take every keyword off the shelf and choose no group. The group \"%1\" "
+             "keeps its keywords. Your keyword list and images are not changed.")
+              .arg(currentGroup));
 }
 
 void KeywordShelf::showItemMenu(const QPoint &globalPos)
 {
 /*
     A shelf keyword's menu, acting on the SELECTED keywords (a right-click on one outside
-    the selection selects it first). Tag greys with its reason; Remove takes them off the
-    shelf only, like Clear.
+    the selection selects it first). Tag greys with its reason; Remove takes just them off
+    the shelf (Clear empties it).
 */
     const QStringList sel = selectedPaths();
     if (sel.isEmpty()) return;
@@ -940,8 +985,12 @@ void KeywordShelf::showItemMenu(const QPoint &globalPos)
                                .arg(kw).arg(selectionSize)
                          : tr("Select the images to tag first."));
     QAction *aRemove = menu.addAction(tr("Remove"));
-    aRemove->setToolTip(tr("Take the selected %1 off the shelf. Your keyword list and "
-                           "images are not changed.").arg(kw));
+    aRemove->setToolTip(
+        currentGroup.isEmpty()
+            ? tr("Take the selected %1 off the shelf. Your keyword list and images are "
+                 "not changed.").arg(kw)
+            : tr("Take the selected %1 off the shelf and out of the group \"%2\". Your "
+                 "keyword list and images are not changed.").arg(kw, currentGroup));
     QAction *chosen = menu.exec(globalPos);
     if (chosen == aTag) tagSelected();
     /*  Queued: the list is still inside its context-menu event. */

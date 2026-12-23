@@ -484,7 +484,7 @@ void tst_collections::anOldCollectionsDbIsRenamedNotLost()
 
     QSqlQuery q(UserDb::instance().db());
     QVERIFY(q.exec("PRAGMA user_version") && q.next());
-    QCOMPARE(q.value(0).toInt(), 6);
+    QCOMPARE(q.value(0).toInt(), 7);
     /* migrated: the vocab table exists, schema 3's audit tables, schema 4's picks,
        schema 5's okayed duplicates and schema 6's empty folders */
     QVERIFY(q.exec("SELECT COUNT(*) FROM vocab") && q.next());
@@ -648,6 +648,14 @@ void tst_collections::shelfGroupsPersist()
     g = ShelfGroups::All();
     QCOMPARE(g.size(), 2);
     QCOMPARE(g[0].name, QString("Birding"));
+
+    /*  The Shelf's [+] saves a new group with no keywords yet. */
+    QVERIFY2(ShelfGroups::Save("Empty", {}), qPrintable(ShelfGroups::LastError()));
+    g = ShelfGroups::All();
+    QCOMPARE(g.size(), 3);
+    QCOMPARE(g[1].name, QString("Empty"));
+    QVERIFY(g[1].paths.isEmpty());
+    QVERIFY(ShelfGroups::Remove("Empty"));
 
     QVERIFY(ShelfGroups::Remove("birding"));
     QCOMPARE(ShelfGroups::All().size(), 1);

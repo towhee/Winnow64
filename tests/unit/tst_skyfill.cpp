@@ -9,8 +9,9 @@
     softened so that most gap pixels are part sky and part tree -- what the automatic gap
     finder leaves and this brush is for. Beside it stand the things a stroke will also
     pass over and must refuse: solid tree, snow in shade, a pale trunk, and a bluish stone
-    whose color IS a mix of sky and tree, but with no sky anywhere near it. The drawing
-    keeps each pixel's true share of sky, so the result is scored against that.
+    whose color IS a mix of sky and tree, but with no sky anywhere near it. Sky and tree
+    are mixed in linear light, as in a lens, and the drawing keeps how much of each pixel's
+    LIGHT is sky, so the result is scored against that.
 */
 
 namespace {
@@ -18,11 +19,27 @@ namespace {
 constexpr int W = 1200, H = 900;
 const cv::Rect kLace(380, 340, 260, 240), kSolid(100, 420, 200, 200),
                kSnow(760, 420, 160, 120), kTrunk(500, 340, 26, 240),
-               kPebble(690, 450, 14, 14);
+               kPebble(690, 450, 14, 14), kSlab(140, 301, 70, 11);
+
+cv::Vec3f skyAt(int y)
+{
+    const float k = float(y) / H;
+    return {0.36f + 0.25f * k, 0.56f + 0.2f * k, 0.86f + 0.05f * k};
+}
+
+/* t of sky and 1 - t of tree, in linear light. */
+cv::Vec3f mix(float t, const cv::Vec3f &sky, const cv::Vec3f &tree)
+{
+    const cv::Vec3f c = t * SkyFill::detail::toLinear(sky)
+                      + (1.0f - t) * SkyFill::detail::toLinear(tree);
+    return {std::pow(c[0], 1.0f / 2.2f), std::pow(c[1], 1.0f / 2.2f),
+            std::pow(c[2], 1.0f / 2.2f)};
+}
 
 struct Scene {
     cv::Mat rgb;                                        // CV_8UC3
-    cv::Mat truth = cv::Mat::zeros(H, W, CV_32F);       // share of sky, 0..1
+    cv::Mat truth = cv::Mat::zeros(H, W, CV_32F);       // share of the area that is sky
+    cv::Mat light = cv::Mat::zeros(H, W, CV_32F);       // share of the light that is
     std::shared_ptr<SkyMask::SkyRef> mask = std::make_shared<SkyMask::SkyRef>();
 
     Scene()
@@ -44,16 +61,23 @@ struct Scene {
         cv::Mat ground(H, W, CV_32FC3, cv::Scalar(0.09, 0.13, 0.08));
         ground(kSnow) = cv::Scalar(0.58, 0.60, 0.63);
         ground(kTrunk) = cv::Scalar(0.46, 0.42, 0.37);
-        ground(kPebble) = cv::Scalar(0.28, 0.40, 0.52);     // exactly half sky, half tree
+        const cv::Vec3f stone = mix(0.4f, skyAt(kPebble.y), {0.09f, 0.13f, 0.08f});
+        ground(kPebble) = cv::Scalar(stone[0], stone[1], stone[2]);
         cv::Mat grain(H, W, CV_32FC3);
         rng.fill(grain, cv::RNG::NORMAL, 0.0, 0.025);
         ground += grain;
+        /* The same color as the stone, right under the open sky, but smooth; too thin to
+           be learned as a tree color. */
+        ground(kSlab) = cv::Scalar(stone[0], stone[1], stone[2]);
+        truth(kSlab) = 0.0f;
         cv::Mat all(H, W, CV_32FC3);
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) {
-                const float t = truth.at<float>(y, x), k = float(y) / H;
-                const cv::Vec3f s(0.36f + 0.25f * k, 0.56f + 0.2f * k, 0.86f + 0.05f * k);
-                all.at<cv::Vec3f>(y, x) = t * s + (1.0f - t) * ground.at<cv::Vec3f>(y, x);
+                using namespace SkyFill::detail;
+                const float t = truth.at<float>(y, x);
+                const cv::Vec3f s = skyAt(y), c = mix(t, s, ground.at<cv::Vec3f>(y, x));
+                all.at<cv::Vec3f>(y, x) = c;
+                light.at<float>(y, x) = t * luminance(toLinear(s)) / luminance(toLinear(c));
             }
         rng.fill(grain, cv::RNG::NORMAL, 0.0, 0.004);
         all += grain;
@@ -103,7 +127,10 @@ class TstSkyFill : public QObject
     Q_OBJECT
 private slots:
     void lacyGapsJoinTheMask();
+    void mixedPixelsGetTheirShareOfTheLight();
     void groundUnderTheStrokeStaysOut();
+    void aSmoothPatchIsNotAMix();
+    void blackTreesUnderADimSkyStayOut();
     void aStrokeWithNoSkyAddsNothing();
     void nothingOutsideTheStroke();
     void tooLittleSkyChangesNothing();
@@ -121,14 +148,61 @@ void TstSkyFill::lacyGapsJoinTheMask()
     const cv::Mat out = matOf(SkyPaint::build(s, {sweep(kLace)}, &r));
     const cv::Rect in(kLace.x + 10, kLace.y + 10, kLace.width - 20, kLace.height - 20);
     const cv::Mat t = scene().truth(in), a = out(in);
-    const double gaps = meanCover(a, t > 0.6f), mixed = meanCover(a, (t > 0.3f) & (t < 0.6f)),
-                 tree = meanCover(a, t < 0.02f);
-    qInfo() << "covered: gaps" << gaps << "mixed" << mixed << "tree" << tree;
-    QVERIFY2(gaps > 0.85, qPrintable(QString::number(gaps)));
-    QVERIFY2(mixed > 0.25 && mixed < 0.75, qPrintable(QString::number(mixed)));
+    const double gaps = meanCover(a, t > 0.6f), tree = meanCover(a, t < 0.002f);
+    qInfo() << "covered: gaps" << gaps << "tree" << tree;
+    QVERIFY2(gaps > 0.9, qPrintable(QString::number(gaps)));
     QVERIFY2(tree < 0.03, qPrintable(QString::number(tree)));
     QVERIFY(r.lastComputed && r.computed == 1);
     QVERIFY(r.lastGain > 1e-3);
+}
+
+void TstSkyFill::mixedPixelsGetTheirShareOfTheLight()
+{
+    /* A pixel that is one fifth sky gets most of its light from it, and shows as a blue
+       rim in the tree if the mask gives it one fifth, or nothing (2026-12-22). */
+    SkyPaint::Session s = scene().session();
+    const cv::Mat out = matOf(SkyPaint::build(s, {sweep(kLace)}));
+    const cv::Rect in(kLace.x + 10, kLace.y + 10, kLace.width - 20, kLace.height - 20);
+    const cv::Mat t = scene().truth(in), l = scene().light(in), a = out(in);
+    const float edges[] = {0.1f, 0.2f, 0.35f, 0.6f};
+    for (int i = 0; i < 3; ++i) {
+        const cv::Mat where = (t > edges[i]) & (t <= edges[i + 1]);
+        QVERIFY(cv::countNonZero(where) > 200);
+        const double got = meanCover(a, where), want = cv::mean(l, where)[0];
+        qInfo() << "sky" << edges[i] << "to" << edges[i + 1] << "light" << want << "got" << got;
+        QVERIFY2(std::abs(got - want) < 0.15, qPrintable(QString::number(got)));
+    }
+}
+
+void TstSkyFill::aSmoothPatchIsNotAMix()
+{
+    SkyPaint::Session s = scene().session();
+    const cv::Rect wide(kSlab.x - 40, kSlab.y - 30, kSlab.width + 80, 100);
+    const cv::Mat out = matOf(SkyPaint::build(s, {sweep(wide)}));
+    const cv::Rect in(kSlab.x + 4, kSlab.y + 4, kSlab.width - 8, kSlab.height - 8);
+    const double onSlab = cv::mean(out(in))[0] / 255.0;
+    QVERIFY2(onSlab < 0.1, qPrintable(QString::number(onSlab)));
+}
+
+void TstSkyFill::blackTreesUnderADimSkyStayOut()
+{
+    /* Near black, a twentieth of sky would be all of a pixel's light, so a little too much
+       faith in a mix fills whole trees (sunset pines, 2026-12-22). */
+    cv::Mat curve(1, 256, CV_8U), dim;
+    for (int i = 0; i < 256; ++i)
+        curve.at<uchar>(i) = cv::saturate_cast<uchar>(0.4 * i * i / 255.0);
+    cv::LUT(scene().rgb, curve, dim);
+    SkyPaint::Session s;
+    s.base = scene().mask;
+    s.guide = SkyFill::prepare(dim, scene().sky());
+    QVERIFY(s.guide.valid());
+    const cv::Mat out = matOf(SkyPaint::build(s, {sweep(kLace)}));
+    const cv::Rect in(kLace.x + 10, kLace.y + 10, kLace.width - 20, kLace.height - 20);
+    const cv::Mat t = scene().truth(in);
+    const double tree = meanCover(out(in), t < 0.002f), gaps = meanCover(out(in), t > 0.6f);
+    qInfo() << "covered: gaps" << gaps << "tree" << tree;
+    QVERIFY2(tree < 0.05, qPrintable(QString::number(tree)));
+    QVERIFY2(gaps > 0.9, qPrintable(QString::number(gaps)));
 }
 
 void TstSkyFill::groundUnderTheStrokeStaysOut()

@@ -64,11 +64,14 @@ QList<Group> All()
 bool Save(const QString &name, const QStringList &paths)
 {
     if (name.trimmed().isEmpty()) return false;
+    /*  A NEW GROUP STARTS EMPTY. Joining no paths gives a NULL string, which binds as SQL
+        NULL and fails the column's NOT NULL: bind an empty string instead. */
+    const QString keywords = paths.isEmpty() ? QString("") : paths.join('\n');
     /*  REPLACE on the NOCASE key: saving "herons" over "Herons" keeps one row, under the
         spelling just given. */
     return exec("INSERT OR REPLACE INTO shelf_group (name, keywords, modified) "
                 "VALUES (?, ?, ?)",
-                {name.trimmed(), paths.join('\n'), QDateTime::currentSecsSinceEpoch()});
+                {name.trimmed(), keywords, QDateTime::currentSecsSinceEpoch()});
 }
 
 bool Rename(const QString &from, const QString &to)

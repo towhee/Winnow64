@@ -60,13 +60,15 @@
                              greycard F5, adopted the same day, before either shipped):
                              a frame larger than the lens's calibration changes.
       kSkyMask 1 2026-12-22  Sky seen through gaps is found (SkyRefine::findGaps).
+      kSkyMask 2 2026-12-22  Paint missed sky gives a pixel that is part sky its share of
+                             the LIGHT, and finds far more of them (SkyFill).
 */
 
 namespace DevelopRevision {
 
 constexpr int kEdited   = 6;
 constexpr int kIdentity = 1;
-constexpr int kSkyMask  = 1;
+constexpr int kSkyMask  = 2;
 
 /* The key part for a base key: identity renders carry the "R" prefix
    (Metadata::defaultRenderKey), recipes do not. Empty when the relevant revision is 0. */

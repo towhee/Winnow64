@@ -33,7 +33,7 @@ bool Available(QString *reason = nullptr);
 /*  Every group, by name (case ignored). Empty if the database is unavailable. */
 QList<Group> All();
 
-/*  Insert or replace the group called name. */
+/*  Insert or replace the group called name. paths may be empty (a new group). */
 bool Save(const QString &name, const QStringList &paths);
 bool Rename(const QString &from, const QString &to);
 bool Remove(const QString &name);

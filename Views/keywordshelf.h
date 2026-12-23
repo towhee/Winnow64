@@ -25,8 +25,11 @@ class QPushButton;
     USED BY: selecting one or more (extended selection) and pressing Tag, or
     double-clicking; or dragging the selection up onto the "Selected image tags" band.
     DRAGGING IT ANYWHERE ELSE TAKES IT OFF THE SHELF -- the drag is how the shelf is
-    tidied as well as how it is used. A drop back on the shelf itself changes nothing. Clear (or
-    Delete) removes the selected keywords.
+    tidied as well as how it is used. A drop back on the shelf itself changes nothing.
+    Remove, in a keyword's right-click menu, takes the selected keywords off.
+
+    CLEAR EMPTIES THE SHELF, whatever is selected, and leaves no group chosen (the combo
+    goes blank). The group that was chosen keeps its keywords.
 
     The shelf's drag carries its own mime type (KeywordShelf::mimeType), NOT the Keyword
     list's: a list keyword dropped on the list RE-FILES it, and a shelf drag that strayed
@@ -36,14 +39,17 @@ class QPushButton;
 
     GROUPS. A named set of keywords (Datamodel/shelfgroups.h, in userdata.db) the shelf is
     refilled from in one pick: the combo at the top of the shelf lists them, and choosing
-    one CLEARS the shelf and fills it with that group's keywords. The header's [+] adds the
-    shelf's keywords as a new group, [-] removes the chosen group, and the [:] menu has
-    Add / Remove / Update / Rename group, Remove all groups and Keywords help. Keywords are
-    still dragged on and off freely; once the shelf no longer holds exactly the chosen
-    group's keywords the combo's text turns the unfiled-keyword red, until Update group
-    saves the shelf into the group or the group is chosen again (which restores it). The
-    chosen group persists ("KeywordShelfGroup"). A keyword renamed or re-filed in the list
-    is followed in every group, as on the shelf.
+    one CLEARS the shelf and fills it with that group's keywords. The header's [+] asks for
+    a name, adds an EMPTY group and clears the shelf ready to fill it; [-] removes the
+    chosen group; and the [:] menu has Add group (the same as [+]), Save shelf as group (a
+    new group from the keywords on the shelf), Remove / Rename group, Remove all groups and
+    Keywords help. The chosen group persists ("KeywordShelfGroup"). A keyword renamed or
+    re-filed in the list is followed in every group, as on the shelf.
+
+    THE CHOSEN GROUP IS SAVED AS THE SHELF CHANGES: a keyword put on the shelf joins the
+    group, and one taken off it (Remove, or a drag elsewhere) leaves the group. Only Clear
+    is different, because it lets go of the group first. With no group chosen the shelf is
+    a scratchpad and no group changes.
 */
 class KeywordShelf : public QWidget
 {
@@ -58,6 +64,8 @@ public:
     void setSelectionSize(int n);
     void addPaths(const QStringList &paths);
     void removePaths(const QStringList &paths);
+    /*  Clear: no keywords on the shelf and no group chosen. The groups are untouched. */
+    void clearShelf();
 
 protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
@@ -81,24 +89,30 @@ private:
     /*  Groups (see the class comment). */
     void loadGroups();
     void selectGroup(const QString &name);
+    /*  [+]: name a new, empty group and clear the shelf for its keywords. */
     void addGroup();
+    /*  A new group holding the keywords now on the shelf. */
+    void saveShelfAsGroup();
     void removeGroup();
-    void updateGroup();
+    /*  Write the shelf's keywords to the chosen group, if there is one. Called after
+        every keyword put on or taken off the shelf. */
+    void saveToGroup();
     void renameGroup();
     void removeAllGroups();
     /*  The Shelf's menu: the [:] flyout, and a right-click anywhere in the Shelf that is
         not on a keyword. Groups, the dock's panel items, Keywords help. */
     void showGroupMenu(const QPoint &globalPos);
     void showHelp();
-    /*  Refill the combo, color it by matchesGroup, and gate the header buttons. */
+    /*  Refill the combo, and gate the header buttons and Clear (which also acts on the
+        chosen group). */
     void updateGroupUi();
     int groupIndex(const QString &name) const;
     /*  The shelf holds exactly the chosen group's keywords (case ignored). */
     bool matchesGroup() const;
     /*  Why a group action is unavailable, or empty when it is available. */
     QString addGroupBlocker() const;
+    QString saveShelfBlocker() const;
     QString groupBlocker() const;
-    QString updateBlocker() const;
     /*  A store write failed: tell the user. */
     void reportFailure(const QString &what) const;
 

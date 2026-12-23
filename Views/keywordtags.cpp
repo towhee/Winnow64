@@ -19,6 +19,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -234,6 +235,32 @@ public:
     }
 };
 
+/*
+    THE ADD FIELD KEEPS RETURN. QLineEdit emits returnPressed and then IGNORES the key, so
+    it went on up the parents to MW::keyPressEvent, where Return means "show the loupe":
+    adding a keyword from the grid switched the view. Accepted here, whether or not there
+    was anything to add, rather than by a focus test in MW: adding a keyword can open a
+    dialog, and the focus may be elsewhere by the time the key gets there.
+
+    NOT WHILE THE DROP LIST IS OPEN. QCompleter hands the popup's keys to the field first
+    and, for Return, closes the list and takes the highlighted row only if the field
+    ignored it. The popup is a window, so that Return never reaches MW.
+*/
+class AddEdit : public QLineEdit
+{
+public:
+    explicit AddEdit(QWidget *parent) : QLineEdit(parent) {}
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        /*  Read first: handling the key can close the list. */
+        const bool listOpen = completer() && completer()->popup()->isVisible();
+        QLineEdit::keyPressEvent(event);
+        if (G::isEnterKey(event) && !listOpen) event->accept();
+    }
+};
+
 }   // namespace
 
 KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
@@ -286,7 +313,7 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
         sits on top of the dock, so a field at its foot would land against the tree's
         "Find keyword" box with only the dim legend between them -- two text fields in a
         row, doing opposite things. */
-    addEdit = new QLineEdit(tagBody);
+    addEdit = new AddEdit(tagBody);
     addEdit->setPlaceholderText("Add keyword from your list");
     addEdit->setToolTip("Type to pick a keyword from your keyword list and add it to the "
                         "selected images.\nNew keywords are created in the Keyword list "
