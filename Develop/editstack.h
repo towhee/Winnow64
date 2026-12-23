@@ -4,6 +4,7 @@
 #include <QString>
 #include <QByteArray>
 #include <QVector>
+#include <QRectF>
 #include <QRegularExpression>
 #include <QSet>
 #include <QJsonObject>
@@ -134,7 +135,7 @@ constexpr LayerKind kLastLayerKind = LayerKind::Pixel;     // MOVE when Vector i
     (the proxy, an embedded preview, another raw engine's crop).
 */
 struct PixelContent {
-    QString asset;              // the pixels (LayerAssets id); empty = nothing to draw
+    QString asset;              // the pixels (LayerAssets id); empty = a paint layer
     int     w = 0, h = 0;       // the asset's own pixel dimensions
     double  cx = 0.5, cy = 0.5; // centre, normalized in the oriented frame
     double  size = 0.25;        // drawn width / the photo's long edge
@@ -146,6 +147,14 @@ struct PixelContent {
     QString strokes;
     QString strokeAsset;
     bool hasStrokes() const { return !strokes.isEmpty() || !strokeAsset.isEmpty(); }
+    /* A PAINT LAYER has no pixels of its own, only strokes: w x h is the size of the photo
+       it was made on, and paintBox what has been painted, in the strokes' coordinates.
+       That follows from the strokes, but some of those may be in the file, and Move and
+       the panel need the box at once. */
+    QRectF paintBox;
+    bool isPaint() const { return asset.isEmpty() && hasStrokes(); }
+    /* What it has in the file that it cannot do without; empty = nothing. */
+    QString storedAs() const { return asset.isEmpty() ? strokeAsset : asset; }
     QString source;             // where the pixels came from, as the user typed it
     /* Copied from this photo (Copy to New Layer). The pixels are as the photo has them just
        BEFORE the output step fits its colors into the output's gamut, and take that step
@@ -167,6 +176,7 @@ struct PixelContent {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
                size == o.size && rotation == o.rotation &&
                strokes == o.strokes && strokeAsset == o.strokeAsset &&
+               paintBox == o.paintBox &&
                source == o.source && fromPhoto == o.fromPhoto &&
                bakedFrom == o.bakedFrom && beforeLook == o.beforeLook;
     }
@@ -856,6 +866,9 @@ struct EditStack {
         if (p.rotation != 0.0)         o["rotation"]     = p.rotation;
         if (!p.strokes.isEmpty())      o["strokes"]      = p.strokes;
         if (!p.strokeAsset.isEmpty())  o["strokeAsset"]  = p.strokeAsset;
+        if (!p.paintBox.isNull())
+            o["paintBox"] = QJsonArray{p.paintBox.left(), p.paintBox.top(),
+                                       p.paintBox.right(), p.paintBox.bottom()};
         if (!p.source.isEmpty())       o["source"]       = p.source;
         if (p.fromPhoto)               o["fromPhoto"]    = true;
         if (p.isBaked())               o["bakedFrom"]    = p.bakedFrom;
@@ -874,6 +887,10 @@ struct EditStack {
         p.rotation     = o.value("rotation").toDouble(p.rotation);
         p.strokes      = o.value("strokes").toString();
         p.strokeAsset  = o.value("strokeAsset").toString();
+        const QJsonArray box = o.value("paintBox").toArray();
+        if (box.size() == 4)
+            p.paintBox = QRectF(QPointF(box[0].toDouble(), box[1].toDouble()),
+                                QPointF(box[2].toDouble(), box[3].toDouble()));
         p.source       = o.value("source").toString();
         p.fromPhoto    = o.value("fromPhoto").toBool(false);
         p.bakedFrom    = o.value("bakedFrom").toString();
@@ -1306,15 +1323,16 @@ struct EditStack {
             issues->append(QStringLiteral("Crop / perspective was out of range"));
 
         /* Layers. One this build cannot draw -- a kind from a newer Winnow, or a pixel
-           layer that names no pixels -- is dropped. Never index 0: Global is always an
-           adjustment, whatever the file says. */
+           layer with neither pixels nor strokes -- is dropped. Never index 0: Global is
+           always an adjustment, whatever the file says. */
         int droppedLayers = 0;
         for (int i = s.scopes.size() - 1; i >= 0; --i) {
             EditScope &l = s.scopes[i];
             if (i == 0) { l.kind = int(LayerKind::Adjust); l.pixels = PixelContent(); }
             const bool unknown = l.kind < 0 || l.kind > int(kLastLayerKind);
-            const bool empty = l.isPixelLayer() && (l.pixels.asset.isEmpty() ||
-                                                    l.pixels.w <= 0 || l.pixels.h <= 0);
+            const bool empty = l.isPixelLayer() &&
+                               ((l.pixels.asset.isEmpty() && !l.pixels.hasStrokes()) ||
+                                l.pixels.w <= 0 || l.pixels.h <= 0);
             if (!unknown && !empty) {
                 if (l.isPixelLayer() && sanitizePixels(l.pixels) && issues)
                     issues->append(QStringLiteral("%1: its position was out of range")

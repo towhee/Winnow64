@@ -88,11 +88,11 @@ bool DevelopProperties::layerSceneColor(const WorkingImage &work, double nx, dou
     if (!activeIsPixelLayer() || frame.isEmpty()) return false;
     const PixelContent c = activePixels();
     const auto pixels = LayerAssets::Pixels(currentImagePath, c.asset);
-    if (!pixels) return false;
+    if (!pixels && !c.asset.isEmpty()) return false;
     const auto packed = LayerAssets::Strokes(currentImagePath, c.strokeAsset);
     const int w = qRound(frame.width()), h = qRound(frame.height());
     const PixelLayer::Raster r = PixelLayer::draw(
-        *pixels, c, packed.get(), w, h, 0,
+        pixels.get(), c, packed.get(), w, h, 0,
         QRect(int(nx * w) - 2, int(ny * h) - 2, 5, 5).intersected(QRect(0, 0, w, h)));
 
     const EditStack s = stackCache.value(currentImagePath);
@@ -121,10 +121,20 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     if (G::isLogger) G::log("DevelopProperties::bindLayerPanel");
     layerPanel = panel;
     if (!layerPanel) return;
-    layerEraser.size = setting->value("Develop/Eraser/size", 5.0).toDouble();
-    layerEraser.feather = setting->value("Develop/Eraser/feather", 40.0).toDouble();
-    layerEraser.flow = setting->value("Develop/Eraser/flow", 100.0).toDouble();
-    layerPanel->setBrush(layerEraser.size, layerEraser.feather, layerEraser.flow);
+    auto saved = [this](const QString &tool, LayerBrush &b) {
+        b.size = setting->value("Develop/" + tool + "/size", b.size).toDouble();
+        b.feather = setting->value("Develop/" + tool + "/feather", b.feather).toDouble();
+        b.flow = setting->value("Develop/" + tool + "/flow", b.flow).toDouble();
+    };
+    saved("Eraser", layerEraser);
+    saved("Paint", layerPaint);
+    const QColor color(setting->value("Develop/Paint/color").toString());
+    if (color.isValid()) paintColor = color;
+    paintRecent.clear();
+    for (const QString &name : setting->value("Develop/Paint/recent").toStringList())
+        if (QColor(name).isValid() && paintRecent.size() < LayerPanel::kRecentColors)
+            paintRecent << QColor(name);
+    layerPanel->setPaint(paintColor, paintRecent);
 
     connect(layerPanel, &LayerPanel::sourceEdited, this, [this](const QString &source) {
         EditScope *l = activeScope();
@@ -144,31 +154,80 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
     connect(layerPanel, &LayerPanel::brushEdited, this,
             [this](double size, double feather, double flow) {
-        layerEraser = {size, feather, flow};
-        saveLayerEraser();
+        layerBrush() = {size, feather, flow};
+        saveLayerBrush();
         emit layerBrushChanged(size, feather, flow);
     });
+    connect(layerPanel, &LayerPanel::colorEdited, this, &DevelopProperties::setPaintColor);
     connect(layerPanel, &LayerPanel::helpRequested, this, &DevelopProperties::layersHelp);
+}
+
+DevelopProperties::LayerBrush &DevelopProperties::layerBrush()
+{
+    return layerToolMode == LayerTool::Paint ? layerPaint : layerEraser;
 }
 
 void DevelopProperties::setLayerBrush(double size, double feather)
 {
-    layerEraser.size = size;                // the wheel or [ ] on the photo
-    layerEraser.feather = feather;
-    saveLayerEraser();
-    if (layerPanel) layerPanel->setBrush(size, feather, layerEraser.flow);
+    LayerBrush &b = layerBrush();           // the wheel or [ ] on the photo
+    b.size = size;
+    b.feather = feather;
+    saveLayerBrush();
+    if (layerPanel) layerPanel->setBrush(size, feather, b.flow);
 }
 
 void DevelopProperties::sendLayerBrush()
 {
-    emit layerBrushChanged(layerEraser.size, layerEraser.feather, layerEraser.flow);
+    const LayerBrush b = layerBrush();
+    if (layerPanel) layerPanel->setBrush(b.size, b.feather, b.flow);
+    emit layerBrushChanged(b.size, b.feather, b.flow);
+    emit layerPaintColorChanged(paintColor);
 }
 
-void DevelopProperties::saveLayerEraser()
+void DevelopProperties::saveLayerBrush()
 {
-    setting->setValue("Develop/Eraser/size", layerEraser.size);
-    setting->setValue("Develop/Eraser/feather", layerEraser.feather);
-    setting->setValue("Develop/Eraser/flow", layerEraser.flow);
+    const LayerBrush b = layerBrush();
+    const QString tool = layerToolMode == LayerTool::Paint ? "Paint" : "Eraser";
+    setting->setValue("Develop/" + tool + "/size", b.size);
+    setting->setValue("Develop/" + tool + "/feather", b.feather);
+    setting->setValue("Develop/" + tool + "/flow", b.flow);
+}
+
+void DevelopProperties::setPaintColor(const QColor &color)
+{
+    if (!color.isValid() || color.rgb() == paintColor.rgb()) return;
+    paintColor = QColor(color.rgb());
+    setting->setValue("Develop/Paint/color", paintColor.name());
+    if (layerPanel) layerPanel->setPaint(paintColor, paintRecent);
+    emit layerPaintColorChanged(paintColor);
+}
+
+void DevelopProperties::notePaintUsed(const QColor &color)
+{
+    /* Colors painted with, not every one the dialog or the photo passed over. */
+    if (!color.isValid() || (!paintRecent.isEmpty() && paintRecent.first() == color)) return;
+    paintRecent.removeAll(color);
+    paintRecent.prepend(color);
+    if (paintRecent.size() > LayerPanel::kRecentColors)
+        paintRecent.resize(LayerPanel::kRecentColors);
+    QStringList names;
+    for (const QColor &c : std::as_const(paintRecent)) names << c.name();
+    setting->setValue("Develop/Paint/recent", names);
+    if (layerPanel) layerPanel->setPaint(paintColor, paintRecent);
+}
+
+/* Does paint go on the selected layer, or on a new one above it? A baked layer is a
+   picture of what is under it, made again when that changes, so never painted on. */
+bool DevelopProperties::paintsOnActive() const
+{
+    return !paintFresh && activeIsPixelLayer() && !activePixels().isBaked();
+}
+
+/* What the canvas tool works on: the selected layer, or the one paint will make. */
+PixelContent DevelopProperties::toolContent() const
+{
+    if (layerToolMode != LayerTool::Paint || paintsOnActive()) return activePixels();
+    return LayerTransform::freshPaint(layerFrame ? layerFrame() : QSizeF());
 }
 
 void DevelopProperties::syncLayerPanel()
@@ -180,15 +239,28 @@ void DevelopProperties::syncLayerPanel()
     const bool pixels = activeIsPixelLayer();
     const EditScope *l = pixels ? activeScope() : nullptr;
     if (layerToolMode != LayerTool::Off) {
-        if (!l || !l->enabled || layerToolPath != currentImagePath)
+        const bool above = layerToolMode == LayerTool::Paint && !paintsOnActive();
+        if ((!above && (!l || !l->enabled)) || layerToolPath != currentImagePath)
             setLayerTool(LayerTool::Off);                   // comes back here
-        else emit layerContentChanged(l->pixels);
+        else emit layerContentChanged(toolContent());
     }
     syncLayerNotice();
     if (!layerPanel) return;
-    if (!l) { layerPanel->hide(); return; }
+    if (!l && layerToolMode != LayerTool::Paint) { layerPanel->hide(); return; }
 
     LayerPanel::State st;
+    st.isLayer = pixels;
+    st.paintsHere = paintsOnActive();
+    st.name = activeScopeIndex > 0 && activeScope() ? activeScope()->name
+                                                    : ScopeHeader::baseName();
+    st.tool = layerToolMode;
+    if (!l) {
+        layerPanel->setCaptionWidth(maskPanelCaptionWidth());
+        layerPanel->setState(st);
+        layerPanel->show();
+        return;
+    }
+    st.isPaint = l->pixels.isPaint();
     st.source = l->pixels.source;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (!frame.isEmpty()) {
@@ -200,8 +272,7 @@ void DevelopProperties::syncLayerPanel()
     st.rotation = l->pixels.rotation;
     st.opacity = qRound(l->opacity * 100.0f);
     st.shown = l->enabled;
-    st.tool = layerToolMode;
-    st.problem = layerProblems.value(l->pixels.asset);
+    st.problem = layerProblems.value(l->pixels.storedAs());
     if (l->pixels.isBaked()) {
         const EditStack s = stackCache.value(currentImagePath);
         if (st.problem.isEmpty() &&
@@ -225,22 +296,34 @@ void DevelopProperties::setLayerTool(int mode)
     if (G::isLogger) G::log("DevelopProperties::setLayerTool", QString::number(mode));
     if (mode != LayerTool::Off) {
         const EditScope *l = activeIsPixelLayer() ? activeScope() : nullptr;
+        const bool above = mode == LayerTool::Paint && !paintsOnActive();
         QString why;
-        if (!l)
+        if (above) {
+            if (currentImagePath.isEmpty())
+                why = tr("There is no photo open in Develop to paint on.");
+        }
+        else if (!l)
             why = tr("This works on a pixel layer. Select one in Layers, or paste a picture "
                      "with %1 to make one.")
                       .arg(QKeySequence(QKeySequence::Paste).toString(
                           QKeySequence::NativeText));
         else if (!l->enabled)
             why = tr("%1 is hidden. Click its eye in Layers to show it first.").arg(l->name);
-        else if (layerProblems.contains(l->pixels.asset))
-            why = layerProblems.value(l->pixels.asset);
-        else if (!layerFrame || layerFrame().isEmpty())
+        else if (layerProblems.contains(l->pixels.storedAs()))
+            why = layerProblems.value(l->pixels.storedAs());
+        if (why.isEmpty() && (!layerFrame || layerFrame().isEmpty()))
             why = tr("The photo is still being prepared for Develop. Try again in a moment.");
         if (!why.isEmpty()) {
             if (G::popup) G::popup->showPopup(why, 3500);
-            if (layerPanel && l) syncLayerPanel();      // un-press the button
+            if (layerPanel) syncLayerPanel();           // un-press the button
             return;
+        }
+        /* A mask being drawn is finished first, and its veil comes off the photo, or no
+           color on it could be judged. */
+        if (mode == LayerTool::Paint) {
+            flushMaskAutoCommit();
+            for (int i = 0; i < 4 && escapeMaskTool(); ++i) {}
+            noteNonMaskInteraction();
         }
         /* One tool has the canvas at a time. (MW closes an open Transform.) */
         if (spotMode) onSpotToolToggled(false);
@@ -252,11 +335,23 @@ void DevelopProperties::setLayerTool(int mode)
     /* A drag the tool is taken away from (another image, another tool) is kept, and
        recorded, or the sidecar would have it only if something else was changed too. */
     if (layerMoveOpen && activeIsPixelLayer()) onLayerPlaced(activePixels(), true);
+    endLayerStroke();
     layerToolMode = mode;
     layerToolPath = mode == LayerTool::Off ? QString() : currentImagePath;
-    layerStrokeOpen = false;
+    if (mode != LayerTool::Paint) paintFresh = false;
     syncLayerPanel();
-    emit layerToolChanged(mode, activePixels());
+    emit layerToolChanged(mode, toolContent());
+    if (mode != LayerTool::Off) sendLayerBrush();       // each has its own
+}
+
+void DevelopProperties::paintNewLayer()
+{
+    /* From New layer: a layer of its own, even with a paint layer selected. */
+    if (G::isLogger) G::log("DevelopProperties::paintNewLayer");
+    setLayerTool(LayerTool::Off);
+    paintFresh = true;
+    setLayerTool(LayerTool::Paint);
+    if (layerToolMode != LayerTool::Paint) paintFresh = false;
 }
 
 static QString layerChangeName(const PixelContent &was, const PixelContent &is,
@@ -319,8 +414,7 @@ void DevelopProperties::onLayerField(int field, double value)
         c = LayerTransform::scaledTo(c, value / 100.0, frame);
         break;
     case LayerPanel::Rotation:
-        c.rotation = value;
-        c = LayerTransform::settled(c, frame);
+        c = LayerTransform::turnedTo(c, value, frame);
         break;
     default: return;
     }
@@ -335,24 +429,91 @@ void DevelopProperties::onLayerField(int field, double value)
 
 void DevelopProperties::onLayerStroked(const QJsonObject &stroke, bool done)
 {
-    EditScope *l = activeScope();
-    if (!l || !l->isPixelLayer()) return;
+    const QString what = stroke.value("do").toString();
+    const bool paint = what == QLatin1String("paint");
     if (!layerStrokeOpen) {
+        if (paint && !paintsOnActive() && !insertPaintLayer()) return;
+        const EditScope *l = activeScope();
+        if (!l || !l->isPixelLayer()) return;
         layerStrokeOpen = true;
         layerStrokesBefore = LayerStrokes::ArrayOf(l->pixels.strokes);
+        layerBoxBefore = l->pixels.paintBox;
+        layerStrokeName = paint ? tr("Paint")
+                        : what == QLatin1String("restore") ? tr("Restore") : tr("Erase");
     }
+    EditScope *l = activeScope();
+    if (!l || !l->isPixelLayer()) return;
     QJsonArray strokes = layerStrokesBefore;
     strokes.append(stroke);
     l->pixels.strokes = LayerStrokes::ToJson(strokes);
+    if (paint && l->pixels.asset.isEmpty())
+        l->pixels.paintBox = layerBoxBefore | LayerTransform::paintedBox(
+            l->pixels, LayerStrokes::FromJson(LayerStrokes::ToJson(QJsonArray{stroke})));
     if (done) {
-        layerStrokeOpen = false;
-        noteEdit(stroke.value("do").toString() == QLatin1String("restore") ? tr("Restore")
-                                                                          : tr("Erase"));
-        syncLayerPanel();
+        endLayerStroke();
+        if (paint) notePaintUsed(QColor(stroke.value("color").toString()));
     }
     emit paramsChanged();
-    if (done && l->pixels.strokes.size() > LayerStrokes::kLongJson)
+    l = activeScope();
+    if (done && l && l->pixels.strokes.size() > LayerStrokes::kLongJson)
         emit layerStrokesLong();
+}
+
+void DevelopProperties::endLayerStroke()
+{
+/*
+    The stroke is over, or the tool was taken away from it: what is drawn is kept, and is
+    one History step. So is a layer that was made for it, with it. Only now is that shown
+    in the Layers list, which would hold up the beginning of the stroke.
+*/
+    if (!layerStrokeOpen) return;
+    layerStrokeOpen = false;
+    noteEdit(layerStrokeName);
+    if (paintInserted) {
+        paintInserted = false;
+        refreshScopeList();
+        buildTree();                                    // comes to syncLayerPanel
+        return;
+    }
+    syncLayerPanel();
+    showPaintThumbs();
+}
+
+bool DevelopProperties::insertPaintLayer()
+{
+/*
+    An empty layer for the stroke that is beginning, directly over the selected layer. A
+    baked layer further up that covers the photo would hide it, so then it goes over that.
+    Taken back with the stroke, by one Undo.
+*/
+    if (G::isLogger) G::log("DevelopProperties::insertPaintLayer");
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    if (currentImagePath.isEmpty() || frame.isEmpty()) return false;
+    flushMaskAutoCommit();
+    flushPropagation();
+    EditStack &s = stackCache[currentImagePath];
+    if (s.scopes.isEmpty()) s.scopes.append(EditScope());
+    s.scopes[0].name = "Global";
+    EditScope l;
+    l.kind = int(LayerKind::Pixel);
+    l.name = uniqueScopeName(tr("Paint"));
+    l.pixels = LayerTransform::freshPaint(frame);
+    int at = qBound(1, activeScopeIndex + 1, int(s.scopes.size()));
+    for (int i = at; i < s.scopes.size(); ++i) {
+        const EditScope &over = s.scopes.at(i);
+        if (over.enabled && over.components.isEmpty() && over.opacity >= 1.0f &&
+            PixelLayer::fillsFrame(over.pixels))
+            at = i + 1;
+    }
+    /* As in addPixelLayer: what diffLinkedScopes compares with gets the same change. */
+    if (propagateScopesBase.size() == s.scopes.size()) propagateScopesBase.insert(at, l);
+    s.scopes.insert(at, l);
+    activeScopeIndex = at;
+    selectedMaskIndex = -1;
+    maskLatched = false;
+    paintFresh = false;
+    paintInserted = true;
+    return true;
 }
 
 void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &start)
@@ -375,19 +536,38 @@ void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &sta
 void DevelopProperties::resetPixelLayer()
 {
     /* The layer as it was pasted but for where it was put: full size, upright, opaque,
-       nothing erased. Its adjustments are resetActiveScope's. */
+       nothing erased. What was painted is what there is of a paint layer, and stays on
+       any. Its adjustments are resetActiveScope's. */
     EditScope *l = activeScope();
     if (!l || !l->isPixelLayer()) return;
-    layerMoveOpen = layerStrokeOpen = false;
+    layerMoveOpen = false;
+    endLayerStroke();
+    l = activeScope();
+    PixelContent &c = l->pixels;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
-    l->pixels.rotation = 0;
-    if (!frame.isEmpty()) l->pixels = LayerTransform::scaledTo(l->pixels, 1.0, frame);
-    l->pixels.strokes.clear();
-    l->pixels.strokeAsset.clear();
+    if (!frame.isEmpty()) {
+        c = LayerTransform::turnedTo(c, 0.0, frame);
+        c = LayerTransform::scaledTo(c, 1.0, frame);
+    }
+    else c.rotation = 0;
+    const auto packed = LayerAssets::Strokes(currentImagePath, c.strokeAsset);
+    /* Strokes that cannot be read may be the paint, all there is of a paint layer. */
+    if (packed || c.strokeAsset.isEmpty() || !c.asset.isEmpty()) {
+        LayerStrokes::List paint;
+        if (packed) paint = LayerStrokes::PaintIn(*packed);
+        const LayerStrokes::List more =
+            LayerStrokes::PaintIn(LayerStrokes::FromJson(c.strokes));
+        paint.insert(paint.end(), more.begin(), more.end());
+        c.strokes = paint.empty() ? QString()
+                                  : LayerStrokes::ToJson(LayerStrokes::ToArray(paint));
+        c.strokeAsset.clear();
+    }
     l->opacity = 1.0f;
     noteEdit("Reset size, rotation, opacity and eraser");
     syncLayerPanel();
+    showPaintThumbs();
     emit paramsChanged();
+    if (activePixels().strokes.size() > LayerStrokes::kLongJson) emit layerStrokesLong();
 }
 
 /* ---- What MW does for the layers ---- */
@@ -548,7 +728,46 @@ void DevelopProperties::setLayerProblem(const QString &asset, const QString &pro
     if (asset.isEmpty() || layerProblems.value(asset) == problem) return;
     if (problem.isEmpty()) layerProblems.remove(asset);
     else layerProblems.insert(asset, problem);
-    if (activePixels().asset == asset) syncLayerPanel();
+    if (activePixels().storedAs() == asset) syncLayerPanel();
+}
+
+void DevelopProperties::showPaintThumbs()
+{
+    /* A paint layer's picture is its strokes, which change; the others' never do. */
+    const EditStack s = stackCache.value(currentImagePath);
+    for (int i = 1; i < s.scopes.size(); ++i)
+        if (scopeHeader && s.scopes.at(i).pixels.isPaint())
+            scopeHeader->setThumb(i, layerThumb(s, i));
+}
+
+QImage DevelopProperties::paintThumb(const PixelContent &content) const
+{
+/*
+    What has been painted, upright and as large as fits. Drawn as the photo's render draws
+    it, on a frame of a size that makes the painted part 96 pixels long, and of that only
+    this part. Nothing while its strokes are still in the file: MW reads them with the
+    layers, and then asks for this again (showPaintThumbs).
+*/
+    constexpr double kSide = 96.0;
+    const QRectF box = LayerTransform::boxOf(content);
+    if (box.isEmpty()) return QImage();
+    if (!content.strokeAsset.isEmpty() &&
+        !LayerAssets::IsLoaded(currentImagePath, content.strokeAsset))
+        return QImage();
+    const auto packed = LayerAssets::Strokes(currentImagePath, content.strokeAsset);
+    const double scale = kSide / std::max(box.width(), box.height());
+    PixelContent c = content;
+    c.cx = c.cy = 0.5;
+    c.rotation = 0.0;
+    c.size = double(c.w) / std::max(c.w, c.h);
+    const QRect part = QRectF(box.topLeft() * scale, box.size() * scale).toAlignedRect();
+    const auto r = PixelLayer::drawShared(nullptr, c, packed.get(), qRound(c.w * scale),
+                                          qRound(c.h * scale), 0, part);
+    PixelLayer::Bitmap b;
+    b.w = r->w;
+    b.h = r->h;
+    b.px = r->px;
+    return PixelLayer::toImage(b);
 }
 
 void DevelopProperties::setLayerThumb(const QString &asset, const QImage &thumb)
@@ -587,6 +806,7 @@ QImage DevelopProperties::layerThumb(const EditStack &s, int index) const
     }
     if (index >= s.scopes.size()) return QImage();
     const EditScope &l = s.scopes.at(index);
+    if (l.pixels.isPaint()) return paintThumb(l.pixels);
     return l.isPixelLayer() ? layerThumbs.value(l.pixels.asset) : maskThumbs.value(l.name);
 }
 

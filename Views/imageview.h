@@ -687,6 +687,8 @@ signals:
     void lensFocusPicked(double nx, double ny);
     void lensFocusPickExited();     // dismissed with Esc
     void pointColorPicked(double xFraction, double yFraction);
+    /* Paint, held with Opt: the same, for the color to paint with. */
+    void paintColorWanted(double xFraction, double yFraction);
     void pointColorPickExited();    // dismissed with Esc
     /* The Curves point picker was clicked at this normalized image point. */
     void curvePointPicked(double nx, double ny);

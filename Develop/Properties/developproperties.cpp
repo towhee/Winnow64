@@ -21,6 +21,7 @@
 #include "Develop/Properties/maskpanel.h"
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layerpanel.h"
+#include "Develop/Layers/layertool.h"
 #include "Utilities/clipboardimage.h"
 #include "Develop/Properties/maskeditor.h"
 #include "Develop/Transform/transformpanel.h"
@@ -1407,6 +1408,7 @@ void DevelopProperties::onMaskFolded(bool folded)
 void DevelopProperties::reopenSubmask(int index)
 {
     if (G::isLogger) G::log("DevelopProperties::reopenSubmask");
+    setLayerTool(0);                    // Paint, over this mask, gives up the canvas
     EditScope *scope = activeScope();
     if (!scope || index < 0 || index >= scope->components.size()) return;
     /* Clicking the OPEN submask closes it: the row is the list's only disclosure, so it
@@ -1902,6 +1904,7 @@ void DevelopProperties::onMaskToolChosen(int tool, int op)
 void DevelopProperties::beginMaskTool(int tool, int op)
 {
     if (G::isLogger) G::log("DevelopProperties::beginMaskTool");
+    setLayerTool(0);                    // Paint, over this mask, gives up the canvas
     EditScope *scope = activeScope();
     if (!scope || activeScopeIndex == 0) return;
 
@@ -2397,7 +2400,8 @@ void DevelopProperties::onScopeSelected(const QString &name)
     /* A submask still inside its settle window on the scope being LEFT: land it before
        the switch, so the timer cannot fire into a scope the user has moved on from. */
     flushMaskAutoCommit();
-    /* Move or Eraser in hand carries on to another pixel layer, picked up afresh there. */
+    /* Move or Eraser in hand carries on to another pixel layer, picked up afresh there,
+       and Paint to any layer: it makes one where there is none to paint on. */
     const int canvasTool = layerToolMode;
     setLayerTool(0);
     activeScopeIndex = idx;
@@ -2412,7 +2416,9 @@ void DevelopProperties::onScopeSelected(const QString &name)
 
     refreshScopeList();          // move checkmark + re-caption actions to new scope
     buildTree();                  // swap top items (Core/masks) + repopulate sections
-    if (canvasTool && l && l->isPixelLayer() && l->enabled) setLayerTool(canvasTool);
+    if (canvasTool && l && (l->isPixelLayer() ? l->enabled
+                                              : canvasTool == LayerTool::Paint))
+        setLayerTool(canvasTool);
 
     /* Un-collapse the scope's own items (its mask rows). Bulk-guarded so setTreeCollapsed
        does not fold the adjustment sections under Solo -- those stay as the user left
@@ -2425,8 +2431,8 @@ void DevelopProperties::onScopeSelected(const QString &name)
     emit paramsChanged();         // the renderer shows the active scope
     /* Selecting a scope is an explicit "show me this mask", so it engages the panel and
        clears any hidden state left by an adjustment slider. */
-    if (hasMask) noteMaskInteraction();
-    else         noteNonMaskInteraction();      // Global: there is no mask to show
+    if (hasMask && !layerToolMode) noteMaskInteraction();
+    else noteNonMaskInteraction();      // no mask to show, or it would be painted under
 }
 
 void DevelopProperties::onSpotToolToggled(bool active)
@@ -4479,10 +4485,15 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         }
     }
 
-    /* New layer (the bar's [+], M) offers the other kind of layer too: pasted pixels. */
-    QAction *aPaste = nullptr, *aFromFile = nullptr;
+    /* New layer (the bar's [+], M) offers the other kind of layer too: pixels, painted
+       or pasted. */
+    QAction *aPaint = nullptr, *aPaste = nullptr, *aFromFile = nullptr;
     if (newMask) {
         menu.addSeparator();
+        aPaint = menu.addAction(tr("Paint") + "\t" +
+            QKeySequence("Shift+B").toString(QKeySequence::NativeText));
+        aPaint->setToolTip(tr("Paint on the photo with a color. The first stroke makes the "
+                              "layer."));
         aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
             QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
         const bool canPaste = ClipboardImage::Available();
@@ -4498,6 +4509,10 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return -1;
+    if (chosen == aPaint) {
+        QTimer::singleShot(0, this, &DevelopProperties::paintNewLayer);
+        return -1;
+    }
     if (chosen == aPaste || chosen == aFromFile) {
         /* MW's to do, once this menu is gone. */
         const bool paste = chosen == aPaste;
@@ -5938,7 +5953,9 @@ void DevelopProperties::addWhiteBalanceRow(QModelIndex parIdx)
                   << WB::Tungsten << WB::Fluorescent << WB::Flash;
         items << WB::Custom;
         for (WB w : items)
-            combo->addItem(pasted && w == WB::AsShot ? tr("As pasted")
+            combo->addItem(pasted && w == WB::AsShot
+                               ? (activePixels().isPaint() ? tr("As painted")
+                                                           : tr("As pasted"))
                                                      : WhiteBalance::presetName(w), int(w));
         connect(combo, QOverload<int>::of(&QComboBox::activated), this, [this, combo](int ix){
             setWbPreset(combo->itemData(ix).toInt());
@@ -10725,10 +10742,11 @@ void DevelopProperties::refreshScopeList()
             if (i < s.scopes.size() && s.scopes.at(i).isPixelLayer()) {
                 r.isPixels = true;
                 r.isBaked = s.scopes.at(i).pixels.isBaked();
+                r.isPaint = s.scopes.at(i).pixels.isPaint();
                 r.source = s.scopes.at(i).pixels.source;
             }
             r.type = i == 0 ? tr("photo") : r.isBaked ? tr("baked")
-                     : r.isPixels ? tr("pixels") : tr("mask");
+                     : r.isPaint ? tr("paint") : r.isPixels ? tr("pixels") : tr("mask");
             r.thumb = layerThumb(s, i);
             rows.append(r);
         }
@@ -11075,7 +11093,8 @@ void DevelopProperties::applyHistoryEntry(int index)
     /* A batch queued BEFORE the revert was a real edit and must land first -- both so it
        is not lost and so its linked steps exist for revertSelectionToMatch below. */
     flushPropagation();
-    layerMoveOpen = layerStrokeOpen = false;     // the state they began from is going
+    /* The state they began from is going. */
+    layerMoveOpen = layerStrokeOpen = paintInserted = false;
 
     /* A half-built mask tool indexes into the scope we are about to replace, so retire it
        first (same teardown setCurrentImage does when leaving an image). */

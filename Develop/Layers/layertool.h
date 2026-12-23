@@ -3,6 +3,7 @@
 
 #include "Develop/Layers/layertransform.h"
 #include "Develop/toolcanvas.h"
+#include <QColor>
 #include <QCursor>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -12,8 +13,8 @@ class QKeyEvent;
 class QPainter;
 
 /*
-    THE LAYER TOOLS ON THE CANVAS: Move (place, scale and turn a pixel layer by handles)
-    and Eraser. "Layers in Develop" in notes/Documentation.md.
+    THE LAYER TOOLS ON THE CANVAS: Move (place, scale and turn a pixel layer by handles),
+    Eraser and Paint. "Layers in Develop" in notes/Documentation.md.
 
     A class of its own rather than more branches in ImageView. The view owns one, hands it
     the mouse, keys and wheel while it is on, and lets it paint last. It knows the canvas
@@ -29,12 +30,15 @@ class QPainter;
           back where it was when the tool was picked up.
     ERASE drag = erase, with Opt = bring back. [ ] or the wheel = size, with Shift =
           feather. Return or Esc puts the eraser down; what was erased stays (undo it).
+    PAINT drag = paint, with Opt = take the color under the pointer instead. The keys and
+          the wheel are the eraser's. It may be given a layer that is not there yet
+          (LayerTransform::freshPaint): DevelopProperties makes it at the first stroke.
 */
 class LayerTool : public QObject
 {
     Q_OBJECT
 public:
-    enum Mode { Off, Move, Erase };
+    enum Mode { Off, Move, Erase, Paint };
 
     using Canvas = ToolCanvas;
 
@@ -47,11 +51,16 @@ public:
     void setContent(const PixelContent &content);
     Mode mode() const { return on; }
     bool isActive() const { return on != Off; }
-    bool isDragging() const { return drag != LayerTransform::None || erasing; }
+    bool isBrush() const { return on == Erase || on == Paint; }
+    bool isDragging() const
+    {
+        return drag != LayerTransform::None || stroking || picking;
+    }
 
-    /* The eraser: diameter as a percentage of the photo's long edge, feather and flow 0
-       to 100. Silent; the canvas's own changes go out as brushChanged. */
+    /* The brush in hand: diameter as a percentage of the photo's long edge, feather and
+       flow 0 to 100. Silent; the canvas's own changes go out as brushChanged. */
     void setBrush(double size, double feather, double flow);
+    void setColor(const QColor &color);                     // Paint's
     double brushSize() const { return size; }
     double brushFeather() const { return feather; }
 
@@ -73,9 +82,10 @@ public:
 signals:
     /* Move: the layer's new placement. done = the gesture is over (one undo step). */
     void placed(const PixelContent &content, bool done);
-    /* Erase: the stroke so far, as a layer stores it (layerstrokes.h). */
+    /* Erase and Paint: the stroke so far, as a layer stores it (layerstrokes.h). */
     void stroked(const QJsonObject &stroke, bool done);
     void brushChanged(double size, double feather);
+    void colorWanted(QPointF at);       // Paint: the one shown here, viewport pixels
     /* The tool was put down. revert = Esc in Move: back to where the layer started. */
     void finished(bool revert, const PixelContent &start);
 
@@ -98,7 +108,9 @@ private:
     int hover = LayerTransform::None;
 
     double size = 5.0, feather = 40.0, flow = 100.0;
-    bool erasing = false, restoring = false;
+    QColor color = Qt::black;
+    bool stroking = false, restoring = false;
+    bool picking = false;           // the button is down to take a color, not to paint
     QJsonArray strokePts;
     QPointF lastPt;                 // view px of the last point kept
     QPointF pointer;

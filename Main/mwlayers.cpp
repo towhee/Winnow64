@@ -3,6 +3,7 @@
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layermatch.h"
 #include "Develop/Layers/layertool.h"
+#include "Develop/softproof.h"
 #include "Develop/selectiontool.h"
 #include "Utilities/clipboardimage.h"
 #include "Utilities/versionkey.h"
@@ -450,25 +451,8 @@ QImage MW::layerThumbOf(const PixelLayer::Source &pixels)
 */
     int k = 0;
     while (std::max(pixels.width(), pixels.height()) >> (k + 1) >= 128) ++k;
-    const auto level = pixels.level(k);
-    if (!level || !level->isValid()) return QImage();
-    QImage t(level->w, level->h, QImage::Format_RGBA64_Premultiplied);
-    if (t.isNull()) return QImage();
-    const int nc = level->channels();
-    for (int y = 0; y < level->h; ++y) {
-        const quint16 *s = level->px.data() + size_t(y) * level->w * nc;
-        quint16 *o = reinterpret_cast<quint16 *>(t.scanLine(y));
-        for (int x = 0; x < level->w; ++x, s += nc, o += 4) {
-            for (int c = 0; c < 3; ++c) o[c] = s[c];
-            o[3] = nc == 4 ? s[3] : quint16(65535);
-        }
-    }
-    t = t.convertToFormat(QImage::Format_RGBA64);
-    t.setColorSpace(QColorSpace(QColorSpace::Primaries::Bt2020,
-                                QColorSpace::TransferFunction::Gamma, 2.2f));
-    t.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
-    return t.convertToFormat(QImage::Format_ARGB32_Premultiplied)
-            .scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const QImage t = PixelLayer::toImage(*pixels.level(k));
+    return t.isNull() ? t : t.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
 /* ---- Baking the layers below ---- */
@@ -599,16 +583,19 @@ bool MW::layersReady(const QString &fPath)
     auto isDrawn = [&drawn](const PixelContent &c) {
         if (!drawn.hasFloor() || c.asset == drawn.floor.asset) return true;
         for (const DevelopProperties::StackRenderJob::Scope &L : drawn.scopes)
-            if (L.pixels.asset == c.asset) return true;
+            if (L.isPixels && L.pixels.storedAs() == c.storedAs()) return true;
         return false;
+    };
+    auto tried = [this](const QString &stored) {
+        return stored.isEmpty() || layerTried.contains(stored);
     };
     QVector<PixelContent> need, hidden;
     for (const PixelContent &c : developProperties->pixelLayers()) {
-        if (layerTried.contains(c.asset) &&
-            (c.strokeAsset.isEmpty() || layerTried.contains(c.strokeAsset)))
-            continue;
+        if (tried(c.asset) && tried(c.strokeAsset)) continue;
         if (isDrawn(c)) need << c;
-        else if (!developProperties->hasLayerThumb(c.asset)) hidden << c;
+        else if (c.isPaint() ? !LayerAssets::IsLoaded(fPath, c.strokeAsset)
+                             : !developProperties->hasLayerThumb(c.asset))
+            hidden << c;
     }
     if (need.isEmpty()) {                   // whatever another image's read is doing
         if (!hidden.isEmpty()) readHiddenLayers(fPath, hidden);
@@ -632,6 +619,7 @@ bool MW::layersReady(const QString &fPath)
             developProperties->setLayerProblem(r.asset, r.problem);
             developProperties->setLayerThumb(r.asset, r.thumb);
         }
+        developProperties->showPaintThumbs();
         if (developMode()) renderDevelopPreview(false);
     };
     layerPool->start(guardedJob(this, "Reading layers", "MW::layersReady", fPath,
@@ -639,13 +627,12 @@ bool MW::layersReady(const QString &fPath)
         QVector<Read> read;
         for (const PixelContent &c : need) {
             Read r;
-            r.asset = c.asset;
-            const auto pixels = LayerAssets::Pixels(fPath, c.asset, &r.problem);
-            if (pixels) {
-                r.thumb = layerThumbOf(*pixels);
-                if (!c.strokeAsset.isEmpty())
-                    LayerAssets::Strokes(fPath, c.strokeAsset, &r.problem);
-            }
+            r.asset = c.storedAs();
+            const auto pixels = c.isPaint()
+                ? nullptr : LayerAssets::Pixels(fPath, c.asset, &r.problem);
+            if (pixels) r.thumb = layerThumbOf(*pixels);
+            if (pixels || c.isPaint())
+                LayerAssets::Strokes(fPath, c.strokeAsset, &r.problem);
             read << r;
         }
         QMetaObject::invokeMethod(this, [done, read] { done(read); });
@@ -665,11 +652,14 @@ void MW::readHiddenLayers(const QString &fPath, const QVector<PixelContent> &hid
                                 [this, fPath, hidden]() {
         for (const PixelContent &c : hidden) {
             QString problem;
-            const QImage thumb = layerThumbOf(LayerAssets::Image(fPath, c.asset, &problem));
-            QMetaObject::invokeMethod(this, [this, asset = c.asset, thumb, problem] {
+            QImage thumb;
+            if (c.isPaint()) LayerAssets::Strokes(fPath, c.strokeAsset, &problem);
+            else thumb = layerThumbOf(LayerAssets::Image(fPath, c.asset, &problem));
+            QMetaObject::invokeMethod(this, [this, asset = c.storedAs(), thumb, problem] {
                 if (!developProperties) return;
                 developProperties->setLayerProblem(asset, problem);
                 developProperties->setLayerThumb(asset, thumb);
+                developProperties->showPaintThumbs();
             });
         }
     }, [] {}));
@@ -702,8 +692,35 @@ void MW::toggleLayerTool(int mode)
         return;
     }
     if (!developProperties) return;
-    developProperties->setLayerTool(developProperties->layerTool() == mode
-                                    ? int(LayerTool::Off) : mode);
+    const bool off = developProperties->layerTool() == mode;
+    /* Paint may make a layer; the others work on one that is there. */
+    if (mode == LayerTool::Paint && !off && !canAddLayer()) return;
+    developProperties->setLayerTool(off ? int(LayerTool::Off) : mode);
+}
+
+void MW::onPaintColorWanted(double xFraction, double yFraction)
+{
+/*
+    Paint, held with Opt: the color shown under the pointer becomes the paint. It is taken
+    from the picture on the loupe, so what is painted looks like what was clicked, whatever
+    made it that color.
+*/
+    if (!developProperties) return;
+    double rgb[3];
+    if (!shownColorAt(xFraction, yFraction, rgb)) {
+        if (G::popup)
+            G::popup->showPopup(tr("The photo is still being prepared for Develop. Try "
+                                   "again in a moment."), 3000);
+        return;
+    }
+    QColor c = QColor::fromRgbF(float(rgb[0]), float(rgb[1]), float(rgb[2]));
+    /* A soft proof is rendered into the space it proofs (Develop/softproof.h). For a
+       printer the output step has already brought it to the display. */
+    if (developProof.active() && !developProof.usesPrinter()) {
+        const QColorSpace from = OutputTransform::ColorSpaceOf(developProof.renderSpace());
+        c = from.transformationToColorSpace(QColorSpace(QColorSpace::SRgb)).map(c);
+    }
+    developProperties->setPaintColor(c);
 }
 
 /* ---- Packing the brush strokes ---- */

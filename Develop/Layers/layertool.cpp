@@ -33,10 +33,10 @@ void LayerTool::begin(int mode, const PixelContent &c)
     if (G::isLogger) G::log("LayerTool::begin", QString::number(mode));
     /* Changing tools on the same layer is a new session: Esc in Move goes back to where
        the layer was when MOVE was picked up. */
-    on = Mode(qBound(int(Off), mode, int(Erase)));
+    on = Mode(qBound(int(Off), mode, int(Paint)));
     content = start = c;
     drag = hover = None;
-    erasing = false;
+    stroking = picking = false;
     strokePts = QJsonArray();
     canvas.update();
 }
@@ -47,7 +47,7 @@ void LayerTool::end()
     if (G::isLogger) G::log("LayerTool::end");
     on = Off;
     drag = hover = None;
-    erasing = false;
+    stroking = picking = false;
     strokePts = QJsonArray();
     canvas.update();
 }
@@ -64,7 +64,13 @@ void LayerTool::setBrush(double newSize, double newFeather, double newFlow)
     size = qBound(kMinBrush, newSize, kMaxBrush);
     feather = qBound(0.0, newFeather, 100.0);
     flow = qBound(1.0, newFlow, 100.0);
-    if (on == Erase) canvas.update();
+    if (isBrush()) canvas.update();
+}
+
+void LayerTool::setColor(const QColor &newColor)
+{
+    color = newColor;
+    if (on == Paint) canvas.update();
 }
 
 /* ---- Coordinates ---- */
@@ -113,7 +119,7 @@ int LayerTool::handleAt(QPointF at) const
 
 QCursor LayerTool::cursor() const
 {
-    if (on == Erase) return Qt::BlankCursor;            // the brush ring is the cursor
+    if (isBrush()) return Qt::BlankCursor;           // the brush ring is the cursor
     const int h = drag != None ? drag : hover;
     switch (h) {
     case Inside: return Qt::SizeAllCursor;
@@ -139,9 +145,13 @@ void LayerTool::press(QPointF at, Qt::KeyboardModifiers mods)
         grabAt = photoAt(at);
         dragMoved = false;
     }
-    else if (on == Erase) {
-        erasing = true;
-        restoring = mods & Qt::AltModifier;
+    else if (on == Paint && (mods & Qt::AltModifier)) {
+        picking = true;
+        emit colorWanted(at);
+    }
+    else if (isBrush()) {
+        stroking = true;
+        restoring = on == Erase && (mods & Qt::AltModifier);
         const QPointF p = toLayer(content, photoAt(at), canvas.frame());
         strokePts = QJsonArray{LayerStrokes::Settled(p.x()), LayerStrokes::Settled(p.y())};
         lastPt = at;
@@ -174,7 +184,8 @@ void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
             emit placed(content, false);
         }
     }
-    else if (on == Erase && erasing) {
+    else if (picking) emit colorWanted(at);
+    else if (stroking) {
         /* A point every 2 px on screen: closer ones change nothing visible and every one
            is stored. */
         if (QLineF(at, lastPt).length() >= 2.0) {
@@ -197,8 +208,9 @@ void LayerTool::release()
         hover = handleAt(pointer);
         if (changed) emit placed(content, true);
     }
-    if (erasing) {
-        erasing = false;
+    picking = false;
+    if (stroking) {
+        stroking = false;
         emitStroke(true);
         strokePts = QJsonArray();
         restoring = false;
@@ -215,11 +227,13 @@ void LayerTool::leave()
 
 void LayerTool::emitStroke(bool done)
 {
-    emit stroked(QJsonObject{{"do", restoring ? "restore" : "erase"},
-                             {"pts", strokePts},
-                             {"size", brushOnLayer(content, size, canvas.frame())},
-                             {"feather", feather},
-                             {"flow", flow}}, done);
+    QJsonObject s{{"do", on == Paint ? "paint" : restoring ? "restore" : "erase"},
+                  {"pts", strokePts},
+                  {"size", brushOnLayer(content, size, canvas.frame())},
+                  {"feather", feather},
+                  {"flow", flow}};
+    if (on == Paint) s.insert("color", color.name());
+    emit stroked(s, done);
 }
 
 void LayerTool::changeBrush(double newSize, double newFeather)
@@ -231,8 +245,8 @@ void LayerTool::changeBrush(double newSize, double newFeather)
 
 bool LayerTool::wheel(double delta, Qt::KeyboardModifiers mods)
 {
-    if (on != Erase) return false;
-    if (erasing) return true;                       // a stroke has one size
+    if (!isBrush()) return false;
+    if (stroking) return true;                      // a stroke has one size
     if (mods & Qt::ShiftModifier) changeBrush(size, feather + delta * 0.15);
     else changeBrush(size * std::pow(1.0075, delta), feather);
     return true;
@@ -285,7 +299,7 @@ bool LayerTool::key(QKeyEvent *event)
         canvas.update();
         return true;
     }
-    if (erasing) return true;
+    if (stroking) return true;
     const bool more = k == Qt::Key_BracketRight || k == Qt::Key_BraceRight;
     if (shift) changeBrush(size, feather + (more ? 5.0 : -5.0));
     else changeBrush(more ? size * 1.15 : size / 1.15, feather);
@@ -299,6 +313,7 @@ void LayerTool::paint(QPainter *p)
 /*
     Everything is drawn twice, a dark line under a light one, so it reads on any picture.
     The eraser shows the layer's outline too, faintly: outside it a stroke does nothing.
+    Paint goes anywhere, so it shows none.
 */
     if (on == Off || canvas.frame().isEmpty()) return;
     const auto q = viewCorners();
@@ -307,10 +322,12 @@ void LayerTool::paint(QPainter *p)
     p->setRenderHint(QPainter::Antialiasing, true);
     p->setBrush(Qt::NoBrush);
     const bool moving = on == Move;
-    p->setPen(QPen(QColor(0, 0, 0, moving ? 150 : 80), 3.0));
-    p->drawPolygon(box);
-    p->setPen(QPen(QColor(255, 255, 255, moving ? 235 : 130), 1.2));
-    p->drawPolygon(box);
+    if (on != Paint) {
+        p->setPen(QPen(QColor(0, 0, 0, moving ? 150 : 80), 3.0));
+        p->drawPolygon(box);
+        p->setPen(QPen(QColor(255, 255, 255, moving ? 235 : 130), 1.2));
+        p->drawPolygon(box);
+    }
 
     if (moving) {
         const QPointF knob = ToolBox::turnHandle(q), top = (q[0] + q[1]) / 2.0;
@@ -330,6 +347,19 @@ void LayerTool::paint(QPainter *p)
         }
     }
     else if (pointerIn) {
+        const bool alt = QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier;
+        if (on == Paint && (picking || (alt && !stroking))) {
+            /* Taking a color: a cross with its middle left open, to see what is there. */
+            for (int pass = 0; pass < 2; ++pass) {
+                p->setPen(QPen(pass ? QColor(255, 255, 255, 235) : QColor(0, 0, 0, 150),
+                               pass ? 1.4 : 3.4));
+                for (const QPointF &way : {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1),
+                                           QPointF(0, -1)})
+                    p->drawLine(pointer + way * 4.0, pointer + way * 12.0);
+            }
+            p->restore();
+            return;
+        }
         /* The ring is the brush's outer edge: feather softens inward from it. */
         const QSizeF f = canvas.frame();
         const QPointF a = photoAt(pointer);
@@ -343,8 +373,18 @@ void LayerTool::paint(QPainter *p)
         };
         p->setBrush(Qt::NoBrush);
         ring(r, 235);
-        const bool back = erasing ? restoring
-            : bool(QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier);
+        if (on == Paint) {
+            /* Loaded with its color. Not while it paints: the stroke shows that. */
+            if (!stroking) {
+                p->setPen(QPen(QColor(0, 0, 0, 150), 1.0));
+                p->setBrush(color);
+                const double dot = qBound(2.0, r * 0.4, 6.0);
+                p->drawEllipse(pointer, dot, dot);
+            }
+            p->restore();
+            return;
+        }
+        const bool back = stroking ? restoring : alt;
         /* A red minus takes away; a white plus brings back. */
         const double arm = qBound(3.0, r * 0.25, 6.0);
         const QColor ink = back ? QColor(255, 255, 255, 235) : QColor(255, 80, 80, 245);

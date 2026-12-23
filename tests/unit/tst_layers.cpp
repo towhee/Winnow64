@@ -21,6 +21,7 @@
 #include <QColorSpace>
 #include <QImage>
 #include <QTemporaryDir>
+#include <array>
 #include <cmath>
 
 #include "Develop/Layers/layerassets.h"
@@ -177,7 +178,7 @@ std::shared_ptr<const PixelLayer::Raster> rasterOf(const PixelLayer::Source &src
                                                    int degrees = 0)
 {
     return std::make_shared<const PixelLayer::Raster>(
-        PixelLayer::draw(src, c, nullptr, w, h, degrees));
+        PixelLayer::draw(&src, c, nullptr, w, h, degrees));
 }
 
 QJsonObject stroke(double size, double feather, double flow, bool restore,
@@ -194,6 +195,35 @@ QString recipe(const QList<QJsonObject> &strokes)
     QJsonArray a;
     for (const QJsonObject &s : strokes) a.append(s);
     return LayerStrokes::ToJson(a);
+}
+
+/* The same stroke with paint on the brush. */
+QJsonObject painted(QJsonObject s, QRgb color)
+{
+    s.insert("do", "paint");
+    s.insert("color", QColor(color).name());
+    return s;
+}
+
+/* A layer that is only paint, over a photo w x h. */
+PixelContent paintLayer(int w, int h)
+{
+    PixelContent c;
+    c.w = w;
+    c.h = h;
+    c.size = double(w) / qMax(w, h);
+    return c;
+}
+
+/* What a raster has at a pixel of its frame; nothing past its edge. */
+std::array<int, 4> pixelAt(const PixelLayer::Raster &r, int x, int y)
+{
+    std::array<int, 4> v{};
+    x -= r.x;
+    y -= r.y;
+    if (x < 0 || y < 0 || x >= r.w || y >= r.h) return v;
+    for (size_t k = 0; k < 4; ++k) v[k] = r.px[(size_t(y) * r.w + x) * 4 + k];
+    return v;
 }
 
 /* A stroke across the layer, unlike any other for each k; every fourth restores. */
@@ -243,6 +273,12 @@ private slots:
     void aDragDrawsWhatAColdRenderDoes();
     void strokesInAWindowMatchTheWhole();
     void packedStrokesDrawTheSame();
+    void paintGoesOnInOrder();
+    void paintComesOutAsPicked_data();
+    void paintComesOutAsPicked();
+    void paintOnACopyIsMarkedAsPaint();
+    void paintGoesPastTheEdge();
+    void paintLayerRoundTrip();
     void damagedStrokesAreRefused();
     void packedStrokesLeaveTheRecipe();
     void restoreBringsPixelsBack();
@@ -840,7 +876,7 @@ void TstLayers::placeAtOneToOneIsExact()
     PixelContent c = contentFor(pic);
     PixelLayer::place(c, QPointF(12.3, 40.8), 1.0, ow, oh); // rounds to 12, 41
 
-    const PixelLayer::Raster r = PixelLayer::draw(src, c, nullptr, ww, wh, degrees);
+    const PixelLayer::Raster r = PixelLayer::draw(&src, c, nullptr, ww, wh, degrees);
     QImage frame(ww, wh, QImage::Format_RGBA64);
     frame.fill(Qt::transparent);
     for (int y = 0; y < r.h; ++y)
@@ -865,8 +901,8 @@ void TstLayers::sameLookAtHalfSize()
     const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
     PixelContent c = contentFor(pic);
     c.cx = 0.45; c.cy = 0.55; c.size = 0.5; c.rotation = 20.0;
-    const PixelLayer::Raster full = PixelLayer::draw(src, c, nullptr, 800, 600, 0);
-    const PixelLayer::Raster half = PixelLayer::draw(src, c, nullptr, 400, 300, 0);
+    const PixelLayer::Raster full = PixelLayer::draw(&src, c, nullptr, 800, 600, 0);
+    const PixelLayer::Raster half = PixelLayer::draw(&src, c, nullptr, 400, 300, 0);
     const auto a = PixelLayer::coverageOf(full, 800, 600, nullptr, 1.0f);
     const auto b = PixelLayer::coverageOf(half, 400, 300, nullptr, 1.0f);
     float worst = 0.0f;
@@ -942,9 +978,9 @@ void TstLayers::windowMatchesTheWhole()
     const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
     PixelContent c = contentFor(pic);
     c.cx = 0.4; c.cy = 0.5; c.size = 0.6; c.rotation = -33.0;
-    const PixelLayer::Raster all = PixelLayer::draw(src, c, nullptr, 200, 150, 90);
+    const PixelLayer::Raster all = PixelLayer::draw(&src, c, nullptr, 200, 150, 90);
     const QRect win(60, 40, 50, 45);
-    const PixelLayer::Raster part = PixelLayer::draw(src, c, nullptr, 200, 150, 90, win);
+    const PixelLayer::Raster part = PixelLayer::draw(&src, c, nullptr, 200, 150, 90, win);
     QVERIFY(!part.isEmpty());
     int compared = 0;
     for (int y = 0; y < part.h; ++y)
@@ -983,7 +1019,7 @@ void TstLayers::eraserDrawsAsMaskBrushesDo()
     const QImage pic = makeLayer(120, 90, true);
     const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
     PixelContent c = contentOverAll(pic);
-    const PixelLayer::Raster bare = PixelLayer::draw(src, c, nullptr, 120, 90, 0);
+    const PixelLayer::Raster bare = PixelLayer::draw(&src, c, nullptr, 120, 90, 0);
     QJsonArray mask;
     QList<QJsonObject> all;
     for (int k = 0; k < 9; ++k) {
@@ -993,7 +1029,7 @@ void TstLayers::eraserDrawsAsMaskBrushesDo()
         mask.append(s);
     }
     c.strokes = recipe(all);
-    const PixelLayer::Raster drawn = PixelLayer::draw(src, c, nullptr, 120, 90, 0);
+    const PixelLayer::Raster drawn = PixelLayer::draw(&src, c, nullptr, 120, 90, 0);
     std::vector<float> erased(120 * 90, 0.0f), scratch;
     BrushStamp::rasterize(mask, erased.data(), scratch, 120, 90, 0);
     QCOMPARE(drawn.px.size(), bare.px.size());
@@ -1024,7 +1060,7 @@ void TstLayers::strokesFollowTheirOrder()
     const size_t mid = (size_t(40) * 80 + 40) * 4 + 3;
     auto alpha = [&](const QList<QJsonObject> &strokes) {
         c.strokes = recipe(strokes);
-        return int(PixelLayer::draw(src, c, nullptr, 80, 80, 0).px[mid]);
+        return int(PixelLayer::draw(&src, c, nullptr, 80, 80, 0).px[mid]);
     };
     QCOMPARE(alpha({erase}), 0);
     QCOMPARE(alpha({restore}), 65535);
@@ -1052,7 +1088,9 @@ void TstLayers::aDragDrawsWhatAColdRenderDoes()
         c.strokeAsset = older ? "older" : "";
         QList<QJsonObject> done;
         for (int k = 0; k < 6; ++k) {
-            const QJsonObject whole = someStroke(k);
+            /* Painted, erased and brought back in turn, partly past the edge. */
+            const QJsonObject whole = k % 3 == 1 ? painted(someStroke(k), 0xff3060c0u + k)
+                                                 : someStroke(k);
             const QJsonArray pts = whole.value("pts").toArray();
             for (int n = 2; n <= pts.size(); n += 4) {
                 QJsonObject part = whole;
@@ -1060,11 +1098,11 @@ void TstLayers::aDragDrawsWhatAColdRenderDoes()
                 for (int i = 0; i < n; ++i) some.append(pts.at(i));
                 part.insert("pts", some);
                 c.strokes = recipe(done + QList<QJsonObject>{part});
-                const auto warm = PixelLayer::drawShared(src, c, older, 300, 220, 0);
+                const auto warm = PixelLayer::drawShared(&src, c, older, 300, 220, 0);
                 /* The same pixels in a Source of their own: nothing is remembered. */
                 const PixelLayer::Source again(LayerAssets::ToBitmap(pic));
-                QCOMPARE(warm->px, PixelLayer::draw(again, c, older, 300, 220, 0).px);
-                QVERIFY(PixelLayer::drawShared(src, c, older, 300, 220, 0) == warm);
+                QCOMPARE(warm->px, PixelLayer::draw(&again, c, older, 300, 220, 0).px);
+                QVERIFY(PixelLayer::drawShared(&src, c, older, 300, 220, 0) == warm);
             }
             done << whole;
         }
@@ -1080,14 +1118,15 @@ void TstLayers::strokesInAWindowMatchTheWhole()
     c.size = 0.7;
     c.rotation = -21.0;
     QList<QJsonObject> all;
-    for (int k = 0; k < 8; ++k) all << someStroke(k);
+    for (int k = 0; k < 8; ++k)
+        all << (k % 3 == 1 ? painted(someStroke(k), 0xff3060c0u + k) : someStroke(k));
     c.strokes = recipe(all);
     for (int degrees : {0, 90, 180, 270}) {
         const PixelLayer::Raster whole =
-            PixelLayer::draw(src, c, nullptr, 400, 300, degrees);
+            PixelLayer::draw(&src, c, nullptr, 400, 300, degrees);
         const QRect window(130, 90, 150, 120);
         const PixelLayer::Raster part =
-            PixelLayer::draw(src, c, nullptr, 400, 300, degrees, window);
+            PixelLayer::draw(&src, c, nullptr, 400, 300, degrees, window);
         QVERIFY(!part.isEmpty());
         int worst = 0;
         for (int y = 0; y < part.h; ++y)
@@ -1115,8 +1154,9 @@ void TstLayers::packedStrokesDrawTheSame()
     QList<QJsonObject> all;
     for (int k = 0; k < 40; ++k) all << someStroke(k);
     all[5].insert("pts", QJsonArray{-0.25, 1.75, 0.1, -3.5});        // outside the layer
+    for (int k : {2, 7, 11, 30}) all[k] = painted(all[k], 0xff204060u + k);
     c.strokes = recipe(all);
-    const PixelLayer::Raster drawn = PixelLayer::draw(src, c, nullptr, 200, 150, 0);
+    const PixelLayer::Raster drawn = PixelLayer::draw(&src, c, nullptr, 200, 150, 0);
 
     const LayerStrokes::List list = LayerStrokes::FromJson(c.strokes);
     QCOMPARE(int(list.size()), 40);
@@ -1149,12 +1189,176 @@ void TstLayers::packedStrokesDrawTheSame()
     PixelContent packed = c;
     packed.strokes.clear();
     packed.strokeAsset = id;
-    QCOMPARE(PixelLayer::draw(src, packed, back.get(), 200, 150, 0).px, drawn.px);
+    QCOMPARE(PixelLayer::draw(&src, packed, back.get(), 200, 150, 0).px, drawn.px);
     /* And with only the first of them packed. */
     const LayerStrokes::List first(list.begin(), list.begin() + 25);
     packed.strokes = recipe(all.mid(25));
     packed.strokeAsset = "first";
-    QCOMPARE(PixelLayer::draw(src, packed, &first, 200, 150, 0).px, drawn.px);
+    QCOMPARE(PixelLayer::draw(&src, packed, &first, 200, 150, 0).px, drawn.px);
+}
+
+/* Paint, erase and restore in one list: what is painted later goes on what was erased
+   before, and Restore brings back everything that was ever put on, paint too. */
+void TstLayers::paintGoesOnInOrder()
+{
+    const QRgb red = qRgb(200, 30, 40), blue = qRgb(20, 60, 220);
+    quint16 r[3], b[3];
+    LayerStrokes::InLayer(red, r);
+    LayerStrokes::InLayer(blue, b);
+    PixelContent c = paintLayer(80, 80);
+    const QJsonObject erase = stroke(40, 0, 100, false, {0.5, 0.5});
+    const QJsonObject restore = stroke(40, 0, 100, true, {0.5, 0.5});
+    auto at = [&](const QList<QJsonObject> &strokes) {
+        c.strokes = recipe(strokes);
+        return pixelAt(PixelLayer::draw(nullptr, c, nullptr, 80, 80, 0), 40, 40);
+    };
+    const std::array<int, 4> isRed{r[0], r[1], r[2], 65535}, isBlue{b[0], b[1], b[2], 65535};
+    const std::array<int, 4> none{};
+    const QJsonObject onRed = painted(erase, red), onBlue = painted(erase, blue);
+    QCOMPARE(at({erase}), none);
+    QCOMPARE(at({onRed}), isRed);
+    QCOMPARE(at({onRed, onBlue}), isBlue);
+    QCOMPARE(at({onRed, erase}), none);
+    QCOMPARE(at({onRed, erase, onBlue}), isBlue);
+    QCOMPARE(at({onRed, erase, restore}), isRed);
+    QCOMPARE(at({onRed, onBlue, erase, restore}), isBlue);
+    QCOMPARE(at({onRed, erase, restore, erase, onBlue, erase, restore}), isBlue);
+    /* Half the flow covers half, and half of what is left the next time. */
+    QJsonObject thin = onRed;
+    thin.insert("flow", 50.0);
+    QVERIFY(std::abs(at({thin})[3] - 32768) <= 1);
+    QVERIFY(std::abs(at({thin, thin})[3] - 49152) <= 1);
+    /* Never more color than coverage, which is all premultiplied can mean. */
+    c.strokes = recipe({painted(someStroke(1), qRgb(255, 255, 255)),
+                        someStroke(1), painted(someStroke(2), qRgb(255, 0, 255))});
+    const PixelLayer::Raster soft = PixelLayer::draw(nullptr, c, nullptr, 80, 80, 0);
+    QVERIFY(!soft.isEmpty());
+    for (size_t i = 0; i < soft.px.size(); i += 4)
+        for (size_t k = 0; k < 3; ++k) QVERIFY(soft.px[i + k] <= soft.px[i + 3]);
+}
+
+void TstLayers::paintComesOutAsPicked_data()
+{
+    opaqueLayerComesOutAsPasted_data();
+}
+
+/* The color in the swatch is the color on the photo, whatever the photo's tone mapping,
+   and in every space Winnow writes. It is also the color a pasted picture gets. */
+void TstLayers::paintComesOutAsPicked()
+{
+    QFETCH(int, view);
+    QFETCH(bool, scene);
+    const WorkingImage photo = makePhoto(40, 40, scene);
+    EditParams base;
+    base.exposure = 1.0f;                       // must not reach the paint
+    base.viewTransform = view;
+    PixelContent c = paintLayer(40, 40);
+    for (QRgb color : {qRgb(0, 0, 0), qRgb(255, 255, 255), qRgb(128, 128, 128),
+                       qRgb(255, 0, 0), qRgb(0, 255, 0), qRgb(0, 0, 255),
+                       qRgb(17, 34, 51), qRgb(230, 180, 150), qRgb(60, 90, 40),
+                       qRgb(1, 2, 3), qRgb(250, 251, 252)}) {
+        quint16 px[3];
+        LayerStrokes::InLayer(color, px);
+        QImage one(1, 1, QImage::Format_RGB888);
+        one.setPixel(0, 0, color);
+        one.setColorSpace(QColorSpace(QColorSpace::SRgb));
+        const PixelLayer::Bitmap pasted = LayerAssets::ToBitmap(one);
+        for (size_t k = 0; k < 3; ++k)
+            QVERIFY2(std::abs(int(px[k]) - int(pasted.px[k])) <= 40,
+                     qPrintable(QString("%1: %2 or %3").arg(QColor(color).name())
+                                    .arg(px[k]).arg(pasted.px[k])));
+
+        c.strokes = recipe({painted(stroke(200, 0, 100, false, {0.5, 0.5}), color)});
+        WorkingImageCache::StackScope layer;
+        layer.pixels = PixelLayer::drawShared(nullptr, c, nullptr, 40, 40, 0);
+        for (Space space : {Space::sRGB, Space::DisplayP3, Space::AdobeRGB,
+                            Space::Rec2020}) {
+            QImage out;
+            QVERIFY(WorkingImageCache::renderStack(photo, base, {layer}, out, nullptr,
+                                                   WorkingImageCache::OutDepth::Eight,
+                                                   space));
+            out.setColorSpace(OutputTransform::ColorSpaceOf(space));
+            QImage want(40, 40, QImage::Format_RGB888);
+            want.fill(QColor(color));
+            want.setColorSpace(QColorSpace(QColorSpace::SRgb));
+            want = want.convertedToColorSpace(out.colorSpace(), QImage::Format_RGB888);
+            const double d = worstShown(out.convertToFormat(QImage::Format_RGB888), want);
+            QVERIFY2(d <= 1.0, qPrintable(QString("%1 in space %2: %3")
+                                              .arg(QColor(color).name()).arg(int(space))
+                                              .arg(d)));
+        }
+    }
+}
+
+/* A layer copied from the photo has some of the photo's output steps still to come, and
+   what is painted on it none. */
+void TstLayers::paintOnACopyIsMarkedAsPaint()
+{
+    const int W = 120, H = 80;
+    WorkingImage photo = makePhoto(W, H, true);
+    photo.look = monochromeLook();              // would take the color out of the paint
+    const EditParams base;
+    QImage picture, plain, out;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {}, picture, nullptr,
+                                           WorkingImageCache::OutDepth::Sixteen,
+                                           Space::Layer));
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {}, plain));
+    picture.setColorSpace(OutputTransform::ColorSpaceOf(Space::Layer));
+    const PixelLayer::Source src(LayerAssets::ToBitmap(picture));
+    PixelContent c = contentOverAll(picture);
+    c.fromPhoto = true;
+    const QColor color(210, 40, 60);
+    const QJsonObject spot = stroke(40, 0, 100, false, {0.5, 0.5});
+    WorkingImageCache::StackScope layer;
+    auto render = [&](const QList<QJsonObject> &strokes) {
+        c.strokes = recipe(strokes);
+        layer.pixels = PixelLayer::drawShared(&src, c, nullptr, W, H, 0);
+        return WorkingImageCache::renderStack(photo, base, {layer}, out);
+    };
+    auto off = [](const QColor &a, const QColor &b) {
+        return qMax(qMax(std::abs(a.red() - b.red()), std::abs(a.green() - b.green())),
+                    std::abs(a.blue() - b.blue()));
+    };
+    QVERIFY(render({painted(spot, color.rgb())}));
+    QVERIFY(!layer.pixels->painted.empty());
+    QVERIFY2(off(out.pixelColor(W / 2, H / 2), color) <= 1,
+             qPrintable(out.pixelColor(W / 2, H / 2).name()));
+    for (const QPoint &p : {QPoint(3, 3), QPoint(W - 4, 5), QPoint(4, H - 4)})
+        QVERIFY(off(out.pixelColor(p), plain.pixelColor(p)) <= 1);
+    /* Erased, the photo below shows; brought back, the paint is there again. */
+    QVERIFY(render({painted(spot, color.rgb()), spot}));
+    QVERIFY(off(out.pixelColor(W / 2, H / 2), plain.pixelColor(W / 2, H / 2)) <= 1);
+    QJsonObject back = spot;
+    back.insert("do", "restore");
+    QVERIFY(render({painted(spot, color.rgb()), spot, back}));
+    QVERIFY(off(out.pixelColor(W / 2, H / 2), color) <= 1);
+    /* Without paint nothing more is kept. */
+    QVERIFY(render({spot}));
+    QVERIFY(layer.pixels->painted.empty());
+}
+
+/* Paint is not held to the pixels of the layer it is on, only to the photo. */
+void TstLayers::paintGoesPastTheEdge()
+{
+    const QImage pic = makeLayer(40, 40, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentFor(pic);
+    PixelLayer::place(c, QPointF(80, 55), 1.0, 200, 150);
+    const PixelLayer::Raster bare = PixelLayer::draw(&src, c, nullptr, 200, 150, 0);
+    c.strokes = recipe({painted(stroke(20, 0, 100, false, {-0.5, 0.5, 1.5, 0.5}),
+                                qRgb(255, 255, 255))});
+    const PixelLayer::Raster drawn = PixelLayer::draw(&src, c, nullptr, 200, 150, 0);
+    QVERIFY(drawn.w > bare.w);
+    QCOMPARE(pixelAt(drawn, 62, 75)[3], 65535);
+    QCOMPARE(pixelAt(drawn, 137, 75)[3], 65535);
+    QCOMPARE(pixelAt(drawn, 62, 60)[3], 0);
+    QCOMPARE(pixelAt(drawn, 84, 60), pixelAt(bare, 84, 60));        // its own pixels
+    /* Off the frame altogether: nothing to draw, and nothing drawn. */
+    PixelContent off = paintLayer(200, 150);
+    off.strokes = recipe({painted(stroke(4, 0, 100, false, {1.4, 1.4}), qRgb(9, 9, 9))});
+    QVERIFY(PixelLayer::draw(nullptr, off, nullptr, 200, 150, 0).isEmpty());
+    /* A stored picture that cannot be found is not a paint layer. */
+    QVERIFY(PixelLayer::draw(nullptr, c, nullptr, 200, 150, 0).isEmpty());
 }
 
 void TstLayers::damagedStrokesAreRefused()
@@ -1206,15 +1410,15 @@ void TstLayers::restoreBringsPixelsBack()
     const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
     PixelContent c = contentFor(pic);
     PixelLayer::place(c, QPointF(0, 0), 1.0, 80, 80);
-    const PixelLayer::Raster before = PixelLayer::draw(src, c, nullptr, 80, 80, 0);
+    const PixelLayer::Raster before = PixelLayer::draw(&src, c, nullptr, 80, 80, 0);
     c.strokes = recipe({stroke(40, 0, 100, false, {0.5, 0.5})});
-    const PixelLayer::Raster erased = PixelLayer::draw(src, c, nullptr, 80, 80, 0);
+    const PixelLayer::Raster erased = PixelLayer::draw(&src, c, nullptr, 80, 80, 0);
     const size_t mid = (size_t(40) * 80 + 40) * 4;
     QCOMPARE(int(erased.px[mid + 3]), 0);
     QCOMPARE(int(erased.px[3]), 65535);                     // the corner is untouched
     c.strokes = recipe({stroke(40, 0, 100, false, {0.5, 0.5}),
                         stroke(60, 0, 100, true, {0.5, 0.5})});
-    QCOMPARE(PixelLayer::draw(src, c, nullptr, 80, 80, 0).px, before.px);
+    QCOMPARE(PixelLayer::draw(&src, c, nullptr, 80, 80, 0).px, before.px);
 }
 
 void TstLayers::eraserMovesWithTheLayer()
@@ -1224,9 +1428,9 @@ void TstLayers::eraserMovesWithTheLayer()
     PixelContent c = contentFor(pic);
     c.strokes = recipe({stroke(30, 20, 100, false, {0.3, 0.4, 0.6, 0.5})});
     PixelLayer::place(c, QPointF(5, 5), 1.0, 200, 150);
-    const PixelLayer::Raster a = PixelLayer::draw(src, c, nullptr, 200, 150, 0);
+    const PixelLayer::Raster a = PixelLayer::draw(&src, c, nullptr, 200, 150, 0);
     PixelLayer::place(c, QPointF(105, 85), 1.0, 200, 150);
-    const PixelLayer::Raster b = PixelLayer::draw(src, c, nullptr, 200, 150, 0);
+    const PixelLayer::Raster b = PixelLayer::draw(&src, c, nullptr, 200, 150, 0);
     /* Where the pixels land, not how much empty margin the raster has. */
     auto at = [](const PixelLayer::Raster &r, int x, int y, int channel) {
         x -= r.x;
@@ -1272,6 +1476,32 @@ EditStack stackWithLayer()
     l.showCurves = false;
     return s;
 }
+}
+
+void TstLayers::paintLayerRoundTrip()
+{
+    EditStack s = stackWithLayer();
+    PixelContent &c = s.scopes[1].pixels;
+    c = paintLayer(6000, 4000);
+    c.strokes = recipe({painted(someStroke(1), qRgb(1, 2, 253))});
+    c.paintBox = QRectF(QPointF(0.125, 0.25), QPointF(0.5, 0.875));
+    QVERIFY(c.isPaint());
+    QStringList issues;
+    EditStack t = EditStack::fromBase64(s.toBase64(), nullptr, &issues);
+    QVERIFY2(issues.isEmpty(), qPrintable(issues.join('\n')));
+    QCOMPARE(t.scopes.size(), 2);
+    QVERIFY(t.scopes[1].pixels == c);
+    const LayerStrokes::List list = LayerStrokes::FromJson(t.scopes[1].pixels.strokes);
+    QCOMPARE(int(list.size()), 1);
+    QVERIFY(list[0].what == LayerStrokes::Do::Paint);
+    QCOMPARE(list[0].color, qRgb(1, 2, 253));
+    QCOMPARE(LayerStrokes::ToJson(LayerStrokes::ToArray(list)), c.strokes);
+    /* All its strokes in the file, it is still a layer; with none at all, nothing. */
+    c.strokeAsset = "4567";
+    c.strokes.clear();
+    QCOMPARE(EditStack::fromBase64(s.toBase64()).scopes.size(), 2);
+    c.strokeAsset.clear();
+    QCOMPARE(EditStack::fromBase64(s.toBase64()).scopes.size(), 1);
 }
 
 void TstLayers::stackRoundTrip()

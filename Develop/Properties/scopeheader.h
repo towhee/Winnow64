@@ -50,7 +50,7 @@ class BarBtn;
     the bar and the editor below it are adjacent and alone.
 
     The detail widgets (setRowDetail), drawn top to bottom in slot order: the LayerNotice,
-    the MaskPanel, the LayerPanel, then the adjustment tree (DevelopProperties). They
+    the LayerPanel, the MaskPanel, then the adjustment tree (DevelopProperties). They
     belong to the CALLER -- this widget only positions them -- and they are NOT indented,
     so the tree's left edge (and any rule it paints) coincides with this widget's. There
     is only ever ONE editor: DevelopProperties::buildTree repopulates it on every scope
@@ -82,13 +82,15 @@ public:
 
     /* One layer's display state. isGlobal marks index 0, which applies to the whole
        image and so cannot be renamed or deleted; it is shown as "Base" whatever name it
-       carries. type: "photo", "mask", "pixels" or "baked". */
+       carries. type: "photo", "mask", "pixels",
+       "paint" or "baked". */
     struct ScopeRowInfo {
         QString name;
         bool    enabled  = true;    // EditScope::enabled -> the eye
         bool    isGlobal = false;   // index 0: applies globally
         bool    isPixels = false;   // a pixel layer (EditScope::isPixelLayer)
         bool    isBaked  = false;   // ...that is a picture of the layers under it
+        bool    isPaint  = false;   // ...that is only what was painted
         QString type;
         QString source;             // a pixel layer's note of where it came from
         QImage  thumb;
@@ -109,10 +111,11 @@ public:
     static QString compactLayersName() { return tr("Compact layers"); }
 
     /* The editor widgets, drawn top to bottom in slot order: NoticeDetail is the
-       LayerNotice (a line about a baked layer), MaskDetail the MaskPanel, LayerDetail
-       the LayerPanel, EditsDetail the adjustment tree. Each is owned by the CALLER and
+       LayerNotice (a line about a baked layer), LayerDetail the LayerPanel, MaskDetail
+       the MaskPanel (both are up while painting over a mask, and the color has to be in
+       sight), EditsDetail the adjustment tree. Each is owned by the CALLER and
        survives every refresh. Pass nullptr to detach a slot. */
-    enum RowDetailSlot { NoticeDetail, MaskDetail, LayerDetail, EditsDetail,
+    enum RowDetailSlot { NoticeDetail, LayerDetail, MaskDetail, EditsDetail,
                          RowDetailSlotCount };
     void setRowDetail(QWidget *detail, int slot);
 

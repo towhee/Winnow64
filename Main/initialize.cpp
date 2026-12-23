@@ -3863,6 +3863,9 @@ void MW::createDevelopDock()
             imageView, &ImageView::setLayerContent);
     connect(developProperties, &DevelopProperties::layerBrushChanged,
             layerTool, &LayerTool::setBrush);
+    connect(developProperties, &DevelopProperties::layerPaintColorChanged,
+            layerTool, &LayerTool::setColor);
+    connect(imageView, &ImageView::paintColorWanted, this, &MW::onPaintColorWanted);
     developProperties->sendLayerBrush();
     connect(layerTool, &LayerTool::brushChanged,
             developProperties, &DevelopProperties::setLayerBrush);

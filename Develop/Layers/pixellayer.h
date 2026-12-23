@@ -92,6 +92,10 @@ private:
 struct Raster {
     int x = 0, y = 0, w = 0, h = 0;
     std::vector<quint16> px;            // premultiplied RGBA, as Bitmap
+    /* The part of each pixel's coverage that is paint, on a layer copied from the photo:
+       paint takes none of the photo's output steps and the copy some (see markDisplay).
+       Empty = none is, or it makes no difference. */
+    std::vector<quint16> painted;
     bool fromPhoto = false, beforeLook = false;         // PixelContent's
     bool isEmpty() const { return w <= 0 || h <= 0; }
 };
@@ -142,16 +146,17 @@ int levelFor(double scale);
     THE STROKES GO ON THE LAYER AS IT LANDS, at the frame's own resolution, not on the
     layer's pixels before they are resampled: a brush edge is then as sharp as the render
     can show at any scale. packed is the content's strokeAsset (null = it has none); the
-    strokes in the content come after those.
+    strokes in the content come after those. Paint may go past the edge of the layer's own
+    pixels, and a paint layer has none (src null): the raster is as large as it takes.
 
     WHAT A DRAG REPEATS IS REMEMBERED: the layer before its last stroke, and with none.
-    While the eraser is dragged only the last stroke changes, so a tick costs one stroke
+    While a brush is dragged only the last stroke changes, so a tick costs one stroke
     and a copy, not the whole list.
 */
 std::shared_ptr<const Raster>
-drawShared(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
+drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *packed,
            int ww, int wh, int degrees, const QRect &window = QRect());
-Raster draw(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
+Raster draw(const Source *src, const PixelContent &c, const LayerStrokes::List *packed,
             int ww, int wh, int degrees, const QRect &window = QRect());
 
 /*
@@ -203,10 +208,11 @@ void blendEdited(float *rgb, const float *edited, int w, int h, const Raster &r,
                  const float *mask, float opacity, const OutputTransform::Inverse &tone,
                  const LookShares *look = nullptr);
 
-/* Move a WorkingImage::display or looked plane (w x h) toward `to` by the layer's
-   coverage. */
+/* Move a WorkingImage::display or looked plane (w x h) by the layer's coverage: toward
+   `to` where it shows its own pixels, and toward toPaint where it shows paint
+   (Raster::painted). */
 void markDisplay(std::vector<uchar> &plane, int w, int h, const Raster &r,
-                 const float *mask, float opacity, uchar to = 255);
+                 const float *mask, float opacity, uchar to = 255, uchar toPaint = 255);
 
 /* The raster's coverage as a w x h buffer (0..1), times mask and opacity: what the layer
    shows, for "Hide global image". */
@@ -215,6 +221,9 @@ std::vector<float> coverageOf(const Raster &r, int w, int h, const float *mask,
 
 /* Everything a raster depends on, for the interactive cache's key. */
 QByteArray keyOf(const PixelContent &c);
+
+/* A small picture of a layer for the panels, sRGB, its coverage as transparency. */
+QImage toImage(const Bitmap &b);
 
 /* Linear <-> the layers' own gamma. */
 float encode(float linear);

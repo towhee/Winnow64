@@ -242,6 +242,10 @@ ImageView::ImageView(QWidget *parent,
     canvas.frame  = [this] { return layerFrame; };
     canvas.update = [this] { viewport()->update(); };
     layerCanvas = new LayerTool(canvas, this);
+    connect(layerCanvas, &LayerTool::colorWanted, this, [this](QPointF at) {
+        QPointF n;                          // of the picture shown, so with its crop
+        if (displayedNormAt(at.toPoint(), n)) emit paintColorWanted(n.x(), n.y());
+    });
 
     canvas.frame = [this] { return maskNormFrameSize(); };
     selectCanvas = new SelectionTool(canvas, this);

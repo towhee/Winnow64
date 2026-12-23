@@ -1,4 +1,5 @@
 #include "Develop/Layers/pixellayer.h"
+#include <QColorSpace>
 #include <QCryptographicHash>
 #include <QFuture>
 #include <QHash>
@@ -65,7 +66,10 @@ struct DrawnCache {
     static constexpr qint64 kMinOne = 32 * 1024;
     static constexpr int kMaxEntries = 64;
 
-    static qint64 BytesOf(const PixelLayer::Raster &r) { return qint64(r.px.size()) * 2; }
+    static qint64 BytesOf(const PixelLayer::Raster &r)
+    {
+        return qint64(r.px.size() + r.painted.size()) * 2;
+    }
     static bool Keeps(const PixelLayer::Raster &r)
     {
         return BytesOf(r) >= kMinOne && BytesOf(r) <= kMaxOne;
@@ -390,18 +394,51 @@ bool fill(float *rgb, const Source &src, const PixelContent &c, int ww, int wh, 
     return true;
 }
 
-/* A layer's own 0..1 coordinates to the pixels of a raster of it, and the length of its
-   long edge there. */
-static QTransform strokesTo(const PixelContent &c, int ww, int wh, int degrees,
-                            const QRect &window, const Raster &r, double *longEdge)
+/* A layer's own 0..1 coordinates to the pixels of the window, and the length of its long
+   edge there. */
+static QTransform StrokesTo(const PixelContent &c, int ww, int wh, int degrees,
+                            const QRect &window, double *longEdge)
 {
     *longEdge = scaleIn(c, std::max(ww, wh)) * std::max(c.w, c.h);
     return QTransform::fromScale(c.w, c.h) * toWork(c, ww, wh, degrees) *
-           QTransform::fromTranslate(-(window.isNull() ? 0 : window.x()) - r.x,
-                                     -(window.isNull() ? 0 : window.y()) - r.y);
+           QTransform::fromTranslate(-window.x(), -window.y());
 }
 
-/* The layer as it lands, before any stroke. */
+/* The raster in a box that holds it, empty round it; with room for the painted share, if
+   it is wanted. Made from `from`, which is given up, or a copy of it. */
+static Raster Grown(Raster from, const QRect &box, bool painted)
+{
+    const bool same = box == QRect(from.x, from.y, from.w, from.h);
+    if (same && (!painted || !from.painted.empty())) return from;
+    const size_t n = size_t(box.width()) * size_t(box.height());
+    if (same) {
+        from.painted.assign(n, 0);
+        return from;
+    }
+    Raster out;
+    out.x = box.x();
+    out.y = box.y();
+    out.w = box.width();
+    out.h = box.height();
+    out.fromPhoto = from.fromPhoto;
+    out.beforeLook = from.beforeLook;
+    out.px.assign(n * 4, 0);
+    if (painted) out.painted.assign(n, 0);
+    auto copy = [&](const std::vector<quint16> &a, std::vector<quint16> &b, size_t nc) {
+        if (a.empty() || b.empty()) return;
+        ParallelRows(from.h, qint64(from.w) * from.h, [&](int y0, int y1) {
+            for (int y = y0; y < y1; ++y)
+                std::copy_n(a.data() + size_t(y) * from.w * nc, size_t(from.w) * nc,
+                            b.data() + (size_t(from.y - out.y + y) * out.w +
+                                        size_t(from.x - out.x)) * nc);
+        });
+    };
+    copy(from.px, out.px, 4);
+    copy(from.painted, out.painted, 1);
+    return out;
+}
+
+/* The layer's own pixels as they land, before any stroke. */
 static Raster DrawPlain(const Source &src, const PixelContent &c, int ww, int wh,
                         int degrees, const QRect &windowIn)
 {
@@ -454,22 +491,36 @@ static Raster DrawPlain(const Source &src, const PixelContent &c, int ww, int wh
 }
 
 std::shared_ptr<const Raster>
-drawShared(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
-           int ww, int wh, int degrees, const QRect &window)
+drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *packed,
+           int ww, int wh, int degrees, const QRect &windowIn)
 {
+    auto none = [&c] {
+        auto r = std::make_shared<Raster>();
+        r->fromPhoto = c.fromPhoto;
+        r->beforeLook = c.beforeLook;
+        return r;
+    };
+    if (ww <= 0 || wh <= 0 || c.w <= 0 || c.h <= 0) return none();
+    if (src ? c.w != src->width() || c.h != src->height() : !c.asset.isEmpty())
+        return none();                          // not its pixels, or they are missing
+    const QRect window = windowIn.isNull() ? QRect(0, 0, ww, wh) : windowIn;
     LayerStrokes::List strokes;
     if (packed) strokes = *packed;
     const LayerStrokes::List last = LayerStrokes::FromJson(c.strokes);
     strokes.insert(strokes.end(), last.begin(), last.end());
     const size_t n = strokes.size();
-    if (n == 0)
-        return std::make_shared<Raster>(DrawPlain(src, c, ww, wh, degrees, window));
+    auto plain = [&] {
+        return src ? DrawPlain(*src, c, ww, wh, degrees, window) : Raster(*none());
+    };
+    if (n == 0) return std::make_shared<Raster>(plain());
 
     /* What the picture depends on but the strokes in the recipe. */
-    QByteArray where = QByteArray::number(src.serial()) + '|' + c.strokeAsset.toLatin1();
+    QByteArray where = QByteArray::number(src ? src->serial() : 0) + '|' +
+                       c.strokeAsset.toLatin1();
     for (double v : {c.cx, c.cy, c.size, c.rotation})
         where += '|' + QByteArray::number(v, 'g', 17);
-    for (int v : {ww, wh, degrees, window.x(), window.y(), window.width(), window.height()})
+    for (int v : {c.w, c.h, ww, wh, degrees, window.x(), window.y(), window.width(),
+                  window.height()})
         where += '|' + QByteArray::number(v);
     where += packed ? "|k" : "|-";              // its strokes could be read
     where += c.fromPhoto ? 'p' : '-';
@@ -477,16 +528,35 @@ drawShared(const Source &src, const PixelContent &c, const LayerStrokes::List *p
     const QByteArray key = where + HashOf(c.strokes.toUtf8());
     if (auto hit = Drawn().get(key)) return hit;
 
-    auto lay = [&](Raster &on, const Raster *whole, size_t from, size_t to) {
-        LayerStrokes::Place at;
-        at.toRaster = strokesTo(c, ww, wh, degrees, window, on, &at.longEdge);
-        LayerStrokes::Lay(on.px.data(), whole ? whole->px.data() : nullptr, on.w, on.h,
-                          strokes, from, to, at);
+    LayerStrokes::Place onWindow;
+    onWindow.toRaster = StrokesTo(c, ww, wh, degrees, window, &onWindow.longEdge);
+    /* What strokes from `from` up to `to` paint, in whole pixels of the window. */
+    auto paintBox = [&](size_t from, size_t to) {
+        const QRectF box = LayerStrokes::PaintBounds(strokes, from, to, onWindow)
+                           & QRectF(0, 0, window.width(), window.height());
+        return box.isEmpty() ? QRect() : box.toAlignedRect();
     };
-    /* The layer with nothing on it, and with all but the last stroke. The strokes in the
+    auto boxOf = [](const Raster &r) { return QRect(r.x, r.y, r.w, r.h); };
+    auto planes = [](Raster &r) {
+        return LayerStrokes::Planes{r.px.data(),
+                                    r.painted.empty() ? nullptr : r.painted.data()};
+    };
+    /* `whole` is written only when there is paint among the strokes laid (Lay). */
+    auto lay = [&](Raster &on, const Raster *whole, size_t from, size_t to) {
+        LayerStrokes::Place at = onWindow;
+        at.toRaster *= QTransform::fromTranslate(-on.x, -on.y);
+        LayerStrokes::Lay(planes(on),
+                          whole ? planes(const_cast<Raster &>(*whole))
+                                : LayerStrokes::Planes(),
+                          on.w, on.h, strokes, from, to, at);
+    };
+    auto share = [&](size_t to) {               // is the painted part worth keeping?
+        return c.fromPhoto && LayerStrokes::Paints(strokes, 0, to);
+    };
+
+    /* The layer's own pixels, and with all but the last stroke on them. The strokes in the
        recipe are what a drag changes, so the packed ones alone have no "last". */
-    std::shared_ptr<const Raster> bare = Drawn().get(where + "bare");
-    std::shared_ptr<const Raster> below;
+    std::shared_ptr<const Raster> bare, below;
     QByteArray belowKey;
     if (!last.empty() && n > 1) {
         QJsonArray but = LayerStrokes::ArrayOf(c.strokes);
@@ -494,34 +564,65 @@ drawShared(const Source &src, const PixelContent &c, const LayerStrokes::List *p
         belowKey = where + HashOf(LayerStrokes::ToJson(but).toUtf8());
         below = Drawn().get(belowKey);
     }
-    if (!bare && (!below || LayerStrokes::Restores(strokes, n - 1, n))) {
-        auto drawn = std::make_shared<Raster>(DrawPlain(src, c, ww, wh, degrees, window));
-        if (drawn->isEmpty()) return drawn;
-        if (!DrawnCache::Keeps(*drawn)) {
-            /* Too large to keep, so nothing is copied but what a Restore must have: at
-               50 MP each copy is 400 MB. */
-            std::shared_ptr<const Raster> whole;
-            if (LayerStrokes::Restores(strokes, 0, n))
-                whole = std::make_shared<const Raster>(*drawn);
-            lay(*drawn, whole.get(), 0, n);
-            return drawn;
-        }
-        bare = drawn;
-        Drawn().put(where + "bare", bare);
+    /* What a Restore brings back: the layer with everything painted on it and nothing
+       taken away. It is the same all through the drag. */
+    const bool restores = !belowKey.isEmpty() && LayerStrokes::Restores(strokes, n - 1, n);
+    std::shared_ptr<const Raster> whole;
+    QByteArray wholeKey;
+    if (restores) {
+        const LayerStrokes::List paint =
+            LayerStrokes::PaintIn(LayerStrokes::List(strokes.begin(), strokes.end() - 1));
+        wholeKey = where + "bare";
+        if (!paint.empty())
+            wholeKey += HashOf(LayerStrokes::ToJson(LayerStrokes::ToArray(paint)).toUtf8());
+        whole = Drawn().get(wholeKey);
     }
-    if (!below && !belowKey.isEmpty()) {
-        auto before = std::make_shared<Raster>(*bare);
-        lay(*before, bare.get(), 0, n - 1);
+
+    if (!below || (restores && !whole)) {
+        bare = Drawn().get(where + "bare");
+        if (!bare) {
+            bare = std::make_shared<Raster>(plain());
+            if (src) Drawn().put(where + "bare", bare);
+        }
+        const QRect box = boxOf(*bare) | paintBox(0, n);
+        if (box.isEmpty()) return bare;
+        const qint64 bytes = qint64(box.width()) * box.height() * (share(n) ? 10 : 8);
+        if (belowKey.isEmpty() || bytes < DrawnCache::kMinOne ||
+            bytes > DrawnCache::kMaxOne) {
+            /* In one go. When it is too large to keep, nothing is copied but what a
+               Restore must have: at 50 MP each copy is 400 MB. */
+            Raster start;
+            if (bare.use_count() == 1) start = std::move(const_cast<Raster &>(*bare));
+            else start = *bare;
+            auto out = std::make_shared<Raster>(Grown(std::move(start), box, share(n)));
+            Raster all;
+            const bool back = LayerStrokes::Restores(strokes, 0, n);
+            if (back) all = *out;
+            lay(*out, back ? &all : nullptr, 0, n);
+            Drawn().put(key, out);
+            return out;
+        }
+        auto before = std::make_shared<Raster>(
+            Grown(*bare, boxOf(*bare) | paintBox(0, n - 1), share(n - 1)));
+        /* Paint is laid on both, so with paint it has to be a picture of its own. */
+        const bool back = LayerStrokes::Restores(strokes, 0, n);
+        whole = bare;
+        if (back && LayerStrokes::Paints(strokes, 0, n - 1))
+            whole = std::make_shared<Raster>(*before);
+        lay(*before, back ? whole.get() : nullptr, 0, n - 1);
         below = before;
         Drawn().put(belowKey, below);
+        if (restores) Drawn().put(wholeKey, whole);
     }
-    auto out = std::make_shared<Raster>(below ? *below : *bare);
-    lay(*out, bare.get(), below ? n - 1 : 0, n);
+    const QRect box = boxOf(*below) | paintBox(n - 1, n);
+    if (box.isEmpty()) return below;
+    auto out = std::make_shared<Raster>(Grown(*below, box, share(n)));
+    lay(*out, restores ? whole.get() : nullptr, n - 1, n);
     Drawn().put(key, out);
     return out;
 }
 
-Raster draw(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
+Raster draw(const Source *src, const PixelContent &c, const LayerStrokes::List *packed,
             int ww, int wh, int degrees, const QRect &window)
 {
     return *drawShared(src, c, packed, ww, wh, degrees, window);
@@ -647,12 +748,18 @@ void blendEdited(float *rgb, const float *edited, int w, int h, const Raster &r,
 }
 
 void markDisplay(std::vector<uchar> &plane, int w, int h, const Raster &r,
-                 const float *mask, float opacity, uchar to)
+                 const float *mask, float opacity, uchar to, uchar toPaint)
 {
     if (plane.size() != size_t(w) * size_t(h)) return;
-    EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *, float a) {
+    const quint16 *painted = r.painted.empty() ? nullptr : r.painted.data();
+    EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *s, float a) {
         const float was = plane[i];
-        plane[i] = uchar(was + (float(to) - was) * a + 0.5f);
+        float toward = to;
+        if (painted) {
+            const float share = float(painted[(s - r.px.data()) / 4]) / s[3];
+            toward += (float(toPaint) - toward) * qMin(share, 1.0f);
+        }
+        plane[i] = uchar(was + (toward - was) * a + 0.5f);
     });
 }
 
@@ -677,9 +784,32 @@ QByteArray keyOf(const PixelContent &c)
         k += ':' + QByteArray::number(v, 'g', 12);
     k += ':' + c.strokeAsset.toLatin1();
     if (!c.strokes.isEmpty()) k += ':' + HashOf(c.strokes.toUtf8());
+    if (c.asset.isEmpty())
+        k += ':' + QByteArray::number(c.w) + 'x' + QByteArray::number(c.h);
     if (c.fromPhoto) k += ":p";
     if (!c.bakedFrom.isEmpty()) k += c.beforeLook ? ":r" : ":b";
     return k;
+}
+
+QImage toImage(const Bitmap &b)
+{
+    if (!b.isValid()) return QImage();
+    QImage t(b.w, b.h, QImage::Format_RGBA64_Premultiplied);
+    if (t.isNull()) return QImage();
+    const int nc = b.channels();
+    for (int y = 0; y < b.h; ++y) {
+        const quint16 *s = b.px.data() + size_t(y) * b.w * nc;
+        quint16 *o = reinterpret_cast<quint16 *>(t.scanLine(y));
+        for (int x = 0; x < b.w; ++x, s += nc, o += 4) {
+            for (int c = 0; c < 3; ++c) o[c] = s[c];
+            o[3] = nc == 4 ? s[3] : quint16(65535);
+        }
+    }
+    t = t.convertToFormat(QImage::Format_RGBA64);
+    t.setColorSpace(QColorSpace(QColorSpace::Primaries::Bt2020,
+                                QColorSpace::TransferFunction::Gamma, 2.2f));
+    t.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
+    return t.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 } // namespace PixelLayer

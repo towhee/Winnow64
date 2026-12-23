@@ -1,5 +1,6 @@
 #include "Develop/Layers/layerstrokes.h"
 #include "Develop/brushstamp.h"
+#include "Develop/colorspace.h"
 #include <QDataStream>
 #include <QIODevice>
 #include <QJsonDocument>
@@ -76,25 +77,33 @@ double RadiusOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at)
     return s.size / 200.0 * at.longEdge;
 }
 
-/* The pixels of the raster a stroke can touch; x1 <= x0 = none. */
-Box BoxOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at, int w, int h)
+/* What a stroke covers, unclipped. */
+QRectF BoundsOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at)
 {
-    Box b;
-    if (s.pts.empty()) return b;
-    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    for (size_t i = 0; i < s.pts.size(); ++i) {
-        const QPointF p = at.toRaster.map(s.pts[i]);
-        if (i == 0) { x0 = x1 = p.x(); y0 = y1 = p.y(); continue; }
+    if (s.pts.empty()) return QRectF();
+    QPointF p = at.toRaster.map(s.pts[0]);
+    double x0 = p.x(), x1 = x0, y0 = p.y(), y1 = y0;
+    for (size_t i = 1; i < s.pts.size(); ++i) {
+        p = at.toRaster.map(s.pts[i]);
         x0 = std::min(x0, p.x()); x1 = std::max(x1, p.x());
         y0 = std::min(y0, p.y()); y1 = std::max(y1, p.y());
     }
     const double r = RadiusOf(s, at);
+    return QRectF(QPointF(x0 - r, y0 - r), QPointF(x1 + r, y1 + r));
+}
+
+/* The pixels of the raster a stroke can touch; x1 <= x0 = none. */
+Box BoxOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at, int w, int h)
+{
+    Box b;
+    const QRectF r = BoundsOf(s, at);
+    if (r.isNull()) return b;
     /* Clamped before the cast: a stroke may lie far outside. */
     auto within = [](double v, int top) { return std::clamp(v, 0.0, double(top)); };
-    b.x0 = int(std::floor(within(x0 - r - 1.0, w)));
-    b.y0 = int(std::floor(within(y0 - r - 1.0, h)));
-    b.x1 = int(std::ceil(within(x1 + r + 1.0, w)));
-    b.y1 = int(std::ceil(within(y1 + r + 1.0, h)));
+    b.x0 = int(std::floor(within(r.left() - 1.0, w)));
+    b.y0 = int(std::floor(within(r.top() - 1.0, h)));
+    b.x1 = int(std::ceil(within(r.right() + 1.0, w)));
+    b.y1 = int(std::ceil(within(r.bottom() + 1.0, h)));
     return b;
 }
 
@@ -125,25 +134,41 @@ Cover CoverOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at, cons
     return c;
 }
 
-/* Row y of the raster under one stroke. */
-void LayRow(quint16 *row, const quint16 *whole, int y, const Cover &c,
-            const LayerStrokes::Stroke &s)
+/* Row y of a plane of nc channels under one stroke: toward `to`, the same for every
+   pixel, or toward `back`, a plane like it. Premultiplied, so all channels go alike. */
+void MixRow(quint16 *plane, int nc, int w, int y, const Cover &c, float flow,
+            const quint16 *to, const quint16 *back)
 {
-    const float flow = float(std::clamp(s.flow / 100.0, 0.0, 1.0));
     const float *a = c.a.data() + size_t(y - c.y) * size_t(c.w);
-    quint16 *p = row + size_t(c.x) * 4;
-    const quint16 *back = whole ? whole + size_t(c.x) * 4 : nullptr;
-    const bool restore = s.what == LayerStrokes::Do::Restore;
-    for (int x = 0; x < c.w; ++x, p += 4) {
+    const size_t at = (size_t(y) * size_t(w) + size_t(c.x)) * size_t(nc);
+    quint16 *p = plane + at;
+    if (back) back += at;
+    for (int x = 0; x < c.w; ++x, p += nc, back += back ? nc : 0) {
         const float k = flow * a[x];
         if (k <= 0.0f) continue;
-        /* All four channels: premultiplied, so they scale together. */
-        for (int ch = 0; ch < 4; ++ch) {
+        for (int ch = 0; ch < nc; ++ch) {
             const float was = p[ch];
-            const float to = restore ? float(back[size_t(x) * 4 + size_t(ch)]) : 0.0f;
-            p[ch] = quint16(was + (to - was) * k + 0.5f);
+            p[ch] = quint16(was + (float(back ? back[ch] : to[ch]) - was) * k + 0.5f);
         }
     }
+}
+
+/* One stroke of a list being laid, with its paint ready. */
+struct Ink {
+    float flow = 1.0f;
+    quint16 px[4] = {0, 0, 0, 0};           // what it mixes toward; none = erases
+    quint16 painted = 0;
+};
+
+Ink InkOf(const LayerStrokes::Stroke &s)
+{
+    Ink ink;
+    ink.flow = float(std::clamp(s.flow / 100.0, 0.0, 1.0));
+    if (s.what == LayerStrokes::Do::Paint) {
+        LayerStrokes::InLayer(s.color, ink.px);
+        ink.px[3] = ink.painted = 65535;
+    }
+    return ink;
 }
 
 } // namespace
@@ -181,6 +206,11 @@ List FromJson(const QString &json)
         const QString what = o.value("do").toString();
         if (what == QLatin1String("erase")) s.what = Do::Erase;
         else if (what == QLatin1String("restore")) s.what = Do::Restore;
+        else if (what == QLatin1String("paint")) {
+            s.what = Do::Paint;
+            const QColor color(o.value("color").toString());
+            if (color.isValid()) s.color = color.rgb();
+        }
         else continue;
         s.size    = o.value("size").toDouble(s.size);
         s.feather = o.value("feather").toDouble(s.feather);
@@ -191,6 +221,33 @@ List FromJson(const QString &json)
             s.pts.emplace_back(pts.at(i).toDouble(), pts.at(i + 1).toDouble());
         if (!s.pts.empty()) out.push_back(std::move(s));
     }
+    return out;
+}
+
+QJsonArray ToArray(const List &strokes)
+{
+    QJsonArray out;
+    for (const Stroke &s : strokes) {
+        QJsonArray pts;
+        for (const QPointF &p : s.pts) {
+            pts.append(p.x());
+            pts.append(p.y());
+        }
+        QJsonObject o{{"do", s.what == Do::Paint ? "paint"
+                             : s.what == Do::Restore ? "restore" : "erase"},
+                      {"pts", pts}, {"size", s.size}, {"feather", s.feather},
+                      {"flow", s.flow}};
+        if (s.what == Do::Paint) o.insert("color", QColor(s.color).name());
+        out.append(o);
+    }
+    return out;
+}
+
+List PaintIn(const List &strokes)
+{
+    List out;
+    for (const Stroke &s : strokes)
+        if (s.what != Do::Erase && s.what != Do::Restore) out.push_back(s);
     return out;
 }
 
@@ -226,6 +283,7 @@ QByteArray Pack(const List &strokes)
             y = ny;
         }
         out << quint8(s.what) << s.size << s.feather << s.flow << path;
+        if (s.what == Do::Paint) out << quint32(s.color);
     }
     return qCompress(raw, 9);
 }
@@ -260,6 +318,13 @@ bool Unpack(const QByteArray &bytes, List &strokes, QString *err)
             return no(QObject::tr("The layer's brush strokes were made by a newer version of "
                                   "Winnow."));
         s.what = Do(what);
+        if (s.what == Do::Paint) {
+            quint32 color = 0;
+            in >> color;
+            if (in.status() != QDataStream::Ok)
+                return no(QObject::tr("The layer's brush strokes are damaged."));
+            s.color = color;
+        }
         qint64 x = 0, y = 0, dx = 0, dy = 0;
         for (qsizetype at = 0; at < path.size();) {
             if (!GetVar(path, at, dx) || !GetVar(path, at, dy))
@@ -283,10 +348,46 @@ bool Restores(const List &strokes, size_t from, size_t to)
     return false;
 }
 
-void Lay(quint16 *px, const quint16 *whole, int w, int h, const List &strokes,
+bool Paints(const List &strokes, size_t from, size_t to)
+{
+    for (size_t i = from; i < std::min(to, strokes.size()); ++i)
+        if (strokes[i].what == Do::Paint) return true;
+    return false;
+}
+
+QRectF PaintBounds(const List &strokes, size_t from, size_t to, const Place &at)
+{
+    QRectF box;
+    for (size_t i = from; i < std::min(to, strokes.size()); ++i)
+        if (strokes[i].what == Do::Paint) box |= BoundsOf(strokes[i], at);
+    return box;
+}
+
+void InLayer(QRgb color, quint16 out[3])
+{
+    static const auto toLayer = [] {
+        struct { float m[3][3]; } t;
+        ColorSpaceMath::matrixF(ColorSpaceMath::ColorSpace::LinearSRGB,
+                                ColorSpaceMath::ColorSpace::LinearRec2020, t.m);
+        return t;
+    }();
+    auto linear = [](int v) {
+        const double e = v / 255.0;
+        return float(e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4));
+    };
+    float r = linear(qRed(color)), g = linear(qGreen(color)), b = linear(qBlue(color));
+    ColorSpaceMath::apply(toLayer.m, r, g, b);
+    const float v[3] = {r, g, b};
+    for (int c = 0; c < 3; ++c) {
+        const float e = v[c] <= 0.0f ? 0.0f : std::pow(v[c], 1.0f / 2.2f);
+        out[c] = quint16(std::min(1.0f, e) * 65535.0f + 0.5f);
+    }
+}
+
+void Lay(const Planes &on, const Planes &whole, int w, int h, const List &strokes,
          size_t from, size_t to, const Place &at)
 {
-    if (!px || w <= 0 || h <= 0 || !(at.longEdge > 0.0)) return;
+    if (!on.px || w <= 0 || h <= 0 || !(at.longEdge > 0.0)) return;
     to = std::min(to, strokes.size());
     /* As many at once as fit in this much coverage, and always one. */
     constexpr size_t kMostPixels = size_t(24) << 20;            // 96 MB
@@ -308,16 +409,26 @@ void Lay(quint16 *px, const quint16 *whole, int w, int h, const List &strokes,
         EachOf(int(covers.size()), [&](int k) {
             covers[size_t(k)] = CoverOf(strokes[from + size_t(k)], at, boxes[size_t(k)]);
         });
+        std::vector<Ink> inks(covers.size());
+        for (size_t k = 0; k < inks.size(); ++k) inks[k] = InkOf(strokes[from + k]);
         auto rows = [&](int y0, int y1) {
             for (int y = y0; y < y1; ++y) {
-                quint16 *row = px + size_t(y) * size_t(w) * 4;
-                const quint16 *back = whole ? whole + size_t(y) * size_t(w) * 4 : nullptr;
                 for (size_t k = 0; k < covers.size(); ++k) {
                     const Cover &c = covers[k];
-                    const Stroke &s = strokes[from + k];
                     if (y < c.y || y >= c.y + c.h) continue;
-                    if (s.what == Do::Restore && !back) continue;
-                    LayRow(row, back, y, c, s);
+                    const Ink &ink = inks[k];
+                    const Do what = strokes[from + k].what;
+                    const bool restore = what == Do::Restore;
+                    if (restore && !whole.px) continue;
+                    MixRow(on.px, 4, w, y, c, ink.flow, ink.px,
+                           restore ? whole.px : nullptr);
+                    if (on.painted)
+                        MixRow(on.painted, 1, w, y, c, ink.flow, &ink.painted,
+                               restore ? whole.painted : nullptr);
+                    if (what != Do::Paint) continue;
+                    if (whole.px) MixRow(whole.px, 4, w, y, c, ink.flow, ink.px, nullptr);
+                    if (whole.painted)
+                        MixRow(whole.painted, 1, w, y, c, ink.flow, &ink.painted, nullptr);
                 }
             }
         };

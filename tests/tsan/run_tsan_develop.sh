@@ -23,10 +23,10 @@
 #                       the GUI thread
 #
 # The driver is MW::runDevelopStressTest (--devtest). It simulates a brush drag on
-# a multi-submask scope, taking turns with a pixel layer being moved, erased,
+# a multi-submask scope, taking turns with a pixel layer being moved, erased, painted,
 # adjusted and sampled, while switching images, toggling the veil, re-rendering
 # through the crop-style caller, and re-selecting the folder. Before that it draws a
-# Lasso and a Marquee by hand, with real key and mouse events.
+# Lasso and a Marquee by hand, with real key and mouse events, and works Paint.
 #
 # Race detection is by LOG SCAN, not exit code: --devtest ends with std::_Exit,
 # which bypasses TSan's atexit summary. Per-race WARNINGs still print live.
@@ -167,22 +167,32 @@ fi
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
 DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerStrokes|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|JxlFrame|JxlRunner|bakeLayers|readHiddenLayers|floorOf|ClipboardImage|scopeCoverage|packStrokes|usePackedStrokes|layerPhoto|layerThumbOf"
 
-DEV_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
-    /WARNING: ThreadSanitizer/ && $0 ~ re {n++} END{print n+0}' "$LOG")"
-OTHER_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
-    /WARNING: ThreadSanitizer/ && $0 !~ re {n++} END{print n+0}' "$LOG")"
+# Where a THREAD WAS CREATED does not count, only what raced and where its memory came
+# from: the first thread of the global pool is started from MW::createDevelopDock, so
+# everything that ever ran on it "named Develop" (2026-12-23: DevPreviewReady::flush,
+# which is the grid's, and only a lambda being handed to the pool: a false alarm when the
+# thread was still busy, since the pool's lock is inside Qt, which is not instrumented. A
+# ten-line program that does nothing else gives the same report). It is still printed below.
+RACE_AWK='BEGIN{RS="=================="}
+    /WARNING: ThreadSanitizer/ {
+        r = $0
+        gsub(/\n  Thread T[0-9]+ [^\n]*created by[^\n]*(\n    #[^\n]*)*/, "", r)
+        if ((r ~ re) == want) { ++n; if (show) print }
+    }
+    END{if (!show) print n+0}'
+races() { awk -v re="$DEV_RE" -v want="$1" -v show="$2" "$RACE_AWK" "$LOG"; }
+DEV_RACES="$(races 1 0)"
+OTHER_RACES="$(races 0 0)"
 
 if [[ "$DEV_RACES" -gt 0 ]]; then
     echo "FAIL: $DEV_RACES data race(s) in the Develop render path — see $LOG"
-    awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
-        /WARNING: ThreadSanitizer/ && $0 ~ re {print}' "$LOG" | grep "^SUMMARY" | head -10
+    races 1 1 | grep "^SUMMARY" | head -10
     exit 1
 fi
 if [[ "$OTHER_RACES" -gt 0 ]]; then
     echo "WARN: $OTHER_RACES race(s) OUTSIDE the Develop render path (folder load /"
     echo "      metadata reader — a separate, known concern; not this test's subject):"
-    awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
-        /WARNING: ThreadSanitizer/ && $0 !~ re {print}' "$LOG" | grep "^SUMMARY" \
+    races 0 1 | grep "^SUMMARY" \
         | sed 's/(Winnow.*//' | sort | uniq -c | head -10
 fi
 
@@ -207,11 +217,19 @@ if [[ "$LAYER" == "1" ]]; then
              "$(reached pasted) pasted, strokes packed $(reached packs) times — see $LOG"
         exit 1
     fi
+    PAINTED="$(sed -n 's/^DEVTEST: painted=\([0-9]*\) layers=.*/\1/p' "$LOG" | tail -1)"
+    PAINT_LAYERS="$(sed -n 's/^DEVTEST: painted=.* layers=//p' "$LOG" | tail -1)"
+    if [[ "${PAINTED:-0}" -lt 10 || "${PAINT_LAYERS:-0}" -lt 1 ]]; then
+        echo "FAIL: Paint was not exercised: ${PAINTED:-0} ticks, ${PAINT_LAYERS:-0} layers" \
+             "made by it — see $LOG"
+        exit 1
+    fi
     echo "    pixel layer: $(reached layer) ticks, on $(reached pasted) images," \
-         "strokes packed $(reached packs) times"
+         "strokes packed $(reached packs) times; $PAINTED ticks of paint," \
+         "$PAINT_LAYERS paint layers"
 fi
 if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
-    echo "FAIL: the Lasso, the Marquee or Bake Layers did not work by hand:" \
+    echo "FAIL: the Lasso, the Marquee, Paint or Bake Layers did not work by hand:" \
          "$(sed -n 's/^DEVTEST: selections=//p' "$LOG" | tail -1) — see $LOG"
     exit 1
 fi
@@ -221,6 +239,12 @@ if ! grep -q "DEVTEST: copies=2" "$LOG"; then
 fi
 echo "    Lasso and Marquee: drawn by hand and copied to a layer and the clipboard, ok" \
      "($(sed -n 's/^DEVTEST: copies=2 worst=//p' "$LOG" | tail -1) of 255 off at worst)"
+if ! grep -q "DEVTEST: paint=2" "$LOG"; then
+    echo "FAIL: Paint was not worked by hand to its end — see $LOG"
+    exit 1
+fi
+echo "    Paint: a layer made, painted, sampled, erased and undone by hand, ok" \
+     "(the color shown is $(sed -n 's/^DEVTEST: paint=2 worst=//p' "$LOG" | tail -1) of 255 off)"
 if ! grep -q "DEVTEST: baked=8" "$LOG"; then
     echo "FAIL: Bake Layers did not run to its end — see $LOG"
     exit 1

@@ -3,6 +3,11 @@
 #include "Develop/Properties/paneleditor.h"
 #include "Main/dockwidget.h"                    // BarBtn
 #include "Main/global.h"
+#ifdef Q_OS_WIN
+#include "Utilities/win.h"
+#endif
+#include <QAbstractButton>
+#include <QColorDialog>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -21,6 +26,30 @@ QLabel *Caption(const QString &text, QWidget *parent)
 }
 }
 
+/* A color to click. */
+class ColorSwatch : public QAbstractButton
+{
+public:
+    ColorSwatch(QSize size, QWidget *parent) : QAbstractButton(parent)
+    {
+        setFixedSize(size);
+        setFocusPolicy(Qt::NoFocus);            // Return and Esc stay the tool's
+        setAttribute(Qt::WA_Hover);
+    }
+    void setColor(const QColor &c) { color = c; update(); }
+    QColor color;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(QPen(underMouse() ? G::appleBlue : QColor(128, 128, 128), 1.0));
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+    }
+};
+
 QString LayerPanel::buttonCss()
 {
     return "QPushButton { background: transparent; min-width: 0; padding: 3px 14px; }"
@@ -38,13 +67,24 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->setContentsMargins(0, 6, 0, 8);
     outer->setSpacing(8);
 
-    /* ---- Where the pixels came from. The [?] sits under the bar's [:]. ---- */
-    QHBoxLayout *src = new QHBoxLayout;
+    /* The [?] sits under the bar's [:], in whichever row is the top one. */
+    auto help = [this] {
+        BarBtn *b = new BarBtn();
+        b->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
+        b->setIconSize(QSize(16, 16));
+        b->setToolTip(tr("Layers help"));
+        connect(b, &BarBtn::clicked, this, &LayerPanel::helpRequested);
+        return b;
+    };
+
+    /* ---- Where the pixels came from. Not of paint, nor with no layer yet. ---- */
+    sourceRow = new QWidget(this);
+    sourceRow->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *src = new QHBoxLayout(sourceRow);
     src->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
                             G::headerBtnRightInset, 0);
     src->setSpacing(10);
-    QLabel *sourceLbl = Caption(tr("Source"), this);
-    sourceEdit = new QLineEdit(this);
+    sourceEdit = new QLineEdit(sourceRow);
     sourceEdit->setPlaceholderText(tr("Image the pixels came from"));
     sourceEdit->setToolTip(tr("A note of where this layer's pixels came from, such as the "
                               "name of the image. Kept with the layer and shown in the "
@@ -52,20 +92,16 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(sourceEdit, &QLineEdit::editingFinished, this, [this] {
         if (!populating) emit sourceEdited(sourceEdit->text().trimmed());
     });
-    BarBtn *helpBtn = new BarBtn();
-    helpBtn->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
-    helpBtn->setIconSize(QSize(16, 16));
-    helpBtn->setToolTip(tr("Layers help"));
-    connect(helpBtn, &BarBtn::clicked, this, &LayerPanel::helpRequested);
-    src->addWidget(sourceLbl);
+    src->addWidget(Caption(tr("Source"), sourceRow));
     src->addWidget(sourceEdit, 1);
-    src->addWidget(helpBtn);
-    outer->addLayout(src);
+    src->addWidget(help());
+    outer->addWidget(sourceRow);
 
     /* ---- Tools ---- */
     const QString btnCss = buttonCss();
     QHBoxLayout *tools = new QHBoxLayout;
-    tools->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
+    tools->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
+                              G::headerBtnRightInset, 0);
     tools->setSpacing(8);
     auto button = [&](const QString &text) {
         QPushButton *b = new QPushButton(text, this);
@@ -84,13 +120,92 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(eraserBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Erase ? LayerTool::Off : LayerTool::Erase);
     });
+    paintBtn = button(tr("Paint"));
+    paintBtn->setCheckable(true);
+    connect(paintBtn, &QPushButton::clicked, this, [this] {
+        emit toolRequested(tool == LayerTool::Paint ? LayerTool::Off : LayerTool::Paint);
+    });
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
+    tools->addWidget(paintBtn);
     tools->addStretch(1);
+    toolsHelp = help();                 // shown until setState: counts in the dock's width
+    tools->addWidget(toolsHelp);
     outer->addLayout(tools);
 
+    const QString noteCss = G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1));
+    newLayerLbl = new QLabel(this);
+    newLayerLbl->setStyleSheet(noteCss);
+    newLayerLbl->setWordWrap(true);
+    newLayerLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
+    outer->addWidget(newLayerLbl);
+    newLayerLbl->hide();
+
+    /* ---- The paint ---- */
+    paintRows = new QWidget(this);
+    paintRows->setAttribute(Qt::WA_TranslucentBackground);
+    QGridLayout *pg = new QGridLayout(paintRows);
+    pg->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 2, 10, 0);
+    pg->setHorizontalSpacing(10);
+    pg->setVerticalSpacing(8);
+    colorBtn = new ColorSwatch(QSize(52, 22), paintRows);
+    colorBtn->setToolTip(tr("The color to paint with. Click to choose another, or hold "
+                            "Opt/Alt and click the photo to take one from it."));
+    connect(colorBtn, &QAbstractButton::clicked, this, &LayerPanel::chooseColor);
+    pg->addWidget(Caption(tr("Color"), paintRows), 0, 0);
+    pg->addWidget(colorBtn, 0, 1, Qt::AlignLeft);
+    recentLbl = Caption(tr("Recent"), paintRows);
+    pg->addWidget(recentLbl, 1, 0);
+    QHBoxLayout *recent = new QHBoxLayout;
+    recent->setSpacing(6);
+    for (ColorSwatch *&b : recentBtns) {
+        b = new ColorSwatch(QSize(18, 18), paintRows);
+        connect(b, &QAbstractButton::clicked, this, [this, b] { emit colorEdited(b->color); });
+        recent->addWidget(b);
+        b->hide();
+    }
+    recent->addStretch(1);
+    pg->addLayout(recent, 1, 1);
+    QLabel *pickLbl = new QLabel(tr("Opt/Alt-click the photo to take a color from it."),
+                                 paintRows);
+    pickLbl->setStyleSheet(noteCss);
+    pickLbl->setWordWrap(true);
+    pg->addWidget(pickLbl, 2, 0, 1, 2);
+    pg->setColumnStretch(1, 1);
+    outer->addWidget(paintRows);
+    paintRows->hide();
+
+    /* ---- The brush. Sliders are drawn by the tree's own delegate. ---- */
+    brushRows = new PanelEditor(this);
+    brushRows->addSlider("brushSize", tr("Size"),
+                         tr("Brush diameter, as a percentage of the photo's long edge. "
+                            "The mouse wheel and [ ] on the photo change it too."),
+                         1, 1000, 10);
+    brushRows->addSlider("brushFeather", tr("Feather"),
+                         tr("How soft the brush's edge is. Shift with the wheel or [ ] "
+                            "on the photo changes it too."), 0, 100);
+    brushRows->addSlider("brushFlow", tr("Flow"),
+                         tr("How much one stroke lays down or takes away."), 1, 100);
+    brushRows->fitHeight(0);
+    connect(brushRows, &PanelEditor::settingChanged, this,
+            [this](const QString &, const QVariant &) {
+        emit brushEdited(brushRows->sliderInt("brushSize") / 10.0,
+                         brushRows->sliderInt("brushFeather"),
+                         brushRows->sliderInt("brushFlow"));
+    });
+    auto addRows = [outer](PanelEditor *rows) {
+        QVBoxLayout *l = new QVBoxLayout;
+        l->setContentsMargins(0, 0, 10, 0);
+        l->addWidget(rows);
+        outer->addLayout(l);
+    };
+    addRows(brushRows);
+    brushRows->hide();
+
     /* ---- Where it sits ---- */
-    QGridLayout *g = new QGridLayout;
+    place = new QWidget(this);
+    place->setAttribute(Qt::WA_TranslucentBackground);
+    QGridLayout *g = new QGridLayout(place);
     g->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 2, 10, 0);
     g->setHorizontalSpacing(10);
     g->setVerticalSpacing(8);
@@ -109,44 +224,19 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                            tr("Turned clockwise about the layer's center.")), 1, 3);
     g->setColumnStretch(1, 1);
     g->setColumnStretch(3, 1);
-    outer->addLayout(g);
+    outer->addWidget(place);
 
-    /* ---- Sliders, drawn by the tree's own delegate ---- */
     opacityRow = new PanelEditor(this);
     opacityRow->addSlider("layerOpacity", tr("Opacity"),
                           tr("How much of the picture below the layer hides."), 0, 100);
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this,
             [this](const QString &, const QVariant &v) { emit opacityEdited(v.toInt()); });
-
-    eraserRows = new PanelEditor(this);
-    eraserRows->addSlider("eraserSize", tr("Size"),
-                          tr("Eraser diameter, as a percentage of the photo's long edge. "
-                             "The mouse wheel and [ ] on the photo change it too."),
-                          1, 1000, 10);
-    eraserRows->addSlider("eraserFeather", tr("Feather"),
-                          tr("How soft the eraser's edge is. Shift with the wheel or [ ] "
-                             "on the photo changes it too."), 0, 100);
-    eraserRows->addSlider("eraserFlow", tr("Flow"),
-                          tr("How much one stroke takes away."), 1, 100);
-    eraserRows->fitHeight(0);
-    connect(eraserRows, &PanelEditor::settingChanged, this,
-            [this](const QString &, const QVariant &) {
-        emit brushEdited(eraserRows->sliderInt("eraserSize") / 10.0,
-                         eraserRows->sliderInt("eraserFeather"),
-                         eraserRows->sliderInt("eraserFlow"));
-    });
-    QVBoxLayout *rows = new QVBoxLayout;
-    rows->setContentsMargins(0, 0, 10, 0);
-    rows->setSpacing(4);
-    rows->addWidget(opacityRow);
-    rows->addWidget(eraserRows);
-    outer->addLayout(rows);
-    eraserRows->hide();
+    addRows(opacityRow);
 
     /* ---- A baked layer says what it is, and any layer what is wrong ---- */
     bakedLbl = new QLabel(this);
-    bakedLbl->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
+    bakedLbl->setStyleSheet(noteCss);
     bakedLbl->setWordWrap(true);
     bakedLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
     outer->addWidget(bakedLbl);
@@ -195,8 +285,15 @@ void LayerPanel::setState(const State &st)
     tool = st.tool;
     moveBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
-    const bool drawn = st.shown && st.problem.isEmpty();
-    const QString why = !st.problem.isEmpty()
+    paintBtn->setChecked(tool == LayerTool::Paint);
+    sourceRow->setVisible(st.isLayer && !st.isPaint);
+    toolsHelp->setVisible(!st.isLayer || st.isPaint);
+    place->setVisible(st.isLayer);
+    opacityRow->setVisible(st.isLayer);
+    const bool drawn = st.isLayer && st.shown && st.problem.isEmpty();
+    const QString why = !st.isLayer
+        ? tr("This works on a pixel layer. Select one under Layers first.")
+        : !st.problem.isEmpty()
         ? tr("Not available: this layer's pixels cannot be read.")
         : tr("The layer is hidden. Click its eye to show it first.");
     moveBtn->setEnabled(drawn);
@@ -212,7 +309,17 @@ void LayerPanel::setState(const State &st)
                                       .arg(QKeySequence("Shift+E").toString(
                                           QKeySequence::NativeText))
                                 : why);
-    eraserRows->setVisible(tool == LayerTool::Erase);
+    const bool paints = drawn || !st.paintsHere;
+    paintBtn->setEnabled(paints);
+    paintBtn->setToolTip(paints ? tr("Paint on the photo with a color. Hold Opt/Alt and "
+                                     "click to take a color from the photo.  (%1)")
+                                      .arg(QKeySequence("Shift+B").toString(
+                                          QKeySequence::NativeText))
+                                : why);
+    newLayerLbl->setText(tr("The first stroke makes a new layer above \"%1\".").arg(st.name));
+    newLayerLbl->setVisible(tool == LayerTool::Paint && !st.paintsHere);
+    paintRows->setVisible(tool == LayerTool::Paint);
+    brushRows->setVisible(tool == LayerTool::Erase || tool == LayerTool::Paint);
     bakedLbl->setText(st.baked);
     bakedLbl->setVisible(!st.baked.isEmpty());
     problemLbl->setText(st.problem);
@@ -222,15 +329,51 @@ void LayerPanel::setState(const State &st)
 
 void LayerPanel::setBrush(double size, double feather, double flow)
 {
-    eraserRows->setSliderReal("eraserSize", size);
-    eraserRows->setSliderReal("eraserFeather", feather);
-    eraserRows->setSliderReal("eraserFlow", flow);
+    brushRows->setSliderReal("brushSize", size);
+    brushRows->setSliderReal("brushFeather", feather);
+    brushRows->setSliderReal("brushFlow", flow);
+}
+
+void LayerPanel::setPaint(const QColor &color, const QVector<QColor> &recent)
+{
+    colorBtn->setColor(color);
+    recentLbl->setVisible(!recent.isEmpty());
+    for (int i = 0; i < kRecentColors; ++i) {
+        ColorSwatch *b = recentBtns[i];
+        b->setVisible(i < recent.size());
+        if (i >= recent.size()) continue;
+        b->setColor(recent.at(i));
+        b->setToolTip(tr("Painted with before: %1. Click to use it again.")
+                          .arg(recent.at(i).name()));
+    }
+}
+
+void LayerPanel::chooseColor()
+{
+/*
+    The color follows the dialog while it is open, so the brush on the photo shows it;
+    Cancel puts the one before back.
+*/
+    if (G::isLogger) G::log("LayerPanel::chooseColor");
+    if (colorDlg) { colorDlg->raise(); colorDlg->activateWindow(); return; }
+    const QColor was = colorBtn->color;
+    colorDlg = new QColorDialog(was, window());
+    colorDlg->setAttribute(Qt::WA_DeleteOnClose);
+    colorDlg->setWindowTitle(tr("Paint Color"));
+    connect(colorDlg, &QColorDialog::currentColorChanged, this, [this](const QColor &c) {
+        if (c.isValid()) emit colorEdited(c);
+    });
+    connect(colorDlg, &QDialog::rejected, this, [this, was] { emit colorEdited(was); });
+#ifdef Q_OS_WIN
+    Win::setTitleBarColor(colorDlg->winId(), G::backgroundColor);
+#endif
+    colorDlg->open();
 }
 
 void LayerPanel::setCaptionWidth(int w)
 {
     opacityRow->setCaptionWidth(w);
-    eraserRows->setCaptionWidth(w);
+    brushRows->setCaptionWidth(w);
 }
 
 void LayerPanel::paintEvent(QPaintEvent *)

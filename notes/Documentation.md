@@ -674,6 +674,7 @@
     - [11.45.7 Limits](#11457-limits)
     - [11.45.8 Copying Pixels from a Mask](#11458-copying-pixels-from-a-mask)
     - [11.45.9 Baking the Layers Below](#11459-baking-the-layers-below)
+    - [11.45.10 Painting](#114510-painting)
 - [12 Previews](#12-previews)
   - [12.1 Original and Developed Previews](#121-original-and-developed-previews)
   - [12.2 Which Picture Is Shown](#122-which-picture-is-shown)
@@ -4752,6 +4753,7 @@ Cmd+Opt+V    Apply Last Global Settings developLastGlobalAction    (Preview: unb
 Cmd+V        Paste as Layer             developPasteLayerAction    (Preview: Paste files)
 Cmd+T        Move Layer                 developMoveLayerAction     (Preview: unbound)
 Shift+E      Layer Eraser               developEraseLayerAction    (Preview: unbound)
+Shift+B      Layer Paint                developPaintLayerAction    (Preview: unbound)
 ```
 
 (Cmd is Ctrl on Windows and Linux: the table uses Qt::ControlModifier.)
@@ -6831,7 +6833,7 @@ Result: on a 1618x1214 proxy with a \~24-submask scope, a brush drag went from \
 
 G::isReportDevelopTime (Main/global.cpp, a probe switch) prints [DevTime] per-stage timings on every render: WorkingImageCache::RenderTimings + Develop::StageTimings, the develop number split into copy / apply / blend / free, the mask number into raster / setup / fold with dab and component counts, plus worker (off-thread ms), applied (0 when a frame was dropped), cacheKept and resume.
 
-tests/tsan/run_tsan_develop.sh (--devtest -> MW::runDevelopStressTest) races the Develop render: it simulates a brush drag on a multi-submask scope and adjustment nudges (DevelopProperties::selfTestNudgeAdjustment) while switching images, toggling the veil, re-rendering through the crop-style caller and re-selecting the folder, so the worker collides with the GUI thread on DevelopStackCache, g_brushCache, g_maskFoldCache and the pending / gen guards. In turns with the mask it drags a PIXEL LAYER (WINNOW_DEVTEST_LAYER, on in the script, 2026-12-23): pasted through MW::placeLayer, then moved, erased, adjusted and sampled, its strokes packed, so the layer worker joins the other two on LayerAssets' decoded cache, PixelLayer::Source, the drawn layers and the .wlayers file ([11.45](#1145-layers-in-develop)). Before the drag it works the Lasso and the Marquee BY HAND, once each (devTestSelection): real key and mouse events through MW's filter, ImageView, SelectionTool and DevelopProperties, checked at each step, so a break in that wiring fails the run. Each selection is then copied with Cmd+C and Cmd+J, the photo compared before and after, and the copy undone ([11.45.8](#11458-copying-pixels-from-a-mask)). Then one turn of Bake Layers ([11.45.9](#11459-baking-the-layers-below)), checked at each step, and two more bakes under the layer being dragged. WINNOW_DEVTEST_SHOT=&lt;folder> also saves a picture of each. Two of the mask's committed submasks are a Lasso and a Marquee. Reading its output:
+tests/tsan/run_tsan_develop.sh (--devtest -> MW::runDevelopStressTest) races the Develop render: it simulates a brush drag on a multi-submask scope and adjustment nudges (DevelopProperties::selfTestNudgeAdjustment) while switching images, toggling the veil, re-rendering through the crop-style caller and re-selecting the folder, so the worker collides with the GUI thread on DevelopStackCache, g_brushCache, g_maskFoldCache and the pending / gen guards. In turns with the mask it drags a PIXEL LAYER (WINNOW_DEVTEST_LAYER, on in the script, 2026-12-23): pasted through MW::placeLayer, then moved, erased, painted, adjusted and sampled, its strokes packed, so the layer worker joins the other two on LayerAssets' decoded cache, PixelLayer::Source, the drawn layers and the .wlayers file ([11.45](#1145-layers-in-develop)). Before the drag it works the Lasso and the Marquee BY HAND, once each (devTestSelection): real key and mouse events through MW's filter, ImageView, SelectionTool and DevelopProperties, checked at each step, so a break in that wiring fails the run. Each selection is then copied with Cmd+C and Cmd+J, the photo compared before and after, and the copy undone ([11.45.8](#11458-copying-pixels-from-a-mask)). Then one turn of Bake Layers ([11.45.9](#11459-baking-the-layers-below)), checked at each step, and two more bakes under the layer being dragged. WINNOW_DEVTEST_SHOT=&lt;folder> also saves a picture of each. Two of the mask's committed submasks are a Lasso and a Marquee. Reading its output:
 
 - WINNOW_DEVTEST_SERIAL=1 is the DEFAULT and load-bearing: it caps the global pool at one thread so every parallelFor runs serially. Homebrew Qt is not TSan-instrumented, so QFuture::waitForFinished()'s happens-before edge is invisible and every parallel-for lambda's by-reference capture of the caller's stack reports as a race (49 reports parallel, 5 serial; the 44 that vanish are that artefact, proved by A/B). OpenCV (TBB) is capped too. QtConcurrent::blockingMap ignores the cap (it takes a pool thread as well as the caller), so LayerAssets::ToBitmap runs in line when the pool is capped at one, as ParallelRows does.
 - The run FAILS only on races naming the Develop render; the folder-load / metadata-reader family is warned about, not failed, and crashes always fail.
@@ -9420,7 +9422,7 @@ From greycard's trial F1, adopted for every user 2026-11-30 (before that, isRory
 
 ### 11.45 Layers in Develop
 
-Built 2026-12-23. An image's edits are one stack: Base (the photo and its whole-image edits, scope 0, "Global" in code and in the recipe), and on top of it MASKS and PIXEL LAYERS in any order. A pixel layer holds pasted pixels, or pixels copied from the photo. In code a layer is an EditScope; EditScope::kind (LayerKind: Adjust, Pixel) says which.
+Built 2026-12-23. An image's edits are one stack: Base (the photo and its whole-image edits, scope 0, "Global" in code and in the recipe), and on top of it MASKS and PIXEL LAYERS in any order. A pixel layer holds pasted pixels, pixels copied from the photo, or paint ([11.45.10](#114510-painting)). In code a layer is an EditScope; EditScope::kind (LayerKind: Adjust, Pixel) says which.
 
 #### 11.45.1 Pasted Pixels as Scene Light
 
@@ -9441,9 +9443,9 @@ Changed 2026-12-23, the day it was built. Pasted pixels were made for a display,
 
 Develop/Layers/pixellayer.h. Layer pixels are held as Rec.2020 primaries, gamma 2.2, premultiplied, 16 bits, with halved copies for scaled-down drawing. PixelContent places them: cx, cy (center) in the oriented UNCROPPED frame, the space masks use; size = drawn width / the photo's long edge; rotation in degrees clockwise. At 100 % and no rotation the layer sits on whole pixels and is copied, not resampled. A rotated photo turns its layers (EditRotate).
 
-THE BRUSH STROKES on a layer (Develop/Layers/layerstrokes.h) are one list in the order they were made, PixelContent::strokes, each with what it does ("do": erase or restore), in the layer's own normalized coordinates, so they move, scale and turn with it. Order is why it is one list: with the erasing kept as a map and laid on last, as it first was, nothing brushed on an erased spot could show.
+THE BRUSH STROKES on a layer (Develop/Layers/layerstrokes.h) are one list in the order they were made, PixelContent::strokes, each with what it does ("do": erase, restore or paint), in the layer's own normalized coordinates, so they move, scale and turn with it. Order is why it is one list: with the erasing kept as a map and laid on last, as it first was, nothing brushed on an erased spot could show.
 
-- They stay strokes, redrawn for each render at its own size, on the layer AS IT LANDS in the frame (PixelLayer::drawShared). Restore mixes back to the same layer with nothing on it, so it returns exactly what was taken away.
+- They stay strokes, redrawn for each render at its own size, on the layer AS IT LANDS in the frame (PixelLayer::drawShared). Restore mixes back to the same layer with nothing taken away, so it returns exactly what was.
 - A drag changes only the last stroke, so the layer before that stroke is remembered (256 MB in all; not a layer over 64 MB as drawn, which is a full-size render, nor a scrap). Too large to remember also means no copy is made, except for a Restore.
 - LayerStrokes::Lay draws each stroke in the box it touches, many at once, and lays them on row by row in order.
 
@@ -9467,7 +9469,8 @@ Main/mwlayers.cpp. Cmd+V in Develop is in the Develop key table: a picture becom
 - DevelopProperties' side is Develop/Layers/developlayers.cpp. The adjustment tree edits the active pixel layer as it does a mask, with these differences: Lens Blur's refine is greyed with the reason (it runs under the layers); white balance offers As pasted and Custom only, since the photo's light says nothing about these pixels; and the dropper reads the layer's own color (layerSceneColor).
 - TWO RESETS, as a mask has: "Reset <name>" clears the adjustments; "Reset size, rotation, opacity and eraser" (resetPixelLayer) puts the pixels back as pasted, where they are.
 - A preset or Paste Settings lands on the active pixel layer and, unlike from Base or a mask, on no other selected image; the popup says so (pixelLayerOnlyNote).
-- Move, Eraser, Transform and Replace exclude each other. Leaving Develop, changing image or selecting a mask puts the layer tool away; selecting another pixel layer carries it over.
+- Move, Eraser, Paint, Transform and Replace exclude each other. Leaving Develop, changing image or selecting a mask puts Move or Eraser away; selecting another pixel layer carries it over, and Paint carries over to any layer.
+- With Paint in hand the panel is up whatever is selected (State::isLayer false: only the tools, the color and the brush), above a mask's own panel, and says when the first stroke will make a new layer. A tool's options (color, brush) come directly under the tool buttons, so they are in sight in a short dock. A paint layer has no Source.
 - "Compact layers" (the Layers bar's [:] menu and the Develop context menu, both through DevelopProperties::setCompactLayers; settings key Develop/singleLineLayerBar, from the item's first name, default on): see [11.13.3](#11133-the-layers-bar-scopeheader).
 
 #### 11.45.6 Packing the Strokes
@@ -9482,11 +9485,11 @@ It replaced the eraser's bake to a bitmap (2026-12-23): a bitmap of paint would 
 
 - Pixel layers do not travel: Last + masks and multi-image edits leave them, and the edits made to them, on their own photo. Their adjustments can be copied or saved as a preset like any layer's.
 - Range and AI masks above a layer read the photo, not the layer.
-- Phase 2, written: Lasso and Marquee are in ([11.15.23](#111523-lasso-and-marquee)); so are copying pixels out of a mask ([11.45.8](#11458-copying-pixels-from-a-mask)) and baking the layers below ([11.45.9](#11459-baking-the-layers-below)). After it: Paint and Blur brushes (Phase 3); text and vector layers (Phase 4).
+- Phase 2, written: Lasso and Marquee are in ([11.15.23](#111523-lasso-and-marquee)); so are copying pixels out of a mask ([11.45.8](#11458-copying-pixels-from-a-mask)) and baking the layers below ([11.45.9](#11459-baking-the-layers-below)). Phase 3: the strokes in one list and Paint are written ([11.45.10](#114510-painting)); the Blur brush is next. After it: text and vector layers (Phase 4).
 
 An older Winnow warns that the recipe is from a newer version (schema 3, or 5 once a layer has strokes; both convert nothing, and only a recipe that needs one is stamped with it) instead of dropping the layers silently.
 
-Tests: tst_layers (pasted colors coming back in every view and space, copies changing nothing, a baked start, adjustments, placement, the strokes and their packing, bake, the file), tst_layertool (the canvas gestures and their geometry), tst_layermatch, tst_clipboardimage (the clipboard formats; it never touches the user's clipboard). Threads: tests/tsan/run_tsan_develop.sh pastes, copies, drags, erases and bakes a layer, and packs its strokes, while the photo renders ([11.12.8](#11128-measuring)); no races, 2026-12-23.
+Tests: tst_layers (pasted colors coming back in every view and space, copies changing nothing, a baked start, adjustments, placement, the strokes and their packing, paint, bake, the file), tst_layertool (the canvas gestures and their geometry), tst_layermatch, tst_clipboardimage (the clipboard formats; it never touches the user's clipboard). Threads: tests/tsan/run_tsan_develop.sh pastes, copies, drags, erases, paints and bakes a layer, and packs its strokes, while the photo renders ([11.12.8](#11128-measuring)); no races, 2026-12-23.
 
 #### 11.45.8 Copying Pixels from a Mask
 
@@ -9513,6 +9516,22 @@ Tests: tst_layers (pasted colors coming back in every view and space, copies cha
 - MEASURED: tst_layers bakedStartIsTheWholeStack, 6 tone mappings with and without a LookTable: a render from the bake is within 1 level of the live stack; with an edit on top within 2, or 4 with a LookTable; colors with a channel cut off near 0 up to 14 with one (AgX is the worst). Synthetic 50 MP photo, optimized build: Base and two masks with Clarity 1140 ms live, 260 ms from the bake. Not timed in the app on a real raw.
 - LIMITS: highlights in a bake stop at white, so an edit above cannot bring them back. A mask's Lens Blur Refine above a bake does nothing. An out-of-date bake still gets the current camera profile's LookTable. A bake does not travel to other photos. Versions of the photo share it.
 - The threading check bakes a mask, compares the photo before and after, undoes and redoes, turns the photo, edits under the bake, bakes again, loses the picture, and bakes twice more under a layer being dragged.
+
+#### 11.45.10 Painting
+
+Paint (Shift+B, the panel's button, the Develop menu, or New layer > Paint) is a color in the layer's one list of strokes ([11.45.2](#11452-pixels-and-placement)): "do": "paint" with a "color", #rrggbb in sRGB.
+
+- WHAT IT PAINTS ON: the selected pixel layer; or, with Base, a mask or a baked layer selected (paintsOnActive false), a PAINT LAYER made by the first stroke, directly above the selected one and above any bake further up that covers the photo. The photo and a bake are never painted on. Layer and stroke are one History step (insertPaintLayer, endLayerStroke): until the stroke ends the Layers list does not show the layer, because rebuilding it would hold up the start of the stroke. New layer > Paint asks for a layer of its own even with a paint layer selected (paintFresh).
+- A PAINT LAYER is a pixel layer with no asset (PixelContent::isPaint), as large as the photo was. It is only a layer while it has strokes: EditStack::sanitize drops one with neither. PixelContent::paintBox is the box round its paint, and is what Move takes hold of, and what X, Y, scale and rotation are about (LayerTransform::boxOf). It is in the recipe, not worked out, because packed strokes may still be in the file when the panel needs it. storedAs() is what a layer needs from the file: its asset, or a paint layer's packed strokes.
+- RESTORE BRINGS PAINT BACK TOO. "The layer with nothing taken away" is its own pixels with every paint stroke on them, so LayerStrokes::Lay puts paint on that picture as well as on the visible one. Without a Restore in the list that picture is never made.
+- THE RASTER IS AS LARGE AS IT TAKES: the layer's own pixels and the box of the paint, inside the frame. Paint may run past the edge of a pasted layer; the eraser has nothing to do there.
+- THE COLOR PICKED IS THE COLOR SHOWN. Paint enters the stack as a paste does ([11.45.1](#11451-pasted-pixels-as-scene-light)), so tone mapping and the camera profile leave it alone: within one 8-bit level in every tone mapping and output space (tst_layers). A layer COPIED from the photo still has the photo's gamut step and LookTable to come ([11.45.8](#11458-copying-pixels-from-a-mask)), and those would shift the paint; so on such a layer the raster keeps each pixel's share of paint (Raster::painted) and markLayer marks that share as a paste.
+- Opt+click takes a color from the picture on the loupe (MW::onPaintColorWanted, the mean of 5 x 5 pixels), from its proof space when soft proofing. Not from the photo's data: what is painted should look like what was clicked.
+- Eraser and Paint keep their own size, feather and flow (settings Develop/Eraser and Develop/Paint). Recent holds the last 8 colors painted with, not every color passed over in the dialog.
+- Picking Paint up finishes a mask being drawn and takes the mask's veil off, since no color can be judged under it. Opening a submask puts Paint away.
+- A paint layer's thumbnail is drawn from its strokes (paintThumb), after each stroke.
+
+SPEED, measured 2026-12-23 outside the app on an M1 Ultra with made-up strokes: paint costs what erasing does. 300 strokes 1 to 4 % wide take 33 ms at 3.8 MP, 134 ms at 24 MP and 334 ms at 50 MP; an update while dragging, over 40 strokes at preview size, 3.5 ms.
 
 ## 12 Previews
 

@@ -1433,6 +1433,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Layer Paint</string>
+        </property>
+        <property name="text">
+         <string>Shift + B</string>
+        </property>
+        <property name="text">
+         <string>Paints on the selected pixel layer, or on a new one above. Opt/Alt-click takes a color from the photo</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>New Submask</string>
         </property>
         <property name="text">

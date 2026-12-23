@@ -1230,6 +1230,28 @@ static int devTestWorst(const QImage &a, const QImage &b)
     return worst;
 }
 
+/* A press, a drag along the path and a release on the photo, for runDevelopStressTest.
+   In screen pixels from the middle of the view. */
+static void devTestDrag(ImageView *view, const QVector<QPointF> &path,
+                        Qt::KeyboardModifiers mods = {})
+{
+    QWidget *port = view->viewport();
+    const QPointF mid = QRectF(port->rect()).center();
+    auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
+        QMouseEvent e(type, at, port->mapToGlobal(at),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, mods);
+        QApplication::sendEvent(port, &e);
+    };
+    mouse(QEvent::MouseMove, mid + path.first(), Qt::NoButton);
+    mouse(QEvent::MouseButtonPress, mid + path.first(), Qt::LeftButton);
+    for (int k = 1; k < path.size(); ++k)
+        for (int i = 1; i <= 10; ++i)
+            mouse(QEvent::MouseMove,
+                  mid + path.at(k - 1) + (path.at(k) - path.at(k - 1)) * i / 10.0,
+                  Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, mid + path.last(), Qt::NoButton);
+}
+
 /* The Lasso and the Marquee worked by hand, for runDevelopStressTest: keys and mouse
    events sent as the window system would, through MW's filter, ImageView, SelectionTool
    and DevelopProperties, so the wiring between them is checked and not only each part.
@@ -1237,24 +1259,8 @@ static int devTestWorst(const QImage &a, const QImage &b)
    returned, empty = nothing. */
 static QString devTestSelection(int step, ImageView *view, DevelopProperties *dev)
 {
-    QWidget *port = view->viewport();
-    const QPointF mid = QRectF(port->rect()).center();
-    auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held,
-                     Qt::KeyboardModifiers mods) {
-        QMouseEvent e(type, at, port->mapToGlobal(at),
-                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, mods);
-        QApplication::sendEvent(port, &e);
-    };
-    /* From the middle of the view, in screen pixels. */
     auto drag = [&](const QVector<QPointF> &path, Qt::KeyboardModifiers mods = {}) {
-        mouse(QEvent::MouseMove, mid + path.first(), Qt::NoButton, mods);
-        mouse(QEvent::MouseButtonPress, mid + path.first(), Qt::LeftButton, mods);
-        for (int k = 1; k < path.size(); ++k)
-            for (int i = 1; i <= 10; ++i)
-                mouse(QEvent::MouseMove,
-                      mid + path.at(k - 1) + (path.at(k) - path.at(k - 1)) * i / 10.0,
-                      Qt::LeftButton, mods);
-        mouse(QEvent::MouseButtonRelease, mid + path.last(), Qt::NoButton, mods);
+        devTestDrag(view, path, mods);
     };
     auto key = [&](int k, Qt::KeyboardModifiers mods = {}) {
         return devTestKey(view, k, mods);
@@ -1422,7 +1428,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
            packed would otherwise pass like one that did. */
         struct Reached {
             int brush = 0, layer = 0;
-            QSet<QString> pasted, packs;
+            QSet<QString> pasted, packs, paintLayers;
+            int painted = 0;
+            int paintPhase = 0, paintWorst = 0;         // paintTurn
             int step = 0, wait = 0;                     // devTestSelection
             QString wrong;
             /* The copy of what each of the two selected. */
@@ -1438,7 +1446,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         /* One tick of the pixel layer's turn, through the slots LayerTool's signals reach.
            False while the image has no layer yet: the first call pastes one, the way
            Cmd+V does, and the mask drag goes on while the layer worker places it. */
-        auto dragLayer = [this, reached](int t) -> bool {
+        auto dragLayer = [this, reached]() -> bool {
             if (!developProperties->selfTestActivateLayer(/*pixelLayer=*/true)) {
                 if (layerPlacing || layerFrameSize().isEmpty()) return false;
                 const QString file = VersionKey::sourceOf(dm->currentKey);
@@ -1453,12 +1461,21 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             reached->pasted.insert(dm->currentKey);
             if (!c.strokeAsset.isEmpty()) reached->packs.insert(c.strokeAsset);
 
+            /* Counted in the layer's own ticks, so every run gets to each gesture. */
+            const int t = reached->layer;
             const int step = t % 15;                // a gesture is 15 ticks, one History step
             const bool done = step == 14;
-            const bool erase = (t / 15) % 2 == 1;
-            const int tool = erase ? int(LayerTool::Erase) : int(LayerTool::Move);
+            const bool brush = (t / 15) % 2 == 1;
+            const int what = (t / 30) % 3;          // paint, erase, bring back
+            const int tool = !brush ? int(LayerTool::Move)
+                             : what == 0 ? int(LayerTool::Paint) : int(LayerTool::Erase);
+            /* Every other time the paint makes a layer of its own, as the New layer menu
+               does, and the next gestures are on that. */
+            if (brush && what == 0 && step == 0 && (t / 90) % 2 == 0 &&
+                developProperties->pixelLayers().size() < 2)
+                developProperties->paintNewLayer();
             if (developProperties->layerTool() != tool) developProperties->setLayerTool(tool);
-            if (!erase) {
+            if (!brush) {
                 c.cx = 0.5 + 0.15 * qSin(t * 0.21);
                 c.cy = 0.5 + 0.15 * qCos(t * 0.17);
                 c.rotation = 12.0 * qSin(t * 0.05);
@@ -1466,7 +1483,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
             else {
                 /* A long stroke: finished, it is past the size at which the strokes are
-                   packed (MW::packStrokes). Every third gives back what was erased. */
+                   packed (MW::packStrokes). */
                 QJsonArray pts;
                 const int n = 100 * (step + 1);
                 for (int i = 0; i < n; ++i) {
@@ -1474,10 +1491,16 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     pts.append(0.1 + 0.8 * u);
                     pts.append(0.2 + 0.1 * ((t / 30) % 6) + 0.08 * qSin(u * 25.0));
                 }
-                const QJsonObject stroke{{"do", (t / 30) % 3 == 2 ? "restore" : "erase"},
-                                         {"pts", pts}, {"size", 5}, {"feather", 40},
-                                         {"flow", 80}};
+                QJsonObject stroke{{"do", what == 2 ? "restore" : "erase"}, {"pts", pts},
+                                   {"size", 5}, {"feather", 40}, {"flow", 80}};
+                if (what == 0) {
+                    stroke.insert("do", "paint");
+                    stroke.insert("color", QColor::fromHsv(t * 7 % 360, 200, 220).name());
+                    ++reached->painted;
+                }
                 developProperties->onLayerStroked(stroke, done);
+                if (developProperties->activePixels().isPaint())
+                    reached->paintLayers.insert(dm->currentKey);
             }
             /* The white balance dropper draws the layer on THIS thread. */
             if (t % 60 == 44) developProperties->onWbSampled(c.cx, c.cy, false);
@@ -1661,9 +1684,88 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
         };
 
+        /* Paint by hand, once: the key, a stroke that makes its layer, one on that layer,
+           the color taken back off the photo with Opt+click, the eraser, and Undo for
+           each. False = not finished. */
+        auto paintTurn = [this, reached]() -> bool {
+            DevelopProperties *dev = developProperties;
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = "paint: " + what;
+                return true;
+            };
+            auto shot = [this](const QString &name) {
+                const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
+                if (shots.isEmpty()) return;
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+                if (developDock) {
+                    developDock->grab().save(shots + "/" + name + "-dock.png");
+                    if (auto *panel = developDock->findChild<LayerPanel *>())
+                        panel->grab().save(shots + "/" + name + "-panel.png");
+                }
+                imageView->viewport()->grab().save(shots + "/" + name + ".png");
+            };
+            auto strokes = [dev] {
+                return int(LayerStrokes::ArrayOf(dev->activePixels().strokes).size());
+            };
+            const QColor paint(30, 160, 220);
+            const int layers = int(dev->pixelLayers().size());
+            switch (reached->paintPhase) {
+            case 0:
+                dev->cancelCanvasTools();
+                dev->setPaintColor(paint);
+                if (!devTestKey(imageView, Qt::Key_B, Qt::ShiftModifier) ||
+                    dev->layerTool() != LayerTool::Paint) return wrong("Shift+B did not");
+                if (dev->pixelLayers().size() != layers) return wrong("a layer, no stroke");
+                shot("paint-ready");
+                devTestDrag(imageView, {{-80, 0}, {80, 0}});
+                if (dev->pixelLayers().size() != layers + 1 || !dev->activePixels().isPaint())
+                    return wrong("the first stroke made no layer");
+                if (dev->activeLayerName() != "Paint" || strokes() != 1 ||
+                    dev->activePixels().paintBox.isEmpty())
+                    return wrong("the layer is not as it should be");
+                devTestDrag(imageView, {{0, -60}, {0, 60}});
+                if (dev->pixelLayers().size() != layers + 1 || strokes() != 2)
+                    return wrong("the second stroke did not go on the same layer");
+                break;
+            case 1: {
+                /* When it has been rendered, the photo shows the color it was painted. */
+                dev->setPaintColor(Qt::red);
+                devTestDrag(imageView, {{0, 0}}, Qt::AltModifier);
+                const QColor got = dev->layerPaintColor();
+                const int off = qMax(qMax(std::abs(got.red() - paint.red()),
+                                          std::abs(got.green() - paint.green())),
+                                     std::abs(got.blue() - paint.blue()));
+                if (off > 2) {
+                    if (++reached->wait % 20 == 0) renderDevelopPreview(false);
+                    return reached->wait < 1500 ? false
+                                                : wrong("the photo shows " + got.name());
+                }
+                reached->paintWorst = off;
+                if (strokes() != 2) return wrong("Opt+click painted");
+                shot("paint-done");
+                if (!devTestKey(imageView, Qt::Key_E, Qt::ShiftModifier) ||
+                    dev->layerTool() != LayerTool::Erase) return wrong("Shift+E did not");
+                devTestDrag(imageView, {{-20, 0}, {20, 0}});
+                if (strokes() != 3) return wrong("the eraser did not");
+                dev->stepHistory(-1);
+                if (strokes() != 2) return wrong("Undo did not take back the erasing");
+                dev->stepHistory(-1);
+                if (strokes() != 1) return wrong("Undo did not take back a stroke");
+                dev->stepHistory(-1);
+                if (dev->pixelLayers().size() != layers - 1)
+                    return wrong("Undo did not take back the layer with its first stroke");
+                dev->cancelCanvasTools();
+                break;
+            }
+            default: return true;
+            }
+            ++reached->paintPhase;
+            return reached->paintPhase > 1;
+        };
+
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
                                                reached, dragLayer, copySelection,
-                                               bakeTurn]() {
+                                               bakeTurn, paintTurn]() {
             /* First the Lasso and the Marquee, once each, as soon as there is a photo to
                draw on, and a copy of what they select. WINNOW_DEVTEST_SHOT=<folder> also
                saves a picture of each, a few seconds later when it has been rendered. */
@@ -1686,6 +1788,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 developProperties->deleteScope();       // the mask it made
                 return;
             }
+            if (reached->paintPhase < 2 && reached->wrong.isEmpty()) {
+                if (!paintTurn()) return;
+                reached->wait = 0;
+            }
             if (!reached->baked) {
                 if (reached->wrong.isEmpty() && !bakeTurn()) return;
                 reached->baked = true;
@@ -1701,7 +1807,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 
                Mask and layer take turns of 60 ticks, which the 120-tick hold below meets
                with both a Global nudge and one of their own. */
-            const bool layerTurn = withLayer && (*tick / 60) % 2 == 1 && dragLayer(*tick);
+            const bool layerTurn = withLayer && (*tick / 60) % 2 == 1 && dragLayer();
             /* Twice, bake what is under the layer being dragged: the drag then goes on
                over a baked start, beside the worker that makes it. */
             if (layerTurn && *tick % 5 == 0 && !layerPlacing && reached->underBake < 2) {
@@ -1783,6 +1889,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     reached->bakeWorst, reached->underBake);
             fprintf(stderr, "DEVTEST: selections=%d %s\n", reached->step,
                     reached->wrong.isEmpty() ? "ok" : qPrintable(reached->wrong));
+            fprintf(stderr, "DEVTEST: painted=%d layers=%d\n", reached->painted,
+                    int(reached->paintLayers.size()));
+            fprintf(stderr, "DEVTEST: paint=%d worst=%d\n", reached->paintPhase,
+                    reached->paintWorst);
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d packs=%d\n",
                     *tick, reached->brush, reached->layer, int(reached->pasted.size()),
                     int(reached->packs.size()));
@@ -15038,7 +15148,8 @@ QImage developCompositeStack(const WorkingImage &src,
                     paramsKeys[i] += PixelLayer::keyOf(L.pixels);
                     /* Not drawn yet, or not found: what is above must not resume from a
                        picture without it once it is there. */
-                    if (!LayerAssets::IsLoaded(fPath, L.pixels.asset) ||
+                    if ((!L.pixels.asset.isEmpty() &&
+                         !LayerAssets::IsLoaded(fPath, L.pixels.asset)) ||
                         (!L.pixels.strokeAsset.isEmpty() &&
                          !LayerAssets::IsLoaded(fPath, L.pixels.strokeAsset)))
                         paramsKeys[i] += '?';
@@ -15079,17 +15190,20 @@ QImage developCompositeStack(const WorkingImage &src,
             if (!L.isPixels) s.params = L.params;       // a layer's only with its pixels
             if (L.isPixels) {
                 QString why;
-                const auto pixels = LayerAssets::Pixels(fPath, L.pixels.asset, &why);
+                const bool paint = L.pixels.isPaint();
+                const auto pixels = paint
+                    ? nullptr : LayerAssets::Pixels(fPath, L.pixels.asset, &why);
+                const bool drawn = paint || pixels;
                 std::shared_ptr<const LayerStrokes::List> packed;
-                if (pixels) packed = LayerAssets::Strokes(fPath, L.pixels.strokeAsset, &why);
-                if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, pixels != nullptr);
-                if (pixels) {
+                if (drawn) packed = LayerAssets::Strokes(fPath, L.pixels.strokeAsset, &why);
+                if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, drawn);
+                if (drawn) {
                     layered = true;
                     s.params = L.params;
                     const PixelContent c = L.pixels;
                     s.pixelsAt = [pixels, packed, c, degrees](int w, int h,
                                                               const QRect &window) {
-                        return PixelLayer::drawShared(*pixels, c, packed.get(), w, h,
+                        return PixelLayer::drawShared(pixels.get(), c, packed.get(), w, h,
                                                       degrees, window);
                     };
                     s.pixels = s.pixelsAt(src.width, src.height, QRect());
@@ -23307,6 +23421,17 @@ void MW::onPointColorPicked(double xFraction, double yFraction)
         developProperties->cancelPointColorPick();
         return;
     }
+    double rgb[3];
+    if (!shownColorAt(xFraction, yFraction, rgb)) return;
+    const bool extend = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
+    developProperties->addPointColorFromPixel(float(rgb[0]), float(rgb[1]), float(rgb[2]),
+                                              extend);
+}
+
+bool MW::shownColorAt(double xFraction, double yFraction, double rgb[3]) const
+{
+    /* The mean of 5 x 5 pixels of the picture on the loupe, 0 to 1 in its own space. */
+    if (developShownImage.isNull()) return false;
     const int w = developShownImage.width(), h = developShownImage.height();
     const int cx = qBound(0, static_cast<int>(xFraction * w), w - 1);
     const int cy = qBound(0, static_cast<int>(yFraction * h), h - 1);
@@ -23318,10 +23443,11 @@ void MW::onPointColorPicked(double xFraction, double yFraction)
             r += qRed(p); g += qGreen(p); b += qBlue(p);
             ++n;
         }
-    if (n == 0) return;
-    const bool extend = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
-    developProperties->addPointColorFromPixel(float(r / n / 255.0), float(g / n / 255.0),
-                                              float(b / n / 255.0), extend);
+    if (n == 0) return false;
+    rgb[0] = r / n / 255.0;
+    rgb[1] = g / n / 255.0;
+    rgb[2] = b / n / 255.0;
+    return true;
 }
 
 bool MW::isValidPath(QString &path)

@@ -434,7 +434,10 @@ public:
     PixelContent activePixels() const;
     QVector<PixelContent> pixelLayers() const;            // the current image's, hidden too
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
-    void sendLayerBrush();                                // the saved eraser, to the canvas
+    void sendLayerBrush();                        // the brush in hand, to panel, canvas
+    void paintNewLayer();                         // Paint, on a layer still to be made
+    QColor layerPaintColor() const { return paintColor; }
+    void showPaintThumbs();                       // their strokes have been read
     /* A new pixel layer on top of fPath's stack, made active; false when fPath is no
        longer the current image.
        copiedFrom: the mask its pixels were copied from (PixelCopyJob::from). The layer
@@ -834,6 +837,7 @@ public slots:
     void onLayerField(int field, double value);
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
+    void setPaintColor(const QColor &color);
     /* Section help: every band [:] menu ends with "<section> help", opening that
        section's own page (Docs/develop<section>help.html). sectionHelp takes a PV_*
        group; editsHelp / submasksHelp serve the two bands that are not tree sections. */
@@ -1111,6 +1115,7 @@ signals:
     void layerToolChanged(int mode, const PixelContent &content);
     void layerContentChanged(const PixelContent &content);
     void layerBrushChanged(double size, double feather, double flow);
+    void layerPaintColorChanged(const QColor &color);
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
@@ -2026,8 +2031,14 @@ private:
        photo; false where it has none. */
     bool layerSceneColor(const WorkingImage &work, double nx, double ny, float v[3]) const;
     void syncLayerPanel();
-    void saveLayerEraser();
+    void saveLayerBrush();
     void resetPixelLayer();
+    bool paintsOnActive() const;
+    PixelContent toolContent() const;
+    bool insertPaintLayer();
+    void endLayerStroke();
+    void notePaintUsed(const QColor &color);
+    QImage paintThumb(const PixelContent &content) const;
     QImage layerThumb(const EditStack &s, int index) const;
     static EditStack withOwnPixelLayers(EditStack s, const EditStack &own);
     struct SettingsScopes {                               // for the presets checklist
@@ -2038,14 +2049,22 @@ private:
     };
     SettingsScopes settingsScopes(const EditStack &s) const;
     LayerPanel *layerPanel = nullptr;
-    struct LayerEraser { double size = 5.0, feather = 40.0, flow = 100.0; };
-    LayerEraser layerEraser;
+    struct LayerBrush { double size = 5.0, feather = 40.0, flow = 100.0; };
+    LayerBrush layerEraser;
+    LayerBrush layerPaint{2.0, 40.0, 100.0};
+    LayerBrush &layerBrush();                 // the one in hand
+    QColor paintColor = Qt::black;
+    QVector<QColor> paintRecent;              // latest first
+    bool paintFresh = false;                  // New layer > Paint: not the selected one
+    bool paintInserted = false;               // the stroke under way made its layer
     int  layerToolMode = 0;                   // LayerTool::Off
     QString layerToolPath;                    // the image it was picked up on
     bool layerMoveOpen = false;               // a drag is under way, from layerMoveFrom
     PixelContent layerMoveFrom;
     bool layerStrokeOpen = false;             // a stroke is, on top of these
     QJsonArray layerStrokesBefore;
+    QRectF layerBoxBefore;
+    QString layerStrokeName;                  // for History
 
     /* Baked layers. */
     static QByteArray bakeKeyOf(const StackRenderJob &job);
@@ -2064,7 +2083,7 @@ private:
     qint64  costMs = 0;
     QSet<QString> offerDeclined;              // images "Not now" was said for
 
-    QHash<QString, QString> layerProblems;    // asset -> why it cannot be drawn
+    QHash<QString, QString> layerProblems;    // storedAs() -> why it cannot be drawn
     QHash<QString, QImage> layerThumbs;       // asset -> thumbnail
     QHash<QString, QImage> maskThumbs;        // name -> thumbnail, this image's masks
 

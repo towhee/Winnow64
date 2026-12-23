@@ -446,20 +446,22 @@ static PixelLayer::LookShares lookShares(const WorkingImage &acc)
 }
 
 /* Which output steps the pixels of a layer just laid on acc still have to take: none of
-   the photo's for a pasted one, all but its LookTable for a copy of the photo, and all of
-   them for a baked picture made before the LookTable. */
+   the photo's for a pasted one and for paint, on any layer; all but its LookTable for a
+   copy of the photo, and all of them for a baked picture made before the LookTable. */
 static void markLayer(WorkingImage &acc, const WorkingImageCache::StackScope &L,
                       const float *mask)
 {
-    auto mark = [&](std::vector<unsigned char> &plane, unsigned char to) {
+    auto mark = [&](std::vector<unsigned char> &plane, unsigned char to,
+                    unsigned char toPaint) {
         PixelLayer::markDisplay(plane, acc.width, acc.height, *L.pixels, mask, L.opacity,
-                                to);
+                                to, toPaint);
     };
     const bool copied = L.pixels->fromPhoto;
-    if (!copied || acc.display) mark(WritableDisplay(acc), copied ? 0 : 255);
+    if (!copied || acc.display || !L.pixels->painted.empty())
+        mark(WritableDisplay(acc), copied ? 0 : 255, 255);
     const bool looked = copied && !L.pixels->beforeLook;
     if (acc.looked || (looked && acc.look && acc.look->hasLookTable()))
-        mark(WritableLooked(acc), looked ? 255 : 0);
+        mark(WritableLooked(acc), looked ? 255 : 0, 0);
 }
 
 bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &base,

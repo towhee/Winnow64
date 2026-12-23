@@ -85,6 +85,9 @@ private slots:
     void arrowsNudge();
     void eraserMarksTheLayerUnderThePointer();
     void altRestores();
+    void paintMarksUnderThePointer();
+    void altTakesAColor();
+    void aPaintLayerIsHeldByItsPaint();
     void keysAreClaimedOnlyWhileActive();
 };
 
@@ -334,6 +337,107 @@ void TstLayerTool::altRestores()
     t.press(viewOf(QPointF(1200, 900)), Qt::NoModifier);
     t.release();
     QCOMPARE(what(), QString("erase"));
+}
+
+/* On a layer that is not there yet a point of the stroke is a point of the photo, and on
+   a pasted one it is measured on that, inside or out. */
+void TstLayerTool::paintMarksUnderThePointer()
+{
+    LayerTool tool(makeCanvas());
+    QSignalSpy strokes(&tool, &LayerTool::stroked);
+    tool.setBrush(2.0, 30.0, 70.0);
+    tool.setColor(QColor(12, 200, 33));
+    for (const PixelContent &c : {freshPaint(kFrame), makeContent()}) {
+        strokes.clear();
+        tool.begin(LayerTool::Paint, c);
+        QVERIFY(tool.isActive() && tool.isBrush());
+        const QPointF from(300, 1500), to(1200, 900);
+        tool.press(viewOf(from), Qt::NoModifier);
+        QVERIFY(tool.isDragging());
+        tool.move(viewOf(to), Qt::NoModifier);
+        tool.release();
+        QVERIFY(!tool.isDragging());
+        QCOMPARE(strokes.count(), 3);
+        QVERIFY(!strokes.at(1).at(1).toBool());
+        QVERIFY(strokes.last().at(1).toBool());
+        const QJsonObject s = strokes.last().at(0).toJsonObject();
+        QCOMPARE(s.value("do").toString(), QString("paint"));
+        QCOMPARE(s.value("color").toString(), QString("#0cc821"));
+        QCOMPARE(s.value("feather").toDouble(), 30.0);
+        QCOMPARE(s.value("flow").toDouble(), 70.0);
+        const QJsonArray pts = s.value("pts").toArray();
+        QCOMPARE(pts.size(), 4);
+        for (int k = 0; k < 2; ++k) {
+            const QPointF want = toLayer(c, k ? to : from, kFrame);
+            QVERIFY(near(QPointF(pts[2 * k].toDouble(), pts[2 * k + 1].toDouble()), want,
+                         1e-5));
+        }
+        /* The same width on the photo, whatever it is measured against. */
+        const double longEdge = scaleOf(c, kFrame) * std::max(c.w, c.h);
+        QVERIFY(std::abs(s.value("size").toDouble() * longEdge / 100.0 - 80.0) < 1e-6);
+        tool.end();
+    }
+}
+
+void TstLayerTool::altTakesAColor()
+{
+    LayerTool tool(makeCanvas());
+    QSignalSpy strokes(&tool, &LayerTool::stroked), wanted(&tool, &LayerTool::colorWanted);
+    tool.begin(LayerTool::Paint, freshPaint(kFrame));
+    tool.press(viewOf(QPointF(500, 600)), Qt::AltModifier);
+    QVERIFY(tool.isDragging());                         // Undo has to wait for it
+    tool.move(viewOf(QPointF(700, 600)), Qt::AltModifier);
+    tool.release();
+    QCOMPARE(strokes.count(), 0);
+    QCOMPARE(wanted.count(), 2);
+    QVERIFY(near(wanted.last().at(0).toPointF(), viewOf(QPointF(700, 600))));
+    tool.move(viewOf(QPointF(900, 600)), Qt::AltModifier);
+    QCOMPARE(wanted.count(), 2);                        // the button is up
+    /* Opt pressed with the stroke under way changes nothing: that is still paint. */
+    tool.press(viewOf(QPointF(500, 600)), Qt::NoModifier);
+    tool.move(viewOf(QPointF(700, 600)), Qt::AltModifier);
+    tool.release();
+    QCOMPARE(wanted.count(), 2);
+    QCOMPARE(strokes.last().at(0).toJsonObject().value("do").toString(), QString("paint"));
+}
+
+/* The handles are round what was painted, not round the photo-sized layer it is on. */
+void TstLayerTool::aPaintLayerIsHeldByItsPaint()
+{
+    PixelContent c = freshPaint(kFrame);
+    const LayerStrokes::List strokes = LayerStrokes::FromJson(LayerStrokes::ToJson(
+        QJsonArray{QJsonObject{{"do", "paint"}, {"color", "#ff0000"}, {"size", 5.0},
+                               {"feather", 0.0}, {"flow", 100.0},
+                               {"pts", QJsonArray{0.25, 0.5, 0.5, 0.5}}}}));
+    c.strokes = LayerStrokes::ToJson(LayerStrokes::ToArray(strokes));
+    c.paintBox = paintedBox(c, strokes);
+    const QRectF box(900, 1400, 1200, 200);             // 5 % of 4000 across
+    const QRectF b = bounds(c, kFrame);
+    QVERIFY(near(b.topLeft(), box.topLeft()) && near(b.bottomRight(), box.bottomRight()));
+    QVERIFY(near(centerOf(c, kFrame), box.center()));
+
+    /* A turn keeps its middle, a scale its middle or the opposite corner. */
+    const PixelContent turned = turnedTo(c, 90.0, kFrame);
+    QVERIFY(near(centerOf(turned, kFrame), box.center()));
+    QVERIFY(near(bounds(turned, kFrame).topLeft(), QPointF(1400, 900)));
+    const PixelContent half = scaledTo(turned, 0.5, kFrame);
+    QVERIFY(near(centerOf(half, kFrame), box.center()));
+    QVERIFY(near(bounds(half, kFrame).topLeft(), QPointF(1450, 1200)));
+    const PixelContent dragged =
+        scaled(c, BottomRight, QPointF(3300, 1800), false, kFrame);
+    QVERIFY(near(corners(dragged, kFrame)[TopLeft], box.topLeft()));
+    QVERIFY(near(corners(dragged, kFrame)[BottomRight], QPointF(3300, 1800)));
+
+    /* The handle is where it is drawn, and off the paint there is nothing to grab. */
+    LayerTool tool(makeCanvas());
+    tool.begin(LayerTool::Move, c);
+    QCOMPARE(tool.handleAt(viewOf(box.topLeft())), int(TopLeft));
+    QCOMPARE(tool.handleAt(viewOf(box.center())), int(Inside));
+    QCOMPARE(tool.handleAt(viewOf(QPointF(3500, 600))), int(None));
+
+    /* A stroke lands where it was before the layer was moved, moved with it. */
+    const PixelContent away = moved(c, QPointF(300, -200), false, kFrame);
+    QVERIFY(near(toLayer(away, QPointF(1300, 1300), kFrame), QPointF(0.25, 0.5), 1e-9));
 }
 
 void TstLayerTool::keysAreClaimedOnlyWhileActive()

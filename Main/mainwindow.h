@@ -1351,6 +1351,8 @@ private slots:
     /* Later, once it has been left, if its stored pixels changed (or edits were cleared). */
     void tidyLayers(const QString &source, bool cleared = false);
     void onLayerToolChanged(int mode, const PixelContent &content);
+    void onPaintColorWanted(double xFraction, double yFraction);
+    bool shownColorAt(double xFraction, double yFraction, double rgb[3]) const;
     QSizeF layerFrameSize();            // the photo, oriented and uncropped; empty = not yet
     /* Launch the full-resolution settle render on developRenderPool (off the GUI thread) so a
        large RAW does not freeze the drag. At most one runs at a time; the result is applied via
@@ -2451,6 +2453,7 @@ private:
     QAction *developLayerFileAction;
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
+    QAction *developPaintLayerAction;   // Shift+B
     QAction *developCopyToLayerAction = nullptr;    // Cmd+J
     QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
     QAction *developBakeLayersAction = nullptr;

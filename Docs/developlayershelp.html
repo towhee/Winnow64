@@ -9,8 +9,8 @@
 
 <h2>What it does</h2>
 <p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, a
-picture file, or a part of the photo itself.  You can move it, resize it, turn it, fade it and erase parts of it, and the
-photo underneath is never changed.</p>
+picture file, a part of the photo itself, or something you paint.  You can move it, resize
+it, turn it, fade it and erase parts of it, and the photo underneath is never changed.</p>
 
 <p>The usual job is a round trip.  Copy a selection in Photoshop, paste it here, and clean
 up its edges with the eraser.</p>
@@ -26,6 +26,8 @@ Use this if a paste arrives without its soft edges, which some apps cause on Win
 <p><b>From the photo.</b>  Draw a mask around the part you want, with the Lasso (<b>L</b>)
 or any other mask tool, and press <b>Cmd/Ctrl + J</b>.  See <b>Copying part of the photo</b>
 below.</p>
+
+<p><b>By painting.</b>  Press <b>Shift + B</b> and paint.  See <b>Painting</b> below.</p>
 
 <p>If you copied files rather than a picture, <b>Cmd/Ctrl + V</b> pastes the files into the
 folder, as it does everywhere else.</p>
@@ -120,6 +122,31 @@ feather.  <b>Flow</b> is how much each pass removes.</p>
 
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
+<h2>Painting</h2>
+<p>Press <b>Shift + B</b>, choose <b>Paint</b> from the <b>[+]</b> menu on the Layers bar, or
+click <b>Paint</b> in the panel.  Then drag on the photo.</p>
+
+<p>With <b>Base</b>, a mask or a baked layer selected, the first stroke makes a new layer
+named <b>Paint</b> above it.  With a pixel layer selected, you paint on that layer, and the
+paint moves with it.  The photo itself is never painted on.</p>
+
+<p>To start another paint layer, choose <b>Paint</b> from the <b>[+]</b> menu again.</p>
+
+<p><b>Color</b> opens a color chooser.  To use a color from the photo, hold <b>Opt/Alt</b> and
+click it.  <b>Recent</b> holds the last eight colors you painted with.</p>
+
+<p>The paint shows as the color you chose, whatever the photo's tone mapping or camera
+profile.</p>
+
+<p>The wheel, or <b>[</b> and <b>]</b>, changes the size.  Add <b>Shift</b> to change the
+feather.  <b>Flow</b> is how much color each stroke lays down.</p>
+
+<p>The eraser works on paint too, and <b>Opt/Alt</b> brings it back.  You can paint again over a
+part you erased.</p>
+
+<p>Paint stays strokes, so it is as sharp in a full-size export as on the screen.  You can
+move, resize, turn, fade and adjust a paint layer like any other.</p>
+
 <h2>Source</h2>
 <p><b>Source</b> is a note of where the pixels came from.  Winnow fills it in when it knows;
 otherwise type the name of the image yourself.  It is shown in the Layers list.</p>
@@ -131,7 +158,7 @@ and it keeps its look when you change Base's tone mapping or camera profile.</p>
 <p><b>To adjust the layer itself</b>, select it and use the panels below: Basic, Curves, color,
 Detail and Effects all work on it, as they do on a mask.  Only the layer changes.</p>
 
-<p>White balance starts at <b>As pasted</b>.  The dropper reads the layer, so click something in
+<p>White balance starts at <b>As pasted</b>, or <b>As painted</b> on a paint layer.  The dropper reads the layer, so click something in
 it that should be gray.  <b>Auto</b> tone is for Base only, and Lens Blur does not reach a
 layer.</p>
 
@@ -146,7 +173,7 @@ order.</p>
 layer.  The crop applies to everything.</p>
 
 <p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity and
-eraser</b> brings the pixels back as they were pasted.</p>
+eraser</b> brings the pixels back as they were pasted.  Paint stays.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
 layer.</p>
@@ -164,7 +191,7 @@ name, such as <b>IMG_1.NEF.wlayers</b>.  Winnow copies, moves, renames and delet
 photo.  If you move photos in another app, take that file along: without it the layer cannot
 be shown.</p>
 
-<p>Its position, size, erasing and source are part of the image's recipe.  The original photo
+<p>Its position, size, erasing, paint and source are part of the image's recipe.  The original photo
 is never modified.</p>
 
 <p>Pixels that no version and no History step uses any more are removed from the file after you

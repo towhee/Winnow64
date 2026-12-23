@@ -21,6 +21,10 @@
     WHOLE PIXELS. A layer at 100 % and not turned is kept on whole photo pixels, where the
     render draws its own pixels untouched (PixelLayer::draw). Half a pixel off, the same
     layer would be resampled and go slightly soft for no reason anyone asked for.
+
+    A PAINT LAYER is as large as the photo and mostly empty, so what has handles, a size
+    and a position is the box round its paint (PixelContent::paintBox), and it is scaled
+    and turned about the middle of that. It has no pixels of its own to keep whole.
 */
 namespace LayerTransform {
 
@@ -36,16 +40,42 @@ inline double scaleOf(const PixelContent &c, const QSizeF &frame)
     return PixelLayer::scaleIn(c, std::max(frame.width(), frame.height()));
 }
 
+inline bool hasPaintBox(const PixelContent &c)
+{
+    return c.asset.isEmpty() && !c.paintBox.isEmpty();
+}
+
+/* The part of the layer that is taken hold of, in its own pixels. */
+inline QRectF boxOf(const PixelContent &c)
+{
+    if (!hasPaintBox(c)) return QRectF(0, 0, c.w, c.h);
+    return QRectF(c.paintBox.x() * c.w, c.paintBox.y() * c.h, c.paintBox.width() * c.w,
+                  c.paintBox.height() * c.h);
+}
+
+/* The middle of that, on the photo. */
 inline QPointF centerOf(const PixelContent &c, const QSizeF &frame)
 {
-    return QPointF(c.cx * frame.width(), c.cy * frame.height());
+    if (!hasPaintBox(c)) return QPointF(c.cx * frame.width(), c.cy * frame.height());
+    return PixelLayer::toOriented(c, frame.width(), frame.height()).map(boxOf(c).center());
+}
+
+/* The layer with that middle put at `to`. */
+inline void centerAt(PixelContent &c, QPointF to, const QSizeF &frame)
+{
+    const QPointF off = hasPaintBox(c)
+        ? centerOf(c, frame) - QPointF(c.cx * frame.width(), c.cy * frame.height())
+        : QPointF();
+    c.cx = (to.x() - off.x()) / frame.width();
+    c.cy = (to.y() - off.y()) / frame.height();
 }
 
 inline std::array<QPointF, 4> corners(const PixelContent &c, const QSizeF &frame)
 {
     const QTransform t = PixelLayer::toOriented(c, frame.width(), frame.height());
-    return {t.map(QPointF(0, 0)), t.map(QPointF(c.w, 0)), t.map(QPointF(c.w, c.h)),
-            t.map(QPointF(0, c.h))};
+    const QRectF b = boxOf(c);
+    return {t.map(b.topLeft()), t.map(b.topRight()), t.map(b.bottomRight()),
+            t.map(b.bottomLeft())};
 }
 
 /* The upright box around the layer: what the X and Y fields give the corner of. */
@@ -76,7 +106,8 @@ inline PixelContent settled(PixelContent c, const QSizeF &frame)
     c.rotation = wrapped(c.rotation);
     c.cx = std::clamp(c.cx, kMinCenter, kMaxCenter);
     c.cy = std::clamp(c.cy, kMinCenter, kMaxCenter);
-    if (c.rotation == 0.0 && std::abs(scaleOf(c, frame) - 1.0) < 1e-6)
+    if (!c.asset.isEmpty() && c.rotation == 0.0 &&
+        std::abs(scaleOf(c, frame) - 1.0) < 1e-6)
         PixelLayer::place(c, bounds(c, frame).topLeft(), 1.0, frame.width(),
                           frame.height());
     return c;
@@ -100,7 +131,19 @@ inline PixelContent scaledTo(PixelContent c, double scale, const QSizeF &frame)
 {
     const double longEdge = std::max(frame.width(), frame.height());
     if (longEdge <= 0.0 || c.w <= 0 || !(scale > 0.0)) return c;
+    const QPointF center = centerOf(c, frame);
     c.size = scale * c.w / longEdge;
+    centerAt(c, center, frame);
+    return settled(c, frame);
+}
+
+/* Turned to an angle, about the layer's center. */
+inline PixelContent turnedTo(PixelContent c, double degrees, const QSizeF &frame)
+{
+    if (frame.isEmpty()) return c;
+    const QPointF center = centerOf(c, frame);
+    c.rotation = wrapped(degrees);
+    centerAt(c, center, frame);
     return settled(c, frame);
 }
 
@@ -123,13 +166,12 @@ inline PixelContent scaled(PixelContent c, int corner, QPointF to, bool aboutCen
     const double scale = scaleOf(c, frame);
     double f = QPointF::dotProduct(to - anchor, arm) / len2;
     /* Never through the anchor and out of the other side, nor under 4 photo pixels. */
-    const double least = 4.0 / std::max(1.0, scale * std::max(c.w, c.h));
+    const QRectF box = boxOf(c);
+    const double least = 4.0 / std::max(1.0, scale * std::max(box.width(), box.height()));
     f = std::max(f, std::min(1.0, least));
     if (std::abs(scale * f - 1.0) < 0.01) f = 1.0 / scale;
     c.size *= f;
-    const QPointF at = anchor + (center - anchor) * f;
-    c.cx = at.x() / frame.width();
-    c.cy = at.y() / frame.height();
+    centerAt(c, anchor + (center - anchor) * f, frame);
     return settled(c, frame);
 }
 
@@ -146,11 +188,10 @@ inline PixelContent rotated(PixelContent c, QPointF from, QPointF to, bool snap,
     double r = wrapped(c.rotation + turn);
     if (snap) r = wrapped(std::round(r / 15.0) * 15.0);
     else if (std::abs(r) < 0.5) r = 0.0;
-    c.rotation = r;
-    return settled(c, frame);
+    return turnedTo(c, r, frame);
 }
 
-/* A point of the photo in the layer's own normalized coordinates (the eraser's). */
+/* A point of the photo in the layer's own normalized coordinates (the brushes'). */
 inline QPointF toLayer(const PixelContent &c, QPointF photo, const QSizeF &frame)
 {
     bool ok = false;
@@ -162,13 +203,35 @@ inline QPointF toLayer(const PixelContent &c, QPointF photo, const QSizeF &frame
 }
 
 /* A brush `percent` of the photo's long edge across, as a percentage of the LAYER's long
-   edge: what an eraser stroke stores (BrushStamp's size). */
+   edge: what a stroke stores (BrushStamp's size). */
 inline double brushOnLayer(const PixelContent &c, double percent, const QSizeF &frame)
 {
     const double s = scaleOf(c, frame);
     const double layerLong = std::max(c.w, c.h);
     if (s <= 0.0 || layerLong <= 0.0) return percent;
     return percent * std::max(frame.width(), frame.height()) / (s * layerLong);
+}
+
+/* An empty paint layer over the whole photo: where the first stroke goes. */
+inline PixelContent freshPaint(const QSizeF &frame)
+{
+    PixelContent c;
+    c.w = qRound(frame.width());
+    c.h = qRound(frame.height());
+    PixelLayer::place(c, QPointF(0, 0), 1.0, frame.width(), frame.height());
+    return c;
+}
+
+/* What the paint among the strokes can touch, in the layer's own normalized coordinates:
+   PixelContent::paintBox. */
+inline QRectF paintedBox(const PixelContent &c, const LayerStrokes::List &strokes)
+{
+    if (c.w <= 0 || c.h <= 0) return QRectF();
+    LayerStrokes::Place at;
+    at.toRaster = QTransform::fromScale(c.w, c.h);
+    at.longEdge = std::max(c.w, c.h);
+    const QRectF b = LayerStrokes::PaintBounds(strokes, 0, strokes.size(), at);
+    return QRectF(b.x() / c.w, b.y() / c.h, b.width() / c.w, b.height() / c.h);
 }
 
 } // namespace LayerTransform
