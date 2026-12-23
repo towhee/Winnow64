@@ -41,8 +41,12 @@ or undo any edit at any time.</p>
 <tr><td class="keysect" colspan="2"><b>Sliders</b></td></tr>
 <tr><td><b>Left / Right</b></td><td>Nudge the focused slider.  Click or Tab to a slider to give it focus.</td></tr>
 <tr><td><b>PgUp / PgDn</b></td><td>Nudge the focused slider by a larger amount.</td></tr>
+<tr><td class="keysect" colspan="2"><b>Pixel layers</b></td></tr>
+<tr><td><b>Cmd/Ctrl + V</b></td><td>Paste the copied picture as a pixel layer.</td></tr>
+<tr><td><b>Cmd/Ctrl + T</b></td><td>Move, resize or turn the selected pixel layer.</td></tr>
+<tr><td><b>Shift + E</b></td><td>Erase the selected pixel layer; Opt/Alt restores.</td></tr>
 <tr><td class="keysect" colspan="2"><b>Masks</b></td></tr>
-<tr><td><b>M</b></td><td>New mask.</td></tr>
+<tr><td><b>M</b></td><td>New layer: a mask or a pixel layer.</td></tr>
 <tr><td><b>Opt/Alt + M</b></td><td>New submask: add to the current mask (pops the mask-tool menu).</td></tr>
 <tr><td><b>O</b></td><td>Show or hide the mask overlay.</td></tr>
 <tr><td><b>[  /  ]</b></td><td>Smaller / bigger brush.  On a Segmenter submask: smaller / bigger pieces.</td></tr>
@@ -68,7 +72,7 @@ or undo any edit at any time.</p>
 <tr><td><b>Esc</b></td><td>Discard this crop / level / warp session.</td></tr>
 <tr><td class="keysect" colspan="2"><b>Settings and output</b></td></tr>
 <tr><td><b>Cmd/Ctrl + Z</b></td><td>Undo the last develop step.  <b>Cmd + Shift + Z</b> (Ctrl + Y on Windows) redoes it.</td></tr>
-<tr><td><b>Cmd/Ctrl + U</b></td><td>Auto tone (Global scope only).</td></tr>
+<tr><td><b>Cmd/Ctrl + U</b></td><td>Auto tone (Base scope only).</td></tr>
 <tr><td><b>Cmd/Ctrl + Shift + C</b></td><td>Copy develop settings.</td></tr>
 <tr><td><b>Cmd/Ctrl + Shift + V</b></td><td>Paste develop settings onto the selection.</td></tr>
 <tr><td><b>Cmd/Ctrl + Opt/Alt + V</b></td><td>Apply the last edited image's global settings to the selection (Last global).</td></tr>
@@ -107,8 +111,8 @@ white.</li>
 parade (see Checking the picture, below).</li>
 <li><b>Raw</b> &mdash; for raw files only: whether to edit the raw data or the camera's
 own preview, and how to decode it.</li>
-<li><b>The Masks bar</b> &mdash; chooses whether the panels below edit the whole picture
-(<b>Global</b>) or just the part inside a mask.</li>
+<li><b>The Layers bar</b> &mdash; chooses whether the panels below edit the whole picture
+(<b>Base</b>) or just the part inside a mask.</li>
 <li><b>The adjustment panels</b>, in the order you would usually use them:</li>
 </ul>
 
@@ -147,7 +151,7 @@ changed, so you can see which panels are edited even when they are folded.</li>
 <li>The <b>eye</b> on a panel's header hides that panel's changes so you can see what
 they do; click it again to bring them back.  Nothing is lost.</li>
 <li>The panel's <b>[&#8942;]</b> menu has <b>Reset</b>, which sets every slider in that
-panel back to its default.  <b>Reset all edits</b>, on the Masks bar's menu, clears the
+panel back to its default.  <b>Reset all edits</b>, on the Layers bar's menu, clears the
 whole recipe, masks included.</li>
 <li>Right-click the panel for <b>Expand all</b>, <b>Collapse all</b> and <b>Solo
 mode</b>, which keeps only one panel open at a time.</li>
@@ -203,16 +207,20 @@ and clips the rest.</p>
 <p><b>Gamut Warning</b> paints mid grey wherever a color cannot be reproduced in the
 proof's output, so you can see what will change before you export or print.</p>
 
-<h2>Editing part of the picture: masks</h2>
-<p>Every image starts with <b>Global</b>, which covers the whole frame.  Edits made while Global is selected apply to the entire image.</p>
+<h2>Layers: masks and pasted pixels</h2>
+<p>Every image starts with <b>Base</b>, which covers the whole frame.  Edits made while Base is selected apply to the entire image.</p>
 
-<p>To change only part of the picture, add a <b>mask</b> (press <b>M</b>, or <b>[+]</b> on the Masks bar).  Each mask is named for the tool that made it (Radial Gradient, Radial Gradient 2 ...), which you can rename (Sky, Face).  It has its own complete set of Basic, Curves, Color and Effects values, applied only where the mask covers.</p>
+<p>To change only part of the picture, add a <b>mask</b> (press <b>M</b>, or <b>[+]</b> on the Layers bar).  Each mask is named for the tool that made it (Radial Gradient, Radial Gradient 2 ...), which you can rename (Sky, Face).  It has its own complete set of Basic, Curves, Color and Effects values, applied only where the mask covers.</p>
 
-<p>A mask is built from one or more <b>submasks</b>: a gradient, a brush stroke, a color or luminance range, or an AI selection such as Subject or Sky.  Each submask can add to, subtract from or intersect with the mask.  Choose Global or a mask in the Masks dropdown and the panels below edit it.</p>
+<p>A mask is built from one or more <b>submasks</b>: a gradient, a brush stroke, a color or luminance range, or an AI selection such as Subject or Sky.  Each submask can add to, subtract from or intersect with the mask.  Choose Base or a mask in the Layers dropdown and the panels below edit it.</p>
 
-<p>The edits are applied in order: Global first, then each mask on top of the result.
-The <a href="developeditshelp.html">Masks</a> and
+<p>The edits are applied in order: Base first, then each mask on top of the result.
+The <a href="developeditshelp.html">Layers</a> and
 <a href="developsubmaskshelp.html">Submasks</a> help pages explain them in full.</p>
+
+<p>A <b>pixel layer</b> is a picture laid over the photo.  Copy a selection in Photoshop and
+press <b>Cmd/Ctrl + V</b> to add one, then move it and erase its edges.  See the
+<a href="developlayershelp.html">Pixel Layers</a> help page.</p>
 
 <p>A <b>Refine Brush</b> submask, which re-fits a mask to the picture where you paint
 over a mistake, is planned for a future release.  A Refine Brush made in an earlier
@@ -224,7 +232,7 @@ Heal, Clone, Fill or Inpaint.  Then paint over the dust spot, blemish or object 
 remove it.  See the <a href="developreplacehelp.html">Replace</a> help page.</p>
 
 <h2>Raw files</h2>
-<p>The <b>Raw</b> panel, at the top of the Develop dock, chooses what is developed: either the raw data or the embedded preview image every camera saves in its raw files.  These choices apply to the whole image, underneath Global and every mask.</p>
+<p>The <b>Raw</b> panel, at the top of the Develop dock, chooses what is developed: either the raw data or the embedded preview image every camera saves in its raw files.  These choices apply to the whole image, underneath Base and every mask.</p>
 
 <p>If you select 'Raw' then you can select how to demosaic (convert raw data into pixels).  If you choose Winnow to demosaic, then you can also run noise reduction on the raw data, which is much better than running noise reduction later in the develop pipeline when the pixels are already 'baked'.  The panel also holds <b>Profile</b> and <b>Tone mapping</b>, the camera color and the brightness mapping the whole image is rendered with.  See the <a href="developrawhelp.html">Raw</a> help page.</p>
 
@@ -249,7 +257,7 @@ edited.  <b>Apply Last Settings + Masks</b> brings its masks as well.</li>
 <b>Cmd/Ctrl + Shift + N</b> to save one from the current image, ticking the settings it
 should hold.  The <b>Presets</b> list in the Recipes panel shows them: hover a preset to
 preview it, click it to apply it.  A preset changes only the settings it holds, and is
-applied to the selected mask (or Global).</li>
+applied to the selected mask (or Base).</li>
 <li><b>Auto settings in a preset.</b>  Tick Auto tone or Auto white balance when you save
 a preset, and it works out those settings for each image it is applied to, instead of
 copying the numbers from this one.</li>

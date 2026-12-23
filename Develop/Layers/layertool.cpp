@@ -1,0 +1,375 @@
+#include "Develop/Layers/layertool.h"
+#include "Main/global.h"
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLineF>
+#include <QPainter>
+#include <QPolygonF>
+
+using namespace LayerTransform;
+
+namespace {
+
+/* Viewport pixels. */
+constexpr double kCornerReach = 11.0;       // how near a corner grabs it
+constexpr double kRotateReach = 30.0;       // ...and how far outside one still turns
+constexpr double kRotateStalk = 26.0;       // the round handle's distance from the edge
+constexpr double kHandleHalf  = 4.5;
+
+constexpr double kMinBrush = 0.05, kMaxBrush = 100.0;
+
+bool isPlain(Qt::KeyboardModifiers m)
+{
+    return !(m & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier));
+}
+
+} // namespace
+
+LayerTool::LayerTool(const Canvas &canvas, QObject *parent) : QObject(parent), canvas(canvas)
+{
+}
+
+void LayerTool::begin(int mode, const PixelContent &c)
+{
+    if (G::isLogger) G::log("LayerTool::begin", QString::number(mode));
+    /* Changing tools on the same layer is a new session: Esc in Move goes back to where
+       the layer was when MOVE was picked up. */
+    on = Mode(qBound(int(Off), mode, int(Erase)));
+    content = start = c;
+    drag = hover = None;
+    erasing = false;
+    strokePts = QJsonArray();
+    canvas.update();
+}
+
+void LayerTool::end()
+{
+    if (on == Off) return;
+    if (G::isLogger) G::log("LayerTool::end");
+    on = Off;
+    drag = hover = None;
+    erasing = false;
+    strokePts = QJsonArray();
+    canvas.update();
+}
+
+void LayerTool::setContent(const PixelContent &c)
+{
+    if (drag != None) return;               // the gesture in flight owns the placement
+    content = c;
+    if (on != Off) canvas.update();
+}
+
+void LayerTool::setBrush(double newSize, double newFeather, double newFlow)
+{
+    size = qBound(kMinBrush, newSize, kMaxBrush);
+    feather = qBound(0.0, newFeather, 100.0);
+    flow = qBound(1.0, newFlow, 100.0);
+    if (on == Erase) canvas.update();
+}
+
+/* ---- Coordinates ---- */
+
+QPointF LayerTool::photoAt(QPointF view) const
+{
+    const QPointF n = canvas.toNorm(view);
+    const QSizeF f = canvas.frame();
+    return QPointF(n.x() * f.width(), n.y() * f.height());
+}
+
+QPointF LayerTool::viewAt(QPointF photo) const
+{
+    const QSizeF f = canvas.frame();
+    if (f.isEmpty()) return QPointF();
+    return canvas.toView(QPointF(photo.x() / f.width(), photo.y() / f.height()));
+}
+
+std::array<QPointF, 4> LayerTool::viewCorners() const
+{
+    std::array<QPointF, 4> q = corners(content, canvas.frame());
+    for (QPointF &p : q) p = viewAt(p);
+    return q;
+}
+
+QPointF LayerTool::rotateHandle(const std::array<QPointF, 4> &q) const
+{
+    /* Out from the middle of the layer's top edge, away from its bottom one. */
+    const QPointF top = (q[0] + q[1]) / 2.0, bottom = (q[2] + q[3]) / 2.0;
+    const QLineF up(bottom, top);
+    if (up.length() < 1e-6) return top - QPointF(0, kRotateStalk);
+    return top + (top - bottom) * (kRotateStalk / up.length());
+}
+
+int LayerTool::handleAt(QPointF at) const
+{
+    if (on != Move || canvas.frame().isEmpty()) return None;
+    const auto q = viewCorners();
+    /* Handles first: on a layer a few pixels across they cover its inside. The nearest
+       corner, not the first one in reach. */
+    int best = None;
+    double bestDist = kCornerReach;
+    for (int i = 0; i < 4; ++i) {
+        const double d = QLineF(at, q[size_t(i)]).length();
+        if (d <= bestDist) { best = i; bestDist = d; }
+    }
+    if (best != None) return best;
+    if (QLineF(at, rotateHandle(q)).length() <= kCornerReach) return Rotate;
+    const QPolygonF box{QList<QPointF>{q[0], q[1], q[2], q[3]}};
+    if (box.containsPoint(at, Qt::OddEvenFill)) return Inside;
+    for (const QPointF &p : q)
+        if (QLineF(at, p).length() <= kRotateReach) return Rotate;
+    return None;
+}
+
+QCursor LayerTool::cursor() const
+{
+    if (on == Erase) return Qt::BlankCursor;            // the brush ring is the cursor
+    const int h = drag != None ? drag : hover;
+    switch (h) {
+    case Inside: return Qt::SizeAllCursor;
+    case Rotate: return drag != None ? Qt::ClosedHandCursor : Qt::PointingHandCursor;
+    case None:   return Qt::ArrowCursor;
+    default: break;
+    }
+    /* A corner's arrow points along its diagonal as drawn, whatever way the layer is
+       turned: to the nearest of the four Qt has. */
+    const auto q = viewCorners();
+    const QPointF d = q[size_t(h)] - q[size_t(h ^ 2)];
+    double a = std::atan2(d.y(), d.x()) * 57.29577951308232;
+    if (a < 0.0) a += 180.0;
+    if (a < 22.5 || a >= 157.5) return Qt::SizeHorCursor;
+    if (a < 67.5)  return Qt::SizeFDiagCursor;
+    if (a < 112.5) return Qt::SizeVerCursor;
+    return Qt::SizeBDiagCursor;
+}
+
+/* ---- Mouse ---- */
+
+void LayerTool::press(QPointF at, Qt::KeyboardModifiers mods)
+{
+    pointer = at;
+    pointerIn = true;
+    if (on == Move) {
+        drag = handleAt(at);
+        grabbed = content;
+        grabAt = photoAt(at);
+        dragMoved = false;
+    }
+    else if (on == Erase) {
+        erasing = true;
+        restoring = mods & Qt::AltModifier;
+        const QPointF p = toLayer(content, photoAt(at), canvas.frame());
+        strokePts = QJsonArray{p.x(), p.y()};
+        lastPt = at;
+        emitStroke(false);
+    }
+    canvas.update();
+}
+
+void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
+{
+    pointer = at;
+    pointerIn = true;
+    const QSizeF frame = canvas.frame();
+    if (on == Move && drag != None) {
+        const QPointF p = photoAt(at);
+        PixelContent c = grabbed;
+        if (drag == Inside)
+            c = moved(grabbed, p - grabAt, mods & Qt::ShiftModifier, frame);
+        else if (drag == Rotate)
+            c = rotated(grabbed, grabAt, p, mods & Qt::ShiftModifier, frame);
+        else {
+            /* From where the corner IS, not where the press landed a few pixels off it,
+               or the layer would jump at the first move. */
+            const QPointF off = corners(grabbed, frame)[size_t(drag)] - grabAt;
+            c = scaled(grabbed, drag, p + off, mods & Qt::AltModifier, frame);
+        }
+        if (c != content) {
+            content = c;
+            dragMoved = true;
+            emit placed(content, false);
+        }
+    }
+    else if (on == Erase && erasing) {
+        /* A point every 2 px on screen: closer ones change nothing visible and every one
+           is stored. */
+        if (QLineF(at, lastPt).length() >= 2.0) {
+            const QPointF p = toLayer(content, photoAt(at), frame);
+            strokePts.append(p.x());
+            strokePts.append(p.y());
+            lastPt = at;
+            emitStroke(false);
+        }
+    }
+    else if (on == Move) hover = handleAt(at);
+    canvas.update();
+}
+
+void LayerTool::release()
+{
+    if (drag != None) {
+        const bool changed = dragMoved && content != grabbed;
+        drag = None;
+        hover = handleAt(pointer);
+        if (changed) emit placed(content, true);
+    }
+    if (erasing) {
+        erasing = false;
+        emitStroke(true);
+        strokePts = QJsonArray();
+        restoring = false;
+    }
+    canvas.update();
+}
+
+void LayerTool::leave()
+{
+    pointerIn = false;
+    if (drag == None) hover = None;
+    canvas.update();
+}
+
+void LayerTool::emitStroke(bool done)
+{
+    QJsonObject s{{"pts", strokePts},
+                  {"size", brushOnLayer(content, size, canvas.frame())},
+                  {"feather", feather},
+                  {"flow", flow}};
+    if (restoring) s.insert("erase", true);
+    emit stroked(s, done);
+}
+
+void LayerTool::changeBrush(double newSize, double newFeather)
+{
+    const double s = size, f = feather;
+    setBrush(newSize, newFeather, flow);
+    if (size != s || feather != f) emit brushChanged(size, feather);
+}
+
+bool LayerTool::wheel(double delta, Qt::KeyboardModifiers mods)
+{
+    if (on != Erase) return false;
+    if (erasing) return true;                       // a stroke has one size
+    if (mods & Qt::ShiftModifier) changeBrush(size, feather + delta * 0.15);
+    else changeBrush(size * std::pow(1.0075, delta), feather);
+    return true;
+}
+
+/* ---- Keys ---- */
+
+bool LayerTool::wants(const QKeyEvent *event) const
+{
+    if (on == Off) return false;
+    const Qt::KeyboardModifiers mods = G::bareModifiers(event);
+    const int k = event->key();
+    if (!isPlain(mods)) return false;
+    const bool shift = mods & Qt::ShiftModifier;
+    if (!shift && (G::isEnterKey(k) || k == Qt::Key_Escape)) return true;
+    if (on == Move)
+        return k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Up ||
+               k == Qt::Key_Down;
+    /* With Shift a bracket arrives as the brace it types. */
+    return k == Qt::Key_BracketLeft || k == Qt::Key_BracketRight ||
+           (shift && (k == Qt::Key_BraceLeft || k == Qt::Key_BraceRight));
+}
+
+bool LayerTool::key(QKeyEvent *event)
+{
+    if (!wants(event)) return false;
+    const int k = event->key();
+    const bool shift = G::bareModifiers(event) & Qt::ShiftModifier;
+    if (G::isEnterKey(k) || k == Qt::Key_Escape) {
+        /* A held key has done its work with the first press; mid-gesture neither means
+           anything yet. Both are still claimed. */
+        if (event->isAutoRepeat() || isDragging()) return true;
+        const PixelContent from = start;
+        const bool revert = on == Move && k == Qt::Key_Escape && content != start;
+        end();
+        emit finished(revert, from);
+        return true;
+    }
+    if (on == Move) {
+        if (drag != None) return true;
+        const double step = shift ? 10.0 : 1.0;
+        const QPointF d = k == Qt::Key_Left  ? QPointF(-step, 0)
+                        : k == Qt::Key_Right ? QPointF(step, 0)
+                        : k == Qt::Key_Up    ? QPointF(0, -step)
+                                             : QPointF(0, step);
+        const PixelContent c = moved(content, d, false, canvas.frame());
+        if (c == content) return true;
+        content = c;
+        emit placed(content, true);
+        canvas.update();
+        return true;
+    }
+    if (erasing) return true;
+    const bool more = k == Qt::Key_BracketRight || k == Qt::Key_BraceRight;
+    if (shift) changeBrush(size, feather + (more ? 5.0 : -5.0));
+    else changeBrush(more ? size * 1.15 : size / 1.15, feather);
+    return true;
+}
+
+/* ---- Drawing ---- */
+
+void LayerTool::paint(QPainter *p)
+{
+/*
+    Everything is drawn twice, a dark line under a light one, so it reads on any picture.
+    The eraser shows the layer's outline too, faintly: outside it a stroke does nothing.
+*/
+    if (on == Off || canvas.frame().isEmpty()) return;
+    const auto q = viewCorners();
+    const QPolygonF box{QList<QPointF>{q[0], q[1], q[2], q[3]}};
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing, true);
+    p->setBrush(Qt::NoBrush);
+    const bool moving = on == Move;
+    p->setPen(QPen(QColor(0, 0, 0, moving ? 150 : 80), 3.0));
+    p->drawPolygon(box);
+    p->setPen(QPen(QColor(255, 255, 255, moving ? 235 : 130), 1.2));
+    p->drawPolygon(box);
+
+    if (moving) {
+        const QPointF knob = rotateHandle(q), top = (q[0] + q[1]) / 2.0;
+        p->setPen(QPen(QColor(0, 0, 0, 150), 3.0));
+        p->drawLine(top, knob);
+        p->setPen(QPen(QColor(255, 255, 255, 235), 1.2));
+        p->drawLine(top, knob);
+        const int lit = drag != None ? drag : hover;
+        auto fill = [&](bool on) { return on ? G::appleBlue : QColor(255, 255, 255); };
+        p->setPen(QPen(QColor(0, 0, 0, 190), 1.2));
+        p->setBrush(fill(lit == Rotate));
+        p->drawEllipse(knob, kHandleHalf + 0.5, kHandleHalf + 0.5);
+        for (int i = 0; i < 4; ++i) {
+            p->setBrush(fill(lit == i));
+            p->drawRect(QRectF(q[size_t(i)] - QPointF(kHandleHalf, kHandleHalf),
+                               QSizeF(kHandleHalf * 2, kHandleHalf * 2)));
+        }
+    }
+    else if (pointerIn) {
+        /* The ring is the brush's outer edge: feather softens inward from it. */
+        const QSizeF f = canvas.frame();
+        const QPointF a = photoAt(pointer);
+        const double rPhoto = size / 200.0 * std::max(f.width(), f.height());
+        const double r = QLineF(viewAt(a), viewAt(a + QPointF(rPhoto, 0))).length();
+        auto ring = [&](double radius, int alpha) {
+            p->setPen(QPen(QColor(0, 0, 0, qMin(150, alpha)), 3.0));
+            p->drawEllipse(pointer, radius, radius);
+            p->setPen(QPen(QColor(255, 255, 255, alpha), 1.4));
+            p->drawEllipse(pointer, radius, radius);
+        };
+        p->setBrush(Qt::NoBrush);
+        ring(r, 235);
+        const bool back = erasing ? restoring
+            : bool(QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier);
+        /* A red minus takes away; a white plus brings back. */
+        const double arm = qBound(3.0, r * 0.25, 6.0);
+        const QColor ink = back ? QColor(255, 255, 255, 235) : QColor(255, 80, 80, 245);
+        for (int pass = 0; pass < 2; ++pass) {
+            p->setPen(QPen(pass ? ink : QColor(0, 0, 0, 150), pass ? 1.8 : 3.4));
+            p->drawLine(pointer - QPointF(arm, 0), pointer + QPointF(arm, 0));
+            if (back) p->drawLine(pointer - QPointF(0, arm), pointer + QPointF(0, arm));
+        }
+    }
+    p->restore();
+}

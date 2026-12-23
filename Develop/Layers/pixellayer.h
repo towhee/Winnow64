@@ -1,0 +1,166 @@
+#ifndef PIXELLAYER_H
+#define PIXELLAYER_H
+
+#include "Develop/editstack.h"
+#include <QMutex>
+#include <QRect>
+#include <QString>
+#include <QTransform>
+#include <memory>
+#include <vector>
+
+/*
+    DRAWING A PIXEL LAYER: where its pixels land on the photo, what the eraser has taken
+    away, and how the result goes over what is below. "Layers in Develop" in
+    notes/Documentation.md. Qt only (no OpenCV), so tst_layers can pin it.
+
+    THE PIXEL FORMAT. A layer's pixels are held as the working primaries (Rec.2020)
+    ENCODED at gamma 2.2, PREMULTIPLIED by alpha, 16 bits a channel. The three choices:
+
+      gamma 2.2      the space the scope compositor already blends masks in
+                     (WorkingImageCache, kPerceptualMaskBlend), and close to the encoded
+                     space Photoshop blends and resamples in, so a soft edge pasted from
+                     it looks as it did there. Blended in linear light the same edge
+                     comes out visibly lighter.
+      premultiplied  resampling has to weigh color by coverage, or the undefined color
+                     under a transparent pixel bleeds into the edge as a fringe.
+      16 bits        8 bytes a pixel, not 16: a full-frame layer on a 50 MP photo is
+                     400 MB as it is. An 8-bit sRGB value comes back as the same value.
+
+    Colors outside Rec.2020 are clipped to it on the way in; no output Winnow writes can
+    show them.
+
+    THE FRAMES. A layer is placed in the ORIENTED frame (PixelContent), but the develop
+    renders the UNROTATED source, so every raster is made in the source ("work") frame
+    from the image's rotation in degrees -- as the masks are (buildMaskBuffer).
+*/
+namespace PixelLayer {
+
+/* Premultiplied RGBA, 16 bits, row-major. */
+struct Bitmap {
+    int w = 0, h = 0;
+    std::vector<quint16> px;
+    bool isValid() const
+    {
+        return w > 0 && h > 0 && px.size() == size_t(w) * size_t(h) * 4;
+    }
+    qint64 bytes() const { return qint64(px.size()) * qint64(sizeof(quint16)); }
+};
+
+/* One asset's pixels, with the halved copies a scaled-down render samples. Immutable to
+   its users and shared between threads; the smaller levels are made on first use. */
+class Source
+{
+public:
+    explicit Source(Bitmap full);
+
+    int width() const  { return w; }
+    int height() const { return h; }
+    qint64 bytes() const;
+
+    /* Level k: 1/2^k of the size, rounded UP. Each pixel is the mean of the block it
+       covers, the part of a block past the edge counting as transparent. */
+    std::shared_ptr<const Bitmap> level(int k) const;
+
+private:
+    int w = 0, h = 0;
+    mutable QMutex mutex;
+    mutable std::vector<std::shared_ptr<const Bitmap>> levels;
+};
+
+/* The strokes already baked into a bitmap: 8-bit, 255 = fully erased, asset-sized. */
+struct EraseMap {
+    int w = 0, h = 0;
+    std::vector<uchar> a;
+    bool isValid() const
+    {
+        return w > 0 && h > 0 && a.size() == size_t(w) * size_t(h);
+    }
+};
+
+/* A layer drawn into (part of) a frame. x, y is the raster's corner in that part's own
+   pixels. An empty raster is legal: the layer is in the stack but lies outside. */
+struct Raster {
+    int x = 0, y = 0, w = 0, h = 0;
+    std::vector<quint16> px;            // premultiplied RGBA, as Bitmap
+    bool isEmpty() const { return w <= 0 || h <= 0; }
+};
+
+/* ---- Placement ---- */
+
+/* Layer pixels (origin at the layer's top left, y down) -> pixels of the ORIENTED frame
+   ow x oh. A positive rotation turns the layer clockwise on screen. */
+QTransform toOriented(const PixelContent &c, double ow, double oh);
+
+/* ...and on to the unrotated work frame ww x wh, whose picture is turned `degrees`
+   (0/90/180/270 clockwise) to be shown. */
+QTransform toWork(const PixelContent &c, int ww, int wh, int degrees);
+
+/* Drawn pixels per layer pixel in a frame whose long edge is longEdge. */
+double scaleIn(const PixelContent &c, double longEdge);
+
+/* Place a layer w x h at `scale` with its top left at topLeft (oriented frame ow x oh,
+   pixels), unrotated. At scale 1 the corner is rounded to a whole pixel, so the layer's
+   own pixels are drawn untouched (see draw). */
+void place(PixelContent &c, QPointF topLeft, double scale, double ow, double oh);
+
+/* The level of `Source` a render at `scale` samples: the one closest to 1:1. */
+int levelFor(double scale);
+
+/* ---- The eraser ---- */
+
+/* The strokes in a PixelContent::eraseStrokes / a mask tool's paramsJson. */
+QJsonArray strokesOf(const QString &strokesJson);
+QString strokesToJson(const QJsonArray &strokes);
+
+/*
+    What is erased, at level k of a w x h layer (0..1, row-major): baked, then the
+    strokes over it. Null when nothing is.
+
+    THE STROKES BEFORE THE LAST ARE CACHED. While the eraser is dragged only the last one
+    changes, so a tick costs one stroke and not the whole session's.
+*/
+std::shared_ptr<const std::vector<float>>
+eraseCoverage(const PixelContent &c, const EraseMap *baked, int k);
+
+/* The strokes baked down: the full-size coverage as an EraseMap, exactly what draw()
+   uses at level 0 -- so baking changes no pixel there. */
+EraseMap bakeErase(const PixelContent &c, const EraseMap *baked);
+
+/* ---- Drawing ---- */
+
+/*
+    The layer as it lands in a ww x wh work frame. window is the part of that frame to
+    fill (the Detail patch); null = all of it.
+
+    BICUBIC (Catmull-Rom) from the closest level, one inverse-mapped sample a pixel. At
+    1:1, a quarter-turn rotation and a whole-pixel offset every sample lands on a pixel
+    center, where the kernel is exactly (0,1,0,0): those pixels come through unchanged.
+*/
+Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
+            int ww, int wh, int degrees, const QRect &window = QRect());
+
+/* Lay a raster over linear working-space RGB (w x h, interleaved). mask, when given, is
+   a further coverage per pixel (w x h). */
+void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
+               float opacity);
+
+/* The raster's coverage as a w x h buffer (0..1), times mask and opacity: what the layer
+   shows, for "Hide global image". */
+std::vector<float> coverageOf(const Raster &r, int w, int h, const float *mask,
+                              float opacity);
+
+/* Everything a raster depends on, for the interactive cache's key. */
+QByteArray keyOf(const PixelContent &c);
+
+/* How long the last eraser coverage that had to be drawn took, in ms: what says that the
+   strokes should be baked. */
+int lastEraseMs();
+
+/* Linear <-> the layers' gamma. */
+float encode(float linear);
+float decode(float encoded);
+
+} // namespace PixelLayer
+
+#endif // PIXELLAYER_H

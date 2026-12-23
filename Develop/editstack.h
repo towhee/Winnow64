@@ -104,8 +104,58 @@ struct MaskComponent {
     QString paramsJson;                 // opaque per-tool geometry/sample blob (forward-tolerant)
 };
 
+/*
+    WHAT A LAYER IS (EditScope::kind; "Layers in Develop" in notes/Documentation.md).
+
+      Adjust  adjustments applied to everything below it: Base (index 0, "Global" in the
+              code and the sidecar) and every mask. All there was before 2026-12-23.
+      Pixel   its own pixels laid over everything below: a pasted Photoshop selection, a
+              file. EditScope::pixels says which, where, and what has been erased.
+      Vector  reserved for text and shapes.
+
+    APPEND ONLY (serialized as int). A kind this build does not know is dropped on load.
+*/
+enum class LayerKind { Adjust, Pixel, Vector };
+constexpr LayerKind kLastLayerKind = LayerKind::Pixel;     // MOVE when Vector is built
+
+/*
+    A pixel layer's content. The pixels themselves are NOT here: asset names them by the
+    SHA-1 of their file bytes in the photo's companion .wlayers file
+    (Develop/Layers/layerassets.h), so a History step, a version or a duplicated layer
+    costs a few bytes and shares the one copy.
+
+    WHERE IT SITS is stored as the masks are: normalized in the ORIENTED frame, before
+    the crop. size is the layer's width as a fraction of the photo's LONG edge, so the
+    layer keeps its place and extent when the same photo renders at another resolution
+    (the proxy, an embedded preview, another raw engine's crop).
+*/
+struct PixelContent {
+    QString asset;              // the pixels (LayerAssets id); empty = nothing to draw
+    int     w = 0, h = 0;       // the asset's own pixel dimensions
+    double  cx = 0.5, cy = 0.5; // centre, normalized in the oriented frame
+    double  size = 0.25;        // drawn width / the photo's long edge
+    double  rotation = 0.0;     // degrees, clockwise on screen, -180..180
+    /* The eraser: brush strokes ({"strokes":[...]}, BrushStamp's format) in the LAYER's
+       own normalized coordinates, so they move, scale and turn with it. A stroke paints
+       erasure; one with "erase" set restores. Laid over eraseAsset, the strokes already
+       baked to a bitmap (8-bit, 255 = erased); empty = none. */
+    QString eraseStrokes;
+    QString eraseAsset;
+    QString source;             // where the pixels came from, as the user typed it
+
+    bool operator==(const PixelContent &o) const {
+        return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
+               size == o.size && rotation == o.rotation &&
+               eraseStrokes == o.eraseStrokes && eraseAsset == o.eraseAsset &&
+               source == o.source;
+    }
+    bool operator!=(const PixelContent &o) const { return !(*this == o); }
+};
+
 struct EditScope {
     QString    name    = "Global";      // index 0 = Global; masks are named for their tool
+    int        kind    = int(LayerKind::Adjust);
+    PixelContent pixels;                // kind == Pixel only
     QString    mask;                    // empty = global; reserved (legacy single-mask slot)
     /* Mask OPACITY, 0..1 (the Mask band's "Opacity", under Halo): scales the folded
        coverage, so the scope's adjustment lands at that strength everywhere its mask
@@ -193,6 +243,8 @@ struct EditScope {
        export, like the eyes. Applied after the geometry and the folds
        (developCompositeStack). */
     bool maskedOnly     = false;
+
+    bool isPixelLayer() const { return kind == int(LayerKind::Pixel); }
 };
 
 /* The params the renderer should apply for one scope: a COPY of the stored params with any
@@ -345,6 +397,10 @@ struct EditStack {
         if (!geometry.isIdentity() || !geometry.show) return false;
         for (const FillSpot &s : spots)
             if (s.enabled) return false;
+        /* A layer that is not an adjustment is an edit whatever its sliders say -- and
+           switched off, too, or an image whose only edit is a hidden layer would be
+           written back as unedited and the layer lost. */
+        if (hasContentLayers()) return false;
         for (const EditScope &l : scopes)
             if (l.enabled && (!l.params.isIdentity() || !l.components.isEmpty() ||
                               !l.showScope || !l.showBasic || !l.showCurves ||
@@ -357,6 +413,23 @@ struct EditStack {
                               l.maskedOnly))
                 return false;
         return true;
+    }
+
+    /* Does any layer carry content of its own (LayerKind other than Adjust)? */
+    bool hasContentLayers() const {
+        for (const EditScope &l : scopes)
+            if (l.kind != int(LayerKind::Adjust)) return true;
+        return false;
+    }
+
+    /* Every LayerAssets id this recipe draws from. What must stay in the .wlayers file. */
+    QSet<QString> assetIds() const {
+        QSet<QString> ids;
+        for (const EditScope &l : scopes) {
+            if (!l.pixels.asset.isEmpty()) ids.insert(l.pixels.asset);
+            if (!l.pixels.eraseAsset.isEmpty()) ids.insert(l.pixels.eraseAsset);
+        }
+        return ids;
     }
 
     /* The scope the dock edits (Increment 1: scope 0), created from identity if the stack is
@@ -665,6 +738,10 @@ struct EditStack {
         for (const EditScope &l : scopes) {
             QJsonObject lo;
             lo["name"]    = l.name;
+            /* Only when not an adjustment, so every recipe without a pixel layer keeps
+               the JSON (and so the preview keys hashed from it) it always had. */
+            if (l.kind != int(LayerKind::Adjust)) lo["kind"] = l.kind;
+            if (l.isPixelLayer()) lo["pixels"] = pixelsToJson(l.pixels);
             lo["mask"]    = l.mask;
             lo["opacity"] = l.opacity;
             if (l.inverted) lo["invert"] = true;
@@ -713,8 +790,9 @@ struct EditStack {
         }
         QJsonObject o;
         /* Always the CURRENT schema: whatever version the stack was read as, fromJson
-           has already migrated it, so it is current-shaped. */
-        o["version"] = DevelopSchema::current();
+           has already migrated it, so it is current-shaped. The stamp is the oldest
+           version that can read it whole (DevelopSchema::stampFor). */
+        o["version"] = DevelopSchema::stampFor(hasContentLayers());
         o["scopes"]  = arr;      // wire key kept: sidecars written before the rename
         if (!geometry.isIdentity() || !geometry.show) o["geometry"] = geometryToJson(geometry);
         if (!spots.isEmpty()) {
@@ -728,6 +806,36 @@ struct EditStack {
             o["fill"] = sarr;
         }
         return o;
+    }
+
+    static QJsonObject pixelsToJson(const PixelContent &p) {
+        QJsonObject o;
+        o["asset"] = p.asset;
+        o["w"] = p.w;
+        o["h"] = p.h;
+        o["cx"] = p.cx;
+        o["cy"] = p.cy;
+        o["size"] = p.size;
+        if (p.rotation != 0.0)         o["rotation"]     = p.rotation;
+        if (!p.eraseStrokes.isEmpty()) o["eraseStrokes"] = p.eraseStrokes;
+        if (!p.eraseAsset.isEmpty())   o["eraseAsset"]   = p.eraseAsset;
+        if (!p.source.isEmpty())       o["source"]       = p.source;
+        return o;
+    }
+
+    static PixelContent pixelsFromJson(const QJsonObject &o) {
+        PixelContent p;
+        p.asset        = o.value("asset").toString();
+        p.w            = o.value("w").toInt(p.w);
+        p.h            = o.value("h").toInt(p.h);
+        p.cx           = o.value("cx").toDouble(p.cx);
+        p.cy           = o.value("cy").toDouble(p.cy);
+        p.size         = o.value("size").toDouble(p.size);
+        p.rotation     = o.value("rotation").toDouble(p.rotation);
+        p.eraseStrokes = o.value("eraseStrokes").toString();
+        p.eraseAsset   = o.value("eraseAsset").toString();
+        p.source       = o.value("source").toString();
+        return p;
     }
 
     static QJsonObject geometryToJson(const Geometry &g) {
@@ -806,6 +914,8 @@ struct EditStack {
                     l.name = plain + ' ' + QString::number(n);
                 names.insert(l.name);
             }
+            l.kind    = lo.value("kind").toInt(l.kind);
+            if (l.isPixelLayer()) l.pixels = pixelsFromJson(lo.value("pixels").toObject());
             l.mask    = lo.value("mask").toString(l.mask);
             l.opacity = static_cast<float>(lo.value("opacity").toDouble(l.opacity));
             l.inverted = lo.value("invert").toBool(l.inverted);
@@ -1114,6 +1224,16 @@ struct EditStack {
                            .arg(where).arg(fixed).arg(fixed == 1 ? "" : "s"));
     }
 
+    /* A layer may hang off the photo, but not so far, or so small or large, that it can
+       never be found or would ask the resampler for an absurd size. */
+    static bool sanitizePixels(PixelContent &p) {
+        bool fixed = clampD(p.cx, -4.0, 5.0, 0.5);
+        fixed |= clampD(p.cy, -4.0, 5.0, 0.5);
+        fixed |= clampD(p.size, 0.0005, 16.0, 0.25);
+        fixed |= clampD(p.rotation, -180.0, 180.0, 0.0);
+        return fixed;
+    }
+
     /* Range-check a whole stack in place. Anything that cannot be repaired into a legal
        value is DROPPED rather than rendered: an unknown mask tool has no geometry we can
        interpret, so keeping it would paint an arbitrary area. */
@@ -1141,6 +1261,30 @@ struct EditStack {
         }
         if (geomFixed && issues)
             issues->append(QStringLiteral("Crop / perspective was out of range"));
+
+        /* Layers. One this build cannot draw -- a kind from a newer Winnow, or a pixel
+           layer that names no pixels -- is dropped. Never index 0: Global is always an
+           adjustment, whatever the file says. */
+        int droppedLayers = 0;
+        for (int i = s.scopes.size() - 1; i >= 0; --i) {
+            EditScope &l = s.scopes[i];
+            if (i == 0) { l.kind = int(LayerKind::Adjust); l.pixels = PixelContent(); }
+            const bool unknown = l.kind < 0 || l.kind > int(kLastLayerKind);
+            const bool empty = l.isPixelLayer() && (l.pixels.asset.isEmpty() ||
+                                                    l.pixels.w <= 0 || l.pixels.h <= 0);
+            if (!unknown && !empty) {
+                if (l.isPixelLayer() && sanitizePixels(l.pixels) && issues)
+                    issues->append(QStringLiteral("%1: its position was out of range")
+                                   .arg(l.name));
+                continue;
+            }
+            s.scopes.removeAt(i);
+            ++droppedLayers;
+        }
+        if (droppedLayers && issues)
+            issues->append(QStringLiteral("%1 layer%2 could not be read and %3 skipped")
+                           .arg(droppedLayers).arg(droppedLayers == 1 ? "" : "s")
+                           .arg(droppedLayers == 1 ? "was" : "were"));
 
         /* Scopes. */
         int droppedMasks = 0;

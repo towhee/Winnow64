@@ -1,4 +1,5 @@
 #include "Develop/Properties/scopeheader.h"
+#include "Develop/Layers/layerrowdelegate.h"
 #include "Main/dockwidget.h"        // BarBtn
 #include "Main/global.h"
 
@@ -6,6 +7,9 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QLabel>
+#include <QListView>
+#include <QScrollBar>
+#include <QStandardItemModel>
 #include <QLineEdit>
 #include <QKeyEvent>
 #include <QMenu>
@@ -24,7 +28,7 @@
     The Develop dock's scope control -- see scopeheader.h for the shape and the wiring.
 */
 
-/* The scope caption (Global, Mask 1, ...) is G::attentionColor (yellow) so the thing the
+/* The layer name (Base, Mask 1, ...) is G::attentionColor (yellow) so the thing the
    panel below is editing reads apart from the section headers and slider captions under
    it. */
 
@@ -33,7 +37,7 @@ ScopeHeader::ScopeHeader(QWidget *parent) : QWidget(parent)
     if (G::isLogger) G::log("ScopeHeader::ScopeHeader");
 
     QVBoxLayout *outer = new QVBoxLayout(this);
-    /* 4 px of dock background ABOVE the bar, so "Masks" is not welded to whatever ends
+    /* 4 px of dock background ABOVE the bar, so "Layers" is not welded to whatever ends
        directly above it. It goes on the layout rather than the bar's own padding:
        paintEvent fills scopeBar->geometry() with the header gradient, so padding the bar
        would grow the gradient instead of leaving a gap. */
@@ -59,11 +63,11 @@ ScopeHeader::ScopeHeader(QWidget *parent) : QWidget(parent)
 
 void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
 {
-    /* "v Edits [Global v] [+] [-] [eye] [:]" -- the whole scope control on one line. It stands
-       in for a panel header band, so it carries the band's gradient (painted in
-       paintEvent) and the trailing [eye] [:] pair, plus a [+] that promotes New mask out
-       of the menu it would otherwise be buried in. The combo lists every scope; the pair
-       acts on whichever it has selected.
+    /* "v Layers: 3 [Base v] [+] [-] [eye] [:]" -- the whole control on one line. It
+       stands in for a panel header band, so it carries the band's gradient (painted in
+       paintEvent) and the trailing [eye] [:] pair, plus a [+] that promotes New layer
+       out of the menu it would otherwise be buried in. The combo lists every layer; the
+       pair acts on whichever it has selected.
        The LEADING arrow folds the details below away -- the Mask panel and the whole
        adjustment tree, headers and all -- the same 9px glyph every band in this dock
        uses, sitting in the same gutter so the sub-headers it hides line up offset right
@@ -74,7 +78,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     /* Vertical padding ALL AT THE BOTTOM (0 / 6, where every other band in the dock uses
        3 / 3). The combo is ~6px taller than a bare caption, so this band is taller than
        the Raw, Mask, Submasks and section bands -- and with the padding split evenly the
-       whole row rides the combo's centreline, sitting the arrow and "Masks" a few pixels
+       whole row rides the combo's centreline, sitting the arrow and "Layers" a few pixels
        lower than every caption above and below them. Hanging the extra height below the
        contents instead puts this arrow and caption the same distance from their band's
        top as Raw's and Basic's are from theirs, which is what the eye lines up on. */
@@ -91,19 +95,20 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
                                   " background: transparent; }");
     connect(barCollapseBtn, &BarBtn::clicked, this, [this]{ toggleEditsCollapsed(); });
 
-    /* Captioned "Masks" (2026-12-01; it read "Scope", which collided with the Scopes
-       strip's header above it). In code the unit is still an EditScope. */
-    barLabel = new QLabel(tr("Masks"), scopeBar);
+    /* Captioned "Layers" (2026-12-23, when pixel layers joined the masks; "Masks"
+       before that). In code the unit is still an EditScope. */
+    barLabel = new QLabel(tr("Layers"), scopeBar);
     barLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
-    barLabel->setToolTip("Choose what the edits below apply to. Global covers the whole "
-                         "image; each mask has its own settings, applied only where the "
-                         "mask covers. Click to hide or show the edits below.");
+    barLabel->setToolTip(tr("Choose the layer the settings below belong to. Base is the "
+                            "photo, and its edits cover the whole image. A mask's edits "
+                            "apply only where the mask covers. A pixel layer holds pasted "
+                            "pixels. Click to hide or show the settings below."));
     /* The caption toggles too, as a band click does everywhere else in this dock. Only
        the caption: the rest of the bar is combo and buttons with their own jobs. */
     barLabel->setCursor(Qt::PointingHandCursor);
     barLabel->installEventFilter(this);
 
-    /* ": n" -- how many masks this image has, Global excluded (2026-12-03). Painted in
+    /* ": n" -- how many layers this image has, Base excluded (2026-12-03). Painted in
        the [+] glyph's own grey (G::glyphColor, #b8b8b8 in new.png) at the same G::iconOpacity BarBtn::setIcon
        draws it with, so the count reads as part of the bar's "add" affordance rather than
        as more caption. Refilled by updateScopeBar. A click folds, like the caption. */
@@ -116,19 +121,23 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         + QString::number(G::iconOpacity) + ");"
         " background: transparent; font-size: " + G::strFontSize + "pt; }"
         " QLabel:disabled { color: " + G::disabledColor.name() + "; }");
-    barCountLabel->setToolTip("Masks on this image, Global not counted");
+    barCountLabel->setToolTip(tr("Layers on this image, Base not counted"));
     barCountLabel->setCursor(Qt::PointingHandCursor);
     barCountLabel->installEventFilter(this);
 
     scopeCombo = new QComboBox(scopeBar);
     scopeCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    scopeCombo->setToolTip("The scope the settings below belong to:\n"
-                           "Global, or one of this image's masks.\n"
-                           "Type over a mask's name to rename it (Enter to keep,\n"
-                           "Esc to cancel). Global cannot be renamed.\n"
-                           "Drag a mask in the open list to change the order the\n"
-                           "masks apply in. Global always stays first.");
-    /* The scope name (Global, Subject, Mask 1 ...) is yellow so the thing the panel below
+    scopeCombo->setToolTip(tr("The layer the settings below belong to. Type over its name "
+                              "to rename it (Enter to keep, Esc to cancel). In the open "
+                              "list the top layer is on top; drag a row to change the "
+                              "order. Base is the photo: it stays at the bottom and "
+                              "cannot be renamed."));
+    /* The two views' rows, and the delegate that draws them in the combo's open list (the
+       layers list has its own, with an eye). */
+    rowModel = new QStandardItemModel(this);
+    scopeCombo->setModel(rowModel);
+    scopeCombo->setItemDelegate(new LayerRowDelegate(false, scopeCombo));
+    /* The layer name (Base, Subject, Mask 1 ...) is yellow so the thing the panel below
        is editing reads apart from the section headers and slider captions under it. Only
        the text color is set: every other QComboBox property still comes from
        WidgetCSS::comboBox(), and the disabled rule is repeated here because a widget's
@@ -158,13 +167,18 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
 
     /* activated (not currentIndexChanged): only a USER pick selects a scope. The refill
        in updateScopeBar is blocked as well, but activated never fires for it anyway. */
-    connect(scopeCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int idx){
+    connect(scopeCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int row){
         scopeEditPending = false;            // a pick abandons a half-typed rename
-        selectScopeDeferred(names.value(idx));
+        selectScopeDeferred(names.value(layerOf(row)));
     });
+    barFiller = new QWidget(scopeBar);
+    barFiller->setAttribute(Qt::WA_TranslucentBackground);
+    barFiller->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    barFiller->setFixedHeight(1);
+    barFiller->hide();
 
     barAddBtn = new BarBtn();
-    barAddBtn->setToolTip("New mask  (M)");
+    barAddBtn->setToolTip(tr("New layer: a mask  (M), or pasted pixels"));
     /* new.png: the same [+] glyph SubmaskList's band uses for "add a submask", so the
        two "add" affordances in the Develop dock read alike. */
     barAddBtn->setIcon(":/images/icon16/new.png", G::iconOpacity);
@@ -173,31 +187,31 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         QTimer::singleShot(0, this, [this]{ emit addScopeRequested(); });
     });
 
-    /* [-] deletes the active mask. Shown only while a mask is active (Global cannot be
+    /* [-] deletes the active layer. Shown only while one is active (Base cannot be
        deleted), but it keeps its place when hidden so the combo does not jump wider and
-       narrower as the selection moves between Global and a mask. No confirmation: the
-       delete is a History step, so Undo brings the mask back. minus.png is new.png with
+       narrower as the selection moves between Base and a layer. No confirmation: the
+       delete is a History step, so Undo brings the layer back. minus.png is new.png with
        the vertical stroke removed, so the pair reads alike. */
     barRemoveBtn = new BarBtn();
-    barRemoveBtn->setToolTip("Delete the selected mask");
+    barRemoveBtn->setToolTip(tr("Delete the selected layer"));
     barRemoveBtn->setIcon(":/images/icon16/minus.png", G::iconOpacity);
     barRemoveBtn->setIconSize(QSize(16, 16));
     QSizePolicy removeSp = barRemoveBtn->sizePolicy();
     removeSp.setRetainSizeWhenHidden(true);
     barRemoveBtn->setSizePolicy(removeSp);
-    barRemoveBtn->setVisible(false);         // Global is active until setScopeRows says not
+    barRemoveBtn->setVisible(false);         // Base is active until setScopeRows says not
     connect(barRemoveBtn, &BarBtn::clicked, this, [this]{
         QTimer::singleShot(0, this, [this]{ emit removeScopeRequested(); });
     });
 
     barEyeBtn = new BarBtn();
-    barEyeBtn->setToolTip("Show or hide the selected scope's changes");
+    barEyeBtn->setToolTip(tr("Show or hide the selected layer"));
     setEyeIcon(barEyeBtn, true);
     barEyeBtn->setIconSize(QSize(16, 16));
     connect(barEyeBtn, &BarBtn::clicked, this, [this]{ toggleActiveEnabled(); });
 
     barMenuBtn = new BarBtn();
-    barMenuBtn->setToolTip("Mask actions");
+    barMenuBtn->setToolTip(tr("Layer actions"));
     /* ellipsis_vertical.png: the vertical "kebab" glyph the whole dock uses for its
        action menus, dimmed by G::iconOpacity so it reads at the same brightness as the
        "?" tip buttons above it. */
@@ -223,6 +237,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
        with Preferences. */
     hb->addSpacing(barLabel->fontMetrics().averageCharWidth() * 2);
     hb->addWidget(scopeCombo, 1, vc);
+    hb->addWidget(barFiller, 1, vc);
     hb->addSpacing(G::headerBtnGap);
     /* One bar-button width of clear space between the combo and the [+] [-] [eye] [:]
        run, so the buttons read as a group acting on the scope rather than as a fourth
@@ -237,7 +252,87 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     hb->addSpacing(G::headerBtnGap);
     hb->addWidget(barMenuBtn, 0, vc);
     outer->addWidget(scopeBar);
+
+    /* The always-open list ("Single line layer bar" off). Every press, click and drag is
+       handled in listEvent: the view would select on the press, and a drag to reorder
+       must not switch layers. */
+    layerList = new QListView(this);
+    listDelegate = new LayerRowDelegate(true, layerList);
+    layerList->setModel(rowModel);
+    layerList->setItemDelegate(listDelegate);
+    layerList->setSelectionMode(QAbstractItemView::NoSelection);
+    layerList->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layerList->setFocusPolicy(Qt::NoFocus);
+    layerList->setFrameShape(QFrame::NoFrame);
+    layerList->setUniformItemSizes(true);
+    layerList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    layerList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    layerList->setStyleSheet("QListView { border: none; background: "
+                             + G::panelContentBg.name() + "; }");
+    layerList->viewport()->installEventFilter(this);
+    layerList->setVisible(false);
+    connect(listDelegate, &LayerRowDelegate::renamed, this,
+            [this](int layer, const QString &name) {
+        /* Deferred: the refresh closes the editor this came from. The rename is of the
+           ACTIVE layer, which the first click of the double click made this one. */
+        QTimer::singleShot(0, this, [this, layer, name] {
+            if (layer == activeIndex) emit renameToRequested(name);
+        });
+    });
+    outer->addWidget(layerList);
     updateEditsCollapseIcon();
+}
+
+QString ScopeHeader::baseName()
+{
+    return tr("Base");
+}
+
+int ScopeHeader::rowOf(int layer) const
+{
+    return int(names.size()) - 1 - layer;
+}
+
+void ScopeHeader::setSingleLine(bool on)
+{
+    /* The list stays when the details are folded away: it takes the combo's place, and
+       the combo stays too. */
+    if (singleLine == on) return;
+    if (G::isLogger) G::log("ScopeHeader::setSingleLine", on ? "on" : "off");
+    singleLine = on;
+    scopeCombo->setVisible(on);
+    barEyeBtn->setVisible(on);              // each row has its own
+    barFiller->setVisible(!on);
+    fitLayerList();
+    layerList->setVisible(!on);
+}
+
+void ScopeHeader::fitLayerList()
+{
+    const int n = rowModel->rowCount();
+    layerList->setFixedHeight(qMin(n, kListRows) * listDelegate->rowHeight());
+    layerList->setVerticalScrollBarPolicy(n > kListRows ? Qt::ScrollBarAsNeeded
+                                                        : Qt::ScrollBarAlwaysOff);
+}
+
+void ScopeHeader::setRowTips(int layer, const ScopeRowInfo &info)
+{
+    QString tip = info.isGlobal
+        ? tr("Base: the photo and the edits that cover all of it. It stays at the bottom.")
+        : info.isPixels ? tr("%1: a pixel layer.").arg(info.name)
+                        : tr("%1: a mask. Its edits change everything below it, where the "
+                             "mask covers.").arg(info.name);
+    if (!info.source.isEmpty()) tip += " " + tr("Source: %1.").arg(info.source);
+    if (!info.isGlobal && !singleLine)
+        tip += " " + tr("Double-click to rename, drag to change the order.");
+    rowModel->item(rowOf(layer))->setToolTip(tip);
+}
+
+void ScopeHeader::setThumb(int layer, const QImage &thumb)
+{
+    if (layer < 0 || layer >= names.size()) return;
+    if (QStandardItem *item = rowModel->item(rowOf(layer)))
+        item->setData(thumb, LayerRowDelegate::ThumbRole);
 }
 
 int ScopeHeader::barMinimumWidth() const
@@ -276,9 +371,11 @@ void ScopeHeader::updateEditsCollapseIcon()
 
 bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
 {
-    if (scopeCombo && obj == scopeCombo->view()->viewport() && popupDragEvent(event))
+    if (scopeCombo && obj == scopeCombo->view()->viewport()
+        && rowDragEvent(scopeCombo->view(), event))
         return true;
-    /* A click on the "Masks" caption folds the details, like a band click in every other
+    if (layerList && obj == layerList->viewport() && listEvent(event)) return true;
+    /* A click on the "Layers" caption folds the details, like a band click in every other
        Develop panel. */
     /* The rename edit's Enter and Esc are handled HERE, on the COMBO, and consumed. The
        combo keeps the keyboard focus (its line edit is only a focus proxy) and forwards
@@ -318,10 +415,8 @@ void ScopeHeader::updateScopeBar()
        user pick. */
     if (!scopeCombo) return;
     const QSignalBlocker block(scopeCombo);
-    scopeCombo->clear();
-    scopeCombo->addItems(names);
-    scopeCombo->setCurrentIndex(activeIndex);
-    /* A MASK scope's name is edited in place; Global's never is. setEditable(false)
+    scopeCombo->setCurrentIndex(rowOf(activeIndex));
+    /* A layer's name is edited in place; Base's never is. setEditable(false)
        deletes the line edit, so it is re-hooked whenever a new one appears. */
     scopeEditPending = false;
     scopeCombo->setEditable(activeIndex != 0);
@@ -329,40 +424,41 @@ void ScopeHeader::updateScopeBar()
     if (scopeCombo->lineEdit()) scopeCombo->lineEdit()->setText(names.value(activeIndex));
     if (barCountLabel)
         barCountLabel->setText(": " + QString::number(qMax(0, int(names.size()) - 1)));
+    fitLayerList();
     setEyeIcon(barEyeBtn, enabledStates.value(activeIndex, true));
     if (barRemoveBtn) barRemoveBtn->setVisible(activeIndex != 0);
 }
 
-bool ScopeHeader::popupDragEvent(QEvent *event)
+bool ScopeHeader::rowDragEvent(QAbstractItemView *v, QEvent *event)
 {
 /*
-    Drag a MASK row in the combo's open list to a new place. A press on a mask row arms
-    it; moving startDragDistance turns the drag on (closed-hand cursor, the dragged row
-    stays highlighted, a line marks the gap it would drop into). The release drops it:
-    the popup closes and scopeMoveRequested(from, to) goes out next tick. A press and
-    release without the move is an ordinary pick -- nothing here consumes it.
+    Drag a layer's row to a new place, in the combo's open list or the layers list. A press
+    on a row arms it; moving startDragDistance turns the drag on (closed-hand cursor, a
+    line marks the gap it would drop into). The release drops it: scopeMoveRequested(from,
+    to) goes out next tick, and the combo's list closes. A press and release without the
+    move is an ordinary click -- nothing here consumes it.
 
-    Global (row 0) never drags, and no gap above it is offered: popupDropGap clamps to
-    gap 1, the slot just below Global.
+    Base (the last row) never drags, and no gap below it is offered (dropGapAt).
 */
-    QAbstractItemView *v = scopeCombo->view();
+    const bool popup = scopeCombo && v == scopeCombo->view();
     switch (event->type()) {
     case QEvent::MouseButtonPress: {
-        endPopupDrag();
+        endRowDrag(v);
         auto *me = static_cast<QMouseEvent*>(event);
         if (me->button() != Qt::LeftButton) return false;
         const QModelIndex idx = v->indexAt(me->position().toPoint());
-        /* Needs two masks: one alone has nowhere to go. */
-        if (idx.isValid() && idx.row() > 0 && scopeCombo->count() > 2) {
+        /* Needs two layers over Base: one alone has nowhere to go. */
+        const int n = rowModel->rowCount();
+        if (idx.isValid() && idx.row() < n - 1 && n > 2) {
             dragRow = idx.row();
             dragPressPos = me->position().toPoint();
         }
         return false;                        // the list still sees the press
     }
     case QEvent::MouseMove: {
-        if (dragRow < 1) return false;
+        if (dragRow < 0) return false;
         auto *me = static_cast<QMouseEvent*>(event);
-        if (!(me->buttons() & Qt::LeftButton)) { endPopupDrag(); return false; }
+        if (!(me->buttons() & Qt::LeftButton)) { endRowDrag(v); return false; }
         const QPoint pos = me->position().toPoint();
         if (!dragging) {
             if ((pos - dragPressPos).manhattanLength() < QApplication::startDragDistance())
@@ -372,60 +468,107 @@ bool ScopeHeader::popupDragEvent(QEvent *event)
         }
         /* Swallowed: the popup would otherwise move its highlight to the row under the
            cursor, which reads as "this one will be picked". The dragged row keeps it. */
-        v->setCurrentIndex(v->model()->index(dragRow, 0));
-        showDropLine(popupDropGap(pos));
+        if (popup) v->setCurrentIndex(v->model()->index(dragRow, 0));
+        showDropLine(v, dropGapAt(v, pos));
         return true;
     }
     case QEvent::MouseButtonRelease: {
-        if (!dragging) { endPopupDrag(); return false; }
+        if (!dragging) { endRowDrag(v); return false; }
         const int from = dragRow;
         const int gap = dropGap;
-        endPopupDrag();
+        endRowDrag(v);
         /* Swallowed, so the popup does not read the release as a pick. */
-        scopeCombo->hidePopup();
-        if (gap >= 1) {
+        if (popup) scopeCombo->hidePopup();
+        if (gap >= 0) {
             const int to = gap > from ? gap - 1 : gap;
-            if (to != from)
-                QTimer::singleShot(0, this, [this, from, to]{
-                    emit scopeMoveRequested(from, to);
-                });
+            if (to != from) {
+                const int a = layerOf(from), b = layerOf(to);
+                QTimer::singleShot(0, this, [this, a, b]{ emit scopeMoveRequested(a, b); });
+            }
         }
         return true;
     }
     case QEvent::Hide:
-        endPopupDrag();                      // Escape / click-away mid-drag
+        endRowDrag(v);                       // Escape / click-away mid-drag
         return false;
     default:
         return false;
     }
 }
 
-int ScopeHeader::popupDropGap(const QPoint &pos) const
+bool ScopeHeader::listEvent(QEvent *event)
 {
-    /* The insertion gap under pos: gap g sits above row g, so g == count is below the
-       last row. The upper half of a row drops above it, the lower half below. Clamped to
-       1..count so nothing can land above Global. */
-    QAbstractItemView *v = scopeCombo->view();
-    const int n = scopeCombo->count();
+/*
+    The layers list's mouse. A click acts on the RELEASE, on the row it began on: on the
+    eye it shows or hides that layer, elsewhere it makes the layer the one being edited. A
+    double click renames it. All of it is consumed, so the view selects nothing itself.
+*/
+    if (rowDragEvent(layerList, event)) { pressedRow = -1; return true; }
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        auto *me = static_cast<QMouseEvent*>(event);
+        if (me->button() != Qt::LeftButton) return false;   // the panel's context menu
+        const QModelIndex idx = layerList->indexAt(me->position().toPoint());
+        pressedRow = idx.isValid() ? idx.row() : -1;
+        return true;
+    }
+    case QEvent::MouseMove:
+        return static_cast<QMouseEvent*>(event)->buttons() & Qt::LeftButton;
+    case QEvent::MouseButtonRelease: {
+        auto *me = static_cast<QMouseEvent*>(event);
+        if (me->button() != Qt::LeftButton) return false;
+        const QPoint pos = me->position().toPoint();
+        const QModelIndex idx = layerList->indexAt(pos);
+        const int row = pressedRow;
+        pressedRow = -1;
+        if (!idx.isValid() || idx.row() != row) return true;
+        const int layer = layerOf(row);
+        if (listDelegate->eyeAt(pos, layerList->visualRect(idx))) {
+            const bool on = enabledStates.value(layer, true);
+            QTimer::singleShot(0, this,
+                               [this, layer, on]{ emit scopeEnabledToggled(layer, !on); });
+        }
+        else if (layer != activeIndex) selectScopeDeferred(names.value(layer));
+        return true;
+    }
+    case QEvent::MouseButtonDblClick: {
+        auto *me = static_cast<QMouseEvent*>(event);
+        if (me->button() != Qt::LeftButton) return false;
+        const QPoint pos = me->position().toPoint();
+        const QModelIndex idx = layerList->indexAt(pos);
+        if (!idx.isValid()) return true;
+        /* A double click on an eye is two clicks on it: the second one is this press. */
+        if (listDelegate->eyeAt(pos, layerList->visualRect(idx))) pressedRow = idx.row();
+        else if (layerOf(idx.row()) == activeIndex && activeIndex > 0) layerList->edit(idx);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+int ScopeHeader::dropGapAt(QAbstractItemView *v, const QPoint &pos) const
+{
+    /* The insertion gap under pos: gap g sits above row g. The upper half of a row drops
+       above it, the lower half below. Clamped so nothing can land below Base, the last
+       row. */
+    const int n = rowModel->rowCount();
     int gap;
     const QModelIndex idx = v->indexAt(pos);
     if (idx.isValid()) {
         const QRect r = v->visualRect(idx);
         gap = idx.row() + (pos.y() > r.center().y() ? 1 : 0);
     }
-    else {
-        const QRect last = v->visualRect(v->model()->index(n - 1, 0));
-        gap = (pos.y() > last.bottom()) ? n : 1;
-    }
-    return qBound(1, gap, n);
+    else gap = pos.y() < 0 ? 0 : n;
+    return qBound(0, gap, n - 1);
 }
 
-void ScopeHeader::showDropLine(int gap)
+void ScopeHeader::showDropLine(QAbstractItemView *v, int gap)
 {
     /* A gap either side of the dragged row is no move, so it gets no marker. */
     if (gap == dragRow || gap == dragRow + 1) gap = -1;
     dropGap = gap;
-    QWidget *vp = scopeCombo->view()->viewport();
+    QWidget *vp = v->viewport();
     if (gap < 0) { if (dropLine) dropLine->hide(); return; }
     if (!dropLine || dropLine->parentWidget() != vp) {
         delete dropLine;
@@ -433,18 +576,15 @@ void ScopeHeader::showDropLine(int gap)
         dropLine->setAttribute(Qt::WA_TransparentForMouseEvents);
         dropLine->setStyleSheet("background: " + G::attentionColor.name() + ";");
     }
-    QAbstractItemView *v = scopeCombo->view();
-    const int n = scopeCombo->count();
-    const int y = (gap < n) ? v->visualRect(v->model()->index(gap, 0)).top()
-                            : v->visualRect(v->model()->index(n - 1, 0)).bottom() + 1;
+    const int y = v->visualRect(v->model()->index(gap, 0)).top();   // gap <= n - 1
     dropLine->setGeometry(0, qMax(0, y - 1), vp->width(), 2);
     dropLine->raise();
     dropLine->show();
 }
 
-void ScopeHeader::endPopupDrag()
+void ScopeHeader::endRowDrag(QAbstractItemView *v)
 {
-    if (dragging && scopeCombo) scopeCombo->view()->viewport()->unsetCursor();
+    if (dragging && v) v->viewport()->unsetCursor();
     dragging = false;
     dragRow = -1;
     dropGap = -1;
@@ -477,7 +617,7 @@ void ScopeHeader::hookScopeEdit()
 void ScopeHeader::commitScopeEdit()
 {
     /* Enter or focus-out on the rename edit. Only a USER edit counts (refills and popup
-       picks set the text too). The owner validates the name ("Global" is reserved) and
+       picks set the text too). The owner validates the name ("Base" is reserved) and
        refreshes; the combo is put back first so a refused name does not stay on show.
        Deferred: the refresh can delete the line edit this signal came from. */
     if (!scopeEditPending || !hookedEdit) return;
@@ -528,9 +668,39 @@ void ScopeHeader::setScopeRows(const QVector<ScopeRowInfo> &rows, int active)
     globalActive  = (activeIndex == 0);
     names.clear();
     enabledStates.clear();
+    pixelLayers.clear();
     for (const ScopeRowInfo &r : rows) {
         names << r.name;
         enabledStates << r.enabled;
+        pixelLayers << r.isPixels;
+    }
+    /* The rows are updated in place, never cleared: a refresh must not throw away the
+       list's scroll position or a name being typed. */
+    {
+        const QSignalBlocker block(scopeCombo);
+        rowModel->setRowCount(int(rows.size()));
+        for (int i = 0; i < rows.size(); ++i) {
+            const ScopeRowInfo &r = rows.at(i);
+            const int row = rowOf(i);
+            if (!rowModel->item(row)) rowModel->setItem(row, new QStandardItem);
+            QStandardItem *item = rowModel->item(row);
+            item->setText(r.isGlobal ? baseName() : r.name);
+            item->setData(i, LayerRowDelegate::IndexRole);
+            item->setData(r.type, LayerRowDelegate::TypeRole);
+            item->setData(r.source, LayerRowDelegate::SourceRole);
+            item->setData(r.enabled, LayerRowDelegate::EnabledRole);
+            item->setData(i == activeIndex, LayerRowDelegate::ActiveRole);
+            item->setData(r.thumb, LayerRowDelegate::ThumbRole);
+            setRowTips(i, r);
+        }
+        /* The open list is as wide as its longest row, not as the bar's combo. */
+        int w = 0;
+        QStyleOptionViewItem o;
+        o.font = scopeCombo->view()->font();
+        for (int row = 0; row < rowModel->rowCount(); ++row)
+            w = qMax(w, scopeCombo->itemDelegate()->sizeHint(o, rowModel->index(row, 0))
+                            .width());
+        scopeCombo->view()->setMinimumWidth(qMin(w + G::scrollBarThickness, 520));
     }
     updateScopeBar();
 }
@@ -561,9 +731,10 @@ void ScopeHeader::setRowDetail(QWidget *detail, int slot)
     dl->setContentsMargins(0, 0, 0, 0);
     dl->setSpacing(0);
     dl->addWidget(detail);
-    /* Slot order IS layout order: MaskDetail (0) is bound before EditsDetail (1), and a
-       re-bind reuses the position its predecessor held. */
-    rowsLayout->insertWidget(qMin(slot, rowsLayout->count()), detailWrap[slot]);
+    /* Slot order IS layout order, whatever order the slots are bound in. */
+    int at = 0;
+    for (int i = 0; i < slot; ++i) if (detailWrap[i]) ++at;
+    rowsLayout->insertWidget(at, detailWrap[slot]);
     detailWrap[slot]->show();
 }
 
@@ -594,11 +765,11 @@ void ScopeHeader::toggleActiveEnabled()
 
 void ScopeHeader::addHelpAction(QMenu *menu)
 {
-    /* "Masks help", last item in the menu -- the same place each section band in the tree
+    /* "Layers help", last item in the menu -- the same place each section band in the tree
        below carries its own help. */
     if (!menu) return;
     menu->addSeparator();
-    connect(menu->addAction(tr("Masks help")), &QAction::triggered,
+    connect(menu->addAction(tr("Layers help")), &QAction::triggered,
             this, [this]{ emit helpRequested(); });
 }
 
@@ -614,21 +785,24 @@ void ScopeHeader::showScopeMenu()
     const int index = activeIndex;
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
+    const bool isPixels = pixelLayers.value(index);
 
     QMenu menu(this);
     menu.setToolTipsVisible(true);       // the disabled "Show masked areas only" says why
     if (isGlobal) {
-        /* Global applies to the whole image: it has no mask, cannot be renamed and cannot
+        /* Base is the whole image: it has no mask, cannot be renamed and cannot
            be deleted, so its menu carries only what it can actually do. */
-        menu.addAction(tr("New mask\tM"))->setData(NewScope);
+        menu.addAction(tr("New layer\tM"))->setData(NewScope);
         menu.addSeparator();
-        menu.addAction(tr("Reset %1").arg(name))->setData(Reset);
+        menu.addAction(tr("Reset %1").arg(baseName()))->setData(Reset);
     }
     else {
-        QAction *aMask   = menu.addAction(tr("Modify %1 mask").arg(name) + "\t"
-                         + QKeySequence("Alt+M").toString(QKeySequence::NativeText));
-        aMask->setData(AddMask);
-        menu.addSeparator();
+        if (!isPixels) {
+            QAction *aMask = menu.addAction(tr("Modify %1 mask").arg(name) + "\t"
+                             + QKeySequence("Alt+M").toString(QKeySequence::NativeText));
+            aMask->setData(AddMask);
+            menu.addSeparator();
+        }
         menu.addAction(tr("Reset %1").arg(name))->setData(Reset);
         menu.addAction(tr("Rename %1").arg(name))->setData(Rename);
         menu.addAction(tr("Duplicate %1").arg(name))->setData(Duplicate);
@@ -643,13 +817,13 @@ void ScopeHeader::showScopeMenu()
     QAction *aMaskedOnly = menu.addAction(tr("Show masked areas only"));
     aMaskedOnly->setCheckable(true);
     aMaskedOnly->setChecked(maskedOnly);
-    /* Needs at least one mask scope (names[0] is Global): with none there is nothing to
-       show, so it is disabled and its tooltip says why. */
+    /* Needs at least one layer over Base: with none there is nothing to show, so it is
+       disabled and its tooltip says why. */
     const bool haveMasks = names.size() > 1;
     aMaskedOnly->setEnabled(haveMasks);
     aMaskedOnly->setToolTip(haveMasks
         ? tr("Show only what the masks cover; the rest is transparent")
-        : tr("No masks on this image: add one with New mask (M)"));
+        : tr("No masks on this image: add one with New layer (M)"));
     connect(aMaskedOnly, &QAction::triggered, this,
             [this](bool on){ emit maskedOnlyToggled(on); });
 

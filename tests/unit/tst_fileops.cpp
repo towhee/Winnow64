@@ -51,6 +51,7 @@ private slots:
     void trashingTheJpegKeepsTheRawsSidecar();
     void moveRenamesFullNameSidecar();
     void versionsTravelWithTheImage();
+    void layersFileTravelsWithTheImage();
     void versionKeysAreRefused();
     void folderDeleteClearsPreviewsUnderItOnly();
     void folderMoveCarriesPreviewsUnderItOnly();
@@ -568,6 +569,31 @@ void tst_fileops::moveRenamesFullNameSidecar()
     QVERIFY(FileOps::moveFile(QDir(d).absoluteFilePath("DSC_1.JPG"), dst));
     QCOMPARE(read(QDir(d).absoluteFilePath("dest/Sunset.JPG.xmp")), QByteArray("recipe"));
     QVERIFY(!QFile::exists(QDir(d).absoluteFilePath("dest/Sunset.xmp")));
+}
+
+/* An image's pixel layers (IMG_1.NEF.wlayers) exist nowhere else. Named for the whole
+   file name even for a raw, unlike its .xmp, so a raw and its JPEG each keep their own. */
+void tst_fileops::layersFileTravelsWithTheImage()
+{
+    QDir(tmp.path()).mkdir("dest");
+    touch("DSC_050.NEF", "image");
+    touch("DSC_050.JPG", "image");
+    touch("DSC_050.xmp", "recipe");
+    touch("DSC_050.NEF.wlayers", "raw layers");
+    touch("DSC_050.JPG.wlayers", "jpeg layers");
+    QCOMPARE(FileOps::companions(p("DSC_050.JPG")), QStringList{p("DSC_050.JPG.wlayers")});
+
+    const QString copied = QDir(tmp.path()).absoluteFilePath("dest/Dawn.NEF");
+    QVERIFY(FileOps::copyFile(p("DSC_050.NEF"), copied));
+    QVERIFY(QFile::exists(copied + ".wlayers"));
+    QVERIFY(QFile::exists(QDir(tmp.path()).absoluteFilePath("dest/Dawn.xmp")));
+    QVERIFY(!QFile::exists(QDir(tmp.path()).absoluteFilePath("dest/Dawn.JPG.wlayers")));
+
+    const QString moved = QDir(tmp.path()).absoluteFilePath("dest/Dusk.JPG");
+    QVERIFY(FileOps::moveFile(p("DSC_050.JPG"), moved));
+    QVERIFY(QFile::exists(moved + ".wlayers"));
+    QVERIFY(!QFile::exists(p("DSC_050.JPG.wlayers")));
+    QVERIFY(QFile::exists(p("DSC_050.NEF.wlayers")));       // the raw's, left alone
 }
 
 void tst_fileops::versionsTravelWithTheImage()

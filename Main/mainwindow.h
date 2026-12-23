@@ -87,6 +87,8 @@ class TitleBarStrip;
 #include "Develop/Properties/scopeheader.h"
 #include "Develop/Properties/rawpanel.h"          // lab UI raw-decode strip
 #include "Develop/Properties/maskpanel.h"         // lab UI mask-editing strip
+#include "Develop/Layers/layerpanel.h"            // the same for a pixel layer
+#include "Develop/Layers/pixellayer.h"
 #include "Embellish/embelexport.h"
 #include "Embellish/embelcompose.h"
 #include "Embellish/embel.h"
@@ -1328,6 +1330,18 @@ private slots:
        fullRes=false renders the screen-resolution proxy (interactive drag); fullRes=true
        renders the full image (drag settled). The WorkingImage-cache hot path: no decode. */
     void renderDevelopPreview(bool fullRes);
+
+    /* ---- Pixel layers (mwlayers.cpp; "Layers in Develop" in notes/Documentation.md) ---- */
+    void createLayerPool();
+    void pasteInDevelop();              // Cmd+V: a picture as a layer, files as files
+    void pasteLayer();
+    void layerFromFile();
+    void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
+    void bakeLayer(bool onlyIfSlow);
+    /* Later, once it has been left, if its stored pixels changed (or edits were cleared). */
+    void tidyLayers(const QString &source, bool cleared = false);
+    void onLayerToolChanged(int mode, const PixelContent &content);
+    QSizeF layerFrameSize();            // the photo, oriented and uncropped; empty = not yet
     /* Launch the full-resolution settle render on developRenderPool (off the GUI thread) so a
        large RAW does not freeze the drag. At most one runs at a time; the result is applied via
        onDevelopFullResReady only if still current. */
@@ -2411,6 +2425,10 @@ private:
        developShortcutIntercept, so S/Q can also stay bound to Slideshow/Ingest
        globally. */
     QAction *developNewScopeAction;     // M
+    QAction *developPasteLayerAction;   // Cmd+V in Develop (mwlayers.cpp)
+    QAction *developLayerFileAction;
+    QAction *developMoveLayerAction;    // Cmd+T
+    QAction *developEraseLayerAction;   // Shift+E
     QAction *developAddToMaskAction;      // Opt+M
     QAction *developSpotAction;         // Q (Replace tool)
     QAction *developSoftProofAction = nullptr;    // S (global: Slideshow)
@@ -3688,6 +3706,35 @@ private:
        geometry-applied and geometry-suppressed renders and flashing the wrong one reads
        as a glitch. That is what the generation counter guards -- geometry, not age. */
     QThreadPool *developProxyPool = nullptr;
+
+    /* Pixel layers (mwlayers.cpp). */
+    struct LayerRequest {
+        std::function<QImage(QString *err)> read;   // on the worker
+        QString name, action, source;
+        bool fromClipboard = false;
+    };
+    /* The current photo to look for a layer on. whole = all of it, at a long edge; patch =
+       a rectangle of it at full size. Both render, and are for a worker. */
+    struct LayerPhoto {
+        QSize full;
+        std::function<QImage(int longEdge)> whole;
+        std::function<QImage(const QRect &rect)> patch;
+    };
+    bool canAddLayer();                             // false = said why
+    void placeLayer(const LayerRequest &q);
+    LayerPhoto layerPhoto();
+    QSize layerPhotoSize(const QString &fPath) const;
+    bool layersReady(const QString &fPath);         // false = reading them, then renders
+    static QImage layerThumbOf(const PixelLayer::Source &pixels);
+    QThreadPool *layerPool = nullptr;               // one thread: jobs run in order
+    bool layerPlacing = false, layerBaking = false;
+    bool layerReading = false, layerReadingShown = false;
+    QString layerTriedFor;                          // assets asked for on this visit to
+    QSet<QString> layerTried;                       //   this image
+    QSet<QString> layersTouched;                    // images whose stored pixels changed
+    QSet<QString> layersHeld;                       // a version of it is held by Undo
+    QString layerFrameOf;
+    QSize layerFrame;
     /* One-shot guard for the develop-preview cache sweep, run from
        folderChangeCompleted (see Cache/devpreviewcache.h). */
     /* True when the loupe placeholder currently showing is a cached DEVELOP preview

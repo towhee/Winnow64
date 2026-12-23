@@ -235,6 +235,28 @@ public:
        instead of 8 -- one shared code path, so export cannot drift from the loupe. */
     bool ToImage16(const WorkingImage &img, QImage &out, Space space = Space::sRGB,
                    ViewTransform view = ViewTransform::None);
+
+    /*
+        THE BOUNDARY UNDER THE FIRST PIXEL LAYER (WorkingImageCache::renderStack): the
+        output step run early, in place, all but the transfer function. Look, view
+        transform, output primaries and the gamut step, then back to the working space.
+        What is left is a finished picture in linear light, in the state a JPEG arrives
+        in (sceneReferred false, WorkingImage::finished), so a pasted layer -- finished
+        too -- can be laid over it, and ToImage / ToImage16 then only encode it.
+
+        ToImage(Finish(img)) is ToImage(img) to within a level: the same maths, exact
+        where ToImage reads tables (tst_layers, every view transform and space).
+
+        THE GAMUT STEP IS INCLUDED, and that is why this takes the output space. The Oklab
+        op starts below the edge of the gamut, so left to the end it would also move the
+        saturated colors of a pasted layer that need no help. mapGamut false leaves it
+        out: for the soft proof's gamut warning, which has to see what is out of range.
+
+        A display-referred image takes only its own clip. The frame's statistics sample is
+        finished with it. Calling it on a finished image does nothing.
+    */
+    static void Finish(WorkingImage &img, Space space, ViewTransform view,
+                       bool mapGamut = true);
 };
 
 #endif // OUTPUTTRANSFORM_H

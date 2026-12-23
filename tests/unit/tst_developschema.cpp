@@ -79,6 +79,7 @@ class TstDevelopSchema : public QObject
 
 private slots:
     void releasedChainIsConsistent();
+    void pixelLayersOnlyRestamp();
     void currentStackIsUntouched();
     void absentStampReadsAsOne();
     void chainRunsInOrderFromEachStart();
@@ -111,8 +112,31 @@ void TstDevelopSchema::releasedChainIsConsistent()
         QCOMPARE(s[i].to, i + 2);
         QVERIFY(s[i].summary && *s[i].summary);
         QVERIFY(s[i].date && *s[i].date);
-        QVERIFY(s[i].params || s[i].stack);
     }
+}
+
+/* Step 3 (pixel layers) converts nothing: an older recipe is not reported as updated,
+   one without a layer keeps its old stamp, and one with a layer is stamped 3, so a build
+   that would lose the layer says the recipe is newer than it. */
+void TstDevelopSchema::pixelLayersOnlyRestamp()
+{
+    QJsonObject o = stackJson(2, 0.5);
+    QCOMPARE(DevelopSchema::migrateStack(o), 0);
+    QCOMPARE(firstParams(o).value("exposure").toDouble(), 0.5);
+    QVERIFY(DevelopSchema::summariesSince(2).isEmpty());
+    /* From 1 the real conversion still runs and is still told, alone. */
+    QJsonObject old = stackJson(1, 0.5);
+    QCOMPARE(DevelopSchema::migrateStack(old), 1);
+    QCOMPARE(DevelopSchema::summariesSince(1).size(), 1);
+
+    EditStack s;
+    s.scopes = {EditScope(), EditScope()};
+    QCOMPARE(s.toJson().value("version").toInt(), 2);
+    s.scopes[1].kind = int(LayerKind::Pixel);
+    s.scopes[1].pixels.asset = "abc";
+    s.scopes[1].pixels.w = 10;
+    s.scopes[1].pixels.h = 20;
+    QCOMPARE(s.toJson().value("version").toInt(), 3);
 }
 
 void TstDevelopSchema::currentStackIsUntouched()

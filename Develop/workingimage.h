@@ -189,6 +189,12 @@ struct WorkingImage {
        OutputTransform::EffectiveView forces None. */
     bool decoderToneMapped = false;
 
+    /* THE OUTPUT STEP HAS RUN (OutputTransform::Finish): the tone mapping, the profile's
+       look and the gamut step are in these pixels, which are now a finished picture in
+       linear working-space light, as a JPEG arrives. Set by renderStack at the first
+       pixel layer, whose own pixels are finished too; false in every other render. */
+    bool finished = false;
+
     /* The RAW RENDERER that decoded these pixels (RawRender::Choice::tag(): "w", "a0",
        "a9"), set by RawFormat::Decode; empty for anything not decoded from a raw (a
        JPEG, an embedded preview). WorkingImageCache files the base under it, so an
@@ -307,6 +313,7 @@ inline void copyMetadata(WorkingImage &dst, const WorkingImage &src)
     dst.space         = src.space;
     dst.sceneReferred = src.sceneReferred;
     dst.decoderToneMapped = src.decoderToneMapped;
+    dst.finished      = src.finished;
     dst.rawRenderTag  = src.rawRenderTag;
     dst.look          = src.look;
     dst.renderScale   = src.renderScale;

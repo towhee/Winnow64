@@ -41,6 +41,10 @@
       kaleidoscope angle                          + the turn (y-down degrees, so clockwise
                                                   is +90), wrapped to -180..180; the source
                                                   angle is relative to it, so unchanged
+      pixel layer centre / rotation               rotated / + the turn; its size is a
+                                                  fraction of the long edge and its eraser
+                                                  strokes are in its own frame, so both
+                                                  are unchanged
       color / luminance / depth ranges, AI masks unchanged (not positional)
 
     Pure and header-only, so tst_editrotate can pin it.
@@ -245,6 +249,19 @@ inline bool blur(EditParams &p, int degrees)
                                    before.blurAngle != p.blurAngle);
 }
 
+/* A pixel layer: its centre is a point on the photo, and it turns with it. */
+inline void pixels(PixelContent &p, int degrees)
+{
+    if (!isRotation(degrees)) return;
+    const QPointF c = point(p.cx, p.cy, degrees);
+    p.cx = c.x();
+    p.cy = c.y();
+    double a = p.rotation + (degrees == 270 ? -90.0 : double(degrees));
+    if (a > 180.0) a -= 360.0;
+    if (a <= -180.0) a += 360.0;
+    p.rotation = a;
+}
+
 /* The whole recipe. Returns whether anything positional was there to move, so the
    caller can skip a sidecar write for a recipe that is only tone and color. */
 inline bool stack(EditStack &s, int degrees)
@@ -254,6 +271,7 @@ inline bool stack(EditStack &s, int degrees)
     for (EditScope &scope : s.scopes) {
         moved |= kaleido(scope.params, degrees);
         moved |= blur(scope.params, degrees);
+        if (scope.isPixelLayer()) { pixels(scope.pixels, degrees); moved = true; }
         for (MaskComponent &m : scope.components) {
             const QString after = maskParams(m.tool, m.paramsJson, degrees);
             if (after != m.paramsJson) { m.paramsJson = after; moved = true; }

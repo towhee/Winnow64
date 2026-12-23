@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Pixel Layers</h1>
+
+<h2>What it does</h2>
+<p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, or a
+picture file.  You can move it, resize it, turn it, fade it and erase parts of it, and the
+photo underneath is never changed.</p>
+
+<p>The usual job is a round trip.  Copy a selection in Photoshop, paste it here, and clean
+up its edges with the eraser.</p>
+
+<h2>Adding a layer</h2>
+<p><b>Paste.</b>  Copy a selection in Photoshop or another app, then press
+<b>Cmd/Ctrl + V</b> in Develop.  Soft, feathered edges are kept.</p>
+
+<p><b>From a file.</b>  Choose <b>Layer from File</b> from the <b>[+]</b> menu on the Layers
+bar, or from the Develop menu.  A PNG or TIFF keeps its transparency and its 16-bit color.
+Use this if a paste arrives without its soft edges, which some apps cause on Windows.</p>
+
+<p>If you copied files rather than a picture, <b>Cmd/Ctrl + V</b> pastes the files into the
+folder, as it does everywhere else.</p>
+
+<h2>Where it lands</h2>
+<p>Winnow first looks for the pasted picture on your photo.  If it came from this photo, it
+goes back exactly where it was.</p>
+
+<p>If it matches nothing, it goes to the middle of the view at its own size, one pixel of the
+layer to one pixel of the photo.</p>
+
+<h2>Moving, resizing and turning</h2>
+<p>The Move tool is ready as soon as a layer is added.  Later, click <b>Move</b> in the panel
+or press <b>Cmd/Ctrl + T</b>.</p>
+
+<table>
+<tr><td><b>Drag inside</b></td><td>Move the layer.  Hold <b>Shift</b> to keep it straight.</td></tr>
+<tr><td><b>Drag a corner</b></td><td>Resize it.  Hold <b>Opt/Alt</b> to resize about its center.</td></tr>
+<tr><td><b>Drag the round handle</b></td><td>Turn it.  Hold <b>Shift</b> to turn in steps of 15 degrees.</td></tr>
+<tr><td><b>Arrow keys</b></td><td>Nudge one pixel, or ten with <b>Shift</b>.</td></tr>
+<tr><td><b>Return</b></td><td>Keep the layer where it is.</td></tr>
+<tr><td><b>Esc</b></td><td>Put it back where it was when you picked up the tool.</td></tr>
+</table>
+
+<p>You can also type <b>X</b>, <b>Y</b>, <b>Scale</b> and <b>Rotation</b> in the panel.  X and
+Y are the layer's top left corner in photo pixels.</p>
+
+<p>At a scale of 100% with no rotation, the layer's pixels are used exactly as they are.</p>
+
+<h2>Erasing</h2>
+<p>Click <b>Eraser</b> or press <b>Shift + E</b>, then paint over what should not show.</p>
+
+<p>Hold <b>Opt/Alt</b> to bring erased parts back.  You can only bring back what was in the
+picture you pasted: pixels outside the Photoshop selection were never copied.</p>
+
+<p>The wheel, or <b>[</b> and <b>]</b>, changes the size.  Add <b>Shift</b> to change the
+feather.  <b>Flow</b> is how much each pass removes.</p>
+
+<p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
+
+<h2>Bake</h2>
+<p>Eraser strokes are kept as strokes, and very many of them become slow to draw.
+<b>Bake</b> turns them into one bitmap.  The picture does not change, and you can still
+restore.  Winnow does this by itself when the strokes become slow.</p>
+
+<h2>Source</h2>
+<p><b>Source</b> is a note of where the pixels came from.  Winnow fills it in when it knows;
+otherwise type the name of the image yourself.  It is shown in the Layers list.</p>
+
+<h2>Layers and the other edits</h2>
+<p>Pasted pixels are already a finished picture, so the settings of <b>Base</b> do not change
+them.  They look as they did in Photoshop.</p>
+
+<p>A <b>mask above</b> a pixel layer adjusts the layer and the photo under it together.  A
+<b>mask below</b> it adjusts only the photo.  Drag the rows in the Layers list to change the
+order.</p>
+
+<p>Spot and Inpaint repairs, and Lens Blur, act on the photo under the layer, not on the
+layer.  The crop applies to everything.</p>
+
+<p>The adjustment panels are greyed while a pixel layer is selected.  To adjust one, add a
+mask above it.</p>
+
+<p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
+layer.</p>
+
+<h2>One photo only</h2>
+<p>A pixel layer belongs to the photo it was placed on.  It does not travel with presets, Copy
+and Paste Develop Settings, Last + masks, or edits to several images.</p>
+
+<h2>What is saved</h2>
+<p>The layer's pixels are saved in a file beside the photo with <b>.wlayers</b> added to its
+name, such as <b>IMG_1.NEF.wlayers</b>.  Winnow copies, moves, renames and deletes it with the
+photo.  If you move photos in another app, take that file along: without it the layer cannot
+be shown.</p>
+
+<p>Its position, size, erasing and source are part of the image's recipe.  The original photo
+is never modified.</p>
+
+<p>Pixels that no version and no History step uses any more are removed from the file after you
+leave the image.</p>
+
+</body>
+</html>

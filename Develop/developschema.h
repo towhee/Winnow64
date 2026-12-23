@@ -49,7 +49,7 @@ namespace DevelopSchema {
 
 /* The schema version this build reads and writes. Must equal the `to` of the last
    released step (tst_developschema checks). */
-constexpr int kVersion = 2;
+constexpr int kVersion = 3;
 
 struct Step {
     int         to;         // the version this step produces (previous + 1)
@@ -92,6 +92,14 @@ inline const QVector<Step> &releasedSteps()
                   params["viewTransform"] = 6;
           },
           nullptr },
+        /*
+            3: PIXEL LAYERS (EditScope::kind / pixels). Nothing old changes meaning, so
+            the step converts nothing. It exists for the STAMP: a build that stops at 2
+            would read a pixel layer as an empty mask and drop its pixels on the next
+            write, and a recipe stamped 3 makes it say so ("Written by a newer version of
+            Winnow"). Only a recipe that HAS such a layer is stamped 3 (stampFor).
+        */
+        { 3, "2026-12-23", "Pixel layers", nullptr, nullptr },
     };
     return steps;
 }
@@ -118,6 +126,22 @@ inline int current()
     return kVersion;
 }
 
+/* A step that rewrites nothing: it only marks a format older builds cannot read whole. */
+inline bool convertsNothing(const Step &st) { return !st.params && !st.stack; }
+
+/* The version to STAMP on a recipe being written: the oldest one whose build reads it
+   whole. current() when it holds content layers; otherwise the newest version that
+   changed a value, so a recipe with no layers is written exactly as before and an older
+   Winnow does not warn about it. */
+inline int stampFor(bool contentLayers)
+{
+    if (contentLayers) return current();
+    int v = 1;
+    for (const Step &st : steps())
+        if (st.to <= current() && !convertsNothing(st)) v = st.to;
+    return v;
+}
+
 /* Runs every step newer than `from` on one params object. Returns the version it is
    now at (`from` unchanged when it is already current or newer). */
 inline int migrateParams(QJsonObject &params, int from, bool partial)
@@ -132,15 +156,18 @@ inline int migrateParams(QJsonObject &params, int from, bool partial)
 /* Brings a whole EditStack JSON object up to current(), in place, and restamps its
    "version". Steps are applied one at a time to the root AND every scope's params, so
    a later step always sees the output of the earlier ones. Returns the version the
-   stack was migrated FROM, or 0 when nothing was done (current, or newer). An absent
-   "version" is 1: the stamp has been written since the first sidecar. */
+   stack was migrated FROM, or 0 when nothing was done (current, or newer, or only
+   behind by steps that convert nothing). An absent "version" is 1: the stamp has been
+   written since the first sidecar. */
 inline int migrateStack(QJsonObject &stack)
 {
     const int from = stack.value("version").toInt(1);
     const int cur = current();
     if (from >= cur) return 0;
+    bool converted = false;
     for (const Step &st : steps()) {
-        if (st.to <= from || st.to > cur) continue;
+        if (st.to <= from || st.to > cur || convertsNothing(st)) continue;
+        converted = true;
         if (st.stack) st.stack(stack);
         if (!st.params) continue;
         QJsonArray scopes = stack.value("scopes").toArray();
@@ -154,7 +181,7 @@ inline int migrateStack(QJsonObject &stack)
         stack["scopes"] = scopes;
     }
     stack["version"] = cur;
-    return from;
+    return converted ? from : 0;
 }
 
 /* The user-facing lines for every step a recipe stamped `from` went through, oldest
@@ -164,7 +191,7 @@ inline QStringList summariesSince(int from)
     QStringList out;
     const int cur = current();
     for (const Step &st : steps())
-        if (st.to > from && st.to <= cur)
+        if (st.to > from && st.to <= cur && !convertsNothing(st))
             out << QString::fromLatin1(st.date) + "  " + QString::fromUtf8(st.summary);
     return out;
 }

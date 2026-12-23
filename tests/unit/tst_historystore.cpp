@@ -150,7 +150,9 @@ void TstHistoryStore::deleteTakesVersions()
     QVector<HistoryEntry> e;
     int pos;
     QString stamp;
-    QVERIFY(!HistoryStore::load(p, e, pos, stamp));
+    bool unreadable = true;
+    QVERIFY(!HistoryStore::load(p, e, pos, stamp, &unreadable));
+    QVERIFY(!unreadable);                           // gone, not damaged
     QVERIFY(!HistoryStore::load(p + "/#v1", e, pos, stamp));
     QVERIFY(HistoryStore::load("/Photos/D/IMG_40.NEF", e, pos, stamp));
 }

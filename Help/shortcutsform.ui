@@ -1367,13 +1367,46 @@
        </item>
        <item>
         <property name="text">
-         <string>New Mask</string>
+         <string>New Layer</string>
         </property>
         <property name="text">
          <string>M</string>
         </property>
         <property name="text">
-         <string>Adds a mask to this image </string>
+         <string>Adds a mask or a pixel layer to this image</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Paste as Layer</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + V</string>
+        </property>
+        <property name="text">
+         <string>Puts the copied picture on the photo as a pixel layer. Copied files are pasted into the folder</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Move Layer</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + T</string>
+        </property>
+        <property name="text">
+         <string>Moves, resizes and turns the selected pixel layer. Arrows nudge it, Return keeps it, Esc puts it back</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Layer Eraser</string>
+        </property>
+        <property name="text">
+         <string>Shift + E</string>
+        </property>
+        <property name="text">
+         <string>Erases the selected pixel layer. Opt/Alt restores, [ ] sets the size, Shift + [ ] the feather</string>
         </property>
        </item>
        <item>

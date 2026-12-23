@@ -87,8 +87,8 @@ alone.</p>
 <h2>Profile and Tone mapping</h2>
 <p>These two rows set the <b>rendering</b> of the image: the color the camera data is read
 with, and how its brightness range is fitted to the screen.  Both apply to the <b>whole
-image</b>.  They are stored on Global whichever mask is selected, and no mask can have its
-own, which is why they are here, above Global and the masks, and not in Basic.  A
+image</b>.  They are stored on Base whichever mask is selected, and no mask can have its
+own, which is why they are here, above Base and the masks, and not in Basic.  A
 profile still changes how a mask looks, because each mask&rsquo;s adjustments act on the
 colors the profile produced.</p>
 
@@ -229,7 +229,7 @@ Nothing is committed until you click one; pressing Esc or clicking away puts the
 as it was.</p>
 
 <p>The setting applies to the <b>whole image</b>, not to a mask, so it stays the same
-Global or whichever mask you are editing.  On JPEGs and other non-raw files it is greyed out and
+Base or whichever mask you are editing.  On JPEGs and other non-raw files it is greyed out and
 reads <i>raw only</i>: those already carry the tone mapping their camera applied, and doing
 it twice would wreck them.</p>
 
@@ -262,7 +262,7 @@ hand than luminance, which is where detail lives.</li>
 rather than accepting a click and quietly doing nothing.</p>
 
 <h2>What is saved</h2>
-<p>These are part of the develop recipe, stored on Global in the image's
+<p>These are part of the develop recipe, stored on Base in the image's
 sidecar: the edit source, the engine, the profile, the tone mapping, the explicit denoise
 on/off and the two amounts.
 They are per image, so a folder can hold raws developed from the sensor data alongside

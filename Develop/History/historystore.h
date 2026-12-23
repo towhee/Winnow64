@@ -32,9 +32,10 @@ namespace HistoryStore {
 constexpr int kMaxImages = 5000;
 
 /* path's saved history, position and recipe stamp; false when there is none (or it
-   is unreadable). */
+   is unreadable: *unreadable tells the two apart, for a caller that would delete
+   something on the strength of "none"). */
 bool load(const QString &path, QVector<HistoryEntry> &entries, int &pos,
-          QString &recipeStamp);
+          QString &recipeStamp, bool *unreadable = nullptr);
 /* Replace path's saved history; recipeStamp is HistoryEntry::recipeStamp of the recipe
    written to the sidecar in the same flush. An empty list removes it. */
 void save(const QString &path, const QVector<HistoryEntry> &entries, int pos,

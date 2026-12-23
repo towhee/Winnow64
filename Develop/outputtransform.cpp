@@ -1284,6 +1284,100 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
     return true;
 }
 
+void OutputTransform::Finish(WorkingImage &img, Space space, ViewTransform view,
+                             bool mapGamut)
+{
+/*
+    See the header. The per-pixel chain is ToImage16's, up to the transfer; keep the two in
+    step. A negative channel left by HighlightRolloff is cut to 0 here because that is
+    what the transfer's clamp does with it at the end; left in, the display-referred clip
+    that follows would desaturate the pixel instead.
+*/
+    if (!img.isValid() || img.finished) return;
+
+    const float scale = img.white > 0.0f ? 1.0f / img.white : 1.0f;
+    const ViewTransform vt = EffectiveView(view, img);
+    const ColorSpaceMath::ColorSpace out = LinearOf(space);
+    Encoding enc = EncodingFor(space, img.space);
+    const ViewMatrices vm = ViewMatricesFor(vt, img.space);
+    if (!vm.postIdentity) {
+        float folded[9];
+        Mul3x3(enc.m, vm.post, folded);
+        for (int i = 0; i < 9; ++i) enc.m[i] = folded[i];
+        enc.identity = false;
+    }
+    const CameraPath cp = CameraPathFor(vt, img);
+    const bool camActive = CameraPathActive(cp);
+    const ColorSpaceMath::Luma outLuma = ColorSpaceMath::lumaWeights(out);
+    const bool displayClip = ClipsGamut(img);
+    GamutOp::Op gop;
+    const bool useGop = GamutOpFor(img, enc, vm, gop);
+
+    const bool back = out != img.space;
+    float m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    if (back) ColorSpaceMath::matrixF(out, img.space, m);
+    float toWork[9];
+    for (int i = 0; i < 9; ++i) toWork[i] = m[i / 3][i % 3];
+
+    const int W = img.width;
+    float *rgb = img.rgb.data();
+    auto processRows = [=](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            float *p = rgb + static_cast<size_t>(y) * W * 3;
+            for (int x = 0; x < W; ++x, p += 3) {
+                float v[3] = {p[0] * scale, p[1] * scale, p[2] * scale};
+                if (camActive) CameraLookAndTone(cp, vt, vm, nullptr, v);
+                else {
+                    if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
+                    for (int c = 0; c < 3; ++c) v[c] = ViewCurve(vt, v[c]);
+                }
+                if (mapGamut && useGop && !(camActive && cp.perChannel)) {
+                    GamutOpApply(gop, v);
+                }
+                else {
+                    if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
+                    if (!mapGamut) { /* the gamut warning reads these as they are */ }
+                    else if (camActive && cp.perChannel)
+                        GamutClip(outLuma, v[0], v[1], v[2]);
+                    else if (displayClip) DisplayGamutClip(outLuma, v[0], v[1], v[2]);
+                    else {
+                        HighlightRolloff(v[0], v[1], v[2]);
+                        for (int c = 0; c < 3; ++c) v[c] = qMax(0.0f, v[c]);
+                    }
+                }
+                if (back) ToPrimaries(toWork, v[0], v[1], v[2]);
+                p[0] = v[0];
+                p[1] = v[1];
+                p[2] = v[2];
+            }
+        }
+    };
+    RunRows(img.height, processRows);
+
+    /* The frame's sample goes through with it, so a mask above the layer measures the
+       same picture it adjusts. A new slot: the old one is shared with the original. */
+    if (!img.statSample && img.statSlot) {
+        std::shared_ptr<const WorkingImage> s;
+        {
+            std::lock_guard<std::mutex> lock(img.statSlot->mutex);
+            s = img.statSlot->sample;
+        }
+        auto slot = std::make_shared<StatSampleSlot>();
+        if (s) {
+            auto done = std::make_shared<WorkingImage>(*s);
+            Finish(*done, space, view, mapGamut);
+            slot->sample = done;
+        }
+        img.statSlot = slot;
+    }
+
+    img.white = 1.0f;
+    img.sceneReferred = false;
+    img.decoderToneMapped = false;
+    img.look.reset();
+    img.finished = true;
+}
+
 /*
     See the header. Perceptual (gamma 2.2) -> scene-linear -> view transform -> transfer
     function, which is exactly the chain ToImage runs, so the answer is the axis the

@@ -1,4 +1,5 @@
 #include "mac.h"
+#include <QColorSpace>
 #import <Foundation/Foundation.h>
 #import <Social/Social.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -790,4 +791,67 @@ bool Mac::setDragMovedHandler(std::function<void()> onMoved)
     }
     gMovedHookInstalled = true;
     return true;
+}
+
+/*
+    The picture on the pasteboard (Utilities/clipboardimage.h). PNG first, being straight
+    alpha as stored; Photoshop offers only TIFF. ImageIO decodes either; it is drawn into
+    a bitmap in the picture's OWN color space, so no value is converted on the way, and
+    the premultiplied result is divided out once by Qt. A picture that is not RGB (gray,
+    CMYK, Lab) is drawn into sRGB instead.
+*/
+QImage Mac::clipboardImage()
+{
+    QImage image;
+    @autoreleasepool {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        NSData *data = [pb dataForType:NSPasteboardTypePNG];
+        if (!data) data = [pb dataForType:NSPasteboardTypeTIFF];
+        if (!data) return image;
+        CGImageSourceRef source = CGImageSourceCreateWithData((CFDataRef)data, NULL);
+        if (!source) return image;
+        CGImageRef cg = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+        CFRelease(source);
+        if (!cg) return image;
+
+        const size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+        const bool deep = CGImageGetBitsPerComponent(cg) > 8;
+        CGColorSpaceRef own = CGImageGetColorSpace(cg);         // not owned
+        const bool rgb = own && CGColorSpaceGetModel(own) == kCGColorSpaceModelRGB
+                         && CGColorSpaceSupportsOutput(own);
+        CGColorSpaceRef space = rgb ? CGColorSpaceRetain(own)
+                                    : CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        QImage out(int(w), int(h), deep ? QImage::Format_RGBA64_Premultiplied
+                                        : QImage::Format_RGBA8888_Premultiplied);
+        if (!out.isNull()) {
+            out.fill(Qt::transparent);
+            const uint32_t info = uint32_t(kCGImageAlphaPremultipliedLast) |
+                (deep ? uint32_t(kCGBitmapByteOrder16Little)
+                      : uint32_t(kCGBitmapByteOrder32Big));
+            CGContextRef ctx = CGBitmapContextCreate(out.bits(), w, h, deep ? 16 : 8,
+                                                     size_t(out.bytesPerLine()), space,
+                                                     info);
+            if (ctx) {
+                CGContextSetBlendMode(ctx, kCGBlendModeCopy);
+                CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), cg);
+                CGContextRelease(ctx);
+                image = out.convertToFormat(deep ? QImage::Format_RGBA64
+                                                 : QImage::Format_RGBA8888);
+                QColorSpace cs(QColorSpace::SRgb);
+                if (rgb) {
+                    if (CFDataRef icc = CGColorSpaceCopyICCData(space)) {
+                        const QColorSpace tagged = QColorSpace::fromIccProfile(
+                            QByteArray(reinterpret_cast<const char *>(CFDataGetBytePtr(icc)),
+                                       qsizetype(CFDataGetLength(icc))));
+                        if (tagged.isValid()) cs = tagged;
+                        CFRelease(icc);
+                    }
+                }
+                image.setColorSpace(cs);
+            }
+        }
+        CGColorSpaceRelease(space);
+        CGImageRelease(cg);
+    }
+    return image;
 }

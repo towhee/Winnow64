@@ -185,6 +185,13 @@ set(WINNOW_SOURCES
     Develop/Scopes/scopesview.cpp
     Develop/Transform/transformpanel.cpp
     Develop/Transform/croptransform.cpp
+    Develop/Layers/developlayers.cpp
+    Develop/Layers/layerassets.cpp
+    Develop/Layers/layermatch.cpp
+    Develop/Layers/layerpanel.cpp
+    Develop/Layers/layerrowdelegate.cpp
+    Develop/Layers/layertool.cpp
+    Develop/Layers/pixellayer.cpp
     Develop/Replace/replacepanel.cpp
     Develop/History/historypanel.cpp
     Develop/History/historystore.cpp
@@ -390,6 +397,7 @@ set(WINNOW_SOURCES
     Main/menusandactions.cpp
     Main/navigate.cpp
     Main/mwversions.cpp
+    Main/mwlayers.cpp
     Main/mwundo.cpp
     Main/mwfileundo.cpp
     Main/mwstalethumbs.cpp
@@ -496,6 +504,7 @@ set(WINNOW_SOURCES
     # Utilities
     Utilities/bit.cpp
     Utilities/classificationlabel.cpp
+    Utilities/clipboardimage.cpp
     Utilities/coloranalysis.cpp
     Utilities/dirwatcher.cpp
     Utilities/dropshadowlabel.cpp
@@ -692,6 +701,13 @@ set(WINNOW_HEADERS
     Develop/Scopes/scopesview.h
     Develop/Transform/transformpanel.h
     Develop/Transform/croptransform.h
+    Develop/Layers/layerassets.h
+    Develop/Layers/layermatch.h
+    Develop/Layers/layerpanel.h
+    Develop/Layers/layerrowdelegate.h
+    Develop/Layers/layertool.h
+    Develop/Layers/layertransform.h
+    Develop/Layers/pixellayer.h
     Develop/Replace/replacepanel.h
     Develop/History/develophistory.h
     Develop/History/historyentry.h
@@ -864,6 +880,7 @@ set(WINNOW_HEADERS
     Main/catalogscanner.h
     Main/catalogscope.h
     Main/devpreviewpolicy.h
+    Main/guardedjob.h
     Main/mainwindow.h
     Main/qtlocalpeer.h
     Main/qtlockedfile.h
@@ -900,6 +917,7 @@ set(WINNOW_HEADERS
 
     Utilities/bit.h
     Utilities/classificationlabel.h
+    Utilities/clipboardimage.h
     Utilities/coloranalysis.h
     Utilities/dirwatcher.h
     Utilities/dropshadowlabel.h

@@ -1383,11 +1383,40 @@ void MW::createUtilActions()
        each text renders the key hint the missing sequence would otherwise supply -- the
        same idiom pickAction and jumpAction use for their multi-key hints. */
 
-    developNewScopeAction = new QAction(tr("New Mask") + developKeyHint("M"), this);
+    developNewScopeAction = new QAction(tr("New Layer") + developKeyHint("M"), this);
     developNewScopeAction->setObjectName("developNewScope");
     developNewScopeAction->setShortcutVisibleInContextMenu(true);
     addAction(developNewScopeAction);
     connect(developNewScopeAction, &QAction::triggered, this, &MW::developNewScope);
+
+    /* Pixel layers (mwlayers.cpp; "Layers in Develop" in notes/Documentation.md). */
+    developPasteLayerAction = new QAction(tr("Paste as Layer") + developKeyHint("Ctrl+V"),
+                                          this);
+    developPasteLayerAction->setObjectName("developPasteLayer");
+    developPasteLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developPasteLayerAction);
+    connect(developPasteLayerAction, &QAction::triggered, this, &MW::pasteInDevelop);
+
+    developLayerFileAction = new QAction(tr("Layer from File…"), this);
+    developLayerFileAction->setObjectName("developLayerFile");
+    addAction(developLayerFileAction);
+    connect(developLayerFileAction, &QAction::triggered, this, &MW::layerFromFile);
+
+    developMoveLayerAction = new QAction(tr("Move Layer") + developKeyHint("Ctrl+T"), this);
+    developMoveLayerAction->setObjectName("developMoveLayer");
+    developMoveLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developMoveLayerAction);
+    connect(developMoveLayerAction, &QAction::triggered, this,
+            [this] { toggleLayerTool(LayerTool::Move); });
+
+    /* Shift+E, because E leaves Develop. */
+    developEraseLayerAction = new QAction(tr("Layer Eraser") + developKeyHint("Shift+E"),
+                                          this);
+    developEraseLayerAction->setObjectName("developEraseLayer");
+    developEraseLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developEraseLayerAction);
+    connect(developEraseLayerAction, &QAction::triggered, this,
+            [this] { toggleLayerTool(LayerTool::Erase); });
 
     developAddToMaskAction = new QAction(tr("New Submask") + developKeyHint("Alt+M"), this);
     developAddToMaskAction->setObjectName("developAddToMask");
@@ -3436,6 +3465,11 @@ void MW::createDevelopMenu()
     developMenu->addAction(developAddToMaskAction);
     developMenu->addAction(toggleMaskOverlayAction);
     developMenu->addSeparator();
+    developMenu->addAction(developPasteLayerAction);
+    developMenu->addAction(developLayerFileAction);
+    developMenu->addAction(developMoveLayerAction);
+    developMenu->addAction(developEraseLayerAction);
+    developMenu->addSeparator();
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
     developMenu->addAction(developWbSamplerAction);
@@ -5001,6 +5035,10 @@ void MW::loadDevelopShortcuts()
     bind(developPasteSettingsAction, Qt::Key_V, cmd | Qt::ShiftModifier);   // unbound
     bind(developLastGlobalAction,    Qt::Key_V, cmd | Qt::AltModifier);     // unbound
 
+    bind(developPasteLayerAction,    Qt::Key_V, cmd);                       // Paste files
+    bind(developMoveLayerAction,     Qt::Key_T, cmd);                       // unbound
+    bind(developEraseLayerAction,    Qt::Key_E, Qt::ShiftModifier);         // unbound
+
     /* No Develop-local G: the scopes strip is chosen from its right-click menu and the
        Develop menu's Scopes submenu, so G keeps its global meaning -- and in Develop that
        meaning is the way out: Preview mode, Grid view (see asGridAction). */
@@ -5038,7 +5076,9 @@ void MW::syncDevelopMenuEnabled()
         developSpotAction, developWbSamplerAction, screenSamplerAction,
         developBeforeAfterAction, developClipOverlayAction, developPeakOverlayAction,
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
-        developSoftProofAction, developAutoToneAction, developHidePinsAction
+        developSoftProofAction, developAutoToneAction, developHidePinsAction,
+        developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
+        developEraseLayerAction
     };
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
     syncDevelopLastActions();           // mode-local too, plus a source to take from

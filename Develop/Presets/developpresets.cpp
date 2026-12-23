@@ -184,7 +184,7 @@ void DevelopPresets::saveWinnow()
     for (const DevelopPreset &p : winnow) {
         QJsonObject o;
         o.insert("name", p.name);
-        o.insert("version", DevelopSchema::current());   // stored current-shaped
+        o.insert("version", DevelopSchema::stampFor(false));   // stored current-shaped
         if (!p.sourceScope.isEmpty()) o.insert("sourceScope", p.sourceScope);
         if (!p.sourceImage.isEmpty()) o.insert("sourceImage", p.sourceImage);
         if (!p.globals.isEmpty()) o.insert("Global", QJsonObject::fromVariantHash(p.globals));
@@ -400,8 +400,9 @@ void DevelopPresets::writeGroup(const char *root, const DevelopPreset &p)
     setting->beginGroup(p.name);
     setting->remove("");                // overwrite: clear any prior contents
     /* Always stamp the CURRENT schema, whatever version p arrived as: what is about to
-       be written is by definition current-shaped (read() has already migrated). */
-    setting->setValue("version", DevelopSchema::current());
+       be written is by definition current-shaped (read() has already migrated). A preset
+       never carries a pixel layer, so that is the stamp without one. */
+    setting->setValue("version", DevelopSchema::stampFor(false));
     if (!p.sourceScope.isEmpty()) setting->setValue("sourceScope", p.sourceScope);
     if (!p.sourceImage.isEmpty()) setting->setValue("sourceImage", p.sourceImage);
 

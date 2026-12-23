@@ -1,4 +1,5 @@
 ﻿#include "Main/mainwindow.h"
+#include "Main/guardedjob.h"
 #include "Utilities/hardexit.h"
 #include "Utilities/crashhandler.h"
 #include "Develop/bodybaselinelearner.h"
@@ -72,6 +73,7 @@
 #include "Develop/artblur.h"        // ArtBlur::reach: the Detail patch's padding
 #include "Develop/depthmask.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
+#include "Develop/Layers/layerassets.h"     // pixel layers: their pixels
 #include "Develop/objectmask.h"
 #include "Develop/objecttrace.h"
 #include "Develop/embeddedmask.h"
@@ -1900,6 +1902,8 @@ void MW::closeEvent(QCloseEvent *event)
     /* And a Refine Edge matte: it ends at its next tile, a second or two. */
     if (edgeMatteJob) edgeMatteJob->cancel = true;
     if (edgeMattePool) edgeMattePool->waitForDone(5000);
+    /* And a layer being stored or tidied: a write is finished, not cut short. */
+    if (layerPool) layerPool->waitForDone();
     /* A TIFF thumbnail being embedded is finished (milliseconds); the queue is dropped,
        and those files are asked about again next session. */
     TiffThumbEmbedder::instance()->shutdown();
@@ -2364,6 +2368,16 @@ bool MW::developShortcutIntercept(QEvent *event)
         return true;
     }
 
+    /* A pixel layer's Move or Eraser, likewise: arrows, [ ], Return and Esc. A slider or
+       number field keeps its own arrows and Return. */
+    if (imageView && imageView->layerTool()->wants(e) && !isTextEntryWidget(fw)
+        && !qobject_cast<QAbstractSlider *>(fw) && !qobject_cast<QAbstractSpinBox *>(fw)
+        && !qobject_cast<QLineEdit *>(fw)) {
+        event->accept();
+        if (!isOverride) imageView->layerTool()->key(e);
+        return true;
+    }
+
     /* Object submask strokes waiting for Build Mask own Return/Enter (build) and Esc
        (cancel the strokes) wherever the focus is, as the Replace tool's Fill paint does
        above -- ahead of the mask Esc below and of the submask Return in eventFilter,
@@ -2421,6 +2435,10 @@ bool MW::developShortcutIntercept(QEvent *event)
        or mashed O ran Open Folder. */
     const bool developKey = developShortcuts.contains(developKeyId(e));
     if (isTextEntryWidget(fw)) return false;
+    /* Paste is the exception to that: a number field takes pasted text. */
+    if (key == Qt::Key_V && e->modifiers() == Qt::ControlModifier
+        && (qobject_cast<QAbstractSpinBox *>(fw) || qobject_cast<QLineEdit *>(fw)))
+        return false;
     /* Esc from a Develop slider or spin box (whose focus proxy is its QLineEdit) is not
        the editor's either: it hands the focus back to the thumbnails (rule 1c below),
        after any armed dropper/picker has had the chance to claim it. */
@@ -13737,6 +13755,11 @@ static QImage renderDetailRoiImage(const DetailRoiJob &job,
         rs.params = s.params;
         if (s.mask) rs.mask = sampleMaskRoi(*s.mask, maskW, maskH, rp,
                                             full.width, full.height);
+        /* A pixel layer is drawn afresh at full size: this is where its edge is judged. */
+        rs.opacity = s.opacity;
+        rs.pixelsAt = s.pixelsAt;
+        if (s.pixels && s.pixelsAt)
+            rs.pixels = s.pixelsAt(full.width, full.height, QRect(rp.x, rp.y, rp.w, rp.h));
         roiScopes.push_back(std::move(rs));
     }
 
@@ -14079,6 +14102,72 @@ static void applyLensBlur(QImage &out, const DevelopProperties::StackRenderJob &
     });
 }
 
+/*
+    THE REPLACE HEALS AND LENS BLUR UNDER THE PIXEL LAYERS. Both work on the finished,
+    oriented frame, and without layers they run last (developCompositeStack). Over a stack
+    with layers they would heal and blur those too, so there they run at the boundary, on
+    the picture below the first one (WorkingImageCache::AtBoundary).
+
+    img is that picture, linear and unrotated. It goes out to a 16-bit frame as shown and
+    only the pixels that came back CHANGED are written, so the rest keep their float
+    values and an image whose heal covers one spot is otherwise untouched.
+*/
+static void retouchUnderLayers(WorkingImage &img,
+                               const DevelopProperties::StackRenderJob &job,
+                               const std::vector<std::shared_ptr<const std::vector<float>>>
+                                   &refineMasks,
+                               int degrees, bool fullRes, WorkingImageCache::Space space,
+                               const QString &fPath)
+{
+    const bool lensBlur = job.global.hasLensBlur() || job.lensVisualize;
+    if (job.spots.isEmpty() && !lensBlur) return;
+    QImage before;
+    if (!OutputTransform().ToImage16(img, before, space)) return;
+    if (degrees != 0) before = before.transformed(QTransform().rotate(degrees));
+    QImage after = before;
+    after.detach();
+    if (!job.spots.isEmpty()) applySpots(after, job.spots, fPath, fullRes);
+    if (lensBlur)
+        applyLensBlur(after, job, refineMasks, img.width, img.height, degrees, fullRes,
+                      space, fPath);
+    if (after.format() != QImage::Format_RGBX64)
+        after = after.convertToFormat(QImage::Format_RGBX64);
+    if (before.format() != QImage::Format_RGBX64)
+        before = before.convertToFormat(QImage::Format_RGBX64);
+    if (after.size() != before.size()) return;
+
+    using CS = ColorSpaceMath::ColorSpace;
+    const bool adobe = space == WorkingImageCache::Space::AdobeRGB;
+    const CS primaries = space == WorkingImageCache::Space::DisplayP3 ? CS::LinearP3
+                         : adobe                                      ? CS::LinearAdobeRGB
+                         : space == WorkingImageCache::Space::Rec2020 ? CS::LinearRec2020
+                                                                      : CS::LinearSRGB;
+    float m[3][3];
+    ColorSpaceMath::matrixF(primaries, img.space, m);
+    std::vector<float> lut(65536);
+    for (int i = 0; i < 65536; ++i) lut[size_t(i)] = decodeTransfer(i / 65535.0f, adobe);
+
+    const int W = img.width, H = img.height;
+    cv::parallel_for_(cv::Range(0, after.height()), [&](const cv::Range &rr) {
+        for (int oy = rr.start; oy < rr.end; ++oy) {
+            const quint16 *a = reinterpret_cast<const quint16 *>(after.constScanLine(oy));
+            const quint16 *b = reinterpret_cast<const quint16 *>(before.constScanLine(oy));
+            for (int ox = 0; ox < after.width(); ++ox, a += 4, b += 4) {
+                if (a[0] == b[0] && a[1] == b[1] && a[2] == b[2]) continue;
+                int x = ox, y = oy;                 // as shown -> as stored
+                if      (degrees == 90)  { x = oy;         y = H - 1 - ox; }
+                else if (degrees == 180) { x = W - 1 - ox; y = H - 1 - oy; }
+                else if (degrees == 270) { x = W - 1 - oy; y = ox; }
+                if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                float v[3] = {lut[a[0]], lut[a[1]], lut[a[2]]};
+                ColorSpaceMath::apply(m, v[0], v[1], v[2]);
+                float *p = img.rgb.data() + (size_t(y) * W + x) * 3;
+                p[0] = v[0]; p[1] = v[1]; p[2] = v[2];
+            }
+        }
+    });
+}
+
 /* A scope's proxy/full-res coverage buffer (src.width x src.height, UNROTATED, as
    buildMaskBuffer makes it) carried into the frame the kaleidoscope folds: oriented like
    the composite, through the same geometry stage, at the frame's size. The geometry is
@@ -14162,6 +14251,47 @@ static QImage cutOutToCoverage(const QImage &frame, const QImage &alpha)
 }
 
 
+/* A mask as the Layers list shows it: white where it covers, the way up the photo is. */
+static QImage layerMaskThumb(const std::vector<float> &mask, int w, int h, int degrees)
+{
+    if (w <= 0 || h <= 0 || mask.size() != size_t(w) * size_t(h)) return QImage();
+    const double step = std::max(1.0, std::max(w, h) / 96.0);
+    QImage t(qMax(1, int(w / step)), qMax(1, int(h / step)), QImage::Format_RGB32);
+    for (int y = 0; y < t.height(); ++y) {
+        QRgb *row = reinterpret_cast<QRgb *>(t.scanLine(y));
+        const int sy = qMin(h - 1, int((y + 0.5) * step));
+        for (int x = 0; x < t.width(); ++x) {
+            const float v = mask[size_t(sy) * w + size_t(qMin(w - 1, int((x + 0.5) * step)))];
+            const int g = int(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+            row[x] = qRgb(g, g, g);
+        }
+    }
+    return degrees ? t.transformed(QTransform().rotate(degrees)) : t;
+}
+
+/* A layer that cannot be drawn is told to the user, wherever the render was for (the
+   loupe, an export, a thumbnail): once a session for each layer and reason, since a drag
+   renders it many times a second. Any thread. */
+static void noteLayerMissing(const QString &fPath, const QString &layer, const QString &why,
+                             bool erasingOnly)
+{
+    static QMutex lock;
+    static QSet<QString> said;
+    const QString file = VersionKey::displayName(fPath);
+    const QString msg = (erasingOnly
+        ? QObject::tr("The erasing on layer \"%1\" of %2 is missing. %3")
+        : QObject::tr("Layer \"%1\" of %2 cannot be shown. %3")).arg(layer, file, why);
+    {
+        QMutexLocker lk(&lock);
+        const QString key = fPath + '|' + layer + '|' + why;
+        if (said.contains(key)) return;
+        said.insert(key);
+    }
+    G::issue("Warning", msg, "developCompositeStack", -1, fPath);
+    if (G::popup)
+        QMetaObject::invokeMethod(G::popup, [msg] { G::popup->showPopup(msg, 6000); });
+}
+
 QImage developCompositeStack(const WorkingImage &src,
                              const DevelopProperties::StackRenderJob &jobIn,
                              int degrees, bool fullRes, int fullW, int fullH, const QString &fPath,
@@ -14175,7 +14305,8 @@ QImage developCompositeStack(const WorkingImage &src,
                              MaskBuildStats *maskStats = nullptr,
                              const QByteArray &baseKey = QByteArray(),
                              DetailRoiJob *roiJob = nullptr,
-                             const OutputTransform::Proof *proof = nullptr)
+                             const OutputTransform::Proof *proof = nullptr,
+                             QHash<QString, QImage> *maskThumbs = nullptr)
 {
     /* Effects > Kaleidoscope is a GEOMETRIC op folded after the geometry stage (bottom of
        this function), so the develop never sees it: the job is rendered with every
@@ -14204,6 +14335,9 @@ QImage developCompositeStack(const WorkingImage &src,
        one neither step needs). */
     std::vector<std::shared_ptr<const std::vector<float>>> foldMasks(
         size_t(jobIn.scopes.size()));
+    /* Whether a pixel layer is drawn: the heals and Lens Blur then run underneath them
+       (retouchUnderLayers), not at the bottom of this function. */
+    bool layered = false;
 
     /* An interactive (proxy) render is normally left at PROXY resolution -- the loupe
        stretches it (ScaledPixmapItem) instead of this function allocating and filling a
@@ -14250,6 +14384,14 @@ QImage developCompositeStack(const WorkingImage &src,
                 const DevelopProperties::StackRenderJob::Scope &L = job.scopes.at(int(i));
                 maskKeys[i] = maskComponentsSignature(L.components, L.maskEdge,
                                                       L.maskHalo, L.maskFeather);
+                /* A pixel layer moved, erased or replaced is this scope changed, and
+                   nothing below it: the drag resumes from the picture underneath. */
+                if (L.isPixels) {
+                    maskKeys[i] += PixelLayer::keyOf(L.pixels);
+                    /* Not drawn yet, or not found: what is above must not resume from a
+                       picture without it once it is there. */
+                    if (!LayerAssets::IsLoaded(fPath, L.pixels.asset)) maskKeys[i] += '?';
+                }
                 /* A content-range mask thresholds a reference derived from the developed
                    base, so its coverage moves when the base does even though no component
                    changed -- fold the base signature in for those scopes and ONLY those.
@@ -14314,6 +14456,27 @@ QImage developCompositeStack(const WorkingImage &src,
             const DevelopProperties::StackRenderJob::Scope &L = job.scopes.at(int(i));
             WorkingImageCache::StackScope s;
             s.params = L.params;
+            if (L.isPixels) {
+                QString why;
+                const auto pixels = LayerAssets::Pixels(fPath, L.pixels.asset, &why);
+                std::shared_ptr<const PixelLayer::EraseMap> erased;
+                if (pixels && !L.pixels.eraseAsset.isEmpty())
+                    erased = LayerAssets::Erase(fPath, L.pixels.eraseAsset, &why);
+                if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, pixels != nullptr);
+                if (pixels) {
+                    layered = true;
+                    const PixelContent c = L.pixels;
+                    s.pixelsAt = [pixels, erased, c, degrees](int w, int h,
+                                                              const QRect &window) {
+                        return std::make_shared<const PixelLayer::Raster>(
+                            PixelLayer::draw(*pixels, c, erased.get(), w, h, degrees,
+                                             window));
+                    };
+                    s.pixels = s.pixelsAt(src.width, src.height, QRect());
+                    /* With a mask, the opacity is in its buffer (below). */
+                    if (L.components.isEmpty()) s.opacity = std::clamp(L.opacity, 0.f, 1.f);
+                }
+            }
             if (!L.components.isEmpty()) {       // empty masks => global scope, no buffer
                 /* A mask drag changes ONE scope's components; every other scope's buffer
                    is identical to last tick's, so only the changed one is rasterized. */
@@ -14350,10 +14513,18 @@ QImage developCompositeStack(const WorkingImage &src,
                     }
                 }
             }
+            if (maskThumbs && s.mask && !L.isPixels)
+                maskThumbs->insert(L.name, layerMaskThumb(*s.mask, src.width, src.height,
+                                                          degrees));
             if (cache) cache->setParamsKey(i, paramsKeys[i]);
             if (jobIn.maskedOnly || jobIn.scopes.at(int(i)).params.hasKaleido() ||
                 (lensBlur && jobIn.scopes.at(int(i)).params.lensBlurRefine != 0.0f))
                 foldMasks[i] = s.mask;
+            /* "Hide global image": a layer shows where it has pixels. */
+            if (jobIn.maskedOnly && s.pixels)
+                foldMasks[i] = std::make_shared<const std::vector<float>>(
+                    PixelLayer::coverageOf(*s.pixels, src.width, src.height,
+                                           s.mask ? s.mask->data() : nullptr, s.opacity));
             sl.push_back(std::move(s));
         }
         if (timings) timings->maskBuildMs = probe.restart();
@@ -14363,10 +14534,39 @@ QImage developCompositeStack(const WorkingImage &src,
            layer is reusable only when this scope's PARAMS are also unchanged. */
         WorkingImageCache::StackResume resume;
         WorkingImageCache::StackResume *resumeP = nullptr;
+        /* Under a layer the prefix is a FINISHED picture, healed and lens-blurred, in the
+           output's gamut: it is a function of all of those as well as of the base. */
+        QByteArray prefixKey = baseKey;
+        WorkingImageCache::AtBoundary atBoundary;
+        if (layered) {
+            prefixKey += "#layers" + QByteArray::number(int(space));
+            if (proof && proof->gamutAlarm) prefixKey += "#alarm";
+            for (const FillSpot &sp : jobIn.spots)
+                prefixKey += "#sp" + QByteArray::number(qulonglong(qHash(sp.paramsJson)))
+                             + (sp.enabled ? '1' : '0');
+            if (lensBlur) {
+                const EditParams &g = jobIn.global;
+                for (float v : {g.lensBlurAmount, g.lensBlurFocus, g.lensBlurRange,
+                                float(g.lensBlurShape), g.lensBlurBoost,
+                                jobIn.lensVisualize ? 1.0f : 0.0f})
+                    prefixKey += "#lb" + QByteArray::number(double(v), 'g', 6);
+                const auto depth = DepthMask::getRef(fPath);
+                prefixKey += "#d" + QByteArray::number(quintptr(depth.get()), 16);
+                if (cache)
+                    for (size_t i = 0; i < nScopes; ++i)
+                        if (jobIn.scopes.at(int(i)).params.lensBlurRefine != 0.0f)
+                            prefixKey += "#lr" + maskKeys[i];
+            }
+            if (!jobIn.spots.isEmpty() || lensBlur)
+                atBoundary = [&jobIn, &foldMasks, degrees, fullRes, space, &fPath]
+                             (WorkingImage &img) {
+                    retouchUnderLayers(img, jobIn, foldMasks, degrees, fullRes, space, fPath);
+                };
+        }
         if (cache && nScopes) {
             /* The prefix IS the developed base, so it is keyed on the base explicitly --
                unlike the masks, which are not a function of it. */
-            const DevelopStackCache::Hot hot = cache->hotAt(hotAt, baseKey);  // under lock
+            const DevelopStackCache::Hot hot = cache->hotAt(hotAt, prefixKey);  // under lock
             if (hot.prefix) {
                 resume.start  = hotAt;
                 resume.prefix = hot.prefix;
@@ -14385,7 +14585,7 @@ QImage developCompositeStack(const WorkingImage &src,
             resumeP = &resume;
         }
         if (!WorkingImageCache::renderStack(src, job.global, sl, out, timings, depth,
-                                           space, resumeP, proof))
+                                           space, resumeP, proof, atBoundary))
             return QImage();
         /* setHot REPLACES the previous tick's prefix/layer, so the shared_ptrs it drops
            free two proxy-resolution WorkingImages here. That is not bookkeeping -- it is
@@ -14393,7 +14593,7 @@ QImage developCompositeStack(const WorkingImage &src,
            rather than hiding in the compositor's unattributed remainder. */
         if (cache && resumeP) {
             if (timings) probe.restart();
-            cache->setHot(resume.capture, baseKey, resume.outPrefix, resume.outLayer);
+            cache->setHot(resume.capture, prefixKey, resume.outPrefix, resume.outLayer);
             resume.prefix.reset();
             resume.layer.reset();
             if (timings) timings->setHotMs = probe.elapsed();
@@ -14419,12 +14619,12 @@ QImage developCompositeStack(const WorkingImage &src,
        (lamafill.cpp) heals Spot/Fill kinds by exemplar clone -- no model needed -- and
        Object kinds (or clone fallbacks) with LaMa; the model path no-ops warn-if-absent.
        Flip G::useLamaSpotFill off (global.cpp) to revert to the MI-GAN engine. */
-    if (!out.isNull() && !job.spots.isEmpty())
+    if (!out.isNull() && !job.spots.isEmpty() && !layered)
         applySpots(out, job.spots, fPath, fullRes);
 
     /* Lens Blur, on the healed oriented frame and before the geometry, where the depth
        field and the masks are indexed (jobIn: the job above has it stripped). */
-    if (!out.isNull() && lensBlur)
+    if (!out.isNull() && lensBlur && !layered)
         applyLensBlur(out, jobIn, foldMasks, src.width, src.height, degrees, fullRes, space,
                       fPath);
 
@@ -16935,34 +17135,6 @@ bool MW::developKaleidoSuppressed() const
     return imageView && imageView->needsUnfoldedFrame();
 }
 
-/*  A DEVELOP WORKER THAT THROWS DROPS ITS RESULT, NOT THE APP. The render, decode and
-    denoise jobs run on pool threads, where an exception (bad_alloc on a huge image,
-    cv::Exception from a stage, Ort::Exception) reached QThreadPool and ended in
-    std::terminate. guardedJob wraps one job: body runs inside try/catch, and on an
-    exception the job is logged and onFail is posted to the GUI thread to do what the
-    job's own completion would have done for a failed result -- clear its in-flight
-    flag, re-arm a pending render, or tell the caller (done(false, ...)) -- so nothing
-    waits for a result that is never coming. onFail must not assume body got anywhere. */
-template <class Body, class OnFail>
-static auto guardedJob(QObject *ctx, const char *task, const char *src,
-                       const QString &fPath, Body body, OnFail onFail)
-{
-    return [ctx, task, src, fPath, body = std::move(body),
-            onFail = std::move(onFail)]() mutable {
-        QString why;
-        try {
-            body();
-            return;
-        }
-        catch (const std::bad_alloc &) { why = "out of memory"; }
-        catch (const std::exception &e) { why = QString::fromUtf8(e.what()); }
-        catch (...) { why = "unknown exception"; }
-        G::issueDedup("Error", QString("%1 failed and was dropped: %2").arg(task, why),
-                      src, -1, fPath);
-        QMetaObject::invokeMethod(ctx, std::move(onFail));
-    };
-}
-
 bool MW::ensureEdgeMatte(const QString &fPath, const std::shared_ptr<const WorkingImage> &work,
                          const EditParams &base, int degrees,
                          const QVector<MaskComponent> &components, float radius,
@@ -17165,6 +17337,76 @@ void MW::onRefineEdgeWanted()
     updateMaskOverlayTint();
 }
 
+QSize MW::layerPhotoSize(const QString &fPath) const
+{
+    const auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
+    if (!work || !work->isValid()) return QSize();
+    /* A raw whose sensor data has not been decoded yet: what is cached is its embedded
+       preview, of another size. */
+    if (isFileRaw(fPath) && G::useRaw && !work->sceneReferred &&
+        developWorkTriedPath != fPath)
+        return QSize();
+    const int degrees = work->sceneReferred ? developOrientationDegrees(*work, fPath) : 0;
+    int w = 0, h = 0;
+    DetailRoi::orientedSize(work->width, work->height, degrees, w, h);
+    return QSize(w, h);
+}
+
+MW::LayerPhoto MW::layerPhoto()
+{
+/*
+    The photo a pasted layer is looked for on: Base's edits, the way up it is shown, and
+    neither cropped, retouched nor blurred. Everything read from the model or the caches is
+    read here; the two functions returned only render, on whatever thread calls them.
+*/
+    LayerPhoto p;
+    const QString fPath = dm ? dm->currentKey : QString();
+    if (fPath.isEmpty() || !developProperties) return p;
+    p.full = layerPhotoSize(fPath);
+    if (p.full.isEmpty()) return p;
+    const auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
+    if (!work) return LayerPhoto();
+
+    DevelopProperties::StackRenderJob job;
+    job.global = developProperties->stackJob().global;
+    job.global.kaleidoSegments = 0;
+    job.global.blurAmount = 0.0f;
+    job.global.ortonOpacity = 0.0f;
+    stripLensBlur(job);
+    const auto base = developRawDenoisedBase(fPath, job.global, work);
+    const LensDb::Shot shot = lensShotFor(fPath);
+    const int degrees = work->sceneReferred
+        ? (developOrientationDegrees(*work, fPath) % 360 + 360) % 360 : 0;
+
+    p.whole = [fPath, base, job, shot, degrees](int longEdge) {
+        const auto reduced = std::make_shared<const WorkingImage>(
+            WorkingImageCache::downscaled(*base, longEdge));
+        const auto lens = lensCorrectedSource(fPath, reduced, job.global, base.get(), shot);
+        return developCompositeStack(*lens, job, degrees, false, 0, 0, fPath);
+    };
+    p.patch = [base, job, shot, degrees, full = p.full](const QRect &want) {
+        const QRect r = want.intersected(QRect(QPoint(0, 0), full));
+        if (r.isEmpty()) return QImage();
+        /* The same rectangle on the unturned frame the develop works in. */
+        const int w = base->width, h = base->height;
+        DetailRoi::Rect s;
+        s.x = degrees == 90 ? r.y() : degrees == 180 ? w - r.x() - r.width()
+            : degrees == 270 ? w - r.y() - r.height() : r.x();
+        s.y = degrees == 90 ? h - r.x() - r.width() : degrees == 180 ? h - r.y() - r.height()
+            : degrees == 270 ? r.x() : r.y();
+        const bool turned = degrees == 90 || degrees == 270;
+        s.w = turned ? r.height() : r.width();
+        s.h = turned ? r.width() : r.height();
+        const WorkingImage roi =
+            cutDetailRoi(*base, s, lensProfileState(shot, job.global, base->sceneReferred));
+        QImage out;
+        if (!roi.isValid() || !WorkingImageCache::renderStack(roi, job.global, {}, out))
+            return QImage();
+        return degrees ? out.transformed(QTransform().rotate(degrees)) : out;
+    };
+    return p;
+}
+
 void MW::renderDevelopPreview(bool fullRes)
 {
 /*
@@ -17243,6 +17485,9 @@ void MW::renderDevelopPreview(bool fullRes)
        onWorkingImageReady, so calling it on every render costs nothing and cannot fight a
        slider drag. */
     if (developProperties) developProperties->onWorkingImageReady(fPath);
+
+    /* Pixel layers still in their file are read first, off this thread; that renders. */
+    if (!layersReady(fPath)) return;
 
     /* Global image for the render: the raw-DENOISED WorkingImage when the Global scope's "Denoise raw"
        is set and ready, else the clean cached image. The heavy denoise runs on settle (see
@@ -17465,6 +17710,7 @@ void MW::renderDevelopPreview(bool fullRes)
         rt.cacheSurvived = cacheSurvived;
         MaskBuildStats ms;
         QSize displaySize;
+        QHash<QString, QImage> maskThumbs;
         const std::shared_ptr<const WorkingImage> lensSrc =
             lensCorrectedSource(fPath, proxySrc, mj.global, lensFull.get(), lensShot);
         AnnounceReplaceScope announceReplace;    // a slow heal gets its popup
@@ -17475,7 +17721,8 @@ void MW::renderDevelopPreview(bool fullRes)
                                            &displaySize,
                                            wantTime ? &ms : nullptr, baseKey,
                                            roiJob.wanted ? &roiJob : nullptr,
-                                           proofStep.any() ? &proofStep : nullptr);
+                                           proofStep.any() ? &proofStep : nullptr,
+                                           &maskThumbs);
         /* The loupe and the 1:1 patch get display-converted COPIES; out stays sRGB for
            developFrame and the scopes. On the worker, so a drag tick's GUI turn does
            not pay for it. See Utilities/displaycolor.h. While soft-proofing, out is in
@@ -17489,7 +17736,7 @@ void MW::renderDevelopPreview(bool fullRes)
                                          geomGen, rt, ms, tProxyCap, tRender, wantTime,
                                          proxySrc, appliedGeom, orientedSize,
                                          faithful, recipe,
-                                         roiOut, variant] {
+                                         roiOut, variant, maskThumbs] {
             developProxyInFlight = false;
             /* Show it if we are still on this image AND its geometry still applies.
                Being SUPERSEDED is no longer a reason to drop it: a drag delivers events
@@ -17542,6 +17789,7 @@ void MW::renderDevelopPreview(bool fullRes)
                    rendered alongside, so the preview and the loupe never show different
                    slider values. */
                 if (!roiOut.isNull()) developProperties->setDetailRoiImage(roiOut);
+                developProperties->setMaskThumbs(fPath, maskThumbs);
                 updateSharpenMaskPreview();
                 if (wantTime) msPreview = pv.restart();
                 updateDevelopScopes(out, /*verifyVsPreview*/fullRes);
@@ -20162,6 +20410,9 @@ void MW::toggleDevelopTransform()
     if (!developTransformVisible && developProperties &&
         developProperties->isSpotActive())
         developProperties->onSpotToolToggled(false);
+    /* Likewise a pixel layer's Move or Eraser. */
+    if (!developTransformVisible && developProperties)
+        developProperties->setLayerTool(LayerTool::Off);
 
     developTransformVisible = !developTransformVisible;
     if (transformPanel) transformPanel->setVisible(developTransformVisible);
@@ -20590,9 +20841,9 @@ void MW::toggleMaskOverlay()
     if (!imageView) return;
     if (!imageView->maskTintAvailable()) {
         if (G::popup)
-            G::popup->showPopup("The overlay tint shows a mask's coverage. The Global "
-                                "scope has no mask, so there is nothing to tint. Select "
-                                "a mask scope (or add a mask) first.", 3000);
+            G::popup->showPopup("The overlay tint shows a mask's coverage. Base and "
+                                "pixel layers have no mask, so there is nothing to tint. "
+                                "Select a mask (or add one) first.", 3000);
         return;
     }
     imageView->toggleMaskTint();

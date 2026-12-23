@@ -50,7 +50,9 @@ void FileOps::flushPendingEdits()
 
 const QStringList &FileOps::sidecarSuffixes()
 {
-    static const QStringList suffixes = {"xmp", "txt"};
+    /* wlayers: the pixels of an image's pixel layers (Develop/Layers/layerassets.h),
+       always under the full name -- IMG_1.NEF.wlayers */
+    static const QStringList suffixes = {"xmp", "txt", "wlayers"};
     return suffixes;
 }
 

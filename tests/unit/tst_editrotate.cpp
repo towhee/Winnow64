@@ -98,6 +98,7 @@ private slots:
     void fourQuarterTurnsComeFullCircle();
     void toneOnlyRecipeReportsNothingMoved();
     void notARotationIsANoOp();
+    void pixelLayerTurnsWithThePhoto();
 };
 
 void tst_editrotate::pointMapsCorners()
@@ -313,6 +314,36 @@ void tst_editrotate::notARotationIsANoOp()
     QVERIFY(!EditRotate::stack(s, 0));
     QVERIFY(samePositions(s, original));
     QCOMPARE(EditRotate::maskParams(int(MaskTool::Brush), "not json", 90), QString("not json"));
+}
+
+/* A layer's centre follows its content and it turns by the same angle; its size is a
+   fraction of the long edge, and its eraser strokes are its own, so neither changes. */
+void tst_editrotate::pixelLayerTurnsWithThePhoto()
+{
+    EditStack s;
+    s.scopes = {EditScope(), EditScope()};
+    EditScope &l = s.scopes[1];
+    l.kind = int(LayerKind::Pixel);
+    l.pixels.asset = "a";
+    l.pixels.w = 40;
+    l.pixels.h = 20;
+    l.pixels.cx = 0.2;
+    l.pixels.cy = 0.3;
+    l.pixels.size = 0.4;
+    l.pixels.rotation = 170.0;
+    l.pixels.eraseStrokes = R"({"strokes":[{"size":15,"pts":[0.1,0.2]}]})";
+    const PixelContent before = l.pixels;
+
+    QVERIFY(EditRotate::stack(s, 90));
+    QVERIFY(near(l.pixels.cx, 0.7));
+    QVERIFY(near(l.pixels.cy, 0.2));
+    QVERIFY(near(l.pixels.rotation, -100.0));           // 260, wrapped
+    QCOMPARE(l.pixels.size, before.size);
+    QCOMPARE(l.pixels.eraseStrokes, before.eraseStrokes);
+    EditRotate::stack(s, 270);
+    QVERIFY(near(l.pixels.cx, before.cx));
+    QVERIFY(near(l.pixels.cy, before.cy));
+    QVERIFY(near(l.pixels.rotation, before.rotation));
 }
 
 QTEST_MAIN(tst_editrotate)

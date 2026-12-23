@@ -20,6 +20,7 @@
 #include "Image/pixmap.h"
 #include "Embellish/embel.h"
 #include "Utilities/focuspredictor.h"
+#include "Develop/Layers/layertool.h"
 #include <memory>
 
 namespace Segmenter { struct Segmentation; }
@@ -238,6 +239,15 @@ public slots:
     /* Regenerative spot fill: arm/disarm the spot-removal brush. Stroke capture + pins
        land in the next increment; a finished stroke emits spotStrokeCommitted
        (FillSpotGeom paramsJson: size/feather/pts). */
+    /* A pixel layer's Move or Eraser (Develop/Layers/layertool.h). mode is LayerTool::Mode,
+       Off putting it away; frame is the photo's full size, oriented and uncropped. The
+       gestures come out of layerTool()'s own signals. */
+    void setLayerTool(int mode, const PixelContent &content, const QSizeF &frame);
+    void setLayerContent(const PixelContent &content);
+    LayerTool *layerTool() const { return layerCanvas; }
+    /* What the middle of the view shows, in normalized uncropped photo coordinates kept
+       inside the photo: where a paste with nowhere better to go lands. */
+    QPointF viewCenterNorm() const;
     void beginSpotEdit();
     void endSpotEdit();
     /* The Replace tool's [ ] Enter Esc; true when used. Also called by the Develop key
@@ -1082,6 +1092,12 @@ private:
     bool    parseMaskParams(const QString &json);   // load geometry (false if invalid)
     QPointF maskNormToViewport(QPointF n) const;    // normalized image -> viewport px
     QPointF maskViewportToNorm(QPoint vp) const;    // viewport px -> normalized image
+    /* The same two between whole pixels, for the layer handles: a layer lands on an exact
+       photo pixel, and at high zoom rounding to the screen's would show. */
+    QPointF photoNormToView(QPointF n) const;
+    QPointF viewToPhotoNorm(QPointF vp) const;
+    LayerTool *layerCanvas = nullptr;
+    QSizeF     layerFrame;
     QPointF maskViewportToImage(QPoint vp) const;   // viewport px -> image px (pmItem)
     /* ------- Mask space vs displayed space -------
        Mask / spot coordinates are normalized in the develop geometry stage's INPUT (the

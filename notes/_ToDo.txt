@@ -1,10 +1,15 @@
 WHAT'S NEW
 - Improved subject(detailed) mask.
+- Improved sky mask with touchup brush.
 - Refine edges and refine edges brush.
+- Keyword groups.
 
 BUGS / TO DO
+- New mask tooltip shortcut is M, not N.
+- Update thumbnail anatomy.
+- Paint sky tool glyph.
 - Review previews: Developed / camera / original.  Seems confusing still.
-- Versions, stacks and snapshots in thumbnails?
+- Snapshots?
 - Winnow can be slow to open (especially on Windows).  Show app early, then continue
   initialization, keeping the user informed what is happening.
 - Add an isCurated flag, and badges and preference

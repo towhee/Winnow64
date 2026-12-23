@@ -1,0 +1,493 @@
+#include "Develop/Layers/pixellayer.h"
+#include "Develop/brushstamp.h"
+#include <QElapsedTimer>
+#include <atomic>
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+/* Rows in parallel over the global pool, in line when there is little to do. */
+template <class Fn>
+void ParallelRows(int rows, qint64 pixels, Fn fn)
+{
+    const int maxThreads = qMax(1, QThreadPool::globalInstance()->maxThreadCount());
+    const int chunks = int(qMin<qint64>(qMin(maxThreads, rows), pixels >> 15));
+    if (chunks < 2) { fn(0, rows); return; }
+    const int per = (rows + chunks - 1) / chunks;
+    QVector<QFuture<void>> futures;
+    futures.reserve(chunks);
+    for (int y0 = 0; y0 < rows; y0 += per) {
+        const int y1 = qMin(rows, y0 + per);
+        futures.append(QtConcurrent::run(QThreadPool::globalInstance(),
+                                         [&fn, y0, y1] { fn(y0, y1); }));
+    }
+    for (QFuture<void> &f : futures) f.waitForFinished();
+}
+
+constexpr float kTop = 65535.0f;
+constexpr double kPi = 3.14159265358979323846;     // MSVC has no M_PI
+
+/* encoded 16-bit -> linear, for the opaque pixels (nearly all of most layers). */
+const std::vector<float> &DecodeTable()
+{
+    static const std::vector<float> t = [] {
+        std::vector<float> v(65536);
+        for (int i = 0; i < 65536; ++i) v[size_t(i)] = PixelLayer::decode(i / kTop);
+        return v;
+    }();
+    return t;
+}
+
+int LevelSize(int full, int k)
+{
+    const int block = 1 << k;
+    return qMax(1, (full + block - 1) / block);
+}
+
+/* The erase coverage cache, the most recently used last. Held by BYTES: a buffer is one
+   float per layer pixel, so a full-frame layer's is 200 MB and a pasted bird's 3 MB. The
+   newest two always stay -- the strokes before the last, and all of them -- which is
+   what a drag of the eraser lives on. */
+struct EraseCache {
+    struct Entry {
+        QByteArray key;
+        std::shared_ptr<const std::vector<float>> buf;
+    };
+    QMutex mutex;
+    QVector<Entry> entries;
+    static constexpr qint64 kMaxBytes = 256LL * 1024 * 1024;
+
+    std::shared_ptr<const std::vector<float>> get(const QByteArray &key)
+    {
+        QMutexLocker lk(&mutex);
+        for (int i = 0; i < entries.size(); ++i) {
+            if (entries[i].key != key) continue;
+            entries.append(entries.takeAt(i));
+            return entries.last().buf;
+        }
+        return nullptr;
+    }
+    void put(const QByteArray &key, std::shared_ptr<const std::vector<float>> buf)
+    {
+        QMutexLocker lk(&mutex);
+        for (int i = 0; i < entries.size(); ++i)
+            if (entries[i].key == key) { entries.removeAt(i); break; }
+        entries.append({key, std::move(buf)});
+        qint64 total = 0;
+        for (const Entry &e : entries) total += qint64(e.buf->size()) * 4;
+        while (entries.size() > 2 && total > kMaxBytes) {
+            total -= qint64(entries.first().buf->size()) * 4;
+            entries.removeFirst();
+        }
+    }
+};
+
+EraseCache &Erased()
+{
+    static EraseCache c;
+    return c;
+}
+
+QByteArray HashOf(const QByteArray &data)
+{
+    return QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex();
+}
+
+/* Catmull-Rom weights for the four samples round a point t (0..1) past the second. */
+inline void CubicWeights(float t, float w[4])
+{
+    const float t2 = t * t, t3 = t2 * t;
+    w[0] = 0.5f * (-t3 + 2.0f * t2 - t);
+    w[1] = 0.5f * (3.0f * t3 - 5.0f * t2 + 2.0f);
+    w[2] = 0.5f * (-3.0f * t3 + 4.0f * t2 + t);
+    w[3] = 0.5f * (t3 - t2);
+}
+
+} // namespace
+
+namespace PixelLayer {
+
+float encode(float linear)
+{
+    return linear <= 0.0f ? 0.0f : std::pow(linear, 1.0f / 2.2f);
+}
+
+float decode(float encoded)
+{
+    return encoded <= 0.0f ? 0.0f : std::pow(encoded, 2.2f);
+}
+
+/* ---- Source ---- */
+
+Source::Source(Bitmap full) : w(full.w), h(full.h)
+{
+    levels.push_back(std::make_shared<const Bitmap>(std::move(full)));
+}
+
+qint64 Source::bytes() const
+{
+    /* The levels add a third at most; counted up front so a cache's total does not
+       creep up behind its back as they are made. */
+    return qint64(w) * h * 8 * 4 / 3;
+}
+
+std::shared_ptr<const Bitmap> Source::level(int k) const
+{
+    QMutexLocker lk(&mutex);
+    k = qBound(0, k, 16);
+    while (int(levels.size()) <= k) {
+        const std::shared_ptr<const Bitmap> from = levels.back();
+        if (from->w <= 1 && from->h <= 1) return from;
+        auto to = std::make_shared<Bitmap>();
+        to->w = (from->w + 1) / 2;
+        to->h = (from->h + 1) / 2;
+        to->px.resize(size_t(to->w) * size_t(to->h) * 4);
+        const Bitmap &a = *from;
+        Bitmap &b = *to;
+        ParallelRows(b.h, qint64(b.w) * b.h, [&a, &b](int y0, int y1) {
+            for (int y = y0; y < y1; ++y) {
+                const quint16 *r0 = a.px.data() + size_t(y) * 2 * a.w * 4;
+                const quint16 *r1 = 2 * y + 1 < a.h ? r0 + size_t(a.w) * 4 : nullptr;
+                quint16 *o = b.px.data() + size_t(y) * b.w * 4;
+                for (int x = 0; x < b.w; ++x, o += 4) {
+                    const size_t i = size_t(x) * 8;
+                    const bool right = 2 * x + 1 < a.w;
+                    for (int c = 0; c < 4; ++c) {
+                        quint32 s = r0[i + c];
+                        if (right) s += r0[i + 4 + c];
+                        if (r1) s += r1[i + c] + (right ? r1[i + 4 + c] : 0u);
+                        o[c] = quint16((s + 2) / 4);
+                    }
+                }
+            }
+        });
+        levels.push_back(to);
+    }
+    return levels[size_t(k)];
+}
+
+/* ---- Placement ---- */
+
+double scaleIn(const PixelContent &c, double longEdge)
+{
+    return c.w > 0 ? c.size * longEdge / c.w : 0.0;
+}
+
+QTransform toOriented(const PixelContent &c, double ow, double oh)
+{
+    const double s = scaleIn(c, std::max(ow, oh));
+    /* cos and sin of a quarter turn are exact, or a pasted layer turned with its photo
+       would be resampled by an offset of 1e-13 of a pixel. */
+    double cs, sn;
+    if      (c.rotation == 0.0)                        { cs = 1.0;  sn = 0.0; }
+    else if (c.rotation == 90.0)                       { cs = 0.0;  sn = 1.0; }
+    else if (c.rotation == -90.0)                      { cs = 0.0;  sn = -1.0; }
+    else if (std::abs(c.rotation) == 180.0)            { cs = -1.0; sn = 0.0; }
+    else {
+        const double a = c.rotation * kPi / 180.0;
+        cs = std::cos(a);
+        sn = std::sin(a);
+    }
+    /* Row vectors (QTransform): x' = m11 u + m21 v + dx, y' = m12 u + m22 v + dy. */
+    const double hu = c.w * 0.5, hv = c.h * 0.5;
+    return QTransform(s * cs, s * sn, -s * sn, s * cs,
+                      c.cx * ow - s * (cs * hu - sn * hv),
+                      c.cy * oh - s * (sn * hu + cs * hv));
+}
+
+QTransform toWork(const PixelContent &c, int ww, int wh, int degrees)
+{
+    const bool swap = degrees == 90 || degrees == 270;
+    const QTransform t = toOriented(c, swap ? wh : ww, swap ? ww : wh);
+    /* The oriented frame back to the source, as BrushStamp::point maps a stroke. */
+    switch (degrees) {
+    case 90:  return t * QTransform(0, -1, 1, 0, 0, wh);        // X = y,      Y = wh - x
+    case 180: return t * QTransform(-1, 0, 0, -1, ww, wh);      // X = ww - x, Y = wh - y
+    case 270: return t * QTransform(0, 1, -1, 0, ww, 0);        // X = ww - y, Y = x
+    default:  return t;
+    }
+}
+
+void place(PixelContent &c, QPointF topLeft, double scale, double ow, double oh)
+{
+    if (c.w <= 0 || c.h <= 0 || ow <= 0.0 || oh <= 0.0) return;
+    double x = topLeft.x(), y = topLeft.y();
+    if (scale == 1.0) { x = std::round(x); y = std::round(y); }
+    c.rotation = 0.0;
+    c.size = scale * c.w / std::max(ow, oh);
+    c.cx = (x + scale * c.w * 0.5) / ow;
+    c.cy = (y + scale * c.h * 0.5) / oh;
+}
+
+int levelFor(double scale)
+{
+    if (!(scale > 0.0) || scale >= 1.0) return 0;
+    return qBound(0, int(std::lround(-std::log2(scale))), 16);
+}
+
+/* ---- The eraser ---- */
+
+QJsonArray strokesOf(const QString &strokesJson)
+{
+    if (strokesJson.isEmpty()) return QJsonArray();
+    return QJsonDocument::fromJson(strokesJson.toUtf8()).object()
+        .value("strokes").toArray();
+}
+
+QString strokesToJson(const QJsonArray &strokes)
+{
+    if (strokes.isEmpty()) return QString();
+    return QString::fromUtf8(QJsonDocument(QJsonObject{{"strokes", strokes}})
+                                 .toJson(QJsonDocument::Compact));
+}
+
+/* Only a drawing of ALL the strokes counts: a drag draws just its own over the rest. */
+static std::atomic<int> &EraseMs()
+{
+    static std::atomic<int> ms{0};
+    return ms;
+}
+
+int lastEraseMs()
+{
+    return EraseMs().load(std::memory_order_relaxed);
+}
+
+std::shared_ptr<const std::vector<float>>
+eraseCoverage(const PixelContent &c, const EraseMap *baked, int k)
+{
+    const bool haveBaked = baked && baked->isValid() &&
+                           baked->w == c.w && baked->h == c.h;
+    const QJsonArray strokes = strokesOf(c.eraseStrokes);
+    if ((!haveBaked && strokes.isEmpty()) || c.w <= 0 || c.h <= 0) return nullptr;
+
+    const int w = LevelSize(c.w, k), h = LevelSize(c.h, k);
+    const size_t n = size_t(w) * size_t(h);
+    const QByteArray frame = (haveBaked ? c.eraseAsset.toLatin1() : QByteArray("-")) + '|' +
+                             QByteArray::number(c.w) + 'x' + QByteArray::number(c.h) + '/' +
+                             QByteArray::number(k) + '|';
+    const QByteArray key = frame + HashOf(c.eraseStrokes.toUtf8());
+    if (auto hit = Erased().get(key)) return hit;
+
+    QJsonArray before = strokes;
+    if (!before.isEmpty()) before.removeLast();
+    const QByteArray beforeKey = frame + HashOf(strokesToJson(before).toUtf8());
+
+    auto buf = std::make_shared<std::vector<float>>();
+    std::vector<float> scratch;
+    if (const auto hit = strokes.isEmpty() ? nullptr : Erased().get(beforeKey)) {
+        *buf = *hit;
+    }
+    else {
+        buf->assign(n, 0.0f);
+        if (haveBaked) {
+            /* The mean of each block, over the block's part inside the layer. */
+            const int block = 1 << k;
+            std::vector<float> &b = *buf;
+            ParallelRows(h, qint64(c.w) * c.h, [&](int y0, int y1) {
+                for (int y = y0; y < y1; ++y) {
+                    for (int x = 0; x < w; ++x) {
+                        const int sx1 = qMin(c.w, (x + 1) * block);
+                        const int sy1 = qMin(c.h, (y + 1) * block);
+                        quint32 s = 0, cnt = 0;
+                        for (int sy = y * block; sy < sy1; ++sy) {
+                            const uchar *row = baked->a.data() + size_t(sy) * c.w;
+                            for (int sx = x * block; sx < sx1; ++sx) { s += row[sx]; ++cnt; }
+                        }
+                        b[size_t(y) * w + x] = cnt ? float(s) / (255.0f * cnt) : 0.0f;
+                    }
+                }
+            });
+        }
+        QElapsedTimer t;
+        t.start();
+        if (!before.isEmpty())
+            BrushStamp::rasterize(before, buf->data(), scratch, w, h, 0);
+        EraseMs().store(int(t.elapsed()), std::memory_order_relaxed);
+        if (!strokes.isEmpty())
+            Erased().put(beforeKey, std::make_shared<const std::vector<float>>(*buf));
+    }
+    if (!strokes.isEmpty()) {
+        const QJsonArray last{strokes.last()};
+        BrushStamp::rasterize(last, buf->data(), scratch, w, h, 0);
+    }
+    Erased().put(key, buf);
+    return buf;
+}
+
+EraseMap bakeErase(const PixelContent &c, const EraseMap *baked)
+{
+    EraseMap out;
+    out.w = c.w;
+    out.h = c.h;
+    if (c.w <= 0 || c.h <= 0) return EraseMap();
+    out.a.assign(size_t(c.w) * size_t(c.h), 0);
+    if (const auto cov = eraseCoverage(c, baked, 0))
+        for (size_t i = 0; i < out.a.size(); ++i)
+            out.a[i] = uchar(std::clamp((*cov)[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+    return out;
+}
+
+/* ---- Drawing ---- */
+
+Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
+            int ww, int wh, int degrees, const QRect &windowIn)
+{
+    Raster out;
+    if (ww <= 0 || wh <= 0 || c.w != src.width() || c.h != src.height()) return out;
+    const QRect window = windowIn.isNull() ? QRect(0, 0, ww, wh) : windowIn;
+    const double scale = scaleIn(c, std::max(ww, wh));
+    if (!(scale > 0.0)) return out;
+
+    const int k = levelFor(scale);
+    const std::shared_ptr<const Bitmap> level = src.level(k);
+    const double block = double(1 << k);
+    /* Level pixels -> window pixels, and back. */
+    QTransform t = QTransform::fromScale(block, block) * toWork(c, ww, wh, degrees);
+    t *= QTransform::fromTranslate(-window.x(), -window.y());
+    bool ok = false;
+    const QTransform inv = t.inverted(&ok);
+    if (!ok) return out;
+
+    /* The kernel reaches two level pixels past the layer's edge. */
+    const QRectF box = t.mapRect(QRectF(-2.0, -2.0, level->w + 4.0, level->h + 4.0));
+    const int x0 = qMax(0, int(std::floor(qMax(box.left(), -1.0))));
+    const int y0 = qMax(0, int(std::floor(qMax(box.top(), -1.0))));
+    const int x1 = int(std::ceil(qMin(box.right(), double(window.width()))));
+    const int y1 = int(std::ceil(qMin(box.bottom(), double(window.height()))));
+    if (x1 <= x0 || y1 <= y0) return out;
+    out.x = x0;
+    out.y = y0;
+    out.w = x1 - x0;
+    out.h = y1 - y0;
+    out.px.assign(size_t(out.w) * size_t(out.h) * 4, 0);
+
+    /* The level with the erased part taken out. A copy, so it is only made when there is
+       something erased; premultiplied, so all four channels scale together. The coverage
+       is rounded to 8 bits first, as a baked one is stored: baking then moves nothing. */
+    std::shared_ptr<const Bitmap> from = level;
+    if (const auto cov = eraseCoverage(c, baked, k)) {
+        auto erased = std::make_shared<Bitmap>(*level);
+        if (cov->size() * 4 == erased->px.size()) {
+            Bitmap &e = *erased;
+            const std::vector<float> &m = *cov;
+            ParallelRows(e.h, qint64(e.w) * e.h, [&e, &m](int r0, int r1) {
+                for (size_t i = size_t(r0) * e.w; i < size_t(r1) * e.w; ++i) {
+                    const quint32 a = quint32(std::clamp(m[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+                    if (a == 0) continue;
+                    for (int ch = 0; ch < 4; ++ch) {
+                        quint16 &p = e.px[i * 4 + size_t(ch)];
+                        p = quint16((quint32(p) * (255u - a) + 127u) / 255u);
+                    }
+                }
+            });
+            from = erased;
+        }
+    }
+
+    const Bitmap &b = *from;
+    const double iu = inv.m11(), iv = inv.m12();        // one window pixel right
+    ParallelRows(out.h, qint64(out.w) * out.h, [&](int r0, int r1) {
+        for (int y = r0; y < r1; ++y) {
+            quint16 *o = out.px.data() + size_t(y) * out.w * 4;
+            const QPointF p = inv.map(QPointF(x0 + 0.5, y0 + y + 0.5));
+            for (int x = 0; x < out.w; ++x, o += 4) {
+                const double u = p.x() + iu * x - 0.5;
+                const double v = p.y() + iv * x - 0.5;
+                /* Snap what is a pixel center but for rounding in the mapping. */
+                const double ru = std::round(u), rv = std::round(v);
+                const double su = std::abs(u - ru) < 1e-6 ? ru : u;
+                const double sv = std::abs(v - rv) < 1e-6 ? rv : v;
+                if (su < -2.0 || sv < -2.0 || su > b.w + 1.0 || sv > b.h + 1.0) continue;
+                const int iu0 = int(std::floor(su)), iv0 = int(std::floor(sv));
+                if (su == iu0 && sv == iv0) {
+                    if (iu0 < 0 || iv0 < 0 || iu0 >= b.w || iv0 >= b.h) continue;
+                    const quint16 *s = b.px.data() + (size_t(iv0) * b.w + iu0) * 4;
+                    o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = s[3];
+                    continue;
+                }
+                float wu[4], wv[4], acc[4] = {0, 0, 0, 0};
+                CubicWeights(float(su - iu0), wu);
+                CubicWeights(float(sv - iv0), wv);
+                for (int j = 0; j < 4; ++j) {
+                    const int sy = iv0 - 1 + j;
+                    if (sy < 0 || sy >= b.h || wv[j] == 0.0f) continue;
+                    const quint16 *row = b.px.data() + size_t(sy) * b.w * 4;
+                    for (int i = 0; i < 4; ++i) {
+                        const int sx = iu0 - 1 + i;
+                        if (sx < 0 || sx >= b.w) continue;
+                        const float wt = wu[i] * wv[j];
+                        const quint16 *s = row + size_t(sx) * 4;
+                        for (int ch = 0; ch < 4; ++ch) acc[ch] += wt * s[ch];
+                    }
+                }
+                /* The kernel overshoots at a hard edge. Coverage is held to 0..1 and a
+                   color to its own coverage, which is all premultiplied can mean. */
+                const float a = std::clamp(acc[3], 0.0f, kTop);
+                for (int ch = 0; ch < 3; ++ch)
+                    o[ch] = quint16(std::clamp(acc[ch], 0.0f, a) + 0.5f);
+                o[3] = quint16(a + 0.5f);
+            }
+        }
+    });
+    return out;
+}
+
+void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
+               float opacity)
+{
+    if (r.isEmpty() || opacity <= 0.0f) return;
+    const std::vector<float> &dec = DecodeTable();
+    const int x0 = qMax(0, r.x), x1 = qMin(w, r.x + r.w);
+    const int y0 = qMax(0, r.y), y1 = qMin(h, r.y + r.h);
+    if (x1 <= x0 || y1 <= y0) return;
+    ParallelRows(y1 - y0, qint64(x1 - x0) * (y1 - y0), [&](int r0, int r1) {
+        for (int y = y0 + r0; y < y0 + r1; ++y) {
+            const quint16 *s = r.px.data() +
+                               (size_t(y - r.y) * r.w + size_t(x0 - r.x)) * 4;
+            float *d = rgb + (size_t(y) * w + x0) * 3;
+            const float *m = mask ? mask + size_t(y) * w + x0 : nullptr;
+            for (int x = x0; x < x1; ++x, s += 4, d += 3) {
+                if (s[3] == 0) continue;
+                const float cover = m ? opacity * m[x - x0] : opacity;
+                if (cover <= 0.0f) continue;
+                if (s[3] == 65535 && cover >= 1.0f) {
+                    for (int c = 0; c < 3; ++c) d[c] = dec[s[c]];
+                    continue;
+                }
+                const float a = cover * s[3] / kTop;
+                for (int c = 0; c < 3; ++c)
+                    d[c] = decode(encode(d[c]) * (1.0f - a) + cover * s[c] / kTop);
+            }
+        }
+    });
+}
+
+std::vector<float> coverageOf(const Raster &r, int w, int h, const float *mask,
+                              float opacity)
+{
+    std::vector<float> out(size_t(w) * size_t(h), 0.0f);
+    for (int y = qMax(0, r.y); y < qMin(h, r.y + r.h); ++y) {
+        for (int x = qMax(0, r.x); x < qMin(w, r.x + r.w); ++x) {
+            const quint16 a = r.px[(size_t(y - r.y) * r.w + size_t(x - r.x)) * 4 + 3];
+            const size_t i = size_t(y) * w + x;
+            out[i] = opacity * (mask ? mask[i] : 1.0f) * a / kTop;
+        }
+    }
+    return out;
+}
+
+QByteArray keyOf(const PixelContent &c)
+{
+    QByteArray k = "px:" + c.asset.toLatin1();
+    for (double v : {c.cx, c.cy, c.size, c.rotation})
+        k += ':' + QByteArray::number(v, 'g', 12);
+    k += ':' + c.eraseAsset.toLatin1();
+    if (!c.eraseStrokes.isEmpty()) k += ':' + HashOf(c.eraseStrokes.toUtf8());
+    return k;
+}
+
+} // namespace PixelLayer

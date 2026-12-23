@@ -450,7 +450,7 @@
   - [11.13 The Develop Dock](#1113-the-develop-dock)
     - [11.13.1 The Action Row](#11131-the-action-row)
     - [11.13.2 Screen Sampler](#11132-screen-sampler)
-    - [11.13.3 The Edits Bar (ScopeHeader)](#11133-the-edits-bar-scopeheader)
+    - [11.13.3 The Layers Bar (ScopeHeader)](#11133-the-layers-bar-scopeheader)
     - [11.13.4 The Adjustment Tree](#11134-the-adjustment-tree)
     - [11.13.5 Header Controls: Eye, Then Menu](#11135-header-controls-eye-then-menu)
     - [11.13.6 One Block and Panel Separators](#11136-one-block-and-panel-separators)
@@ -663,6 +663,14 @@
       - [11.42.2.4 A Stale Fold-Cache Slot](#114224-a-stale-fold-cache-slot)
   - [11.43 Auto Tone](#1143-auto-tone)
   - [11.44 Soft Proofing](#1144-soft-proofing)
+  - [11.45 Layers in Develop](#1145-layers-in-develop)
+    - [11.45.1 The Boundary](#11451-the-boundary)
+    - [11.45.2 Pixels and Placement](#11452-pixels-and-placement)
+    - [11.45.3 The .wlayers File](#11453-the-wlayers-file)
+    - [11.45.4 Pasting](#11454-pasting)
+    - [11.45.5 The Tools, the Panel and the Bar](#11455-the-tools-the-panel-and-the-bar)
+    - [11.45.6 Baking](#11456-baking)
+    - [11.45.7 Limits of Phase 1](#11457-limits-of-phase-1)
 - [12 Previews](#12-previews)
   - [12.1 Original and Developed Previews](#121-original-and-developed-previews)
   - [12.2 Which Picture Is Shown](#122-which-picture-is-shown)
@@ -4723,7 +4731,7 @@ These keys mean something different in Develop mode than in Preview mode. They f
 
 ```
 R            Crop / Transform panel     developTransformAction     (Preview: enters Develop + opens it)
-M            New Mask                   developNewScopeAction      (Preview: unbound)
+M            New Layer                  developNewScopeAction      (Preview: unbound)
 Opt+M        New Submask                developAddToMaskAction     (Preview: unbound)
 O            Mask overlay tint on/off   toggleMaskOverlayAction    (Preview: Open folder)
 Q            Replace tool               developSpotAction          (Preview: Ingest)
@@ -4738,6 +4746,9 @@ Cmd+U        Auto tone                  developAutoToneAction      (Preview: unb
 Cmd+Shift+C  Copy Develop Settings      developCopySettingsAction  (Preview: Copy Image)
 Cmd+Shift+V  Paste Develop Settings     developPasteSettingsAction (Preview: unbound)
 Cmd+Opt+V    Apply Last Global Settings developLastGlobalAction    (Preview: unbound)
+Cmd+V        Paste as Layer             developPasteLayerAction    (Preview: Paste files)
+Cmd+T        Move Layer                 developMoveLayerAction     (Preview: unbound)
+Shift+E      Layer Eraser               developEraseLayerAction    (Preview: unbound)
 ```
 
 (Cmd is Ctrl on Windows and Linux: the table uses Qt::ControlModifier.)
@@ -6874,14 +6885,16 @@ View toggles (2026-12-05): three 16 px BarBtns are LEFT-justified at the row's l
 
 The dock body, from top to bottom: the action row, the Scopes strip (histogram / vectorscope), the Transform and Raw panels, and then ONE scrolling block made of the Edits bar (ScopeHeader), the Mask panel and the adjustment tree. The action row, Scopes strip (with its Scopes header), Transform and Raw panels stay pinned above the block; the block scrolls in the dock's QScrollArea (MW::createDevelopDock always builds it).
 
-#### 11.13.3 The Edits Bar (ScopeHeader)
+#### 11.13.3 The Layers Bar (ScopeHeader)
 
-Develop/Properties/scopeheader.cpp: ONE gradient-headed line carrying the whole scope control, "Masks: n [Global v] [+] [-] [eye] [:]", with the Mask panel and the adjustment tree directly below it as its DETAILS (setRowDetail).
+Develop/Properties/scopeheader.cpp: ONE gradient-headed line carrying the whole control, "Layers: n [Base v] [+] [-] [eye] [:]", with the Mask or Layer panel and the adjustment tree directly below it as its DETAILS (setRowDetail).
+
+LAYERS (2026-12-23, [11.45](#1145-layers-in-develop)): the caption was "Masks" and scope 0 reads "Base" on screen (still "Global" in code, the recipe and the notes below; HistoryView maps it too). "Single line layer bar" off (setSingleLine) hides the combo and the bar's eye and shows a list under the bar instead, up to 8 rows, an eye on each. The combo's open list and that list are two views of ONE QStandardItemModel drawn by one LayerRowDelegate and share the drag code (rowDragEvent). THE TOP ROW IS THE TOP OF THE STACK, so a row is not a scope index: rowOf / layerOf convert, and Base is always the last row. setScopeRows updates the rows in place, so a refresh keeps the scroll position.
 
 - The caption reads "Masks" in G::header2Color (2026-12-01; "Scope" from 2026-09-28, renamed so it no longer collides with the Scopes strip's header), followed by ": n", the number of masks on the image, Global excluded (2026-12-03; Global was counted from 2026-10-14), in the [+] glyph's own grey #b8b8b8 at G::iconOpacity (barCountLabel, refilled in updateScopeBar; a click on it folds like the caption).
 - The gradient is painted by ScopeHeader::paintEvent, the same header gradient TransformPanel and RawPanel use.
 - The combo carries every scope on the image, index 0 always Global, and only a USER pick selects one (QComboBox::activated; updateScopeBar refills with signals blocked) -> scopeSelected -> onScopeSelected: switch activeScopeIndex, open NO submask (selectedMaskIndex = -1) and latch the scope's COMBINED mask (red, no handles) when it has one. Its submasks are listed in the Mask panel below, and clicking one re-opens it.
-- Drag-to-reorder (2026-12-21): a mask row dragged in the OPEN list moves that mask. ScopeHeader::popupDragEvent is an event filter on scopeCombo->view()->viewport(), installed right after view() creates the popup container, so it runs BEFORE the container's own filter (which turns a release into a pick). A press on row >= 1 arms (only with two or more masks); startDragDistance turns the drag on (closed-hand cursor; moves are swallowed and the dragged row kept current, so the highlight does not follow the cursor); a 2 px G::attentionColor line (dropLine, a child of the viewport) marks the insertion gap (popupDropGap, clamped to 1..count so nothing lands above Global; the gaps either side of the dragged row are no move and show nothing). The release is swallowed, the popup hidden, and scopeMoveRequested(from, to) emitted next tick; a press/release with no drag is an ordinary pick. Hide (Escape, click-away) ends the drag. -> DevelopProperties::moveScope: flushMaskAutoCommit, EditStack::scopes.move, the SAME move on propagateScopesBase (diffLinkedScopes matches an unlinked scope to its baseline BY POSITION, so without it moved AI scopes would read as edited and be linked and propagated), activeScopeIndex follows the active scope, History "Move mask" Up/Down, paramsChanged (masks apply in stack order). Per image: the order is not propagated to the rest of the selection.
+- Drag-to-reorder (2026-12-21): a mask row dragged in the OPEN list moves that mask. ScopeHeader::rowDragEvent (popupDragEvent until 2026-12-23) is an event filter on scopeCombo->view()->viewport(), installed right after view() creates the popup container, so it runs BEFORE the container's own filter (which turns a release into a pick). A press on row >= 1 arms (only with two or more masks); startDragDistance turns the drag on (closed-hand cursor; moves are swallowed and the dragged row kept current, so the highlight does not follow the cursor); a 2 px G::attentionColor line (dropLine, a child of the viewport) marks the insertion gap (popupDropGap, clamped to 1..count so nothing lands above Global; the gaps either side of the dragged row are no move and show nothing). The release is swallowed, the popup hidden, and scopeMoveRequested(from, to) emitted next tick; a press/release with no drag is an ordinary pick. Hide (Escape, click-away) ends the drag. -> DevelopProperties::moveScope: flushMaskAutoCommit, EditStack::scopes.move, the SAME move on propagateScopesBase (diffLinkedScopes matches an unlinked scope to its baseline BY POSITION, so without it moved AI scopes would read as edited and be linked and propagated), activeScopeIndex follows the active scope, History "Move mask" Up/Down, paramsChanged (masks apply in stack order). Per image: the order is not propagated to the rest of the selection.
 - [+] -> addScopeRequested -> newScope, promoted out of the menu because it is the primary action. It pops the mask tools menu ([11.15.9](#11159-the-mask-tools-menu)) and only then makes the scope, named for the tool with no dialog (see Naming below), and begins the picked tool on it: a new scope exists to carry a masked adjustment. Escape creates nothing.
 - [-] -> removeScopeRequested -> deleteScope, the menu's Delete promoted to the bar (2026-12-03). barRemoveBtn is visible only while a MASK is active (updateScopeBar: activeIndex != 0) and retains its size when hidden, so the combo does not change width as the selection moves between Global and a mask. No confirmation: the delete is a History/Undo step. Its icon, images/icon16/minus.png, is new.png with the vertical stroke removed.
 - [eye] -> scopeEnabledToggled(activeIndex, !on) -> onScopeEnabledToggled (EditScope::enabled; the compositor skips a disabled scope, so Global off renders with no develop adjustments).
@@ -7152,7 +7165,7 @@ Committed submasks re-open (2026-08-13). commitPendingMask() used to set selecte
 DevelopProperties::chooseMaskTool (2026-10-31; it replaced the Create Submask dialog, SubmaskDialog, 2026-09-21, which is deleted). A QMenu at the cursor listing the mask tools, grouped by separators: Drawn (Linear / Radial Gradient, Beam, Brush), Content (Color / Luminance Range), Automatic (Subject, Sky, Background, Depth, Object, Segmenter), Embedded (one "Embedded <matte>" entry per camera matte in the file, absent when it has none; see [11.15.22 Embedded Masks](#111522-embedded-masks)), Refine (Refine Brush). Names drop maskToolName()'s " Mask" suffix. Returns the MaskTool, or -1 when dismissed.
 
 - The OP is not asked in the menu: it is the button that raised it. The Submasks band carries [+] [-] [n] (MaskPanel levelAddBtn / levelSubtractBtn / levelIntersectBtn, glyphs from SubmaskList::opIcon, so the op picked is the glyph the row wears) -> addSubmaskRequested(op) -> showMaskMenu(op) -> beginMaskTool(tool, op). Everything else adds: New mask, Opt+M (MW::developAddToMask), the scope menu's "Modify &lt;mask> mask", the band [:] "Add submask" and the tree's legacy add rows.
-- New mask (DevelopProperties::newScope: M, the Edits bar [+], the action row button) pops the menu FIRST and makes the scope only once a tool is picked, named for the tool with no dialog -- dismissing the menu creates nothing. Rename it in place in the Edits bar combo ([11.13.3](#11133-the-edits-bar-scopeheader)).
+- New mask (DevelopProperties::newScope: M, the Edits bar [+], the action row button) pops the menu FIRST and makes the scope only once a tool is picked, named for the tool with no dialog -- dismissing the menu creates nothing. Rename it in place in the Edits bar combo ([11.13.3](#11133-the-layers-bar-scopeheader)).
 - Empty mask: [-] and [n] are DISABLED with the reason in their tooltip (MaskPanel::syncOpButtons, driven by showMaskLevel = the mask has a submask); beginMaskTool forces Add there regardless. The Refine Brush is greyed in the menu with its reason as the item's tooltip (setToolTipsVisible), since it re-mattes the mask above it. New mask (M / the Masks row [+], newScope -> chooseMaskTool(true, newMask=true)) always makes an EMPTY mask, so the Refine Brush could only ever be greyed there: that menu leaves it out (2026-12-03; its group is empty, so the separators around it are skipped). It stays in the submask menu (Opt+M, a Mask row's [+]), greyed on an empty mask.
 - The modifiers stay as the shortcut. DevelopProperties::chosenMaskOp holds the op the submask was added with, and latchMaskOp falls back to IT (not Add) when a shaping action happens with nothing held. beginMaskTool seeds pendingOp / latchedMaskOp / chosenMaskOp from it, so the veil, the render and the op chip preview the chosen op from the first instant. The component still carries op = Add until the submask lands (commitPendingMask writes pendingOp).
 - History: before the dialog, a bare menu of tool names took its op from a modifier held at some LATER instant -- undiscoverable and easy to lose. The dialog asked op + type together; the op buttons now make the op a visible choice without a dialog.
@@ -9362,7 +9375,7 @@ Lightroom's own Auto is a trained network (Adobe Sensei, since Classic 7.1). Thi
   1. Exposure, from the untouched render: kKeyGain x tanh(stops / 2.5) + kTopGain x (0.866 - p99), where stops = log2(0.18 / key) and the key is the centre-weighted log-average display-linear luminance. The tanh compresses: a frame 6 stops dark gets about +1.9 EV, as in Lightroom, not +6. The p99 term is Lightroom watching the top end.
   2. Everything else, at the new exposure, from `dark` = the fraction of the frame below luma 0.15 and the p1..p99 range: Contrast +6; Highlights -65 for a raw, -39 for a display-referred file (a JPEG already carries its camera's highlight roll-off); Shadows 36 + 44 x dark; Whites 48 - 51 x dark - 33 x range; Blacks -24 + 27 x dark; Vibrance +15 (raw) / +13 (JPEG); Saturation 0.
 - WHY A NEAR-FIXED RECIPE: Lightroom's Auto is close to one. Over 36 images it set Highlights about -60, Shadows +40, Blacks -20, Contrast +5..+7 and Vibrance about +15 almost whatever the picture, a fog field and a saturated sunset included. The first version's content rules (Highlights from the fraction above 0.8, Vibrance from mean chroma, Contrast from the spread, clip points by bisection to 0.97 / 0.015) were each BEATEN by "always use Lightroom's median", so they were dropped. Mean absolute error against Lightroom's values, before -> after: Exposure 0.46 -> 0.31 EV, Contrast 8.8 -> 0.6, Highlights 45 -> 13, Shadows 25 -> 10, Whites 26 -> 14, Blacks 22 -> 6, Vibrance 6.8 -> 1.4, Saturation 3.6 -> 1.6.
-- GLOBAL ONLY. On a mask scope the button is greyed with "Global scope only" beside it. Masks are not rendered and geometry is not applied: the measurement is of the uncropped frame.
+- GLOBAL ONLY. On a mask scope the button is greyed with "Base only" beside it. Masks are not rendered and geometry is not applied: the measurement is of the uncropped frame.
 - One history entry ("Auto tone"). With several images selected, each one is SOLVED FROM ITS OWN PIXELS, as Lightroom does (2026-10-27): the ordinary field propagation is suspended, and the other images go through the preset Auto-settings batch as if a preset holding only "Auto tone" had been applied (propagatePreset with a synthetic DevelopPreset, see [11.34.8 Auto Settings](#11348-auto-settings)). Each target gets a linked "Global: Auto tone" step at once, replaced by the solved values when its result lands; a target that cannot be solved keeps that step with its values unchanged. The solve is AutoTone::ApplyPresetAutos, the same call presets use.
 - CALIBRATION. All tuning constants are at the top of autotone.cpp. Lightroom writes its Auto results into the XMP (crs:Exposure2012, crs:Contrast2012, ...), so a folder auto-toned in Lightroom is a free labelled set; they were fitted with tests/calibration/autotonecompare.py (developrender's autotone option on a headless dump, scored against the exports' own XMP values and tone; see tests/README.md, "Auto tone against Lightroom's Auto") by least squares with leave-one-out checks, each feature measured on the render its step sees. Its third render, Winnow with Lightroom's values, splits the error into slider MEANING (Winnow's scales vs Lightroom's) and the solver's DECISION; only the second is the solver's to fix. Set: 39 Lightroom exports (Sony, Nikon, OM System raws and iPhone JPEG / HEIC); three rendered with Camera Neutral are left out of the tone score.
   - Result (36 images, median-luma error against Lightroom's export): no edits 29.4 levels, first version 22.8, fitted 21.9; Winnow with Lightroom's own values 9.1 (the floor). The tone barely moved although every slider got much closer, because the remaining error is EXPOSURE: 0.31 EV is \~15-20 levels in the mid-tones. Richer exposure features gained little in leave-one-out tests (best 0.33 vs 0.36 EV); Lightroom's network presumably reacts to content (faces) that a histogram cannot see.
@@ -9381,6 +9394,61 @@ From greycard's trial F1, adopted for every user 2026-11-30 (before that, isRory
 - The warning (off by default, as Lightroom's): mid grey (OutputTransform::kGamutAlarmLevel, 128). Matrix targets: painted by OutputTransform::ToImage(gamutAlarm), the last place the color is known, on the color after the view transform in the target's linear primaries (OutputTransform::OutOfGamut: a channel below -(0.0015 + 1% of luminance), or above 1.01 while the luminance is under white, so over-exposure stays F3's). The fused LUT path is skipped while it is on. Printer: lcms GAMUTCHECK with the alarm codes set to the same grey. Tolerances untuned.
 - A proof frame is NOT faithful (renderMatchesStoredRecipe is ANDed with !proof.active() in both render paths), so it never becomes a devPreview, a thumbnail or Browse's seed. The scopes and the clipping overlay bin it as it is: the values the proofed file holds, grey included. Toggling re-renders through developParamsChange; nothing cached needs clearing (the stack's intermediates are scene-linear).
 - Cost (debug build, 4.1 MP, parallel strips): matrix target to display 9 ms; printer proof at the boundary 13 ms after a 14 ms render, 41 ms with the gamut check; printer proof rows 33 ms for render and proof together, ~50 ms with the gamut check. Test: tst_softproof (a Rec.2020 grid: every point well outside each matrix space grey, every point well inside byte-identical to the render without the warning; the printer path against an sRGB profile written to a file marks exactly the out-of-sRGB points, in-gamut colors within 0.01 linear at the boundary and within 1 level of the direct sRGB render on rows).
+
+### 11.45 Layers in Develop
+
+Built 2026-12-23 (Phase 1). An image's edits are one stack: Base (the photo and its whole-image edits, scope 0, "Global" in code and in the recipe), and on top of it MASKS and PIXEL LAYERS in any order. A pixel layer holds pasted pixels. In code a layer is an EditScope; EditScope::kind (LayerKind: Adjust, Pixel) says which.
+
+#### 11.45.1 The Boundary
+
+Pasted pixels are display-ready color, while the stack is scene-linear and tone mapping comes last, so blending them in directly would change them. At the FIRST pixel layer WorkingImageCache::renderStack calls OutputTransform::Finish (tone mapping, camera look and gamut handling) on everything below, converts back to linear working space and sets WorkingImage::finished. From there up the stack is a finished picture, and ToImage / ToImage16 only encode.
+
+- Base's settings do not touch a pasted layer, a mask ABOVE it adjusts layer and photo together, and a mask BELOW it adjusts the photo only.
+- Replace heals and Lens Blur normally run after the whole stack and would smear the layer, so with a layer present they run at the boundary (retouchUnderLayers, through StackResume's AtBoundary). Geometry (crop, warp) still comes last.
+- A stack without a pixel layer takes the old path unchanged.
+- The proxy's cached prefix under a layer depends on the output space, the spots and Lens Blur as well as on the base: prefixKey in developCompositeStack.
+
+#### 11.45.2 Pixels and Placement
+
+Develop/Layers/pixellayer.h. Layer pixels are held as Rec.2020 primaries, gamma 2.2, premultiplied, 16 bits, with halved copies for scaled-down drawing. PixelContent places them: cx, cy (center) in the oriented UNCROPPED frame, the space masks use; size = drawn width / the photo's long edge; rotation in degrees clockwise. At 100 % and no rotation the layer sits on whole pixels and is copied, not resampled. A rotated photo turns its layers (EditRotate).
+
+THE ERASER is brush strokes in the layer's own normalized coordinates (BrushStamp's JSON), so they move with it. A stroke paints erasure; one with "erase": true restores.
+
+#### 11.45.3 The .wlayers File
+
+Develop/Layers/layerassets.h. IMG_1.NEF.wlayers sits beside the photo and holds the pixels; the recipe names them by id. The id is the SHA-1 of the stored bytes, so versions, duplicates and History steps share one copy, and a damaged asset is reported, never drawn. FileOps::sidecarSuffixes carries the file through copy, move, rename, trash and ingest.
+
+MW::tidyLayers removes what nothing uses, 3 s after an image whose stored pixels changed this session is left, or after Reset all edits. DevelopProperties::layerAssetsInUse gathers the recipe, every version and every History step, held and saved; if any could not be read, NOTHING is deleted, because these pixels exist nowhere else. All layer jobs share one worker thread (layerPool), so a paste asked for after a clean-up runs after it. Not tidied: an image still open when Winnow quits (until it is next changed), and one with a version deleted this session (layersHeld), because Edit > Undo can bring the version back.
+
+#### 11.45.4 Pasting
+
+Main/mwlayers.cpp. Cmd+V in Develop is in the Develop key table: a picture becomes a layer, copied files still paste as files, and a focused number field keeps the key.
+
+- ClipboardImage reads the formats itself, because QClipboard::image() drops the color profile on the Mac. Photoshop on the Mac puts an 8-bit premultiplied sRGB TIFF there with its soft edge intact (measured 2026-12-23). The Windows and Linux readers are written but have not been run.
+- LayerMatch::Find looks for the pasted picture on the photo (SIFT; a similarity transform), and Refine puts a 1:1 match on the exact pixel. No confident match = the middle of the view at 1:1. The photo searched is Base only, uncropped and unretouched (MW::layerPhoto).
+- Layer from File is the 16-bit route, and the one that keeps transparency on every platform.
+
+#### 11.45.5 The Tools, the Panel and the Bar
+
+- LayerTool (canvas gestures) holds no recipe: ImageView forwards mouse, wheel, keys and painting to it, and it emits placed / stroked / finished. It is part of ImageView::developToolActive. One gesture is one History step. LayerTransform is its geometry, in full-size photo pixels.
+- DevelopProperties' side is Develop/Layers/developlayers.cpp. The adjustment tree is greyed while a pixel layer is active (applyTreeEnabled) and the LayerPanel says why.
+- Move, Eraser, Transform and Replace exclude each other. Leaving Develop, changing image or selecting a mask puts the layer tool away; selecting another pixel layer carries it over.
+- "Single line layer bar" (Develop context menu; settings key Develop/singleLineLayerBar, default on): see [11.13.3](#11133-the-layers-bar-scopeheader).
+
+#### 11.45.6 Baking
+
+MW::bakeLayer turns the strokes into an 8-bit bitmap (PixelContent::eraseAsset). The layer's color pixels are kept, so Restore still works. The panel's Bake button does it on demand; after a stroke it is automatic when the stroke JSON passes 48 KB or redrawing all the strokes took over 150 ms (PixelLayer::lastEraseMs). Strokes made while a bake runs stay on top of its bitmap (eraserBaked).
+
+#### 11.45.7 Limits of Phase 1
+
+- No adjustments on a pixel layer itself.
+- Pixel layers do not travel: presets, Copy / Paste Settings, Last + masks and multi-image edits leave them on their own photo.
+- Range and AI masks above a layer read the photo, not the layer.
+- Planned next: Lasso and Marquee, copying pixels out of a mask, and baking the layers below (Phase 2); Paint and Blur brushes (Phase 3); text and vector layers (Phase 4).
+
+An older Winnow warns that the recipe is from a newer version (schema 3, which converts nothing) instead of dropping the layers silently.
+
+Tests: tst_layers (placement, eraser, bake, the file), tst_layertool (the canvas gestures and their geometry), tst_layermatch, tst_renderstack (the boundary).
 
 ## 12 Previews
 

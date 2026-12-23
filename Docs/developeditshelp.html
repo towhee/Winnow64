@@ -5,42 +5,60 @@
 </head>
 <body>
 
-<h1>Masks</h1>
+<h1>Layers</h1>
 
 <h2>What it does</h2>
-<p>The Masks bar is the top of the Develop dock's edits, and it answers one question:
-<b>what do the sliders below apply to?</b>  Every image starts with <b>Global</b>,
-which covers the whole frame.  Add a mask and you get a second entry, named for the
+<p>The Layers bar is the top of the Develop dock's edits, and it answers one question:
+<b>what do the settings below apply to?</b>  Every image starts with <b>Base</b>, the photo
+itself, and its edits cover the whole frame.</p>
+
+<p>There are two kinds of layer to put on top of it.  A <b>mask</b> adjusts part of the
+picture.  A <b>pixel layer</b> holds pasted pixels, and has
+<a href="developlayershelp.html">its own help page</a>.</p>
+
+<p>Add a mask and you get a second entry, named for the
 mask tool you picked (Radial Gradient, Subject ...), with its own complete set of Basic, Curves, Color, Calibrate, Color Grade and
 Effects values, applied only where the mask says.</p>
 
-<p>Selecting Global or a mask in the dropdown is what points the panels below at it.  The section
+<p>Selecting Base or a mask is what points the panels below at it.  The section
 headers do not change; their values do.</p>
 
-<h2>The Masks bar</h2>
+<h2>One line or a list</h2>
+<p>The bar normally takes one line, with the layers in a dropdown.  To see all of them all the
+time, right-click the Develop panel and untick <b>Single line layer bar</b>.  The layers are
+then listed under the bar, each with its own eye.</p>
+
+<p>In both, <b>the top of the list is the top of the stack</b>, and Base is always at the
+bottom.</p>
+
+<p>In the list, click a layer to select it, double-click its name to rename it, and drag it to
+change the order.</p>
+
+<h2>The Layers bar</h2>
 <p>One line carries the whole control:</p>
 
 <ul>
-<li>The <b>dropdown</b> lists Global and every mask on the image &mdash; Global, Radial
-Gradient, Subject ... .  Picking one makes it active, and everything below the bar then edits it.</li>
-<li>To <b>rename</b> a mask to something meaningful (Sky, Face, Foreground), type over
-its name in the dropdown and press <b>Enter</b> (<b>Esc</b> cancels).  Global cannot
-be renamed, and no mask can be named Global.</li>
-<li>To <b>change the order</b> of the masks, open the dropdown and drag a mask up or down
-the list; a line shows where it will land.  Global always stays first: it does not drag,
-and no mask can be dropped above it.  <b>Edit &gt; Undo</b> puts the order back.</li>
-<li><b>[+]</b> adds a new mask: pick a mask tool from the menu and the mask is made
+<li>The <b>dropdown</b> lists every layer on the image with a small picture of it, and Base
+last.  Picking one makes it active, and everything below the bar then edits it.</li>
+<li>To <b>rename</b> a layer to something meaningful (Sky, Face, Foreground), type over
+its name in the dropdown and press <b>Enter</b> (<b>Esc</b> cancels).  Base cannot
+be renamed, and no layer can be named Base or Global.</li>
+<li>To <b>change the order</b> of the layers, open the dropdown and drag one up or down
+the list; a line shows where it will land.  Base always stays at the bottom: it does not
+drag, and nothing can be dropped below it.  <b>Edit &gt; Undo</b> puts the order back.</li>
+<li><b>[+]</b> adds a layer.  For a pixel layer choose <b>Paste as Layer</b> or
+<b>Layer from File</b>.  For a mask, pick a mask tool from the menu and the mask is made
 with it, named for the tool: Radial Gradient, then Radial Gradient 2 for a second
 one while the first still has that name (type over the name in the dropdown to rename
 it).</li>
-<li><b>[&minus;]</b> deletes the selected mask.  It is shown only while a mask is selected,
-since Global cannot be deleted.  <b>Edit &gt; Undo</b> brings the mask back.</li>
-<li>The <b>eye</b> shows or hides the selected mask's whole contribution (or Global's) &mdash; a
+<li><b>[&minus;]</b> deletes the selected layer.  It is not shown for Base, which cannot be
+deleted.  <b>Edit &gt; Undo</b> brings the layer back.</li>
+<li>The <b>eye</b> shows or hides the selected layer's whole contribution (or Base's) &mdash; a
 one-click before / after of everything in it, with no values lost.</li>
-<li>The <b>[&#8942;]</b> menu carries the actions for that mask: modify it
-(<b>Opt/Alt + M</b>), reset it, rename it, delete it.  Global cannot be renamed or deleted and has
-no mask; its menu offers <b>New mask</b> (<b>M</b>) and <b>Reset Global</b>.  It also
-carries <b>Reset all edits</b> &mdash; which wipes the entire recipe, Global and every mask, the
+<li>The <b>[&#8942;]</b> menu carries the actions for that layer: modify a mask
+(<b>Opt/Alt + M</b>), reset it, rename it, delete it.  Base cannot be renamed or deleted and has
+no mask; its menu offers <b>New layer</b> (<b>M</b>) and <b>Reset Base</b>.  It also
+carries <b>Reset all edits</b> &mdash; which wipes the entire recipe, Base and every layer, the
 crop and the spot heals, and clears the sidecar record, on every selected image, after
 a confirmation.  It also clears History back to <b>Original</b>, so it cannot be
 undone.</li>
@@ -50,14 +68,14 @@ buttons under the Develop Editor title, and an item in every right-click and
 </ul>
 
 <h2>Show masked areas only</h2>
-<p><b>Show masked areas only</b>, in the same <b>[&#8942;]</b> menu (from Global or any
+<p><b>Show masked areas only</b>, in the same <b>[&#8942;]</b> menu (from Base or any
 mask), shows only what your masks cover: everything outside every mask becomes
 transparent, so the loupe shows its background there.  It is a tick in the menu; choose
 it again to bring the whole image back.</p>
 
 <p>It is greyed out until the image has at least one mask.</p>
 
-<p>The masked areas look exactly as they do in the full picture, Global's adjustments
+<p>The masked areas look exactly as they do in the full picture, Base's adjustments
 included.  A mask with no adjustments of its own still shows its area, and a mask whose
 eye is closed is hidden along with everything else.  A pattern on a mask stays
 visible where it lays its mirrored copies.</p>
@@ -77,19 +95,19 @@ preference <b>User Interface &gt; Controls &gt; Above/Below sliders</b>.  Once y
 it, the Develop sliders keep their own layout, and the preference changes only the other
 panels.</p>
 
-<h2>Mask stack</h2>
-<p>The edits are applied in stack order: Global first, then each mask on top of the result.
+<h2>Order</h2>
+<p>The edits are applied from the bottom up: Base first, then each layer on top of the result.
 Two masks that overlap both act in the overlap, in order.  So the usual shape of an edit
 is a global rendering that is right for the frame as a whole, then masks that fix what the
 frame as a whole could not.</p>
-<p>Because order matters where masks overlap, you can change it: drag a mask to a new
-place in the Masks dropdown.</p>
+<p>Because order matters where layers overlap, you can change it: drag a layer to a new
+place in the Layers list.</p>
 
 <h2>Submasks</h2>
 <p>A mask is built from one or more <b>submasks</b> &mdash; gradients, a brush,
 color and luminance ranges, and the AI selections (Subject, Sky, Background, Depth,
 Object) &mdash; combined in the Submasks list below the bar.  Press <b>M</b> for
-a new mask, <b>Opt/Alt + M</b> for a new submask in the active mask, and <b>O</b> to show or hide the mask
+a new mask or pixel layer, <b>Opt/Alt + M</b> for a new submask in the active mask, and <b>O</b> to show or hide the mask
 overlay on the image.  The Submasks band has its own help page.</p>
 
 <h2>Multiple images</h2>
@@ -101,13 +119,15 @@ masks are the exception &mdash; a brush stroke or a gradient belongs to the pixe
 image, so it never travels.  <b>Subject</b>, <b>Sky</b> and <b>Background</b> masks do:
 the model finds the subject or the sky in each image itself, so adding one with several
 images selected adds it to all of them, and the adjustments you make in it land on all of
-them too.  A preset or Copy / Paste Settings always merges onto Global.</p>
+them too.  A preset or Copy / Paste Settings merges onto the selected mask, or Base.</p>
+
+<p>Pixel layers never travel to other images.</p>
 
 <h2>Related</h2>
 <ul>
 <li><b>History</b> section of the Recipes panel &mdash; the session's snapshots of this image's recipe.</li>
 <li><b>Presets</b> section of the Recipes panel &mdash; saved recipes, merged onto the active
-mask (or Global).</li>
+mask (or Base).</li>
 <li><b>Copy / Paste Settings</b> (Cmd/Ctrl+Shift+C, Cmd/Ctrl+Shift+V) &mdash; the same
 mechanism as a preset, unnamed.</li>
 </ul>
@@ -122,7 +142,7 @@ masks land where they were on the source image.</p>
 settings come from.</p>
 
 <h2>What is saved</h2>
-<p>The whole mask list &mdash; names, enabled flags, the values of Global and every mask and every
+<p>The whole layer list &mdash; names, enabled flags, the values of Base and every mask and every
 mask's submasks &mdash; is the develop recipe, written to the image's sidecar.  The
 original file is never modified.</p>
 

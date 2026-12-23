@@ -20,6 +20,7 @@
 #include <QtCore>
 #include <functional>
 #include <QColor>
+#include <QImage>
 // #include <QStringList>
 
 class Mac
@@ -47,6 +48,9 @@ public:
     static void share(QList<QUrl> &urls, WId wId);
     static QString defaultMailAppId();      // bundle id of the mailto: handler
     static QStringList listMountedVolumes();
+    /* The picture on the pasteboard, straight alpha, tagged with its color space, 16 bits
+       a channel when it has more than 8. Null when there is none. */
+    static QImage clipboardImage();
 
     /* DRAG COUNT BADGE. installDragBadgeHook() once at start-up; a drop target then
        calls setDragBadgeCount(n) from its dragEnter/dragMove handler to make the

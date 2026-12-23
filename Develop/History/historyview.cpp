@@ -140,7 +140,9 @@ void HistoryView::refresh()
         const HistoryEntry *e = history->at(imagePath, i);
         if (!e) continue;
         QString action = e->action;
-        if (!e->scope.isEmpty()) action = e->scope + ": " + action;
+        /* Base is "Global" in the recipe and in every step saved before layers. */
+        if (e->scope == "Global") action = tr("Base") + ": " + action;
+        else if (!e->scope.isEmpty()) action = e->scope + ": " + action;
         QListWidgetItem *item = new QListWidgetItem(action, this);
         item->setData(HistoryDelegate::ValueRole, e->value);
         item->setData(HistoryDelegate::EntryRole, i);

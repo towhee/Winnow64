@@ -666,6 +666,7 @@ QList<VersionSnapshot> MW::snapshotVersions(const QStringList &keys)
         v.key = key;
         v.record = Versions::readVersion(VersionKey::sourceOf(key), VersionKey::idOf(key));
         if (v.record.id <= 0) continue;                 // already gone
+        layersHeld.insert(VersionKey::sourceOf(key));   // its layers' pixels stay (tidyLayers)
         v.hasHistory = HistoryStore::load(key, v.history, v.historyPos, v.historyStamp);
         if (!v.record.develop.isEmpty()) {
             v.loupeHash = Metadata::devPreviewKey(v.record.develop, key).toLatin1();

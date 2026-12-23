@@ -23,6 +23,7 @@ class ToneRegionSlider;
 class ScopeHeader;
 class RawPanel;
 class MaskPanel;
+class LayerPanel;
 class TransformPanel;
 class HistoryView;
 class PresetsView;
@@ -76,6 +77,11 @@ public:
             QString                maskRefineStrokes; // its painted widen/erase strokes
             float                  opacity = 1;  // scales the FOLDED mask (EditScope)
             bool                   inverted = false; // FOLDED mask -> 1 - mask, pre-opacity
+            /* A PIXEL LAYER (EditScope::kind): its pixels go over what is below, and
+               params are not used. The mask, when there is one, limits it further. */
+            bool                   isPixels = false;
+            PixelContent           pixels;
+            QString                name;            // to say which layer has a problem
         };
         EditParams     global;                  // scope 0 params (whole image)
         QVector<Scope> scopes;                  // masks, in order, enabled only
@@ -395,6 +401,34 @@ public:
     /* The mask build-up panel, below the scope bar. Bind it once; this class drives it
        and owns the mask model. */
     void bindMaskPanel(MaskPanel *panel);
+
+    /* ---- Pixel layers (Develop/Layers/developlayers.cpp) ----
+       The panel under the bar while a pixel layer is active. Bind it once. layerFrame is
+       the photo's full size, oriented and uncropped: MW supplies it, because the recipe
+       holds positions as fractions of it. */
+    void bindLayerPanel(LayerPanel *panel);
+    std::function<QSizeF()> layerFrame;
+    bool activeIsPixelLayer() const;
+    PixelContent activePixels() const;
+    QVector<PixelContent> pixelLayers() const;            // the current image's, hidden too
+    int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
+    void sendLayerBrush();                                // the saved eraser, to the canvas
+    /* A new pixel layer on top of fPath's stack, made active; false when fPath is no
+       longer the current image. */
+    bool addPixelLayer(const QString &fPath, const PixelContent &content,
+                       const QString &name, const QString &action);
+    /* MW finished baking `was`'s eraser strokes into eraseAsset. */
+    bool eraserBaked(const QString &fPath, const PixelContent &was,
+                     const QString &eraseAsset);
+    void setLayerBaking(bool baking);
+    /* Why an asset cannot be drawn ("" = it can), shown in the panel. */
+    void setLayerProblem(const QString &asset, const QString &problem);
+    void setLayerThumb(const QString &asset, const QImage &thumb);
+    /* Keyed by the mask's name, which is unique within an image. */
+    void setMaskThumbs(const QString &fPath, const QHash<QString, QImage> &thumbs);
+    /* Every asset some recipe, version or History step of source still needs. *complete
+       false = something could not be read, so nothing may be deleted. */
+    QSet<QString> layerAssetsInUse(const QString &source, bool *complete) const;
 
     /* Right-click ANYWHERE in the Develop dock, not just in this tree. The dock container
        is watched for the ContextMenu events its children let through (only the scopes
@@ -723,6 +757,14 @@ public slots:
     void onScopeEnabledToggled(int index, bool on); // the scope bar's show/hide eye
     void setTreeCollapsed(bool collapsed);        // > hide/show this tree (the scope's items)
     void howThisWorks();                          // Develop help
+    void layersHelp();                            // Layers band / panel help
+    /* ---- Pixel layers: the canvas tool's gestures and the panel's edits ---- */
+    void setLayerTool(int mode);                  // LayerTool::Mode; Off puts it away
+    void setLayerBrush(double size, double feather);
+    void onLayerPlaced(const PixelContent &content, bool done);
+    void onLayerField(int field, double value);
+    void onLayerStroked(const QJsonObject &stroke, bool done);
+    void onLayerToolFinished(bool revert, const PixelContent &start);
     /* Section help: every band [:] menu ends with "<section> help", opening that
        section's own page (Docs/develop<section>help.html). sectionHelp takes a PV_*
        group; editsHelp / submasksHelp serve the two bands that are not tree sections. */
@@ -995,6 +1037,17 @@ signals:
        on every change, so MW redraws it at the new radius. */
     void refineBandShown(bool on);
     void detailRoiNeeded();
+    /* Pixel layers. layerToolChanged arms, swaps or (Off) retires ImageView's tool;
+       layerContentChanged moves the handles when the recipe changed some other way. */
+    void layerToolChanged(int mode, const PixelContent &content);
+    void layerContentChanged(const PixelContent &content);
+    void layerBrushChanged(double size, double feather, double flow);
+    void layerBakeRequested(bool onlyIfSlow);
+    void layerFromFileRequested();
+    void layerPasteRequested();
+    /* source was left, or (cleared) its edits and History were: its unused layer pixels
+       can go. */
+    void layersUnwatched(const QString &source, bool cleared);
     /* Curves point picking: arm/disarm ImageView's "click the image to add a curve
        point" mode (see wantsCurvePointPick). Unlike the dropper and the Detail picker
        this mode is NOT one-shot -- it stays armed until one of its conditions goes. */
@@ -1576,6 +1629,7 @@ private:
     void retireForStackReplace();
 
     QString uniqueScopeName(const QString &name) const;  // unique within this image
+    static bool isReservedScopeName(const QString &name);  // Base's own names
 
     /* Per-image stack helpers. The Scopes combo + (+/-) act on the CURRENT IMAGE's EditStack;
        activeScopeIndex is the scope the dock edits and the renderer shows (no mask/opacity
@@ -1887,6 +1941,34 @@ private:
        composites the pending submask with pendingOp, so the veil shows the OUTCOME
        rather than coloring the operand. maskPanelOpen tracks whether the strip is up,
        so Esc cancels the panel edit rather than collapsing a legacy tree tool. */
+    /* Pixel layers (developlayers.cpp). */
+    bool refuseOnPixelLayer(const QString &what);         // true = said why, do nothing
+    void syncLayerPanel();
+    void saveLayerEraser();
+    void resetPixelLayer();
+    QImage layerThumb(const EditStack &s, int index) const;
+    static EditStack withOwnPixelLayers(EditStack s, const EditStack &own);
+    struct SettingsScopes {                               // for the presets checklist
+        QStringList names;
+        QVector<QSet<QString>> changed;
+        QVector<int> at;                                  // index in the stack
+        int active = 0;                                   // index in these lists
+    };
+    SettingsScopes settingsScopes(const EditStack &s) const;
+    LayerPanel *layerPanel = nullptr;
+    struct LayerEraser { double size = 5.0, feather = 40.0, flow = 100.0; };
+    LayerEraser layerEraser;
+    int  layerToolMode = 0;                   // LayerTool::Off
+    QString layerToolPath;                    // the image it was picked up on
+    bool layerMoveOpen = false;               // a drag is under way, from layerMoveFrom
+    PixelContent layerMoveFrom;
+    bool layerStrokeOpen = false;             // a stroke is, on top of these
+    QJsonArray layerStrokesBefore;
+    bool layerBaking = false;
+    QHash<QString, QString> layerProblems;    // asset -> why it cannot be drawn
+    QHash<QString, QImage> layerThumbs;       // asset -> thumbnail
+    QHash<QString, QImage> maskThumbs;        // name -> thumbnail, this image's masks
+
     MaskPanel *maskPanel = nullptr;
     int  pendingIdx = -1;                     // uncommitted submask's index, else -1
     int  pendingOp = 0;                       // op the overlay + render preview
@@ -2036,6 +2118,7 @@ private:
     /* Whole-panel enable state (Develop menu action). When false the tree is disabled and
        every caption is greyed; buildTree() re-applies it so a rebuild can't un-grey it. */
     bool panelEnabled = true;
+    void applyTreeEnabled();                  // panelEnabled and the active layer's kind
     void applyItemsEnabled(bool enabled);   // set UR_isEnabled on every row (recursively)
 
     /* Raw "Edit source" (Global scope, raw files only): the A/B radio pair lives in the

@@ -1,13 +1,18 @@
 #ifndef SCOPEHEADER_H
 #define SCOPEHEADER_H
 
+#include <QImage>
 #include <QWidget>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
+class LayerRowDelegate;
+class QAbstractItemView;
 class QLabel;
+class QListView;
 class QMenu;
+class QStandardItemModel;
 class QVBoxLayout;
 class QComboBox;
 class QLineEdit;
@@ -15,24 +20,36 @@ class BarBtn;
 
 /*
     ScopeHeader -- the Develop dock's scope control: ONE gradient-headed line naming the
-    scope everything below it edits.
+    layer everything below it edits. In code a layer is an EditScope.
 
-        | v Masks [Global v] [+] [-] [eye] [:] |   <- the whole scope control
-        |   MaskPanel                          |   <- detail, slot MaskDetail
-        |   Basic / Color / ...                |   <- detail, slot EditsDetail (the tree)
+        | v Layers: 3 [Base v] [+] [-] [eye] [:] |   <- the whole control
+        |   MaskPanel / LayerPanel               |   <- details: a mask's / a pixel layer's
+        |   Basic / Color / ...                  |   <- detail, slot EditsDetail (the tree)
+
+    ONE LINE OR A LIST ("Single line layer bar", setSingleLine; the Develop context menu).
+    Off, the combo and the bar's eye give way to a list under the bar that is always
+    open, a row a layer, each with its own eye:
+
+        | v Layers: 3                [+] [-] [:] |
+        | (o) [thumb] Heron            pixels    |
+        | (o) [thumb] Subject          mask      |
+        | (o) [thumb] Base             photo     |
+
+    The combo's open list and that list are two views of ONE model drawn by one delegate
+    (Develop/Layers/layerrowdelegate.h), with one drag to reorder. THE TOP ROW IS THE TOP
+    OF THE STACK, as in every layers panel, so a row is not a scope index: rowOf /
+    layerOf convert, and Base (index 0, applied first) is always the last row.
 
     The leading arrow hides/shows everything below the bar -- the MaskPanel and the
     adjustment tree, so the sub-headers it folds away (Mask, Submasks, Basic, Color, ...)
     are offset G::subHeaderIndent right of it, arrow and title, to read as its children.
-    The combo carries every scope on the image (index 0 is always Global); [+] adds a
-    mask; the trailing [eye] [:] pair -- eye then menu, the order every band and row in
-    this dock uses -- acts on whichever scope the combo has selected. There is NO scope
-    list and NO containment rail: the bar and the editor below it are adjacent and alone,
-    so there is nothing for a rail to bracket and no list of candidates to pick the
-    editor's owner out of.
+    The combo carries every layer on the image (index 0 is always Base, "Global" in code
+    and in the recipe); [+] adds a layer; the trailing [eye] [:] pair -- eye then menu, the order every band and row in
+    this dock uses -- acts on whichever layer is selected. There is NO containment rail:
+    the bar and the editor below it are adjacent and alone.
 
     The detail widgets (setRowDetail), drawn top to bottom in slot order: the MaskPanel,
-    then the adjustment tree (DevelopProperties). They belong to the CALLER -- this widget
+    the LayerPanel, then the adjustment tree (DevelopProperties). They belong to the CALLER -- this widget
     only positions them -- and they are NOT indented, so the tree's left edge (and any
     rule it paints) coincides with this widget's. There is only ever ONE editor:
     DevelopProperties::buildTree repopulates it on every scope switch.
@@ -40,12 +57,12 @@ class BarBtn;
     Interaction (emissions that loop back into setScopeRows are DEFERRED a tick, so a
     widget is never deleted inside its own signal handler):
       - Arrow / label click -> editsCollapseToggled(on)  (folds the details away)
-      - Combo pick   -> scopeSelected(name)          (makes it the active scope)
-      - Combo typing -> renameToRequested(name)      (a MASK scope's combo is editable:
-                        Enter / focus-out renames it, Escape reverts; Global's is not)
-      - Popup drag   -> scopeMoveRequested(from, to) (drag a mask row in the open list
-                        to reorder; Global's row does not drag and nothing drops above it)
-      - [+]          -> addScopeRequested            (new mask)
+      - Combo pick / row click -> scopeSelected(name) (makes it the active layer)
+      - Combo typing, or a double click in the list -> renameToRequested(name)
+                        (Enter / focus-out renames it, Escape reverts; never Base)
+      - Drag a row   -> scopeMoveRequested(from, to) (Base's row does not drag and
+                        nothing drops below it)
+      - [+]          -> addScopeRequested            (new mask or pixel layer)
       - [eye]        -> scopeEnabledToggled(i, on)   (EditScope::enabled)
       - [:]          -> the active scope's actions, plus the panel-wide "Reset all edits"
                         and "Edits help" (this bar's menu is the only menu in the panel)
@@ -61,23 +78,35 @@ class ScopeHeader : public QWidget
 public:
     explicit ScopeHeader(QWidget *parent = nullptr);
 
-    /* One scope's display state. isGlobal marks index 0, which applies to the whole
-       image and so cannot be renamed or deleted. */
+    /* One layer's display state. isGlobal marks index 0, which applies to the whole
+       image and so cannot be renamed or deleted; it is shown as "Base" whatever name it
+       carries. type: "photo", "mask" or "pixels". */
     struct ScopeRowInfo {
         QString name;
-        bool    enabled  = true;    // EditScope::enabled -> the bar's eye
+        bool    enabled  = true;    // EditScope::enabled -> the eye
         bool    isGlobal = false;   // index 0: applies globally
+        bool    isPixels = false;   // a pixel layer (EditScope::isPixelLayer)
+        QString type;
+        QString source;             // a pixel layer's note of where it came from
+        QImage  thumb;
     };
+    static QString baseName();      // "Base": what index 0 is called on screen
 
     /* Refill the combo and select currentIndex WITHOUT emitting scopeSelected. */
     void setScopes(const QStringList &names, int currentIndex);
-    /* Primary refresh: names + per-scope enabled + which is Global. */
+    /* Primary refresh: names + per-scope enabled + which is Global. rows are in stack
+       order, Base first. */
     void setScopeRows(const QVector<ScopeRowInfo> &rows, int active);
+    /* A thumbnail that was ready later than its row. */
+    void setThumb(int layer, const QImage &thumb);
+    /* The combo (true) or the always-open list (false). */
+    void setSingleLine(bool on);
+    bool isSingleLine() const { return singleLine; }
 
     /* The editor widgets, drawn top to bottom in slot order: MaskDetail is the MaskPanel,
-       EditsDetail the adjustment tree. Each is owned by the CALLER and survives every
-       refresh. Pass nullptr to detach a slot. */
-    enum RowDetailSlot { MaskDetail = 0, EditsDetail = 1, RowDetailSlotCount };
+       LayerDetail the LayerPanel, EditsDetail the adjustment tree. Each is owned by the
+       CALLER and survives every refresh. Pass nullptr to detach a slot. */
+    enum RowDetailSlot { MaskDetail, LayerDetail, EditsDetail, RowDetailSlotCount };
     void setRowDetail(QWidget *detail, int slot);
 
     /* Inert state-holders: this header has no preview eye, no per-scope group and no
@@ -97,7 +126,7 @@ public:
     bool isEditsCollapsed() const { return editsCollapsed; }
     QString currentScopeName() const;
 
-    /* The narrowest the BAR can be drawn whole -- arrow, "Masks", the combo at
+    /* The narrowest the BAR can be drawn whole -- arrow, "Layers", the combo at
        its own minimum, the gaps, and [+] [-] [eye] [:]. The dock hands this to
        setMinimumWidth so the splitter cannot squeeze the trailing buttons out of sight:
        the scope block scrolls VERTICALLY inside a QScrollArea, which happily clips
@@ -113,7 +142,7 @@ signals:
     void duplicateRequested();                   // menu: copy of the scope
     void resetScopeRequested();                  // menu: reset the scope to identity
     void removeScopeRequested();                 // [-] / menu: remove the selected scope
-    void addScopeRequested();                    // [+] / menu: add a new scope
+    void addScopeRequested();                    // [+] / menu: add a layer
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
     void addMaskRequested();                     // menu: add a mask tool to this scope
@@ -124,17 +153,17 @@ signals:
     void editsCollapseToggled(bool collapsed);
     /* A scope's show/hide eye was toggled (index into the scope stack, 0 = Global). */
     void scopeEnabledToggled(int index, bool on);
-    /* A mask row was dragged to a new place in the combo's open list. from and to are
-       scope indices, both >= 1 (Global never moves and nothing goes above it); to is the
-       index the scope ends up at. */
+    /* A row was dragged to a new place in the list. from and to are scope indices, both
+       >= 1 (Base never moves and nothing goes below it); to is the index the scope ends
+       up at. */
     void scopeMoveRequested(int from, int to);
-    /* Menu: "Masks help" -- the owner opens Docs/developeditshelp.html (this header knows
+    /* Menu: "Layers help" -- the owner opens Docs/developeditshelp.html (this header knows
        nothing about Docs or HtmlWindow). */
     void helpRequested();
 
 protected:
     void paintEvent(QPaintEvent *) override;         // gradient behind the scope bar
-    bool eventFilter(QObject *obj, QEvent *event) override;   // "Masks" click -> toggle
+    bool eventFilter(QObject *obj, QEvent *event) override;   // "Layers" click -> toggle
 
 private:
     void buildScopeBar(QVBoxLayout *outer);   // the one-line scope selector
@@ -148,36 +177,50 @@ private:
     void selectScopeDeferred(const QString &name);      // emit scopeSelected next tick
     void hookScopeEdit();                     // wire the editable combo's line edit
     void commitScopeEdit();                   // Enter / focus-out: emit renameToRequested
-    /* Drag-to-reorder in the combo's open list (an event filter on its viewport). */
-    bool popupDragEvent(QEvent *event);       // true = consumed
-    int  popupDropGap(const QPoint &pos) const;   // insertion gap 1..count under pos
-    void showDropLine(int gap);               // -1 hides it
-    void endPopupDrag();
+    /* The stack upside down: the top row is the last layer. Its own inverse. */
+    int  rowOf(int layer) const;
+    int  layerOf(int row) const { return rowOf(row); }
+    void setRowTips(int layer, const ScopeRowInfo &info);
+    void fitLayerList();                      // up to kListRows tall, then it scrolls
+    /* Drag-to-reorder, in the combo's open list or the layers list (event filters on
+       their viewports). Rows and gaps are VIEW rows: gap g is above row g. */
+    bool rowDragEvent(QAbstractItemView *v, QEvent *event);     // true = consumed
+    bool listEvent(QEvent *event);            // the list's clicks, eyes and renames
+    int  dropGapAt(QAbstractItemView *v, const QPoint &pos) const;
+    void showDropLine(QAbstractItemView *v, int gap);           // -1 hides it
+    void endRowDrag(QAbstractItemView *v);
 
-    /* The whole scope control on one line -- "Scope [Global v] [+] [-] [eye] [:]". It stands
+    /* The whole control on one line -- "Layers: 3 [Base v] [+] [-] [eye] [:]". It stands
        in for a panel header band, so paintEvent draws the property-header gradient
        behind it. */
     QWidget     *scopeBar        = nullptr;
     BarBtn      *barCollapseBtn  = nullptr;   // leading arrow: fold the details away
-    QLabel      *barLabel        = nullptr;   // "Masks" -- a click toggles the arrow
-    QLabel      *barCountLabel   = nullptr;   // ": n" mask count, Global excluded
+    QLabel      *barLabel        = nullptr;   // "Layers" -- a click toggles the arrow
+    QLabel      *barCountLabel   = nullptr;   // ": n" layer count, Base not counted
     QComboBox   *scopeCombo      = nullptr;
+    QWidget     *barFiller       = nullptr;   // the combo's stretch, in list mode
+    static constexpr int kListRows = 8;
+    bool         singleLine      = true;
+    QStandardItemModel *rowModel = nullptr;   // both views' rows, top of the stack first
+    QListView   *layerList       = nullptr;   // the always-open list; hidden in one line
+    LayerRowDelegate *listDelegate = nullptr;
     /* The combo's line edit while a MASK scope is active (QComboBox owns it and deletes it
        when setEditable(false) runs for Global), and whether the user has typed into it
        since the last refill -- a refill or a popup pick sets the text too, and must not
        read back as a rename. */
     QLineEdit   *hookedEdit      = nullptr;
     bool         scopeEditPending = false;
-    /* Popup drag state. dragRow is the mask row pressed in the open list (-1 = none,
-       and never 0: Global does not drag); dragging turns on once the mouse has moved
+    /* Row drag state. dragRow is the VIEW row pressed (-1 = none, and never Base's, the
+       last: it does not drag); dragging turns on once the mouse has moved
        startDragDistance; dropLine is the insertion marker drawn on the list's viewport. */
     int          dragRow         = -1;
     QPoint       dragPressPos;
     bool         dragging        = false;
     int          dropGap         = -1;
     QWidget     *dropLine        = nullptr;
-    BarBtn      *barAddBtn       = nullptr;   // [+] new mask
-    BarBtn      *barRemoveBtn    = nullptr;   // [-] delete the active mask (masks only)
+    int          pressedRow      = -1;        // the list row a click began on
+    BarBtn      *barAddBtn       = nullptr;   // [+] new layer
+    BarBtn      *barRemoveBtn    = nullptr;   // [-] delete the active layer (not Base)
     BarBtn      *barEyeBtn       = nullptr;
     BarBtn      *barMenuBtn      = nullptr;
 
@@ -194,6 +237,7 @@ private:
     /* Per-scope enabled state from the last setScopeRows, so the eye can report and flip
        the ACTIVE scope without asking the owner. */
     QVector<bool> enabledStates;
+    QVector<bool> pixelLayers;             // which are pixel layers (the menu differs)
     int  activeIndex  = 0;
     bool previewShown = true;
     bool maskedOnly = false;

@@ -18,6 +18,8 @@
 #include "Develop/Properties/scopeheader.h"
 #include "Develop/Properties/rawpanel.h"
 #include "Develop/Properties/maskpanel.h"
+#include "Develop/Layers/layerpanel.h"
+#include "Utilities/clipboardimage.h"
 #include "Develop/Properties/maskeditor.h"
 #include "Develop/Transform/transformpanel.h"
 #include "Develop/History/historyview.h"
@@ -364,11 +366,14 @@ void DevelopProperties::resizeEvent(QResizeEvent *event)
    Scopes (the Scope list: Global + one entry per mask)
    --------------------------------------------------------------------------------- */
 
-/* "Global" names scope 0 and nothing else: a mask called Global (in any case) would read
-   in the combo, the History and the sidecar as the whole-image scope. */
-static bool isReservedScopeName(const QString &name)
+/* "Global" (shown as "Base") names scope 0 and nothing else: a mask called either, in any
+   case, would read in the layer bar, the History and the sidecar as the whole photo. */
+bool DevelopProperties::isReservedScopeName(const QString &name)
 {
-    return name.trimmed().compare("Global", Qt::CaseInsensitive) == 0;
+    const QString n = name.trimmed();
+    return n.compare("Global", Qt::CaseInsensitive) == 0 ||
+           n.compare("Base", Qt::CaseInsensitive) == 0 ||
+           n.compare(ScopeHeader::baseName(), Qt::CaseInsensitive) == 0;
 }
 
 QString DevelopProperties::uniqueScopeName(const QString &name) const
@@ -473,9 +478,10 @@ void DevelopProperties::buildTree()
     updateMaskEdit();
     updateHiddenRows(QModelIndex());
     applyScopeItemsCollapsed();      // re-assert the '>' collapse (a rebuild resets row visibility)
-    if (!panelEnabled) applyItemsEnabled(false);   // keep captions greyed if disabled
+    applyTreeEnabled();              // keep captions greyed if disabled
     syncRawPanel();                  // reflect raw state + visibility in the RawPanel
     syncMaskPanel();                 // the active mask's submask list + settings
+    syncLayerPanel();                // or the active pixel layer's settings
     scheduleContentFit();            // a detail of the scope bar: re-fit the block height
 }
 
@@ -585,6 +591,7 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     if (!scopeHeader) return;
 
     connect(scopeHeader, &ScopeHeader::scopeSelected,       this, &DevelopProperties::onScopeSelected);
+    scopeHeader->setSingleLine(setting->value("Develop/singleLineLayerBar", true).toBool());
     connect(scopeHeader, &ScopeHeader::renameRequested,     this, &DevelopProperties::renameActiveScope);
     connect(scopeHeader, &ScopeHeader::renameToRequested,   this, &DevelopProperties::renameActiveScopeTo);
     connect(scopeHeader, &ScopeHeader::duplicateRequested,  this,
@@ -1247,7 +1254,7 @@ void DevelopProperties::syncMaskPanel()
        built: the whole point of the list is that a mask's contents stay visible. */
     if (!maskPanel) return;
     EditScope *scope = activeScope();
-    const bool isMask = (activeScopeIndex > 0 && scope != nullptr);
+    const bool isMask = (activeScopeIndex > 0 && scope && !scope->isPixelLayer());
     /* Refine Edge painting outlives none of what it was started on. Here as well as in
        updateMaskEdit, so the tick never shows painting that has ended. */
     if (refinePainting && (!isMask || scope->components.isEmpty() || selectedMaskIndex >= 0
@@ -2285,18 +2292,24 @@ void DevelopProperties::setPanelEnabled(bool enabled)
     if (G::isLogger) G::log("DevelopProperties::setPanelEnabled");
     panelEnabled = enabled;
 
-    /* The tree view: blocks interaction and (because the sliders/checkboxes/combos are
-       persistent editors parented under the viewport) inherits a disabled look to every
-       control without clobbering their individual enabled flags. */
-    setEnabled(enabled);
-
     /* The ScopeHeader band (scope dropdown + buttons + eye) sits ABOVE the tree and is a
        sibling widget, so it must be greyed explicitly. Same for the RawPanel (lab UI),
        which holds the decode controls in its own strip above the scopes list. */
     if (scopeHeader) scopeHeader->setEnabled(enabled);
     if (rawPanel) rawPanel->setEnabled(enabled);
 
-    applyItemsEnabled(enabled);
+    applyTreeEnabled();
+}
+
+void DevelopProperties::applyTreeEnabled()
+{
+    /* The tree view: blocks interaction and (because the sliders/checkboxes/combos are
+       persistent editors parented under the viewport) inherits a disabled look to every
+       control without clobbering their individual enabled flags. Greyed too while a pixel
+       layer is active: it takes no adjustments yet, and the LayerPanel above says so. */
+    const bool on = panelEnabled && !activeIsPixelLayer();
+    setEnabled(on);
+    applyItemsEnabled(on);
 }
 
 void DevelopProperties::applyItemsEnabled(bool enabled)
@@ -2351,6 +2364,9 @@ void DevelopProperties::onScopeSelected(const QString &name)
     /* A submask still inside its settle window on the scope being LEFT: land it before
        the switch, so the timer cannot fire into a scope the user has moved on from. */
     flushMaskAutoCommit();
+    /* Move or Eraser in hand carries on to another pixel layer, picked up afresh there. */
+    const int canvasTool = layerToolMode;
+    setLayerTool(0);
     activeScopeIndex = idx;
 
     EditScope *l = activeScope();
@@ -2363,6 +2379,7 @@ void DevelopProperties::onScopeSelected(const QString &name)
 
     refreshScopeList();          // move checkmark + re-caption actions to new scope
     buildTree();                  // swap top items (Core/masks) + repopulate sections
+    if (canvasTool && l && l->isPixelLayer() && l->enabled) setLayerTool(canvasTool);
 
     /* Un-collapse the scope's own items (its mask rows). Bulk-guarded so setTreeCollapsed
        does not fold the adjustment sections under Solo -- those stay as the user left
@@ -2386,7 +2403,7 @@ void DevelopProperties::onSpotToolToggled(bool active)
     spotMode = active;
     /* The tool is taking the canvas, so a latched Before has to come off it first --
        the same reason toggleBeforeAfter declines to go up while a tool is armed. */
-    if (active) endHistoryPreview();
+    if (active) { endHistoryPreview(); setLayerTool(0); }
     emit spotActiveChanged(active);            // the action-row Replace button icon
     if (active) { emit spotEditBegin(); emitSpotPins(); }   // arm + seed the pins
     else        emit spotEditEnd();
@@ -2592,7 +2609,7 @@ void DevelopProperties::renameActiveScope()
     if (G::isLogger) G::log("DevelopProperties::renameActiveScope");
     if (currentImagePath.isEmpty()) return;
     if (activeScopeIndex == 0) {
-        if (G::popup) G::popup->showPopup("Global cannot be renamed.");
+        if (G::popup) G::popup->showPopup("Base cannot be renamed.");
         return;
     }
     EditStack &s = stackCache[currentImagePath];
@@ -2600,7 +2617,7 @@ void DevelopProperties::renameActiveScope()
 
     const QString oldName = s.scopes[activeScopeIndex].name;
     bool ok = false;
-    const QString entered = InputBox::getText(this, "Rename mask", "Mask name:",
+    const QString entered = InputBox::getText(this, "Rename layer", "Layer name:",
                                                   QLineEdit::Normal, oldName, &ok).trimmed();
     if (!ok) return;
     renameActiveScopeTo(entered);
@@ -2609,14 +2626,13 @@ void DevelopProperties::renameActiveScope()
 void DevelopProperties::renameActiveScopeTo(const QString &name)
 {
 /*
-    Rename the active MASK scope: the [:] "Rename" dialog, and the Edits bar combo, which
-    is editable in place for any scope but Global. "Global" is refused (any case), since
-    it names scope 0.
+    Rename the active layer: the [:] "Rename" dialog, and the Layers bar, where the name is
+    edited in place for any layer but Base. Base's own names are refused (any case).
 */
     if (G::isLogger) G::log("DevelopProperties::renameActiveScopeTo", name);
     if (currentImagePath.isEmpty()) return;
     if (activeScopeIndex == 0) {
-        if (G::popup) G::popup->showPopup("Global cannot be renamed.");
+        if (G::popup) G::popup->showPopup("Base cannot be renamed.");
         return;
     }
     EditStack &s = stackCache[currentImagePath];
@@ -2626,8 +2642,8 @@ void DevelopProperties::renameActiveScopeTo(const QString &name)
     const QString oldName = s.scopes[activeScopeIndex].name;
     if (entered.isEmpty() || entered == oldName) return;
     if (isReservedScopeName(entered)) {
-        if (G::popup) G::popup->showPopup("A mask cannot be named Global: that name is "
-                                          "reserved for the whole-image scope.");
+        if (G::popup) G::popup->showPopup("A layer cannot be named Base or Global: those "
+                                          "names are reserved for the photo.", 2500);
         refreshScopeList();                  // put the old name back in the combo
         return;
     }
@@ -2635,16 +2651,19 @@ void DevelopProperties::renameActiveScopeTo(const QString &name)
     /* uniqueScopeName still sees this scope's own OLD name, so it only suffixes on a clash with a
        DIFFERENT scope. */
     s.scopes[activeScopeIndex].name = uniqueScopeName(entered);
-    noteEdit("Rename mask", s.scopes[activeScopeIndex].name);
+    if (maskThumbs.contains(oldName))
+        maskThumbs.insert(s.scopes[activeScopeIndex].name, maskThumbs.take(oldName));
+    noteEdit("Rename layer", s.scopes[activeScopeIndex].name);
     refreshScopeList();
 }
 
 void DevelopProperties::duplicateActiveScope()
 {
 /*
-    Scope menu "Duplicate <mask>": a copy of the active mask scope -- submasks, mask-level
-    settings, Invert and adjustments -- named "<mask> duplicate" and made the active
-    scope.
+    Layer menu "Duplicate <layer>": a copy of the active layer -- a mask's submasks,
+    mask-level settings, Invert and adjustments; a pixel layer's pixels, placement and
+    erasing -- named "<layer> duplicate" and made the active one. Two pixel layers may
+    share an asset: it is stored once, by its content.
 
     APPENDED, not inserted after the original: diffLinkedScopes matches an unlinked scope
     to its last-commit state BY POSITION, so an insert would shift every later scope onto
@@ -2653,9 +2672,10 @@ void DevelopProperties::duplicateActiveScope()
     if (G::isLogger) G::log("DevelopProperties::duplicateActiveScope");
     if (currentImagePath.isEmpty()) return;
     if (activeScopeIndex <= 0) {
-        if (G::popup) G::popup->showPopup("Global cannot be duplicated.");
+        if (G::popup) G::popup->showPopup("Base cannot be duplicated.");
         return;
     }
+    setLayerTool(0);
     /* A pending submask belongs in the original, so the copy carries it too. */
     flushMaskAutoCommit();
 
@@ -2669,7 +2689,7 @@ void DevelopProperties::duplicateActiveScope()
     l.link.clear();
     s.scopes.append(l);
     activeScopeIndex = s.scopes.size() - 1;
-    noteScopeEdit(l.name, "Duplicate mask");
+    noteScopeEdit(l.name, "Duplicate layer");
 
     selectedMaskIndex = -1;
     refreshScopeList();
@@ -2683,6 +2703,7 @@ void DevelopProperties::resetActiveScope()
     if (currentImagePath.isEmpty()) return;
     EditScope *l = activeScope();
     if (!l) return;
+    if (l->isPixelLayer()) { resetPixelLayer(); return; }
     /* Restore this scope's adjustments to their defaults and un-hide every group (non-destructive to
        the mask geometry, which defines WHERE the scope applies). */
     l->params = EditParams();
@@ -2726,7 +2747,7 @@ void DevelopProperties::resetAllEdits()
     box.setText(nImages > 1
                 ? tr("Remove every develop edit on the %1 selected images?").arg(nImages)
                 : tr("Remove every develop edit on \"%1\"?").arg(file));
-    box.setInformativeText(tr("All masks, adjustments, crop and spot repairs are removed, "
+    box.setInformativeText(tr("All layers, adjustments, crop and spot repairs are removed, "
                               "the saved settings are cleared from the sidecar and the "
                               "History is cleared back to Original.\n"
                               "This cannot be undone."));
@@ -2743,6 +2764,7 @@ void DevelopProperties::resetAllEdits()
        every image. Its targets were captured when the batch opened and need not be the
        current selection, so it cannot simply be dropped. */
     flushPropagation();
+    setLayerTool(0);
 
     /* A half-built mask tool indexes into the scopes about to be replaced, so retire it
        first (the same teardown applyHistoryEntry does). No prompt to commit it: the
@@ -2786,6 +2808,7 @@ void DevelopProperties::resetAllEdits()
         }
         if (changed) dirty.insert(p);
         flushImage(p);
+        emit layersUnwatched(VersionKey::sourceOf(p), true);
     }
 
     /* Repopulate the panel for the identity stack without recording anything more. */
@@ -3016,9 +3039,10 @@ void DevelopProperties::deleteScope()
 
     EditStack &s = stackCache[currentImagePath];
     if (activeScopeIndex <= 0) {
-        if (G::popup) G::popup->showPopup("Global cannot be removed.");
+        if (G::popup) G::popup->showPopup("Base cannot be deleted.");
         return;
     }
+    setLayerTool(0);
     if (activeScopeIndex >= s.scopes.size()) activeScopeIndex = s.scopes.size() - 1;
     /* No prompt here: the scope holding the pending submask is being removed, so there is
        nothing to commit it INTO. Just close the panel, or it keeps editing indices into a
@@ -3038,9 +3062,9 @@ void DevelopProperties::deleteScope()
 void DevelopProperties::moveScope(int from, int to)
 {
 /*
-    The Masks combo's drag-to-reorder: move mask scope `from` to index `to`. Masks apply
-    in stack order (Global first, then each mask on the result), so this changes the
-    render. Global (index 0) never moves and nothing goes above it.
+    The Layers list's drag-to-reorder: move layer `from` to index `to`. Layers apply in
+    stack order (Base first, then each layer on the result), so this changes the render.
+    Base (index 0) never moves and nothing goes below it.
 
     The active scope stays active, wherever the move leaves it. A pending submask is
     landed first, so the move is a step of its own.
@@ -3067,9 +3091,10 @@ void DevelopProperties::moveScope(int from, int to)
     else if (from < activeScopeIndex && activeScopeIndex <= to) --activeScopeIndex;
     else if (to <= activeScopeIndex && activeScopeIndex < from) ++activeScopeIndex;
 
-    noteScopeEdit(movedName, "Move mask", to > from ? "Down" : "Up");
+    /* As the list shows it: the last layer is the top row. */
+    noteScopeEdit(movedName, "Change layer order", to > from ? "Up" : "Down");
     refreshScopeList();
-    emit paramsChanged();                    // the masks now apply in the new order
+    emit paramsChanged();                    // the layers now apply in the new order
 }
 
 /* ----------------------------------------------------------------------------------------
@@ -3931,6 +3956,7 @@ DevelopProperties::PanelSection DevelopProperties::sectionAt(QWidget *w)
     for (; w; w = w->parentWidget()) {
         if (w == this)                             return SectionEdits;
         if (maskPanel && w == maskPanel)           return SectionMask;
+        if (layerPanel && w == layerPanel)         return SectionScopeBar;
         if (scopeHeader && w == scopeHeader)       return SectionScopeBar;
         if (rawPanel && w == rawPanel)             return SectionRaw;
         if (transformPanel && w == transformPanel) return SectionTransform;
@@ -3983,7 +4009,8 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     QAction *aResetScope = nullptr, *aResetMask = nullptr;
     if (section == SectionScopeBar || section == SectionMask) {
         EditScope *l = activeScope();
-        const QString scopeName = l ? l->name : tr("scope");
+        const QString scopeName = !l ? tr("layer")
+                                : activeScopeIndex == 0 ? ScopeHeader::baseName() : l->name;
         if (section == SectionMask) {
             aResetMask = menu.addAction(tr("Reset mask Feather, Edge, Halo and Opacity"));
             aResetMask->setEnabled(haveImage && l != nullptr);
@@ -4013,7 +4040,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     /* Also offered from a gap in the dock (SectionOther): blank space belongs to no band,
        so the panel-wide layout items are what it can do. */
     QAction *aExpandAll = nullptr, *aCollapseAll = nullptr, *aSolo = nullptr;
-    QAction *aAboveBelow = nullptr;
+    QAction *aAboveBelow = nullptr, *aSingleLine = nullptr;
     if (section == SectionEdits || section == SectionScopeBar || section == SectionMask
         || section == SectionRaw || section == SectionOther) {
         aExpandAll = menu.addAction(tr("Expand all"));
@@ -4021,9 +4048,13 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         aSolo = menu.addAction(tr("Solo mode"));
         aSolo->setCheckable(true);
         aSolo->setChecked(setting->value("Develop/isSolo", false).toBool());
-        // the Develop-only slider layout override
         menu.addSeparator();
-        aAboveBelow =menu.addAction(tr("Above:below sliders"));
+        // the Layers bar: one line with a drop-down, or a list that is always open
+        aSingleLine = menu.addAction(tr("Single line layer bar"));
+        aSingleLine->setCheckable(true);
+        aSingleLine->setChecked(scopeHeader && scopeHeader->isSingleLine());
+        // the Develop-only slider layout override
+        aAboveBelow = menu.addAction(tr("Above:below sliders"));
         aAboveBelow->setCheckable(true);
         aAboveBelow->setChecked(PropertyEditor::developSlidersAboveBelow());
     }
@@ -4102,6 +4133,10 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     else if (chosen == aSolo) {
         setSolo(aSolo->isChecked());
         setting->setValue("Develop/isSolo", aSolo->isChecked());
+    }
+    else if (chosen == aSingleLine) {
+        setting->setValue("Develop/singleLineLayerBar", aSingleLine->isChecked());
+        if (scopeHeader) scopeHeader->setSingleLine(aSingleLine->isChecked());
     }
     else if (chosen == aAboveBelow)    setDevelopSlidersAboveBelow(aAboveBelow->isChecked());
 }
@@ -4311,8 +4346,34 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         }
     }
 
+    /* New layer (the bar's [+], M) offers the other kind of layer too: pasted pixels. */
+    QAction *aPaste = nullptr, *aFromFile = nullptr;
+    if (newMask) {
+        menu.addSeparator();
+        aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
+            QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
+        const bool canPaste = ClipboardImage::Available();
+        aPaste->setEnabled(canPaste);
+        aPaste->setToolTip(canPaste
+            ? tr("Put the copied picture on the photo as a layer you can move and erase.")
+            : tr("No picture has been copied. Copy a selection in Photoshop or another "
+                 "app first."));
+        aFromFile = menu.addAction(tr("Layer from File…"));
+        aFromFile->setToolTip(tr("Put a picture file on the photo as a layer. A PNG or TIFF "
+                                 "keeps its transparency and 16-bit color."));
+    }
+
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return -1;
+    if (chosen == aPaste || chosen == aFromFile) {
+        /* MW's to do, once this menu is gone. */
+        const bool paste = chosen == aPaste;
+        QTimer::singleShot(0, this, [this, paste] {
+            if (paste) emit layerPasteRequested();
+            else       emit layerFromFileRequested();
+        });
+        return -1;
+    }
     chosenEmbeddedMatte = chosen->property("matte").toString();
     chosenModelParams = chosen->property("modelParams").toString();
     /* Custom (SAM 3) needs its phrase before there is a submask to hold it. Cancel, or
@@ -4358,8 +4419,15 @@ void DevelopProperties::showMaskMenu(int op)
     EditScope *scope = activeScope();
     if (!scope || activeScopeIndex == 0) {
         if (G::popup)
-            G::popup->showPopup("Global applies to the whole image. "
-                               "Press N to create a mask.");
+            G::popup->showPopup("Base is the whole photo, so it has no mask. "
+                               "Press M to add a mask above it.", 2500);
+        return;
+    }
+    if (scope->isPixelLayer()) {
+        if (G::popup)
+            G::popup->showPopup("A pixel layer has no mask: erase what should not show. "
+                                "To adjust only part of the picture, press M to add a "
+                                "mask above it.", 3500);
         return;
     }
 
@@ -4442,6 +4510,7 @@ void DevelopProperties::cancelCanvasTools()
     cancelLensFocusPick();
     cancelPointColorPick();
     if (spotMode) onSpotToolToggled(false);
+    setLayerTool(0);
     setCurveSamplerActive(false);
     /* escapeMaskTool steps down one level per call (discard a pending submask, close a
        committed submask's session, collapse the tool) -- run it until nothing is left. */
@@ -5972,7 +6041,7 @@ void DevelopProperties::addAutoToneRow(QModelIndex parIdx)
     hb->setSpacing(8);
     hb->addWidget(btn);
     if (!global) {
-        QLabel *why = new QLabel("Global scope only");
+        QLabel *why = new QLabel("Base only");
         why->setStyleSheet(G::labelCss(G::disabledColor, G::strFontSize.toInt()));
         hb->addWidget(why);
     }
@@ -5989,8 +6058,8 @@ void DevelopProperties::autoToneFromKey()
     }
     if (activeScopeIndex != 0) {
         if (G::popup)
-            G::popup->showPopup("Auto Tone works on the Global scope only. Select Global "
-                                "in the Develop panel first.", 2500);
+            G::popup->showPopup("Auto Tone works on Base only. Select Base in the Develop "
+                                "panel's Layers first.", 2500);
         return;
     }
     autoTone();
@@ -6113,6 +6182,7 @@ void DevelopProperties::onWorkingImageReady(const QString &fPath)
     /* The raw render has landed: the raw preset may be able to go (deferred -- this is
        called from inside MW's render). */
     if (rawPresetPending == fPath) scheduleRawPreset();
+    if (activeIsPixelLayer() && layerToolMode == 0) syncLayerPanel();   // now has a size
     const CameraColor cam = currentCam();
     if (!cam.valid) return;                      // decode has not landed yet
     if (cam.asShotK == wbRowAsShotK) return;     // already showing this characterisation
@@ -9142,7 +9212,7 @@ void DevelopProperties::addLens()
        Global's Lens Blur is off (syncLensBlurAvailability). */
     if (activeScopeIndex != 0) {
         addHeader("LensHeader", "???", "Lens",
-                  "Refine the Global scope's Lens Blur over this mask.", PV_Lens);
+                  "Refine Base's Lens Blur over this mask.", PV_Lens);
         QModelIndex parIdx = capIdx;
         addSlider("lensBlurRefine", "Lens blur",
                   "Over this mask: - keeps it in focus, + blurs it.\n"
@@ -9155,7 +9225,7 @@ void DevelopProperties::addLens()
     addHeader("LensHeader", "???", "Lens",
               "Profile: correct distortion and vignetting.  Fringe: remove color\n"
               "fringes.  Blur: blur by depth, like a wide aperture.\n"
-              "Global scope: it applies to the whole image.", PV_Lens);
+              "Base only: it applies to the whole image.", PV_Lens);
     QModelIndex parIdx = capIdx;
 
     /* Profile / Fringe / Blur, the Color panel's arrangement: only the chosen mode's
@@ -9460,7 +9530,7 @@ void DevelopProperties::syncLensBlurAvailability()
     else if (!global) {
         const EditStack s = stackCache.value(currentImagePath);
         const bool on = !s.scopes.isEmpty() && s.scopes.at(0).params.hasLensBlur();
-        if (!on) reason = tr("Turn on Lens Blur in the Global scope first.");
+        if (!on) reason = tr("Turn on Lens Blur in Base first.");
     }
     static const char *globalRows[] = {"lensBlurAmount", "lensBlurPick", "lensBlurFocus",
                                        "lensBlurRange", "lensBlurShape", "lensBlurBoost",
@@ -10352,13 +10422,19 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
     for (int i = 1; i < s.scopes.size(); ++i) {
         const EditScope &l = s.scopes[i];
         if (!l.enabled) continue;
-        const EditParams ep = effectiveScopeParams(l);
+        /* A pixel layer draws whatever its sliders say (it has none yet), so it is never
+           skipped as having no adjustment. */
+        const bool isPixels = l.isPixelLayer();
+        const EditParams ep = isPixels ? EditParams() : effectiveScopeParams(l);
         /* No (visible) adjustment -> nothing to composite. Except under "Hide global
            image", where a mask with no edits still decides what SHOWS -- unless its own
            eye is shut, which hides it there too. */
-        if (ep.isIdentity() && !(job.maskedOnly && l.showScope)) continue;
+        if (!isPixels && ep.isIdentity() && !(job.maskedOnly && l.showScope)) continue;
         StackRenderJob::Scope lj;
         lj.params  = ep;
+        lj.isPixels = isPixels;
+        if (isPixels) lj.pixels = l.pixels;
+        lj.name = l.name;
         lj.combine = l.combine;
         lj.maskEdge = l.maskEdge;
         lj.maskHalo = l.maskHalo;
@@ -10461,6 +10537,12 @@ void DevelopProperties::refreshScopeList()
             r.name    = scopeList.at(i);
             r.isGlobal  = (i == 0);
             r.enabled = (i < s.scopes.size()) ? s.scopes.at(i).enabled : true;
+            if (i < s.scopes.size() && s.scopes.at(i).isPixelLayer()) {
+                r.isPixels = true;
+                r.source = s.scopes.at(i).pixels.source;
+            }
+            r.type = i == 0 ? tr("photo") : r.isPixels ? tr("pixels") : tr("mask");
+            r.thumb = layerThumb(s, i);
             rows.append(r);
         }
         scopeHeader->setScopeRows(rows, activeScopeIndex);
@@ -10510,6 +10592,8 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
        decision to throw the work out. An untouched tool is still dropped (that branch is
        inside flushMaskAutoCommit). Must run BEFORE flushImage so the sidecar gets it. */
     flushMaskAutoCommit();
+    setLayerTool(0);             // nor does a layer's Move or Eraser follow the image
+    maskThumbs.clear();
     /* Nothing is open on the new image, and the panel belongs to whatever scope turns out
        to be active there (buildTree -> syncMaskPanel decides). */
     selectedMaskIndex = -1;
@@ -10537,6 +10621,8 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
        from an earlier session), in which case flushImage did nothing. Capture its
        previews now, while the frame still exists. */
     topUpDevPreviews(currentImagePath);
+    if (!currentImagePath.isEmpty())
+        emit layersUnwatched(VersionKey::sourceOf(currentImagePath), false);
     cancelWbDropper();                  // an armed dropper does not follow the image
     cancelPointColorPick();             // nor does the Point Color eyedropper
     pointColorSel = -1;                 // the new image's first point (if any)
@@ -10799,6 +10885,7 @@ void DevelopProperties::applyHistoryEntry(int index)
     /* A batch queued BEFORE the revert was a real edit and must land first -- both so it
        is not lost and so its linked steps exist for revertSelectionToMatch below. */
     flushPropagation();
+    layerMoveOpen = layerStrokeOpen = false;     // the state they began from is going
 
     /* A half-built mask tool indexes into the scope we are about to replace, so retire it
        first (same teardown setCurrentImage does when leaving an image). */
@@ -11440,6 +11527,22 @@ QVector<PresetGroup> DevelopProperties::buildChecklistGroups(const EditStack &s)
     return groups;
 }
 
+DevelopProperties::SettingsScopes DevelopProperties::settingsScopes(const EditStack &s) const
+{
+    /* The layers whose settings can be copied or saved: Base and the masks. A pixel layer
+       has none, so it is not offered; Base stands in when one is active. */
+    SettingsScopes r;
+    for (int i = 0; i < s.scopes.size(); ++i) {
+        const EditScope &l = s.scopes.at(i);
+        if (l.isPixelLayer()) continue;
+        if (i == activeScopeIndex) r.active = int(r.at.size());
+        r.at << i;
+        r.names << (i == 0 ? ScopeHeader::baseName() : l.name);
+        r.changed << changedLeavesForScope(l.params);
+    }
+    return r;
+}
+
 void DevelopProperties::saveDevelopPreset()
 {
     saveDevelopPresetIn(QString());
@@ -11458,12 +11561,9 @@ void DevelopProperties::saveDevelopPresetIn(const QString &category)
         return;
     }
 
-    QVector<QSet<QString>> changedPerScope;
-    for (const EditScope &l : s.scopes)
-        changedPerScope.append(changedLeavesForScope(l.params));
-
-    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), currentScopeNames(), changedPerScope,
-                             activeScopeIndex, presets->names(),
+    const SettingsScopes from = settingsScopes(s);
+    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), from.names, from.changed,
+                             from.active, presets->names(),
                              SaveDevelopPresetDlg::Mode::SavePreset, mw);
     /* Default category: the one asked for, else the last used (if it still exists),
        else the permanent User Presets. Winnow is reserved for G::isRory: it is not
@@ -11488,7 +11588,8 @@ void DevelopProperties::saveDevelopPresetIn(const QString &category)
     if (dlg.exec() != QDialog::Accepted) return;
 
     lastPresetCategory = dlg.category();
-    if (!presets->write(buildPreset(dlg.presetName(), dlg.scopeIndex(), dlg.selected(), s),
+    if (!presets->write(buildPreset(dlg.presetName(), from.at.value(dlg.scopeIndex()),
+                                    dlg.selected(), s),
                         dlg.category())) {
         if (G::popup) G::popup->showPopup("\"" + dlg.presetName() + "\" was not saved: "
                                           "Winnow presets are reserved.");
@@ -11624,7 +11725,7 @@ void DevelopProperties::previewPreset(const QString &name)
     if (!presets || currentImagePath.isEmpty()) return;
     /* The crop overlay and an open mask tool own the canvas; a hover preview underneath
        them would fight for it (same guard as previewHistoryEntry). */
-    if (maskPanelOpen || spotMode) return;
+    if (maskPanelOpen || spotMode || activeIsPixelLayer()) return;
     const EditStack s = stackCache.value(currentImagePath);
     /* NOT previewed: the raw decode engine. Switching it forces a full raw re-decode,
        which a passing cursor must never trigger -- it is applied on click only. */
@@ -11651,6 +11752,7 @@ void DevelopProperties::applyPreset(const QString &name)
         if (G::popup) G::popup->showPopup("No image to apply a develop preset to.");
         return;
     }
+    if (refuseOnPixelLayer(tr("A preset"))) return;
     const int n = applyPresetObject(presets->read(name), "Preset: " + name,
                                     "Preset \"" + name + "\"");
     /* Silent on a single image (the sliders move, which is confirmation enough), but a
@@ -11679,6 +11781,7 @@ void DevelopProperties::retireForStackReplace()
     selectedMaskIndex = -1;
     if (maskPanel) maskPanel->hide();
     maskLatched = false;
+    setLayerTool(0);
     previewActive = false;              // the previewed state is about to become real
     previewStack = EditStack();
     clearBeforeAfterLatch();            // committing a state is not comparing two
@@ -11811,19 +11914,16 @@ void DevelopProperties::copyDevelopSettings()
         return;
     }
 
-    QVector<QSet<QString>> changedPerScope;
-    for (const EditScope &l : s.scopes)
-        changedPerScope.append(changedLeavesForScope(l.params));
-
-    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), currentScopeNames(), changedPerScope,
-                             activeScopeIndex, QStringList(),
+    const SettingsScopes from = settingsScopes(s);
+    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), from.names, from.changed,
+                             from.active, QStringList(),
                              SaveDevelopPresetDlg::Mode::CopySettings, mw);
     if (dlg.exec() != QDialog::Accepted) return;
 
     /* buildPreset needs a name (it is the QSettings group); writeClipboard supplies the
        fixed slot name, so what is passed here is only a label. */
     const DevelopPreset buf =
-        buildPreset("buffer", dlg.scopeIndex(), dlg.selected(), s);
+        buildPreset("buffer", from.at.value(dlg.scopeIndex()), dlg.selected(), s);
     presets->writeClipboard(buf);
     if (G::popup) {
         G::popup->showPopup(buf.isEmpty()
@@ -11852,6 +11952,7 @@ void DevelopProperties::pasteDevelopSettings()
                                 "Use Copy Develop Settings first.");
         return;
     }
+    if (refuseOnPixelLayer(tr("Paste Develop Settings"))) return;
     const int n = applyPresetObject(buf, "Paste settings", "The copied develop settings");
     if (G::popup) {
         const QString from = buf.sourceImage.isEmpty()
@@ -11933,7 +12034,8 @@ void DevelopProperties::applyLastWhole()
     scope, its masks, the geometry and spots -- on the current image and every other
     selected one. The same shape as applyPresetObject, with a replace where it merges.
     Linked AI scopes keep their link, so they remain one scope across the images, and
-    each image's model redraws Subject / Sky / Background from its own pixels.
+    each image's model redraws Subject / Sky / Background from its own pixels. Pixel
+    layers do not travel: see withOwnPixelLayers.
 */
     if (G::isLogger) G::log("DevelopProperties::applyLastWhole");
     const QString src = lastEditSource();
@@ -11948,7 +12050,7 @@ void DevelopProperties::applyLastWhole()
         ? RawRender::defaultChoice() : RawRender::resolve(before.scopes.first().params);
 
     isRestoringHistory = true;          // suppress recording while the panel repopulates
-    stackCache[currentImagePath] = srcStack;
+    stackCache[currentImagePath] = withOwnPixelLayers(srcStack, before);
     // The recipe travels; the baseline pin stays this file's (EditParams::baselinePin).
     keepBaselinePin(stackCache[currentImagePath], before);
     activeScopeIndex = 0;
@@ -11976,7 +12078,7 @@ void DevelopProperties::applyLastWhole()
             EditStack &t = stackFor(p);
             if (history) history->seed(p, t);
             const EditStack own = t;
-            t = srcStack;
+            t = withOwnPixelLayers(srcStack, own);
             keepBaselinePin(t, own);
             dirty.insert(p);
             if (history) history->record(p, QString(), label, QString(), QString(), t, syncId);
@@ -12899,7 +13001,7 @@ void DevelopProperties::syncPropagateBase()
 
 bool DevelopProperties::isPortableScope(const EditScope &l)
 {
-    if (l.components.isEmpty()) return false;
+    if (l.isPixelLayer() || l.components.isEmpty()) return false;
     for (const MaskComponent &m : l.components)
         if (m.tool != int(MaskTool::Subject) && m.tool != int(MaskTool::Sky) &&
             m.tool != int(MaskTool::Background))
@@ -13675,6 +13777,15 @@ void DevelopProperties::editsHelp()
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Masks",
                    ":/Docs/developeditshelp.html",
+                   QSize(700, 600), r, window());
+}
+
+void DevelopProperties::layersHelp()
+{
+    if (G::isLogger) G::log("DevelopProperties::layersHelp");
+    QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
+    new HtmlWindow("Winnow - Pixel Layers",
+                   ":/Docs/developlayershelp.html",
                    QSize(700, 600), r, window());
 }
 

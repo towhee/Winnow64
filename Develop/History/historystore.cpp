@@ -39,8 +39,9 @@ void prune(QSqlDatabase &db)
 }   // namespace
 
 bool load(const QString &path, QVector<HistoryEntry> &entries, int &pos,
-          QString &recipeStamp)
+          QString &recipeStamp, bool *unreadable)
 {
+    if (unreadable) *unreadable = true;     // until it is known to be there, or not
     entries.clear();
     pos = -1;
     recipeStamp.clear();
@@ -56,7 +57,10 @@ bool load(const QString &path, QVector<HistoryEntry> &entries, int &pos,
         sqlFail("load", q);
         return false;
     }
-    if (!q.next()) return false;            // no history: not a failure
+    if (!q.next()) {                        // no history: not a failure
+        if (unreadable) *unreadable = q.lastError().isValid();
+        return false;
+    }
     pos = q.value(0).toInt();
     recipeStamp = q.value(1).toString();
     const QByteArray json = qUncompress(q.value(2).toByteArray());
@@ -69,7 +73,9 @@ bool load(const QString &path, QVector<HistoryEntry> &entries, int &pos,
     }
     entries.reserve(a.size());
     for (const QJsonValue &v : a) entries.append(HistoryEntry::fromJson(v.toObject()));
-    return !entries.isEmpty() && pos >= 0 && pos < entries.size();
+    const bool usable = !entries.isEmpty() && pos >= 0 && pos < entries.size();
+    if (unreadable) *unreadable = !usable;
+    return usable;
 }
 
 void save(const QString &path, const QVector<HistoryEntry> &entries, int pos,

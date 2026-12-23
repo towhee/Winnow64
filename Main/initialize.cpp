@@ -3466,6 +3466,7 @@ void MW::createDevelopDock()
        per-row parallelism inside runs on the global pool. */
     developProxyPool = new QThreadPool(this);
     developProxyPool->setMaxThreadCount(1);
+    createLayerPool();                          // pixel layers: paste, read, bake, tidy
 
     developDockTabText = "Develop";
     dockTextNames << developDockTabText;
@@ -3844,6 +3845,38 @@ void MW::createDevelopDock()
         else if (developProperties)          developProperties->escapeMaskTool();
     });
 
+    /* Or the LayerPanel, for a pixel layer (syncLayerPanel). */
+    LayerPanel *layerPanel = new LayerPanel(developContainer);
+    layerPanel->setVisible(false);
+    developScopeHeader->setRowDetail(layerPanel, ScopeHeader::LayerDetail);
+    developProperties->layerFrame = [this] { return layerFrameSize(); };
+    developProperties->bindLayerPanel(layerPanel);
+    /* The panel and the recipe on one side, the tool on the photo on the other. */
+    LayerTool *layerTool = imageView->layerTool();
+    connect(developProperties, &DevelopProperties::layerToolChanged,
+            this, &MW::onLayerToolChanged);
+    connect(developProperties, &DevelopProperties::layerContentChanged,
+            imageView, &ImageView::setLayerContent);
+    connect(developProperties, &DevelopProperties::layerBrushChanged,
+            layerTool, &LayerTool::setBrush);
+    developProperties->sendLayerBrush();
+    connect(layerTool, &LayerTool::brushChanged,
+            developProperties, &DevelopProperties::setLayerBrush);
+    connect(layerTool, &LayerTool::placed,
+            developProperties, &DevelopProperties::onLayerPlaced);
+    connect(layerTool, &LayerTool::stroked,
+            developProperties, &DevelopProperties::onLayerStroked);
+    connect(layerTool, &LayerTool::finished,
+            developProperties, &DevelopProperties::onLayerToolFinished);
+    connect(developProperties, &DevelopProperties::layerBakeRequested,
+            this, &MW::bakeLayer);
+    connect(developProperties, &DevelopProperties::layerPasteRequested,
+            this, &MW::pasteLayer);
+    connect(developProperties, &DevelopProperties::layerFromFileRequested,
+            this, &MW::layerFromFile);
+    connect(developProperties, &DevelopProperties::layersUnwatched,
+            this, &MW::tidyLayers);
+
     developProperties->setFitToContentHeight(true);
     developScopeHeader->setRowDetail(developProperties, ScopeHeader::EditsDetail);
 
@@ -3888,7 +3921,9 @@ void MW::createDevelopDock()
        it tracks the font and any control added to the bar instead of going stale like the
        hand-picked 275 it replaces; the scrollbar's width is reserved on top, because the
        bar loses that much whenever the block below it is tall enough to need one. */
-    const int developDockMinW = developScopeHeader->barMinimumWidth() + G::scrollBarThickness;
+    const int developDockMinW = qMax(developScopeHeader->barMinimumWidth(),
+                                     layerPanel->minimumSizeHint().width())
+                                + G::scrollBarThickness;
     developDock->setMinimumWidth(qMax(275, developDockMinW));
     connect(developDock, &DockWidget::focus, this, &MW::focusOnDock);
     connect(developDock, &QDockWidget::visibilityChanged, this, &MW::developDockVisibilityChange);
@@ -3926,7 +3961,7 @@ void MW::createDevelopDock()
     BarBtn *developNewMaskBtn = new BarBtn();
     developNewMaskBtn->setSide(devActSide);
     developNewMaskBtn->setIcon(devActIcons + "newmask.png", G::iconOpacity);
-    developNewMaskBtn->setToolTip("New mask: add a masked scope and choose its mask tool  (N)");
+    developNewMaskBtn->setToolTip(tr("New layer: a mask  (M), or pasted pixels"));
     connect(developNewMaskBtn, &BarBtn::clicked, developProperties,
             &DevelopProperties::newScope);
     developActionLayout->addWidget(developNewMaskBtn);

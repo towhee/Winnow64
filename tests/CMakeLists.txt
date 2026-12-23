@@ -155,7 +155,10 @@ add_library(winnow_test_color STATIC
 winnow_test_common(winnow_test_color)
 target_link_libraries(winnow_test_color PUBLIC winnow_test_core)
 
-add_library(winnow_test_develop STATIC ${CMAKE_SOURCE_DIR}/Develop/develop.cpp)
+add_library(winnow_test_develop STATIC
+    ${CMAKE_SOURCE_DIR}/Develop/develop.cpp
+    # workingimagecache.cpp lays pixel layers over the stack (Qt only)
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/pixellayer.cpp)
 winnow_test_common(winnow_test_develop)
 target_link_libraries(winnow_test_develop PUBLIC winnow_test_color)
 winnow_test_link_opencv(winnow_test_develop PUBLIC opencv_core opencv_imgproc)
@@ -475,6 +478,23 @@ winnow_add_unit_test(tst_renderstack unit/tst_renderstack.cpp
     ${CMAKE_SOURCE_DIR}/Develop/workingimagecache.cpp)
 target_link_libraries(tst_renderstack PRIVATE winnow_test_develop)
 
+# tst_layers tests pixel layers (Develop/Layers, "Layers in Develop"): placement and
+# resampling, the eraser and its bake, the .wlayers file (damage, pruning), and the output
+# step run early under the first layer -- which must change nothing by itself.
+file(GLOB WINNOW_LCMS_SOURCES ${CMAKE_SOURCE_DIR}/Lcms2/*.c)
+winnow_add_unit_test(tst_layers unit/tst_layers.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layerassets.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/inputtransform.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/workingimagecache.cpp
+    ${WINNOW_LCMS_SOURCES})
+target_link_libraries(tst_layers PRIVATE winnow_test_develop)
+# tst_layertool drives the Move and Eraser tools (LayerTool) and their geometry
+# (LayerTransform) as ImageView does, through a made-up canvas.
+winnow_add_unit_test(tst_layertool unit/tst_layertool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.h)
+target_link_libraries(tst_layertool PRIVATE winnow_test_develop)
+
 # tst_autotone drives the Basic panel's Auto through the real render closure (it
 # measures proxies rendered by WorkingImageCache::render), so it links like tst_renderstack.
 # tst_displaycolor pins the sRGB -> display conversion of the Develop loupe
@@ -656,6 +676,13 @@ winnow_add_unit_test(tst_panorama unit/tst_panorama.cpp
     ${CMAKE_SOURCE_DIR}/ImageMerge/panocompose.cpp
     ${CMAKE_SOURCE_DIR}/ImageMerge/panogeometry.cpp)
 winnow_test_link_opencv(tst_panorama PRIVATE opencv_core opencv_imgproc opencv_features2d
+    opencv_flann)
+# tst_layermatch: where a pasted pixel layer goes on the photo (Develop/Layers/layermatch):
+# a cut piece found again to the pixel, scaled and turned ones, and other photos refused.
+winnow_add_unit_test(tst_layermatch unit/tst_layermatch.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layermatch.cpp
+    ${CMAKE_SOURCE_DIR}/ImageMerge/panogeometry.cpp)
+winnow_test_link_opencv(tst_layermatch PRIVATE opencv_core opencv_imgproc opencv_features2d
     opencv_flann)
 # tst_heicboxes compiles the HEIC container walk plus the closure it reads Exif with
 # (ifd + exif + gps + metareport). It pins the two box-header defects that made every

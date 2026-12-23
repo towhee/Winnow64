@@ -235,6 +235,13 @@ ImageView::ImageView(QWidget *parent,
     dropperCursor = buildDropperCursor();
     pixmap = new Pixmap(this, dm, metadata);
 
+    LayerTool::Canvas canvas;
+    canvas.toView = [this](QPointF n) { return photoNormToView(n); };
+    canvas.toNorm = [this](QPointF v) { return viewToPhotoNorm(v); };
+    canvas.frame  = [this] { return layerFrame; };
+    canvas.update = [this] { viewport()->update(); };
+    layerCanvas = new LayerTool(canvas, this);
+
     scene = new QGraphicsScene();
     scene->setObjectName("Scene");
 
@@ -2050,7 +2057,7 @@ double ImageView::spotSizeMin() const
 bool ImageView::developToolActive() const
 {
     return cropActive() || kaleidoActive() || maskToolUsesMouse() || spotEditMode
-           || wbPickMode || detailPickMode || curvePickMode || pointColorPickMode
+           || layerCanvas->isActive() || wbPickMode || detailPickMode || curvePickMode || pointColorPickMode
            || lensFocusPickMode;
 }
 
@@ -2059,8 +2066,8 @@ bool ImageView::developToolActive() const
 bool ImageView::curvePickOwnsMouse() const
 {
     return curvePickMode && !cropActive() && !kaleidoActive() && !maskToolUsesMouse()
-           && !spotEditMode && !wbPickMode && !detailPickMode && !pointColorPickMode
-           && !lensFocusPickMode;
+           && !spotEditMode && !layerCanvas->isActive() && !wbPickMode
+           && !detailPickMode && !pointColorPickMode && !lensFocusPickMode;
 }
 
 /* See the header: DISPLAYED (post-geometry) normalized coords, the space
@@ -2088,7 +2095,7 @@ void ImageView::setSpacePanOverride(bool on)
     if (on == spacePanOverride) { spacePanDeferred = false; return; }
     const bool gestureInFlight = isLeftMouseBtnPressed || maskPainting || spotPainting
                               || maskObjDrawing || maskDrag >= 0 || cropDrag >= 0 || kaleidoDrag >= 0
-                              || cropLevelDragging;
+                              || cropLevelDragging || layerCanvas->isDragging();
     if (gestureInFlight) { spacePanDeferred = true; spacePanDeferredVal = on; return; }
     spacePanDeferred = false;
     spacePanOverride = on;
@@ -2096,6 +2103,7 @@ void ImageView::setSpacePanOverride(bool on)
         /* Suppress the tool's brush/spot cursor circle and show the loupe hand cursor. */
         maskBrushCursorOn = false;
         spotCursorOn = false;
+        layerCanvas->leave();
         /* The crop pads the scene so the image can always pan under the frame. */
         setCursor(isScrollable || cropActive() ? Qt::OpenHandCursor : Qt::ArrowCursor);
     }
@@ -2103,6 +2111,7 @@ void ImageView::setSpacePanOverride(bool on)
         /* Restore the tool cursor; the next hover in mouseMoveEvent refines it. */
         if (cropActive()) cropUpdateHoverCursor(viewport()->mapFromGlobal(QCursor::pos()));
         else if (spotEditMode) setCursor(Qt::BlankCursor);   // brush-size circle is the cursor
+        else if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());
         else if (isScrollable) setCursor(Qt::OpenHandCursor);
         else setCursor(Qt::ArrowCursor);
     }
@@ -4033,6 +4042,53 @@ QPointF ImageView::maskViewportToNorm(QPoint vp) const
     return maskItemToNorm().map(pmItem->mapFromScene(mapToScene(vp)));
 }
 
+QPointF ImageView::photoNormToView(QPointF n) const
+{
+    return viewportTransform().map(pmItem->mapToScene(maskNormToItem().map(n)));
+}
+
+QPointF ImageView::viewToPhotoNorm(QPointF vp) const
+{
+    const QRectF br = pmItem->boundingRect();
+    if (br.width() <= 0 || br.height() <= 0) return QPointF();
+    const QPointF scene = viewportTransform().inverted().map(vp);
+    return maskItemToNorm().map(pmItem->mapFromScene(scene));
+}
+
+QPointF ImageView::viewCenterNorm() const
+{
+    /* The middle of what is VISIBLE: zoomed out, a view larger than the photo would
+       otherwise put it off the edge when the photo is panned aside. */
+    const QRectF br = pmItem->boundingRect();
+    if (br.width() <= 0 || br.height() <= 0) return QPointF(0.5, 0.5);
+    const QRectF seen = pmItem->mapRectFromScene(
+        mapToScene(viewport()->rect()).boundingRect()).intersected(br);
+    const QPointF at = seen.isEmpty() ? br.center() : seen.center();
+    const QPointF n = maskItemToNorm().map(at);
+    return QPointF(qBound(0.0, n.x(), 1.0), qBound(0.0, n.y(), 1.0));
+}
+
+void ImageView::setLayerTool(int mode, const PixelContent &content, const QSizeF &frame)
+{
+    if (G::isLogger) G::log("ImageView::setLayerTool", QString::number(mode));
+    layerFrame = frame;
+    if (mode == LayerTool::Off || frame.isEmpty()) {
+        /* It may have put itself down already (Return, Esc): the cursor is still its. */
+        if (layerCanvas->isActive()) layerCanvas->end();
+        setCursor(isScrollable ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    }
+    else {
+        layerCanvas->begin(mode, content);
+        setCursor(layerCanvas->cursor());
+    }
+    viewport()->update();
+}
+
+void ImageView::setLayerContent(const PixelContent &content)
+{
+    if (layerCanvas->isActive()) layerCanvas->setContent(content);
+}
+
 QPointF ImageView::maskViewportToImage(QPoint vp) const
 {
     return pmItem->mapFromScene(mapToScene(vp));     // image-pixel (pmItem) coords
@@ -4205,6 +4261,14 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     if (spotEditMode && pmItem && pmItem->isVisible()) {
         const QRectF sbr = pmItem->boundingRect();
         if (sbr.width() > 0 && sbr.height() > 0) drawSpotOverlay(painter, sbr);
+        return;
+    }
+    /* A pixel layer's outline and handles, or the eraser's ring, likewise. */
+    if (layerCanvas->isActive() && pmItem && pmItem->isVisible()) {
+        painter->save();
+        painter->resetTransform();
+        layerCanvas->paint(painter);
+        painter->restore();
         return;
     }
     /* Sharpening MASK preview: the edge gate in grayscale, drawn OPAQUELY over the photo
@@ -7000,6 +7064,7 @@ void ImageView::leaveEvent(QEvent *event)
     wheelSpinningOnEntry = false;
     maskLegendActionHover = false;
     emit cursorLeftImage();     // clear the Develop scopes readout marker
+    if (layerCanvas->isActive()) layerCanvas->leave();
     if (maskEditMode && maskHover && !maskPainting && !maskObjDrawing) {   // hide on leave (not mid-stroke/lasso)
         maskHover = false;
         maskDrag = -1;
@@ -7041,6 +7106,13 @@ void ImageView::wheelEvent(QWheelEvent *event)
         spotCursorOn = true;
         setSpotBrushSize(spotBrushSize + wheelDelta(event) * kSpotSizePerWheelPx);
         viewport()->update();
+        event->accept();
+        return;
+    }
+
+    /* A pixel layer's Eraser: the same, with Shift for the feather. Move zooms. */
+    if (!spacePanOverride && layerCanvas->isActive()
+        && layerCanvas->wheel(wheelDelta(event), event->modifiers())) {
         event->accept();
         return;
     }
@@ -7233,6 +7305,13 @@ bool ImageView::event(QEvent *event) {
         }
     }
 
+    /* A pixel layer's Move or Eraser: its arrows, brackets, Return and Esc. */
+    if (event->type() == QEvent::ShortcutOverride
+        && layerCanvas->wants(static_cast<QKeyEvent *>(event))) {
+        event->accept();
+        return true;
+    }
+
     /* Warp: claim Enter/Return from any global action shortcut while a perspective quad
        is being traced, so the key commits the warp (see keyPressEvent). */
     if (event->type() == QEvent::ShortcutOverride && cropActive() && cropWarp) {
@@ -7272,7 +7351,8 @@ void ImageView::syncBrushCursorModifiers()
 {
     /* The mask brush and the Replace brush (Fill / Inpaint) both read Opt live for their
        centre glyph, so a bare Opt press or release must repaint them. */
-    if (maskBrushCursorOn || (spotEditMode && spotCursorOn)) viewport()->update();
+    if (maskBrushCursorOn || (spotEditMode && spotCursorOn) || layerCanvas->isActive())
+        viewport()->update();
 }
 
 void ImageView::keyPressEvent(QKeyEvent *event){
@@ -7309,6 +7389,7 @@ void ImageView::keyPressEvent(QKeyEvent *event){
     }
     /* Replace tool: [ ] Enter Esc (spotToolKey). */
     if (spotToolKey(event)) return;
+    if (layerCanvas->key(event)) return;
     /* Segmenter: [ = smaller pieces (finer Detail), ] = bigger pieces -- the same sense
        [ and ] have for a brush's size. */
     if (maskEditMode && maskIsSegmenter()
@@ -7462,6 +7543,15 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         suppressClickZoom = true;
         QPointF n;
         if (displayedNormAt(event->pos(), n)) emit pointColorPicked(n.x(), n.y());
+        return;
+    }
+
+    /* A pixel layer's Move or Eraser. A press that lands on nothing is still the tool's:
+       it must not zoom or pan (Space does). */
+    if (!spacePanOverride && layerCanvas->isActive() && event->button() == Qt::LeftButton) {
+        layerCanvas->press(event->position(), event->modifiers());
+        setCursor(layerCanvas->cursor());
+        event->accept();
         return;
     }
 
@@ -7882,6 +7972,13 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
 
+    if (!spacePanOverride && layerCanvas->isActive()) {
+        layerCanvas->move(event->position(), event->modifiers());
+        setCursor(layerCanvas->cursor());
+        event->accept();
+        return;
+    }
+
     /* Spot removal: track the brush cursor; while painting, extend the stroke. Consume
        the move so the canvas never pans in spot mode. */
     if (!spacePanOverride && spotEditMode) {
@@ -8227,6 +8324,13 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
        the zoom on the NEXT click). See the white-balance branch in mousePressEvent. */
     const bool swallowClickZoom = suppressClickZoom;
     suppressClickZoom = false;
+
+    if (layerCanvas->isDragging()) {
+        layerCanvas->release();
+        if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());
+        event->accept();
+        return;
+    }
 
     /* A Heal / Clone source drag finished: hand the dock the new offset (it records the
        edit and re-renders the heal from there). */
