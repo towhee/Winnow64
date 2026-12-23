@@ -16,7 +16,7 @@ class QPushButton;
     submasks:
 
         Source    [ heron_0412.NEF             ] [?]
-        [ Move ] [ Eraser ]               [ Bake ]
+        [ Move ] [ Eraser ]
         X      [ 1840 px ]    Y         [ 960 px ]
         Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]
         Opacity   ------------------o  100
@@ -44,8 +44,6 @@ public:
         int     opacity = 100;
         bool    shown = true;           // the layer's eye
         int     tool = 0;               // LayerTool::Mode
-        int     strokes = 0;            // eraser strokes not baked yet
-        bool    baking = false;
         QString problem;                // why its pixels cannot be drawn; empty = fine
         QString baked;                  // a baked layer: whether it is up to date
     };
@@ -66,7 +64,6 @@ signals:
     void fieldEdited(int field, double value);
     void opacityEdited(int percent);
     void toolRequested(int mode);       // LayerTool::Mode; Off = put it down
-    void bakeRequested();
     void brushEdited(double size, double feather, double flow);
     void helpRequested();
 
@@ -80,7 +77,6 @@ private:
     QLineEdit      *sourceEdit  = nullptr;
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
-    QPushButton    *bakeBtn     = nullptr;
     QDoubleSpinBox *fields[4]   = {};
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *eraserRows  = nullptr;

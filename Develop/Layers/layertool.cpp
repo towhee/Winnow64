@@ -143,7 +143,7 @@ void LayerTool::press(QPointF at, Qt::KeyboardModifiers mods)
         erasing = true;
         restoring = mods & Qt::AltModifier;
         const QPointF p = toLayer(content, photoAt(at), canvas.frame());
-        strokePts = QJsonArray{p.x(), p.y()};
+        strokePts = QJsonArray{LayerStrokes::Settled(p.x()), LayerStrokes::Settled(p.y())};
         lastPt = at;
         emitStroke(false);
     }
@@ -179,8 +179,8 @@ void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
            is stored. */
         if (QLineF(at, lastPt).length() >= 2.0) {
             const QPointF p = toLayer(content, photoAt(at), frame);
-            strokePts.append(p.x());
-            strokePts.append(p.y());
+            strokePts.append(LayerStrokes::Settled(p.x()));
+            strokePts.append(LayerStrokes::Settled(p.y()));
             lastPt = at;
             emitStroke(false);
         }
@@ -215,12 +215,11 @@ void LayerTool::leave()
 
 void LayerTool::emitStroke(bool done)
 {
-    QJsonObject s{{"pts", strokePts},
-                  {"size", brushOnLayer(content, size, canvas.frame())},
-                  {"feather", feather},
-                  {"flow", flow}};
-    if (restoring) s.insert("erase", true);
-    emit stroked(s, done);
+    emit stroked(QJsonObject{{"do", restoring ? "restore" : "erase"},
+                             {"pts", strokePts},
+                             {"size", brushOnLayer(content, size, canvas.frame())},
+                             {"feather", feather},
+                             {"flow", flow}}, done);
 }
 
 void LayerTool::changeBrush(double newSize, double newFeather)

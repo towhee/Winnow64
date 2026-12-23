@@ -1335,10 +1335,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
       o folder re-selection, which clears developStackCache and the fold cache from the GUI
         thread while a worker may be reading them;
       o with WINNOW_DEVTEST_LAYER=1, A PIXEL LAYER on each image, which brings in the
-        layer worker (layerPool) as a third thread. It pastes, matches, reads and bakes
-        while the proxy worker draws, and all three share the decoded layers
-        (LayerAssets), a layer's halved copies (PixelLayer::Source), the eraser coverage
-        cache and the .wlayers file. The layer is moved, erased, adjusted and sampled in
+        layer worker (layerPool) as a third thread. It pastes, matches, reads, packs and
+        bakes while the proxy worker draws, and all three share the decoded layers
+        (LayerAssets), a layer's halved copies (PixelLayer::Source), the cache of drawn
+        layers and the .wlayers file. The layer is moved, erased, adjusted and sampled in
         turns with the mask.
 
     THE LAYER IS OFF UNLESS ASKED FOR, because a paste stores the pixels beside the photo:
@@ -1419,10 +1419,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         int *tick = new int(0);
 
         /* What the run reached, printed at the end. A run that never pasted, dragged or
-           baked would otherwise pass like one that did. */
+           packed would otherwise pass like one that did. */
         struct Reached {
             int brush = 0, layer = 0;
-            QSet<QString> pasted, bakes;
+            QSet<QString> pasted, packs;
             int step = 0, wait = 0;                     // devTestSelection
             QString wrong;
             /* The copy of what each of the two selected. */
@@ -1451,7 +1451,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
             PixelContent c = developProperties->activePixels();
             reached->pasted.insert(dm->currentKey);
-            if (!c.eraseAsset.isEmpty()) reached->bakes.insert(c.eraseAsset);
+            if (!c.strokeAsset.isEmpty()) reached->packs.insert(c.strokeAsset);
 
             const int step = t % 15;                // a gesture is 15 ticks, one History step
             const bool done = step == 14;
@@ -1465,8 +1465,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 developProperties->onLayerPlaced(c, done);
             }
             else {
-                /* A long stroke: finished, it is past the size at which MW::bakeLayer
-                   bakes without being asked. Every third gives back what was erased. */
+                /* A long stroke: finished, it is past the size at which the strokes are
+                   packed (MW::packStrokes). Every third gives back what was erased. */
                 QJsonArray pts;
                 const int n = 100 * (step + 1);
                 for (int i = 0; i < n; ++i) {
@@ -1474,8 +1474,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     pts.append(0.1 + 0.8 * u);
                     pts.append(0.2 + 0.1 * ((t / 30) % 6) + 0.08 * qSin(u * 25.0));
                 }
-                QJsonObject stroke{{"pts", pts}, {"size", 5}, {"feather", 40}, {"flow", 80}};
-                if ((t / 30) % 3 == 2) stroke.insert("erase", true);
+                const QJsonObject stroke{{"do", (t / 30) % 3 == 2 ? "restore" : "erase"},
+                                         {"pts", pts}, {"size", 5}, {"feather", 40},
+                                         {"flow", 80}};
                 developProperties->onLayerStroked(stroke, done);
             }
             /* The white balance dropper draws the layer on THIS thread. */
@@ -1782,9 +1783,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     reached->bakeWorst, reached->underBake);
             fprintf(stderr, "DEVTEST: selections=%d %s\n", reached->step,
                     reached->wrong.isEmpty() ? "ok" : qPrintable(reached->wrong));
-            fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d bakes=%d\n",
+            fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d packs=%d\n",
                     *tick, reached->brush, reached->layer, int(reached->pasted.size()),
-                    int(reached->bakes.size()));
+                    int(reached->packs.size()));
             fflush(stderr);
             HardExit(0);
         });
@@ -14802,13 +14803,13 @@ static QImage layerMaskThumb(const std::vector<float> &mask, int w, int h, int d
    loupe, an export, a thumbnail): once a session for each layer and reason, since a drag
    renders it many times a second. Any thread. */
 static void noteLayerMissing(const QString &fPath, const QString &layer, const QString &why,
-                             bool erasingOnly)
+                             bool strokesOnly)
 {
     static QMutex lock;
     static QSet<QString> said;
     const QString file = VersionKey::displayName(fPath);
-    const QString msg = (erasingOnly
-        ? QObject::tr("The erasing on layer \"%1\" of %2 is missing. %3")
+    const QString msg = (strokesOnly
+        ? QObject::tr("The brush strokes on layer \"%1\" of %2 are missing. %3")
         : QObject::tr("Layer \"%1\" of %2 cannot be shown. %3")).arg(layer, file, why);
     {
         QMutexLocker lk(&lock);
@@ -15029,7 +15030,7 @@ QImage developCompositeStack(const WorkingImage &src,
                    changes the scope's pixels, so the cache key has to carry it. */
                 if (L.params.pointColorVisualize >= 0)
                     paramsKeys[i] += "#pcv" + QByteArray::number(L.params.pointColorVisualize);
-                /* A pixel layer moved, erased or replaced is this scope changed, and
+                /* A pixel layer moved, brushed on or replaced is this scope changed, and
                    nothing below it: the drag resumes from the picture underneath. With
                    the params, because the layer is developed WITH its pixels: only its
                    opacity (above) can change and leave the developed layer good. */
@@ -15037,7 +15038,10 @@ QImage developCompositeStack(const WorkingImage &src,
                     paramsKeys[i] += PixelLayer::keyOf(L.pixels);
                     /* Not drawn yet, or not found: what is above must not resume from a
                        picture without it once it is there. */
-                    if (!LayerAssets::IsLoaded(fPath, L.pixels.asset)) paramsKeys[i] += '?';
+                    if (!LayerAssets::IsLoaded(fPath, L.pixels.asset) ||
+                        (!L.pixels.strokeAsset.isEmpty() &&
+                         !LayerAssets::IsLoaded(fPath, L.pixels.strokeAsset)))
+                        paramsKeys[i] += '?';
                 }
             }
             first = cache->firstDirty(maskKeys, paramsKeys);
@@ -15076,19 +15080,17 @@ QImage developCompositeStack(const WorkingImage &src,
             if (L.isPixels) {
                 QString why;
                 const auto pixels = LayerAssets::Pixels(fPath, L.pixels.asset, &why);
-                std::shared_ptr<const PixelLayer::EraseMap> erased;
-                if (pixels && !L.pixels.eraseAsset.isEmpty())
-                    erased = LayerAssets::Erase(fPath, L.pixels.eraseAsset, &why);
+                std::shared_ptr<const LayerStrokes::List> packed;
+                if (pixels) packed = LayerAssets::Strokes(fPath, L.pixels.strokeAsset, &why);
                 if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, pixels != nullptr);
                 if (pixels) {
                     layered = true;
                     s.params = L.params;
                     const PixelContent c = L.pixels;
-                    s.pixelsAt = [pixels, erased, c, degrees](int w, int h,
+                    s.pixelsAt = [pixels, packed, c, degrees](int w, int h,
                                                               const QRect &window) {
-                        return std::make_shared<const PixelLayer::Raster>(
-                            PixelLayer::draw(*pixels, c, erased.get(), w, h, degrees,
-                                             window));
+                        return PixelLayer::drawShared(*pixels, c, packed.get(), w, h,
+                                                      degrees, window);
                     };
                     s.pixels = s.pixelsAt(src.width, src.height, QRect());
                     /* With a mask, the opacity is in its buffer (below). */

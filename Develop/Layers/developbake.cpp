@@ -232,8 +232,8 @@ bool DevelopProperties::addBaked(const QString &fPath, const BakeJob &q,
     if (at > 0) {
         EditScope &l = s.scopes[at];
         if (l.pixels.w == c.w && l.pixels.h == c.h && l.pixels.rotation == 0.0) {
-            c.eraseStrokes = l.pixels.eraseStrokes;
-            c.eraseAsset = l.pixels.eraseAsset;
+            c.strokes = l.pixels.strokes;
+            c.strokeAsset = l.pixels.strokeAsset;
         }
         if (!l.pixels.source.isEmpty()) c.source = l.pixels.source;
         l.pixels = c;

@@ -77,7 +77,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     moveBtn->setCheckable(true);
     eraserBtn = button(tr("Eraser"));
     eraserBtn->setCheckable(true);
-    bakeBtn = button(tr("Bake"));
     /* clicked, not toggled: the checked state follows the tool through setState. */
     connect(moveBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Move ? LayerTool::Off : LayerTool::Move);
@@ -85,11 +84,9 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(eraserBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Erase ? LayerTool::Off : LayerTool::Erase);
     });
-    connect(bakeBtn, &QPushButton::clicked, this, &LayerPanel::bakeRequested);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
     tools->addStretch(1);
-    tools->addWidget(bakeBtn);
     outer->addLayout(tools);
 
     /* ---- Where it sits ---- */
@@ -215,15 +212,6 @@ void LayerPanel::setState(const State &st)
                                       .arg(QKeySequence("Shift+E").toString(
                                           QKeySequence::NativeText))
                                 : why);
-    bakeBtn->setEnabled(st.strokes > 0 && !st.baking && st.problem.isEmpty());
-    bakeBtn->setText(st.baking ? tr("Baking...") : tr("Bake"));
-    bakeBtn->setToolTip(st.baking ? tr("Turning the eraser strokes into a bitmap.")
-        : st.strokes > 0
-            ? tr("Turn the %n eraser stroke(s) into a bitmap, which renders faster. The "
-                 "picture does not change and you can still bring pixels back. Winnow does "
-                 "this by itself when the strokes get slow.", nullptr, st.strokes)
-            : tr("Nothing to bake: there are no new eraser strokes on this layer."));
-
     eraserRows->setVisible(tool == LayerTool::Erase);
     bakedLbl->setText(st.baked);
     bakedLbl->setVisible(!st.baked.isEmpty());

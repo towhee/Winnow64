@@ -33,7 +33,9 @@
         "JXL "  a baked picture, opaque: lossless 12-bit JPEG XL
                 (ImageFormats/Jxl/jxlframe.h has the encoding). A build without libjxl
                 writes a PNG instead, and says so when it meets one of these.
-        "ERA "  an 8-bit gray PNG, 255 = erased
+        "STK "  a layer's older brush strokes (LayerStrokes::Pack)
+        "ERA "  retired: the eraser of a build that was never released. Never read,
+                dropped by Prune, and not to be used again.
     A record of another type is kept and carried, so a later format can be added without
     this build dropping it. A file of a later VERSION is read as far as it can be, never
     written.
@@ -48,11 +50,11 @@ namespace LayerAssets {
 /* The image's companion file (which may not exist). */
 QString PathFor(const QString &fPath);
 
-/* Store a layer's pixels / a baked eraser. Returns the asset id, or an empty string with
-   *err saying why in words for the user. Storing what is already there writes nothing. */
+/* Store a layer's pixels / its brush strokes. Returns the asset id, or an empty string
+   with *err saying why in words for the user. Storing what is already there writes nothing. */
 QString AddPixels(const QString &fPath, const QImage &image, QString *err = nullptr);
-QString AddErase(const QString &fPath, const PixelLayer::EraseMap &map,
-                 QString *err = nullptr);
+QString AddStrokes(const QString &fPath, const LayerStrokes::List &strokes,
+                   QString *err = nullptr);
 /* A baked picture: 16 bits a channel, opaque, in OutputTransform::Space::Layer. */
 QString AddBaked(const QString &fPath, const QImage &image, QString *err = nullptr);
 
@@ -60,8 +62,8 @@ QString AddBaked(const QString &fPath, const QImage &image, QString *err = nullp
    first). Null with *err when it is missing or damaged. */
 std::shared_ptr<const PixelLayer::Source>
 Pixels(const QString &fPath, const QString &id, QString *err = nullptr);
-std::shared_ptr<const PixelLayer::EraseMap>
-Erase(const QString &fPath, const QString &id, QString *err = nullptr);
+std::shared_ptr<const LayerStrokes::List>
+Strokes(const QString &fPath, const QString &id, QString *err = nullptr);
 
 /* Is it decoded already? If not, Pixels() will read and decode a file: worth telling the
    user about first. */

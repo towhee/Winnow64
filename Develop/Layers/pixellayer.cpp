@@ -1,9 +1,11 @@
 #include "Develop/Layers/pixellayer.h"
-#include "Develop/brushstamp.h"
-#include <QElapsedTimer>
-#include <atomic>
 #include <QCryptographicHash>
-#include <QJsonDocument>
+#include <QFuture>
+#include <QHash>
+#include <QMutexLocker>
+#include <QThreadPool>
+#include <QtConcurrent>
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 
@@ -47,48 +49,64 @@ int LevelSize(int full, int k)
     return qMax(1, (full + block - 1) / block);
 }
 
-/* The erase coverage cache, the most recently used last. Held by BYTES: a buffer is one
-   float per layer pixel, so a full-frame layer's is 200 MB and a pasted bird's 3 MB. The
-   newest two always stay -- the strokes before the last, and all of them -- which is
-   what a drag of the eraser lives on. */
-struct EraseCache {
+/* Drawn layers with strokes on them (see drawShared), the most recently used last, within
+   a byte budget. A full-frame layer at full size is left out: it would push out the small
+   ones a drag lives on, and is drawn once, when the drag is over. So is a scrap, such as
+   the 5 x 5 pixels the white balance dropper asks for at every move. */
+struct DrawnCache {
     struct Entry {
         QByteArray key;
-        std::shared_ptr<const std::vector<float>> buf;
+        std::shared_ptr<const PixelLayer::Raster> raster;
     };
     QMutex mutex;
     QVector<Entry> entries;
     static constexpr qint64 kMaxBytes = 256LL * 1024 * 1024;
+    static constexpr qint64 kMaxOne = kMaxBytes / 4;
+    static constexpr qint64 kMinOne = 32 * 1024;
+    static constexpr int kMaxEntries = 64;
 
-    std::shared_ptr<const std::vector<float>> get(const QByteArray &key)
+    static qint64 BytesOf(const PixelLayer::Raster &r) { return qint64(r.px.size()) * 2; }
+    static bool Keeps(const PixelLayer::Raster &r)
+    {
+        return BytesOf(r) >= kMinOne && BytesOf(r) <= kMaxOne;
+    }
+
+    std::shared_ptr<const PixelLayer::Raster> get(const QByteArray &key)
     {
         QMutexLocker lk(&mutex);
         for (int i = 0; i < entries.size(); ++i) {
             if (entries[i].key != key) continue;
             entries.append(entries.takeAt(i));
-            return entries.last().buf;
+            return entries.last().raster;
         }
         return nullptr;
     }
-    void put(const QByteArray &key, std::shared_ptr<const std::vector<float>> buf)
+    void put(const QByteArray &key, std::shared_ptr<const PixelLayer::Raster> raster)
     {
+        if (!Keeps(*raster)) return;
         QMutexLocker lk(&mutex);
         for (int i = 0; i < entries.size(); ++i)
             if (entries[i].key == key) { entries.removeAt(i); break; }
-        entries.append({key, std::move(buf)});
+        entries.append({key, std::move(raster)});
         qint64 total = 0;
-        for (const Entry &e : entries) total += qint64(e.buf->size()) * 4;
-        while (entries.size() > 2 && total > kMaxBytes) {
-            total -= qint64(entries.first().buf->size()) * 4;
+        for (const Entry &e : entries) total += BytesOf(*e.raster);
+        while (entries.size() > 1 && (total > kMaxBytes || entries.size() > kMaxEntries)) {
+            total -= BytesOf(*entries.first().raster);
             entries.removeFirst();
         }
     }
 };
 
-EraseCache &Erased()
+DrawnCache &Drawn()
 {
-    static EraseCache c;
+    static DrawnCache c;
     return c;
+}
+
+quint64 NextSerial()
+{
+    static std::atomic<quint64> n{0};
+    return ++n;
 }
 
 QByteArray HashOf(const QByteArray &data)
@@ -122,7 +140,8 @@ float decode(float encoded)
 
 /* ---- Source ---- */
 
-Source::Source(Bitmap full) : w(full.w), h(full.h), channels(full.channels())
+Source::Source(Bitmap full)
+    : number(NextSerial()), w(full.w), h(full.h), channels(full.channels())
 {
     levels.push_back(std::make_shared<const Bitmap>(std::move(full)));
 }
@@ -265,131 +284,9 @@ int levelFor(double scale)
     return qBound(0, int(std::lround(-std::log2(scale))), 16);
 }
 
-/* ---- The eraser ---- */
-
-QJsonArray strokesOf(const QString &strokesJson)
-{
-    if (strokesJson.isEmpty()) return QJsonArray();
-    return QJsonDocument::fromJson(strokesJson.toUtf8()).object()
-        .value("strokes").toArray();
-}
-
-QString strokesToJson(const QJsonArray &strokes)
-{
-    if (strokes.isEmpty()) return QString();
-    return QString::fromUtf8(QJsonDocument(QJsonObject{{"strokes", strokes}})
-                                 .toJson(QJsonDocument::Compact));
-}
-
-/* Only a drawing of ALL the strokes counts: a drag draws just its own over the rest. */
-static std::atomic<int> &EraseMs()
-{
-    static std::atomic<int> ms{0};
-    return ms;
-}
-
-int lastEraseMs()
-{
-    return EraseMs().load(std::memory_order_relaxed);
-}
-
-std::shared_ptr<const std::vector<float>>
-eraseCoverage(const PixelContent &c, const EraseMap *baked, int k)
-{
-    const bool haveBaked = baked && baked->isValid() &&
-                           baked->w == c.w && baked->h == c.h;
-    const QJsonArray strokes = strokesOf(c.eraseStrokes);
-    if ((!haveBaked && strokes.isEmpty()) || c.w <= 0 || c.h <= 0) return nullptr;
-
-    const int w = LevelSize(c.w, k), h = LevelSize(c.h, k);
-    const size_t n = size_t(w) * size_t(h);
-    const QByteArray frame = (haveBaked ? c.eraseAsset.toLatin1() : QByteArray("-")) + '|' +
-                             QByteArray::number(c.w) + 'x' + QByteArray::number(c.h) + '/' +
-                             QByteArray::number(k) + '|';
-    const QByteArray key = frame + HashOf(c.eraseStrokes.toUtf8());
-    if (auto hit = Erased().get(key)) return hit;
-
-    QJsonArray before = strokes;
-    if (!before.isEmpty()) before.removeLast();
-    const QByteArray beforeKey = frame + HashOf(strokesToJson(before).toUtf8());
-
-    auto buf = std::make_shared<std::vector<float>>();
-    std::vector<float> scratch;
-    if (const auto hit = strokes.isEmpty() ? nullptr : Erased().get(beforeKey)) {
-        *buf = *hit;
-    }
-    else {
-        buf->assign(n, 0.0f);
-        if (haveBaked) {
-            /* The mean of each block, over the block's part inside the layer. */
-            const int block = 1 << k;
-            std::vector<float> &b = *buf;
-            ParallelRows(h, qint64(c.w) * c.h, [&](int y0, int y1) {
-                for (int y = y0; y < y1; ++y) {
-                    for (int x = 0; x < w; ++x) {
-                        const int sx1 = qMin(c.w, (x + 1) * block);
-                        const int sy1 = qMin(c.h, (y + 1) * block);
-                        quint32 s = 0, cnt = 0;
-                        for (int sy = y * block; sy < sy1; ++sy) {
-                            const uchar *row = baked->a.data() + size_t(sy) * c.w;
-                            for (int sx = x * block; sx < sx1; ++sx) { s += row[sx]; ++cnt; }
-                        }
-                        b[size_t(y) * w + x] = cnt ? float(s) / (255.0f * cnt) : 0.0f;
-                    }
-                }
-            });
-        }
-        QElapsedTimer t;
-        t.start();
-        if (!before.isEmpty())
-            BrushStamp::rasterize(before, buf->data(), scratch, w, h, 0);
-        EraseMs().store(int(t.elapsed()), std::memory_order_relaxed);
-        if (!strokes.isEmpty())
-            Erased().put(beforeKey, std::make_shared<const std::vector<float>>(*buf));
-    }
-    if (!strokes.isEmpty()) {
-        const QJsonArray last{strokes.last()};
-        BrushStamp::rasterize(last, buf->data(), scratch, w, h, 0);
-    }
-    Erased().put(key, buf);
-    return buf;
-}
-
-EraseMap bakeErase(const PixelContent &c, const EraseMap *baked)
-{
-    EraseMap out;
-    out.w = c.w;
-    out.h = c.h;
-    if (c.w <= 0 || c.h <= 0) return EraseMap();
-    out.a.assign(size_t(c.w) * size_t(c.h), 0);
-    if (const auto cov = eraseCoverage(c, baked, 0))
-        for (size_t i = 0; i < out.a.size(); ++i)
-            out.a[i] = uchar(std::clamp((*cov)[i], 0.0f, 1.0f) * 255.0f + 0.5f);
-    return out;
-}
-
 /* ---- Drawing ---- */
 
 namespace {
-
-/* A copy with an alpha to write in. */
-Bitmap WithAlpha(const Bitmap &b)
-{
-    if (!b.opaque) return b;
-    Bitmap out;
-    out.w = b.w;
-    out.h = b.h;
-    out.px.resize(size_t(b.w) * size_t(b.h) * 4);
-    ParallelRows(b.h, qint64(b.w) * b.h, [&](int r0, int r1) {
-        const quint16 *s = b.px.data() + size_t(r0) * b.w * 3;
-        quint16 *o = out.px.data() + size_t(r0) * b.w * 4;
-        for (size_t n = size_t(r1 - r0) * b.w; n > 0; --n, s += 3, o += 4) {
-            for (int c = 0; c < 3; ++c) o[c] = s[c];
-            o[3] = 65535;
-        }
-    });
-    return out;
-}
 
 /*
     One sample of a level at u, v (its own pixels, whole at a pixel's center),
@@ -453,7 +350,7 @@ bool fillsFrame(const PixelContent &c)
 {
     constexpr double kSame = 1e-6;
     return !c.asset.isEmpty() && !c.bakedFrom.isEmpty() && c.w > 0 && c.h > 0 &&
-           c.eraseAsset.isEmpty() && c.eraseStrokes.isEmpty() &&
+           !c.hasStrokes() &&
            std::abs(c.cx - 0.5) < kSame && std::abs(c.cy - 0.5) < kSame &&
            std::abs(c.size - double(c.w) / std::max(c.w, c.h)) < kSame &&
            std::abs(std::remainder(c.rotation, 90.0)) < kSame;
@@ -493,8 +390,20 @@ bool fill(float *rgb, const Source &src, const PixelContent &c, int ww, int wh, 
     return true;
 }
 
-Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
-            int ww, int wh, int degrees, const QRect &windowIn)
+/* A layer's own 0..1 coordinates to the pixels of a raster of it, and the length of its
+   long edge there. */
+static QTransform strokesTo(const PixelContent &c, int ww, int wh, int degrees,
+                            const QRect &window, const Raster &r, double *longEdge)
+{
+    *longEdge = scaleIn(c, std::max(ww, wh)) * std::max(c.w, c.h);
+    return QTransform::fromScale(c.w, c.h) * toWork(c, ww, wh, degrees) *
+           QTransform::fromTranslate(-(window.isNull() ? 0 : window.x()) - r.x,
+                                     -(window.isNull() ? 0 : window.y()) - r.y);
+}
+
+/* The layer as it lands, before any stroke. */
+static Raster DrawPlain(const Source &src, const PixelContent &c, int ww, int wh,
+                        int degrees, const QRect &windowIn)
 {
     Raster out;
     out.fromPhoto = c.fromPhoto;
@@ -527,30 +436,7 @@ Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
     out.h = y1 - y0;
     out.px.assign(size_t(out.w) * size_t(out.h) * 4, 0);
 
-    /* The level with the erased part taken out. A copy, so it is only made when there is
-       something erased; premultiplied, so all four channels scale together. The coverage
-       is rounded to 8 bits first, as a baked one is stored: baking then moves nothing. */
-    std::shared_ptr<const Bitmap> from = level;
-    if (const auto cov = eraseCoverage(c, baked, k)) {
-        auto erased = std::make_shared<Bitmap>(WithAlpha(*level));
-        if (cov->size() * 4 == erased->px.size()) {
-            Bitmap &e = *erased;
-            const std::vector<float> &m = *cov;
-            ParallelRows(e.h, qint64(e.w) * e.h, [&e, &m](int r0, int r1) {
-                for (size_t i = size_t(r0) * e.w; i < size_t(r1) * e.w; ++i) {
-                    const quint32 a = quint32(std::clamp(m[i], 0.0f, 1.0f) * 255.0f + 0.5f);
-                    if (a == 0) continue;
-                    for (int ch = 0; ch < 4; ++ch) {
-                        quint16 &p = e.px[i * 4 + size_t(ch)];
-                        p = quint16((quint32(p) * (255u - a) + 127u) / 255u);
-                    }
-                }
-            });
-            from = erased;
-        }
-    }
-
-    const Bitmap &b = *from;
+    const Bitmap &b = *level;
     const double iu = inv.m11(), iv = inv.m12();        // one window pixel right
     ParallelRows(out.h, qint64(out.w) * out.h, [&](int r0, int r1) {
         for (int y = r0; y < r1; ++y) {
@@ -565,6 +451,80 @@ Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
         }
     });
     return out;
+}
+
+std::shared_ptr<const Raster>
+drawShared(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
+           int ww, int wh, int degrees, const QRect &window)
+{
+    LayerStrokes::List strokes;
+    if (packed) strokes = *packed;
+    const LayerStrokes::List last = LayerStrokes::FromJson(c.strokes);
+    strokes.insert(strokes.end(), last.begin(), last.end());
+    const size_t n = strokes.size();
+    if (n == 0)
+        return std::make_shared<Raster>(DrawPlain(src, c, ww, wh, degrees, window));
+
+    /* What the picture depends on but the strokes in the recipe. */
+    QByteArray where = QByteArray::number(src.serial()) + '|' + c.strokeAsset.toLatin1();
+    for (double v : {c.cx, c.cy, c.size, c.rotation})
+        where += '|' + QByteArray::number(v, 'g', 17);
+    for (int v : {ww, wh, degrees, window.x(), window.y(), window.width(), window.height()})
+        where += '|' + QByteArray::number(v);
+    where += packed ? "|k" : "|-";              // its strokes could be read
+    where += c.fromPhoto ? 'p' : '-';
+    where += c.beforeLook ? "b|" : "-|";
+    const QByteArray key = where + HashOf(c.strokes.toUtf8());
+    if (auto hit = Drawn().get(key)) return hit;
+
+    auto lay = [&](Raster &on, const Raster *whole, size_t from, size_t to) {
+        LayerStrokes::Place at;
+        at.toRaster = strokesTo(c, ww, wh, degrees, window, on, &at.longEdge);
+        LayerStrokes::Lay(on.px.data(), whole ? whole->px.data() : nullptr, on.w, on.h,
+                          strokes, from, to, at);
+    };
+    /* The layer with nothing on it, and with all but the last stroke. The strokes in the
+       recipe are what a drag changes, so the packed ones alone have no "last". */
+    std::shared_ptr<const Raster> bare = Drawn().get(where + "bare");
+    std::shared_ptr<const Raster> below;
+    QByteArray belowKey;
+    if (!last.empty() && n > 1) {
+        QJsonArray but = LayerStrokes::ArrayOf(c.strokes);
+        but.removeLast();
+        belowKey = where + HashOf(LayerStrokes::ToJson(but).toUtf8());
+        below = Drawn().get(belowKey);
+    }
+    if (!bare && (!below || LayerStrokes::Restores(strokes, n - 1, n))) {
+        auto drawn = std::make_shared<Raster>(DrawPlain(src, c, ww, wh, degrees, window));
+        if (drawn->isEmpty()) return drawn;
+        if (!DrawnCache::Keeps(*drawn)) {
+            /* Too large to keep, so nothing is copied but what a Restore must have: at
+               50 MP each copy is 400 MB. */
+            std::shared_ptr<const Raster> whole;
+            if (LayerStrokes::Restores(strokes, 0, n))
+                whole = std::make_shared<const Raster>(*drawn);
+            lay(*drawn, whole.get(), 0, n);
+            return drawn;
+        }
+        bare = drawn;
+        Drawn().put(where + "bare", bare);
+    }
+    if (!below && !belowKey.isEmpty()) {
+        auto before = std::make_shared<Raster>(*bare);
+        lay(*before, bare.get(), 0, n - 1);
+        below = before;
+        Drawn().put(belowKey, below);
+    }
+    auto out = std::make_shared<Raster>(below ? *below : *bare);
+    lay(*out, bare.get(), below ? n - 1 : 0, n);
+    Drawn().put(key, out);
+    return out;
+}
+
+Raster draw(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
+            int ww, int wh, int degrees, const QRect &window)
+{
+    return *drawShared(src, c, packed, ww, wh, degrees, window);
 }
 
 namespace {
@@ -715,8 +675,8 @@ QByteArray keyOf(const PixelContent &c)
     QByteArray k = "px:" + c.asset.toLatin1();
     for (double v : {c.cx, c.cy, c.size, c.rotation})
         k += ':' + QByteArray::number(v, 'g', 12);
-    k += ':' + c.eraseAsset.toLatin1();
-    if (!c.eraseStrokes.isEmpty()) k += ':' + HashOf(c.eraseStrokes.toUtf8());
+    k += ':' + c.strokeAsset.toLatin1();
+    if (!c.strokes.isEmpty()) k += ':' + HashOf(c.strokes.toUtf8());
     if (c.fromPhoto) k += ":p";
     if (!c.bakedFrom.isEmpty()) k += c.beforeLook ? ":r" : ":b";
     return k;

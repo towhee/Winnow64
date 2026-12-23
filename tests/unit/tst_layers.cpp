@@ -9,7 +9,8 @@
                     space and camera look; and a layer must leave the photo alone.
       PLACEMENT     A layer pasted at 1:1 must come out pixel for pixel, whichever way up
                     the photo is stored.
-      THE ERASER    Baking the strokes must not move a pixel.
+      THE STROKES   What is seen follows from their order alone, at any size and from any
+                    cache, and packing them into the file must not move a pixel.
       THE BAKE      A render that starts from a baked picture of the layers below must be
                     the render that starts from the photo.
       THE FILE      These pixels exist nowhere else. A damaged file must be told apart
@@ -24,6 +25,7 @@
 
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/pixellayer.h"
+#include "Develop/brushstamp.h"
 #include "Develop/editstack.h"
 #include "Develop/outputlook.h"
 #include "Develop/outputtransform.h"
@@ -182,9 +184,25 @@ QJsonObject stroke(double size, double feather, double flow, bool restore,
                    const QList<double> &pts)
 {
     QJsonArray a;
-    for (double v : pts) a.append(v);
-    return QJsonObject{{"pts", a}, {"size", size}, {"feather", feather}, {"flow", flow},
-                       {"erase", restore}, {"autoMask", false}};
+    for (double v : pts) a.append(LayerStrokes::Settled(v));
+    return QJsonObject{{"do", restore ? "restore" : "erase"}, {"pts", a}, {"size", size},
+                       {"feather", feather}, {"flow", flow}};
+}
+
+QString recipe(const QList<QJsonObject> &strokes)
+{
+    QJsonArray a;
+    for (const QJsonObject &s : strokes) a.append(s);
+    return LayerStrokes::ToJson(a);
+}
+
+/* A stroke across the layer, unlike any other for each k; every fourth restores. */
+QJsonObject someStroke(int k)
+{
+    QList<double> pts;
+    for (int i = 0; i < 12; ++i)
+        pts << 0.05 + 0.08 * i << 0.5 + 0.4 * std::sin(k * 1.7 + i * 0.6);
+    return stroke(6 + 5 * (k % 4), 25 * (k % 5), 100 - 20 * (k % 3), k % 4 == 3, pts);
 }
 
 } // namespace
@@ -220,7 +238,13 @@ private slots:
     void windowMatchesTheWhole();
     void levelsKeepCoverage();
 
-    void bakedEraserMatchesItsStrokes();
+    void eraserDrawsAsMaskBrushesDo();
+    void strokesFollowTheirOrder();
+    void aDragDrawsWhatAColdRenderDoes();
+    void strokesInAWindowMatchTheWhole();
+    void packedStrokesDrawTheSame();
+    void damagedStrokesAreRefused();
+    void packedStrokesLeaveTheRecipe();
     void restoreBringsPixelsBack();
     void eraserMovesWithTheLayer();
 
@@ -950,40 +974,230 @@ void TstLayers::levelsKeepCoverage()
     QVERIFY(std::abs(sum * 4.0 - 33.0 * 21.0) < 0.5);
 }
 
-/* ---- The eraser ---- */
+/* ---- The strokes ---- */
 
-void TstLayers::bakedEraserMatchesItsStrokes()
+/* On a layer at 1:1 the eraser is the mask brush's coverage taken out of its pixels, one
+   stroke over another: what it did when it was kept as a map. */
+void TstLayers::eraserDrawsAsMaskBrushesDo()
 {
+    const QImage pic = makeLayer(120, 90, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentOverAll(pic);
+    const PixelLayer::Raster bare = PixelLayer::draw(src, c, nullptr, 120, 90, 0);
+    QJsonArray mask;
+    QList<QJsonObject> all;
+    for (int k = 0; k < 9; ++k) {
+        QJsonObject s = someStroke(k);
+        all << s;
+        s.insert("erase", k % 4 == 3);
+        mask.append(s);
+    }
+    c.strokes = recipe(all);
+    const PixelLayer::Raster drawn = PixelLayer::draw(src, c, nullptr, 120, 90, 0);
+    std::vector<float> erased(120 * 90, 0.0f), scratch;
+    BrushStamp::rasterize(mask, erased.data(), scratch, 120, 90, 0);
+    QCOMPARE(drawn.px.size(), bare.px.size());
+    double worst = 0;
+    int touched = 0;
+    for (int y = 0; y < bare.h; ++y)
+        for (int x = 0; x < bare.w; ++x) {
+            const int lx = x + bare.x, ly = y + bare.y;
+            const double m = erased[size_t(ly) * 120 + size_t(lx)];
+            touched += m > 0.01;
+            for (int k = 0; k < 4; ++k) {
+                const size_t i = (size_t(y) * bare.w + x) * 4 + size_t(k);
+                worst = qMax(worst, std::abs(bare.px[i] * (1.0 - m) - drawn.px[i]));
+            }
+        }
+    QVERIFY(touched > 2000);
+    /* Each stroke rounds to one of 65535; a level of an 8-bit display is 257. */
+    QVERIFY2(worst <= 9.0, qPrintable(QString::number(worst)));
+}
+
+void TstLayers::strokesFollowTheirOrder()
+{
+    const QImage pic = makeLayer(80, 80, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentOverAll(pic);
+    const QJsonObject erase = stroke(40, 0, 100, false, {0.5, 0.5});
+    const QJsonObject restore = stroke(40, 0, 100, true, {0.5, 0.5});
+    const size_t mid = (size_t(40) * 80 + 40) * 4 + 3;
+    auto alpha = [&](const QList<QJsonObject> &strokes) {
+        c.strokes = recipe(strokes);
+        return int(PixelLayer::draw(src, c, nullptr, 80, 80, 0).px[mid]);
+    };
+    QCOMPARE(alpha({erase}), 0);
+    QCOMPARE(alpha({restore}), 65535);
+    QCOMPARE(alpha({erase, restore}), 65535);
+    QCOMPARE(alpha({restore, erase}), 0);
+    QCOMPARE(alpha({erase, restore, erase}), 0);
+    /* Half the flow takes half of what is there, each time. */
+    const QJsonObject half = stroke(40, 0, 50, false, {0.5, 0.5});
+    QVERIFY(std::abs(alpha({half}) - 32768) <= 1);
+    QVERIFY(std::abs(alpha({half, half}) - 16384) <= 1);
+}
+
+/* The ticks of a drag start from what is remembered of the one before. */
+void TstLayers::aDragDrawsWhatAColdRenderDoes()
+{
+    const QImage pic = makeLayer(200, 150, false);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentFor(pic);
+    c.size = 0.8;
+    c.rotation = 14.0;
+    const LayerStrokes::List packed =
+        LayerStrokes::FromJson(recipe({someStroke(20), someStroke(23)}));
+    for (bool withOlder : {false, true}) {
+        const LayerStrokes::List *older = withOlder ? &packed : nullptr;
+        c.strokeAsset = older ? "older" : "";
+        QList<QJsonObject> done;
+        for (int k = 0; k < 6; ++k) {
+            const QJsonObject whole = someStroke(k);
+            const QJsonArray pts = whole.value("pts").toArray();
+            for (int n = 2; n <= pts.size(); n += 4) {
+                QJsonObject part = whole;
+                QJsonArray some;
+                for (int i = 0; i < n; ++i) some.append(pts.at(i));
+                part.insert("pts", some);
+                c.strokes = recipe(done + QList<QJsonObject>{part});
+                const auto warm = PixelLayer::drawShared(src, c, older, 300, 220, 0);
+                /* The same pixels in a Source of their own: nothing is remembered. */
+                const PixelLayer::Source again(LayerAssets::ToBitmap(pic));
+                QCOMPARE(warm->px, PixelLayer::draw(again, c, older, 300, 220, 0).px);
+                QVERIFY(PixelLayer::drawShared(src, c, older, 300, 220, 0) == warm);
+            }
+            done << whole;
+        }
+    }
+}
+
+/* The Detail patch draws a part of the frame at full size. */
+void TstLayers::strokesInAWindowMatchTheWhole()
+{
+    const QImage pic = makeLayer(300, 200, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    PixelContent c = contentFor(pic);
+    c.size = 0.7;
+    c.rotation = -21.0;
+    QList<QJsonObject> all;
+    for (int k = 0; k < 8; ++k) all << someStroke(k);
+    c.strokes = recipe(all);
+    for (int degrees : {0, 90, 180, 270}) {
+        const PixelLayer::Raster whole =
+            PixelLayer::draw(src, c, nullptr, 400, 300, degrees);
+        const QRect window(130, 90, 150, 120);
+        const PixelLayer::Raster part =
+            PixelLayer::draw(src, c, nullptr, 400, 300, degrees, window);
+        QVERIFY(!part.isEmpty());
+        int worst = 0;
+        for (int y = 0; y < part.h; ++y)
+            for (int x = 0; x < part.w; ++x) {
+                const int fx = x + part.x + window.x() - whole.x;
+                const int fy = y + part.y + window.y() - whole.y;
+                if (fx < 0 || fy < 0 || fx >= whole.w || fy >= whole.h) continue;
+                for (int k = 0; k < 4; ++k)
+                    worst = qMax(worst, std::abs(
+                        int(part.px[(size_t(y) * part.w + x) * 4 + size_t(k)]) -
+                        int(whole.px[(size_t(fy) * whole.w + fx) * 4 + size_t(k)])));
+            }
+        QVERIFY2(worst <= 8, qPrintable(QString("%1 at %2").arg(worst).arg(degrees)));
+    }
+}
+
+void TstLayers::packedStrokesDrawTheSame()
+{
+    QTemporaryDir dir;
+    const QString photo = dir.filePath("IMG_1.NEF");
     const QImage pic = makeLayer(120, 90, true);
     const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
     PixelContent c = contentFor(pic);
     PixelLayer::place(c, QPointF(10, 10), 1.0, 200, 150);
-    c.eraseStrokes = PixelLayer::strokesToJson(QJsonArray{
-        stroke(30, 60, 70, false, {0.1, 0.1, 0.8, 0.6}),
-        stroke(20, 0, 100, false, {0.7, 0.2, 0.9, 0.3}),
-        stroke(15, 40, 50, true, {0.4, 0.3, 0.5, 0.5})});
+    QList<QJsonObject> all;
+    for (int k = 0; k < 40; ++k) all << someStroke(k);
+    all[5].insert("pts", QJsonArray{-0.25, 1.75, 0.1, -3.5});        // outside the layer
+    c.strokes = recipe(all);
     const PixelLayer::Raster drawn = PixelLayer::draw(src, c, nullptr, 200, 150, 0);
 
-    const PixelLayer::EraseMap map = PixelLayer::bakeErase(c, nullptr);
-    PixelContent baked = c;
-    baked.eraseStrokes.clear();
-    baked.eraseAsset = "baked";
-    const PixelLayer::Raster after = PixelLayer::draw(src, baked, &map, 200, 150, 0);
-    QCOMPARE(after.px, drawn.px);
+    const LayerStrokes::List list = LayerStrokes::FromJson(c.strokes);
+    QCOMPARE(int(list.size()), 40);
+    QString err;
+    const QString id = LayerAssets::AddStrokes(photo, list, &err);
+    QVERIFY2(!id.isEmpty(), qPrintable(err));
+    LayerAssets::ClearCache();
+    QVERIFY(!LayerAssets::IsLoaded(photo, id));
+    const auto back = LayerAssets::Strokes(photo, id, &err);
+    QVERIFY2(back, qPrintable(err));
+    QVERIFY(LayerAssets::IsLoaded(photo, id));
+    QVERIFY(*back == list);
 
-    /* And a stroke on top of the bake lands within a level of one on the strokes. */
-    const QJsonObject more = stroke(25, 30, 60, false, {0.2, 0.8, 0.6, 0.8});
-    QJsonArray all = PixelLayer::strokesOf(c.eraseStrokes);
-    all.append(more);
-    c.eraseStrokes = PixelLayer::strokesToJson(all);
-    baked.eraseStrokes = PixelLayer::strokesToJson(QJsonArray{more});
-    const auto a = PixelLayer::eraseCoverage(c, nullptr, 0);
-    const auto b = PixelLayer::eraseCoverage(baked, &map, 0);
-    QVERIFY(a && b);
-    float worst = 0.0f;
-    for (size_t i = 0; i < a->size(); ++i)
-        worst = qMax(worst, std::abs((*a)[i] - (*b)[i]));
-    QVERIFY(worst <= 1.0f / 255.0f);
+    /* What it is for: strokes as a hand draws them, a point every 2 pixels or so on a
+       screen 1500 wide, take a fraction of the room. */
+    QList<QJsonObject> drawnByHand;
+    for (int k = 0; k < 20; ++k) {
+        QList<double> pts;
+        for (int i = 0; i < 200; ++i)
+            pts << 0.1 + 0.03 * k + 0.0011 * i + 0.0002 * std::sin(i * 1.3)
+                << 0.5 + 0.2 * std::sin(k + i * 0.01) + 0.0002 * std::cos(i * 2.1);
+        drawnByHand << stroke(4, 40, 100, false, pts);
+    }
+    const QString json = recipe(drawnByHand);
+    const qsizetype room = LayerStrokes::Pack(LayerStrokes::FromJson(json)).size();
+    qInfo("4000 points: %lld bytes as JSON, %lld packed", qlonglong(json.size()),
+          qlonglong(room));
+    QVERIFY(room * 4 < json.size());
+
+    PixelContent packed = c;
+    packed.strokes.clear();
+    packed.strokeAsset = id;
+    QCOMPARE(PixelLayer::draw(src, packed, back.get(), 200, 150, 0).px, drawn.px);
+    /* And with only the first of them packed. */
+    const LayerStrokes::List first(list.begin(), list.begin() + 25);
+    packed.strokes = recipe(all.mid(25));
+    packed.strokeAsset = "first";
+    QCOMPARE(PixelLayer::draw(src, packed, &first, 200, 150, 0).px, drawn.px);
+}
+
+void TstLayers::damagedStrokesAreRefused()
+{
+    LayerStrokes::List list = LayerStrokes::FromJson(recipe({someStroke(1), someStroke(2)}));
+    const QByteArray good = LayerStrokes::Pack(list);
+    LayerStrokes::List out;
+    QString err;
+    QVERIFY(LayerStrokes::Unpack(good, out, &err));
+    QVERIFY(out == list);
+    auto refused = [&out](const QByteArray &raw) {
+        QString why;
+        return !LayerStrokes::Unpack(qCompress(raw), out, &why) && !why.isEmpty() &&
+               out.empty();
+    };
+    const QByteArray raw = qUncompress(good);
+    QVERIFY(refused(QByteArray()));
+    QVERIFY(refused(raw.left(raw.size() - 3)));
+    QByteArray newer = raw;
+    newer[0] = 9;                                   // a later packing
+    QVERIFY(refused(newer));
+    newer = raw;
+    newer[5] = 77;                                  // a tool this build does not have
+    QVERIFY(refused(newer));
+}
+
+/* What packing leaves in the recipe: the strokes made since, and nothing when the recipe
+   does not begin with what was packed. */
+void TstLayers::packedStrokesLeaveTheRecipe()
+{
+    const QJsonObject a = someStroke(0), b = someStroke(1), d = someStroke(2);
+    QString rest = "untouched";
+    QVERIFY(!LayerStrokes::Without(recipe({a}), recipe({a, b}), &rest));
+    QVERIFY(!LayerStrokes::Without(recipe({b, a}), recipe({a}), &rest));
+    QVERIFY(!LayerStrokes::Without(QString(), recipe({a}), &rest));
+    QVERIFY(!LayerStrokes::Without(recipe({a}), QString(), &rest));
+    QCOMPARE(rest, QString("untouched"));
+    QVERIFY(LayerStrokes::Without(recipe({a, b}), recipe({a, b}), &rest));
+    QVERIFY(rest.isEmpty());
+    QVERIFY(LayerStrokes::Without(recipe({a, b, d}), recipe({a}), &rest));
+    QCOMPARE(rest, recipe({b, d}));
+    /* As it is after the sidecar: text in, the same text out. */
+    QCOMPARE(LayerStrokes::ToJson(LayerStrokes::ArrayOf(recipe({a, b}))), recipe({a, b}));
 }
 
 void TstLayers::restoreBringsPixelsBack()
@@ -993,15 +1207,13 @@ void TstLayers::restoreBringsPixelsBack()
     PixelContent c = contentFor(pic);
     PixelLayer::place(c, QPointF(0, 0), 1.0, 80, 80);
     const PixelLayer::Raster before = PixelLayer::draw(src, c, nullptr, 80, 80, 0);
-    c.eraseStrokes = PixelLayer::strokesToJson(
-        QJsonArray{stroke(40, 0, 100, false, {0.5, 0.5})});
+    c.strokes = recipe({stroke(40, 0, 100, false, {0.5, 0.5})});
     const PixelLayer::Raster erased = PixelLayer::draw(src, c, nullptr, 80, 80, 0);
     const size_t mid = (size_t(40) * 80 + 40) * 4;
     QCOMPARE(int(erased.px[mid + 3]), 0);
     QCOMPARE(int(erased.px[3]), 65535);                     // the corner is untouched
-    c.eraseStrokes = PixelLayer::strokesToJson(
-        QJsonArray{stroke(40, 0, 100, false, {0.5, 0.5}),
-                   stroke(60, 0, 100, true, {0.5, 0.5})});
+    c.strokes = recipe({stroke(40, 0, 100, false, {0.5, 0.5}),
+                        stroke(60, 0, 100, true, {0.5, 0.5})});
     QCOMPARE(PixelLayer::draw(src, c, nullptr, 80, 80, 0).px, before.px);
 }
 
@@ -1010,8 +1222,7 @@ void TstLayers::eraserMovesWithTheLayer()
     const QImage pic = makeLayer(60, 40, true);
     const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
     PixelContent c = contentFor(pic);
-    c.eraseStrokes = PixelLayer::strokesToJson(
-        QJsonArray{stroke(30, 20, 100, false, {0.3, 0.4, 0.6, 0.5})});
+    c.strokes = recipe({stroke(30, 20, 100, false, {0.3, 0.4, 0.6, 0.5})});
     PixelLayer::place(c, QPointF(5, 5), 1.0, 200, 150);
     const PixelLayer::Raster a = PixelLayer::draw(src, c, nullptr, 200, 150, 0);
     PixelLayer::place(c, QPointF(105, 85), 1.0, 200, 150);
@@ -1053,8 +1264,8 @@ EditStack stackWithLayer()
     l.pixels.cy = 0.62;
     l.pixels.size = 0.125;
     l.pixels.rotation = -12.5;
-    l.pixels.eraseStrokes = R"({"strokes":[{"pts":[0.1,0.2],"size":4}]})";
-    l.pixels.eraseAsset = "4567";
+    l.pixels.strokes = R"({"strokes":[{"do":"erase","pts":[0.1,0.2],"size":4}]})";
+    l.pixels.strokeAsset = "4567";
     l.pixels.source = "heron_0412.NEF";
     l.pixels.fromPhoto = true;
     l.params.exposure = -0.65f;                 // a layer has adjustments of its own
@@ -1076,6 +1287,11 @@ void TstLayers::stackRoundTrip()
     QVERIFY(!t.scopes[1].showCurves);
     QCOMPARE(t.migratedFrom, 0);
     QCOMPARE(t.assetIds(), (QSet<QString>{"0123", "4567"}));
+    QCOMPARE(s.toJson().value("version").toInt(), 5);           // for its strokes
+    EditStack bare = s;
+    bare.scopes[1].pixels.strokes.clear();
+    bare.scopes[1].pixels.strokeAsset.clear();
+    QCOMPARE(bare.toJson().value("version").toInt(), 3);
     /* A stack without one says nothing about kinds. */
     EditStack plain;
     plain.scopes = {EditScope(), EditScope()};
@@ -1145,16 +1361,15 @@ void TstLayers::assetsComeBackAsStored()
     QCOMPARE(back.pixelColor(5, 5).rgba64().red(), quint16(12345));
     QCOMPARE(back.colorSpace().primaries(), QColorSpace::Primaries::DciP3D65);
 
-    PixelLayer::EraseMap map;
-    map.w = 7; map.h = 5;
-    for (int i = 0; i < 35; ++i) map.a.push_back(uchar(i * 7));
-    const QString eid = LayerAssets::AddErase(photo, map, &err);
-    const auto e = LayerAssets::Erase(photo, eid, &err);
-    QVERIFY2(e, qPrintable(err));
-    QCOMPARE(e->a, map.a);
+    const LayerStrokes::List strokes = LayerStrokes::FromJson(recipe({someStroke(3)}));
+    const QString sid = LayerAssets::AddStrokes(photo, strokes, &err);
+    const auto s = LayerAssets::Strokes(photo, sid, &err);
+    QVERIFY2(s, qPrintable(err));
+    QVERIFY(*s == strokes);
     /* Neither kind answers for the other. */
-    QVERIFY(!LayerAssets::Pixels(photo, eid, &err));
-    QCOMPARE(LayerAssets::Ids(photo), (QSet<QString>{id, id16, eid}));
+    QVERIFY(!LayerAssets::Pixels(photo, sid, &err));
+    QVERIFY(!LayerAssets::Strokes(photo, id16, &err));
+    QCOMPARE(LayerAssets::Ids(photo), (QSet<QString>{id, id16, sid}));
 }
 
 void TstLayers::sameContentIsStoredOnce()
@@ -1473,7 +1688,7 @@ void TstLayers::historyDoesNotKeepABake()
     b.name = "Baked";
     b.kind = int(LayerKind::Pixel);
     b.pixels = bakedContent("bakedpicture", 100, 80);
-    b.pixels.eraseAsset = "erasedpart";
+    b.pixels.strokeAsset = "erasedpart";
     s.scopes.append(b);
     const QSet<QString> all = s.assetIds(), history = s.assetIds(/*baked*/false);
     QVERIFY(all.contains("bakedpicture"));
@@ -1501,8 +1716,8 @@ void TstLayers::onlyAWholeBakeFillsTheFrame()
     QVERIFY(no([](PixelContent &x) { x.cx += 0.001; }));
     QVERIFY(no([](PixelContent &x) { x.size *= 0.99; }));
     QVERIFY(no([](PixelContent &x) { x.rotation = 1.0; }));
-    QVERIFY(no([](PixelContent &x) { x.eraseAsset = "e"; }));
-    QVERIFY(no([](PixelContent &x) { x.eraseStrokes = "[{}]"; }));
+    QVERIFY(no([](PixelContent &x) { x.strokeAsset = "e"; }));
+    QVERIFY(no([](PixelContent &x) { x.strokes = "[{}]"; }));
     QVERIFY(no([](PixelContent &x) { x.bakedFrom.clear(); }));     // a paste may be clear
     QVERIFY(no([](PixelContent &x) { x.asset.clear(); }));
 }

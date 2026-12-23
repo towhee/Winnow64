@@ -75,7 +75,8 @@ while the cache claims otherwise.
 
 `PASS` on its own means little — the driver can pass while barely rendering. The script
 prints what the run reached (mask brush ticks, proxy renders, and the pixel layer's ticks,
-images and bakes) and fails one whose layer was never dragged or baked. How the renders
+images and packed strokes) and fails one whose layer was never dragged or whose strokes were
+never packed. How the renders
 resumed is in the log (the driver turns the `[DevTime]` lines on itself):
 
 ```sh
@@ -85,8 +86,9 @@ grep -c 'prefix +layer' /tmp/winnow_tsan_develop.log           # cached-layer re
 
 A useful run reaches all three states: `noPrefix` (cold), `prefix` (cached prefix
 reused) and `prefix +layer` (cached layer reused). A reference run (2026-12-23, 45 s, with
-the pixel layer and the copies) is 257 ticks / 59 renders / 38 cold / 4 prefix / 17
-prefix+layer, the layer on 4 images with 3 bakes. Saving pictures takes from that time. Runs that produced 2–7 renders, or
+the pixel layer and the copies) is 393 ticks / 101 renders / 55 cold / 8 prefix / 38
+prefix+layer, the layer on 4 images, its strokes packed 5 times. Saving pictures takes from
+that time. Runs that produced 2–7 renders, or
 never left `noPrefix`, proved nothing — and looked identical at the PASS line.
 
 Scope count matters too: `resume -1 / 21` means the stack grew to 21 scopes and every
@@ -108,7 +110,7 @@ Driven by the hidden `--devtest <folder>` flag → `MW::runDevelopStressTest`:
 a simulated brush drag on a multi-submask scope, while switching images,
 toggling the veil, re-rendering through the crop-style caller and re-selecting
 the folder. It takes turns with a **pixel layer** (`WINNOW_DEVTEST_LAYER=0` leaves it
-out), which is pasted, moved, erased, baked, adjusted and sampled: that brings in the
+out), which is pasted, moved, erased, adjusted and sampled, its strokes packed: that brings in the
 layer worker as a third thread beside the GUI and the proxy render. It always works on a
 **throwaway copy** of the images (Develop flushes sidecars on navigate-away and a layer's
 pixels are stored beside the photo, so it must never run against a real folder).

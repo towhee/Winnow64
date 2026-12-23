@@ -1341,7 +1341,9 @@ private slots:
     void copyPixels();                  // Cmd+C with a Lasso or Marquee open: for other apps
     bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
-    void bakeLayer(bool onlyIfSlow);    // its ERASER strokes, to a bitmap
+    void packStrokes();                 // the active layer's, to the .wlayers file
+    void usePackedStrokes(const QString &fPath, const PixelContent &was,
+                          const QString &asset);
     /* The layers up to index (-1 = all) to one picture over them; again: that baked
        layer, made anew. DevelopProperties::bakeJob. */
     void bakeLayers(int index = -1, bool again = false);
@@ -3765,7 +3767,7 @@ private:
        so and render the layers that was made of. */
     void renderWithoutFloor(const QString &fPath, const PixelContent &floor);
     QThreadPool *layerPool = nullptr;               // one thread: jobs run in order
-    bool layerPlacing = false, layerBaking = false;
+    bool layerPlacing = false, layerPacking = false;
     bool layerReading = false, layerReadingShown = false;
     QString layerHiddenRead;                        // readHiddenLayers has run for it
     QString layerTriedFor;                          // assets asked for on this visit to

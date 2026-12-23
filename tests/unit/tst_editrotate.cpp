@@ -317,7 +317,7 @@ void tst_editrotate::notARotationIsANoOp()
 }
 
 /* A layer's centre follows its content and it turns by the same angle; its size is a
-   fraction of the long edge, and its eraser strokes are its own, so neither changes. */
+   fraction of the long edge, and its brush strokes are its own, so neither changes. */
 void tst_editrotate::pixelLayerTurnsWithThePhoto()
 {
     EditStack s;
@@ -331,7 +331,7 @@ void tst_editrotate::pixelLayerTurnsWithThePhoto()
     l.pixels.cy = 0.3;
     l.pixels.size = 0.4;
     l.pixels.rotation = 170.0;
-    l.pixels.eraseStrokes = R"({"strokes":[{"size":15,"pts":[0.1,0.2]}]})";
+    l.pixels.strokes = R"({"strokes":[{"do":"erase","size":15,"pts":[0.1,0.2]}]})";
     const PixelContent before = l.pixels;
 
     QVERIFY(EditRotate::stack(s, 90));
@@ -339,7 +339,7 @@ void tst_editrotate::pixelLayerTurnsWithThePhoto()
     QVERIFY(near(l.pixels.cy, 0.2));
     QVERIFY(near(l.pixels.rotation, -100.0));           // 260, wrapped
     QCOMPARE(l.pixels.size, before.size);
-    QCOMPARE(l.pixels.eraseStrokes, before.eraseStrokes);
+    QCOMPARE(l.pixels.strokes, before.strokes);
     EditRotate::stack(s, 270);
     QVERIFY(near(l.pixels.cx, before.cx));
     QVERIFY(near(l.pixels.cy, before.cy));

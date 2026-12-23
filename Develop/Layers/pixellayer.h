@@ -2,6 +2,7 @@
 #define PIXELLAYER_H
 
 #include "Develop/editstack.h"
+#include "Develop/Layers/layerstrokes.h"
 #include "Develop/outputtransform.h"
 #include <QImage>
 #include <QMutex>
@@ -12,8 +13,8 @@
 #include <vector>
 
 /*
-    DRAWING A PIXEL LAYER: where its pixels land on the photo, what the eraser has taken
-    away, and how the result goes over what is below. "Layers in Develop" in
+    DRAWING A PIXEL LAYER: where its pixels land on the photo, what has been brushed on
+    them, and how the result goes over what is below. "Layers in Develop" in
     notes/Documentation.md. Qt only (no OpenCV), so tst_layers can pin it.
 
     THE PIXEL FORMAT. A layer's pixels are held as the working primaries (Rec.2020)
@@ -75,21 +76,15 @@ public:
        in an opaque one. */
     std::shared_ptr<const Bitmap> level(int k) const;
 
+    /* Different for every Source ever made: what a drawing of one is remembered by. */
+    quint64 serial() const { return number; }
+
 private:
+    quint64 number = 0;
     int w = 0, h = 0;
     int channels = 4;
     mutable QMutex mutex;
     mutable std::vector<std::shared_ptr<const Bitmap>> levels;
-};
-
-/* The strokes already baked into a bitmap: 8-bit, 255 = fully erased, asset-sized. */
-struct EraseMap {
-    int w = 0, h = 0;
-    std::vector<uchar> a;
-    bool isValid() const
-    {
-        return w > 0 && h > 0 && a.size() == size_t(w) * size_t(h);
-    }
 };
 
 /* A layer drawn into (part of) a frame. x, y is the raster's corner in that part's own
@@ -134,26 +129,6 @@ QImage cutOut(const QImage &picture, const std::vector<float> &mask, int w, int 
 /* The level of `Source` a render at `scale` samples: the one closest to 1:1. */
 int levelFor(double scale);
 
-/* ---- The eraser ---- */
-
-/* The strokes in a PixelContent::eraseStrokes / a mask tool's paramsJson. */
-QJsonArray strokesOf(const QString &strokesJson);
-QString strokesToJson(const QJsonArray &strokes);
-
-/*
-    What is erased, at level k of a w x h layer (0..1, row-major): baked, then the
-    strokes over it. Null when nothing is.
-
-    THE STROKES BEFORE THE LAST ARE CACHED. While the eraser is dragged only the last one
-    changes, so a tick costs one stroke and not the whole session's.
-*/
-std::shared_ptr<const std::vector<float>>
-eraseCoverage(const PixelContent &c, const EraseMap *baked, int k);
-
-/* The strokes baked down: the full-size coverage as an EraseMap, exactly what draw()
-   uses at level 0 -- so baking changes no pixel there. */
-EraseMap bakeErase(const PixelContent &c, const EraseMap *baked);
-
 /* ---- Drawing ---- */
 
 /*
@@ -163,8 +138,20 @@ EraseMap bakeErase(const PixelContent &c, const EraseMap *baked);
     BICUBIC (Catmull-Rom) from the closest level, one inverse-mapped sample a pixel. At
     1:1, a quarter-turn rotation and a whole-pixel offset every sample lands on a pixel
     center, where the kernel is exactly (0,1,0,0): those pixels come through unchanged.
+
+    THE STROKES GO ON THE LAYER AS IT LANDS, at the frame's own resolution, not on the
+    layer's pixels before they are resampled: a brush edge is then as sharp as the render
+    can show at any scale. packed is the content's strokeAsset (null = it has none); the
+    strokes in the content come after those.
+
+    WHAT A DRAG REPEATS IS REMEMBERED: the layer before its last stroke, and with none.
+    While the eraser is dragged only the last stroke changes, so a tick costs one stroke
+    and a copy, not the whole list.
 */
-Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
+std::shared_ptr<const Raster>
+drawShared(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
+           int ww, int wh, int degrees, const QRect &window = QRect());
+Raster draw(const Source &src, const PixelContent &c, const LayerStrokes::List *packed,
             int ww, int wh, int degrees, const QRect &window = QRect());
 
 /*
@@ -228,10 +215,6 @@ std::vector<float> coverageOf(const Raster &r, int w, int h, const float *mask,
 
 /* Everything a raster depends on, for the interactive cache's key. */
 QByteArray keyOf(const PixelContent &c);
-
-/* How long the last eraser coverage that had to be drawn took, in ms: what says that the
-   strokes should be baked. */
-int lastEraseMs();
 
 /* Linear <-> the layers' own gamma. */
 float encode(float linear);

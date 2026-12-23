@@ -158,6 +158,7 @@ target_link_libraries(winnow_test_color PUBLIC winnow_test_core)
 add_library(winnow_test_develop STATIC
     ${CMAKE_SOURCE_DIR}/Develop/develop.cpp
     # workingimagecache.cpp lays pixel layers over the stack (Qt only)
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layerstrokes.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/pixellayer.cpp)
 winnow_test_common(winnow_test_develop)
 target_link_libraries(winnow_test_develop PUBLIC winnow_test_color)
@@ -479,7 +480,7 @@ winnow_add_unit_test(tst_renderstack unit/tst_renderstack.cpp
 target_link_libraries(tst_renderstack PRIVATE winnow_test_develop)
 
 # tst_layers tests pixel layers (Develop/Layers, "Layers in Develop"): placement and
-# resampling, the eraser and its bake, the .wlayers file (damage, pruning), and the color:
+# resampling, the brush strokes and their packing, the .wlayers file (damage, pruning), and the color:
 # pasted pixels taken back to scene light must come out as they went in.
 file(GLOB WINNOW_LCMS_SOURCES ${CMAKE_SOURCE_DIR}/Lcms2/*.c)
 winnow_add_unit_test(tst_layers unit/tst_layers.cpp

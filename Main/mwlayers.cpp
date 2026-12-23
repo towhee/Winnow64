@@ -605,7 +605,7 @@ bool MW::layersReady(const QString &fPath)
     QVector<PixelContent> need, hidden;
     for (const PixelContent &c : developProperties->pixelLayers()) {
         if (layerTried.contains(c.asset) &&
-            (c.eraseAsset.isEmpty() || layerTried.contains(c.eraseAsset)))
+            (c.strokeAsset.isEmpty() || layerTried.contains(c.strokeAsset)))
             continue;
         if (isDrawn(c)) need << c;
         else if (!developProperties->hasLayerThumb(c.asset)) hidden << c;
@@ -627,7 +627,7 @@ bool MW::layersReady(const QString &fPath)
         layerReading = false;
         if (layerReadingShown) { layerReadingShown = false; G::popup->reset(); }
         if (layerTriedFor == fPath)
-            for (const PixelContent &c : need) layerTried << c.asset << c.eraseAsset;
+            for (const PixelContent &c : need) layerTried << c.asset << c.strokeAsset;
         for (const Read &r : read) {
             developProperties->setLayerProblem(r.asset, r.problem);
             developProperties->setLayerThumb(r.asset, r.thumb);
@@ -643,8 +643,8 @@ bool MW::layersReady(const QString &fPath)
             const auto pixels = LayerAssets::Pixels(fPath, c.asset, &r.problem);
             if (pixels) {
                 r.thumb = layerThumbOf(*pixels);
-                if (!c.eraseAsset.isEmpty())
-                    LayerAssets::Erase(fPath, c.eraseAsset, &r.problem);
+                if (!c.strokeAsset.isEmpty())
+                    LayerAssets::Strokes(fPath, c.strokeAsset, &r.problem);
             }
             read << r;
         }
@@ -706,69 +706,68 @@ void MW::toggleLayerTool(int mode)
                                     ? int(LayerTool::Off) : mode);
 }
 
-/* ---- Baking the eraser ---- */
+/* ---- Packing the brush strokes ---- */
 
-void MW::bakeLayer(bool onlyIfSlow)
+void MW::packStrokes()
 {
 /*
-    Turn the active layer's eraser strokes into a bitmap. The picture does not change and
-    the layer's own pixels are kept, so Restore works as before. Asked for with the panel's
-    Bake button, or after a stroke, when it is done only if the strokes have become slow to
-    draw or large to store: every History step holds all of them.
+    Move the active layer's brush strokes from the recipe to the .wlayers file. The recipe
+    is written to the sidecar after every edit and is in every History step, and strokes
+    are most of it once there are many. Nothing looks different and nothing waits for it,
+    so it is not announced; only a failure is, once an image.
 */
-    if (!developProperties || layerBaking) return;
-    constexpr int kManyBytes = 48 * 1024;
-    constexpr int kSlowMs = 150;
+    if (!developProperties || layerPacking) return;
     const QString fPath = dm ? dm->currentKey : QString();
     const PixelContent was = developProperties->activePixels();
-    if (fPath.isEmpty() || was.asset.isEmpty()) return;
-    if (PixelLayer::strokesOf(was.eraseStrokes).isEmpty()) return;
-    if (onlyIfSlow && was.eraseStrokes.size() < kManyBytes &&
-        PixelLayer::lastEraseMs() < kSlowMs)
-        return;
-    if (G::isLogger) G::log("MW::bakeLayer", onlyIfSlow ? "automatic" : "asked for");
+    if (fPath.isEmpty() || was.strokes.isEmpty()) return;
+    if (G::isLogger) G::log("MW::packStrokes", fPath);
 
-    layerBaking = true;
-    developProperties->setLayerBaking(true);
-    if (!onlyIfSlow) G::popup->showPopupNow(tr("Baking the eraser strokes…"), 0);
-
-    auto done = [this, fPath, was, onlyIfSlow](const QString &asset, const QString &err) {
-        layerBaking = false;
-        layersTouched.insert(VersionKey::sourceOf(fPath));
-        if (developProperties) developProperties->setLayerBaking(false);
-        if (!onlyIfSlow) G::popup->reset();
-        if (asset.isEmpty()) {
-            const QString msg = tr("The eraser strokes could not be baked. They still work "
-                                   "as they are. %1").arg(err);
-            /* Once an image: an automatic bake is tried again after every stroke. */
-            if (onlyIfSlow) maskNotice("bake|" + fPath, msg);
-            else {
-                G::issue("Warning", msg, "MW::bakeLayer", -1, fPath);
-                G::popup->showPopup(msg, 5000);
-            }
+    layerPacking = true;
+    auto done = [this, fPath, was](const QString &asset, const QString &err) {
+        if (!asset.isEmpty()) {
+            layersTouched.insert(VersionKey::sourceOf(fPath));
+            usePackedStrokes(fPath, was, asset);
             return;
         }
-        layerTried.insert(asset);
-        const bool used = developProperties &&
-                          developProperties->eraserBaked(fPath, was, asset);
-        if (onlyIfSlow) return;
-        G::popup->showPopup(used
-            ? tr("The eraser strokes are baked. Opt still restores.")
-            : tr("The layer changed while its strokes were being baked, so they were left "
-                 "as they are."), 3000);
+        layerPacking = false;
+        maskNotice("pack|" + fPath,
+                   tr("The layer's brush strokes could not be moved to the layers file. "
+                      "They still work, but many more will slow Winnow down. %1").arg(err));
     };
-    layerPool->start(guardedJob(this, "Baking eraser strokes", "MW::bakeLayer", fPath,
+    layerPool->start(guardedJob(this, "Packing brush strokes", "MW::packStrokes", fPath,
                                 [this, fPath, was, done]() {
         QString err, asset;
-        std::shared_ptr<const PixelLayer::EraseMap> baked;
-        if (!was.eraseAsset.isEmpty())
-            baked = LayerAssets::Erase(fPath, was.eraseAsset, &err);
-        if (was.eraseAsset.isEmpty() || baked)
-            asset = LayerAssets::AddErase(fPath, PixelLayer::bakeErase(was, baked.get()),
-                                          &err);
-        if (!asset.isEmpty()) LayerAssets::Erase(fPath, asset, &err);       // decoded
+        LayerStrokes::List all;
+        const auto packed = LayerAssets::Strokes(fPath, was.strokeAsset, &err);
+        if (packed) all = *packed;
+        const LayerStrokes::List more = LayerStrokes::FromJson(was.strokes);
+        /* Not when one could not be read: it would be lost. */
+        const bool whole = (packed || was.strokeAsset.isEmpty()) &&
+                           qsizetype(more.size()) == LayerStrokes::ArrayOf(was.strokes).size();
+        if (whole) {
+            all.insert(all.end(), more.begin(), more.end());
+            asset = LayerAssets::AddStrokes(fPath, all, &err);
+            if (!asset.isEmpty()) LayerAssets::Strokes(fPath, asset);       // decoded
+        }
         QMetaObject::invokeMethod(this, [done, asset, err] { done(asset, err); });
     }, [done]() { done(QString(), QString()); }));
+}
+
+void MW::usePackedStrokes(const QString &fPath, const PixelContent &was,
+                          const QString &asset)
+{
+    if (!developProperties) { layerPacking = false; return; }
+    /* Not in the middle of a stroke, which holds the strokes it began on; nor while a
+       bake is being made, which is known by the recipe it was started from. */
+    if (developProperties->layerStrokeUnderWay() || layerPlacing) {
+        QTimer::singleShot(150, this, [this, fPath, was, asset] {
+            usePackedStrokes(fPath, was, asset);
+        });
+        return;
+    }
+    layerPacking = false;
+    if (layerTriedFor == fPath) layerTried.insert(asset);
+    developProperties->strokesPacked(fPath, was, asset);
 }
 
 /* ---- Cleaning up ---- */
@@ -777,7 +776,7 @@ void MW::tidyLayers(const QString &source, bool cleared)
 {
 /*
     Delete the stored pixels nothing can ask for any more: a layer deleted and its History
-    gone, a bake that was undone and painted over. Only for an image whose stored pixels
+    gone, a bake that was undone and made again. Only for an image whose stored pixels
     changed this session, a while after it was left, and only when every recipe, version
     and History step could be read (layerAssetsInUse): these pixels exist nowhere else.
     Not when one of its versions was deleted this session (layersHeld): Edit > Undo brings
@@ -788,7 +787,7 @@ void MW::tidyLayers(const QString &source, bool cleared)
     QTimer::singleShot(3000, this, [this, source] {
         if (!layersTouched.contains(source) || !developProperties) return;
         if (dm && VersionKey::sourceOf(dm->currentKey) == source) return;   // next time
-        if (layerPlacing || layerBaking) { tidyLayers(source); return; }
+        if (layerPlacing || layerPacking) { tidyLayers(source); return; }
         layersTouched.remove(source);
         if (layersHeld.contains(source)) return;
         if (!QFile::exists(LayerAssets::PathFor(source))) return;

@@ -313,7 +313,7 @@ void TstLayerTool::eraserMarksTheLayerUnderThePointer()
     QVERIFY(near(QPointF(pts[2].toDouble(), pts[3].toDouble()), QPointF(0.5, 0.5)));
     QVERIFY(std::abs(s.value("size").toDouble() - 25.0) < 1e-6);        // 200 px of 800
     QCOMPARE(s.value("flow").toDouble(), 80.0);
-    QVERIFY(!s.contains("erase"));
+    QCOMPARE(s.value("do").toString(), QString("erase"));
     int steps = 0;
     for (const auto &e : stroked) steps += e.at(1).toBool();
     QCOMPARE(steps, 1);
@@ -327,10 +327,13 @@ void TstLayerTool::altRestores()
     t.press(viewOf(QPointF(1200, 900)), Qt::AltModifier);
     t.move(viewOf(QPointF(1300, 900)), Qt::NoModifier);         // decided at the press
     t.release();
-    QVERIFY(stroked.last().at(0).toJsonObject().value("erase").toBool());
+    auto what = [&stroked] {
+        return stroked.last().at(0).toJsonObject().value("do").toString();
+    };
+    QCOMPARE(what(), QString("restore"));
     t.press(viewOf(QPointF(1200, 900)), Qt::NoModifier);
     t.release();
-    QVERIFY(!stroked.last().at(0).toJsonObject().contains("erase"));
+    QCOMPARE(what(), QString("erase"));
 }
 
 void TstLayerTool::keysAreClaimedOnlyWhileActive()

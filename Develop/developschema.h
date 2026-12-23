@@ -50,7 +50,7 @@ namespace DevelopSchema {
 
 /* The schema version this build reads and writes. Must equal the `to` of the last
    released step (tst_developschema checks). */
-constexpr int kVersion = 4;
+constexpr int kVersion = 5;
 
 struct Step {
     int         to;         // the version this step produces (previous + 1)
@@ -107,6 +107,12 @@ inline const QVector<Step> &releasedSteps()
             only on a recipe that has one.
         */
         { 4, "2026-12-23", "Lasso and Marquee masks", nullptr, nullptr },
+        /*
+            5: BRUSH STROKES ON A PIXEL LAYER in one ordered list (PixelContent::strokes).
+            Converts nothing. The eraser's first format (eraseStrokes, eraseAsset) was
+            never in a release and is not read; those names must not be used again.
+        */
+        { 5, "2026-12-23", "Brush strokes on pixel layers", nullptr, nullptr },
     };
     return steps;
 }

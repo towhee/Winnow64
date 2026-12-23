@@ -89,12 +89,10 @@ bool DevelopProperties::layerSceneColor(const WorkingImage &work, double nx, dou
     const PixelContent c = activePixels();
     const auto pixels = LayerAssets::Pixels(currentImagePath, c.asset);
     if (!pixels) return false;
-    std::shared_ptr<const PixelLayer::EraseMap> erased;
-    if (!c.eraseAsset.isEmpty())
-        erased = LayerAssets::Erase(currentImagePath, c.eraseAsset);
+    const auto packed = LayerAssets::Strokes(currentImagePath, c.strokeAsset);
     const int w = qRound(frame.width()), h = qRound(frame.height());
     const PixelLayer::Raster r = PixelLayer::draw(
-        *pixels, c, erased.get(), w, h, 0,
+        *pixels, c, packed.get(), w, h, 0,
         QRect(int(nx * w) - 2, int(ny * h) - 2, 5, 5).intersected(QRect(0, 0, w, h)));
 
     const EditStack s = stackCache.value(currentImagePath);
@@ -144,8 +142,6 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
         emit paramsChanged();
     });
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
-    connect(layerPanel, &LayerPanel::bakeRequested, this,
-            [this] { emit layerBakeRequested(false); });
     connect(layerPanel, &LayerPanel::brushEdited, this,
             [this](double size, double feather, double flow) {
         layerEraser = {size, feather, flow};
@@ -205,8 +201,6 @@ void DevelopProperties::syncLayerPanel()
     st.opacity = qRound(l->opacity * 100.0f);
     st.shown = l->enabled;
     st.tool = layerToolMode;
-    st.strokes = int(PixelLayer::strokesOf(l->pixels.eraseStrokes).size());
-    st.baking = layerBaking;
     st.problem = layerProblems.value(l->pixels.asset);
     if (l->pixels.isBaked()) {
         const EditStack s = stackCache.value(currentImagePath);
@@ -345,18 +339,20 @@ void DevelopProperties::onLayerStroked(const QJsonObject &stroke, bool done)
     if (!l || !l->isPixelLayer()) return;
     if (!layerStrokeOpen) {
         layerStrokeOpen = true;
-        layerStrokesBefore = PixelLayer::strokesOf(l->pixels.eraseStrokes);
+        layerStrokesBefore = LayerStrokes::ArrayOf(l->pixels.strokes);
     }
     QJsonArray strokes = layerStrokesBefore;
     strokes.append(stroke);
-    l->pixels.eraseStrokes = PixelLayer::strokesToJson(strokes);
+    l->pixels.strokes = LayerStrokes::ToJson(strokes);
     if (done) {
         layerStrokeOpen = false;
-        noteEdit(stroke.value("erase").toBool() ? tr("Restore") : tr("Erase"));
+        noteEdit(stroke.value("do").toString() == QLatin1String("restore") ? tr("Restore")
+                                                                          : tr("Erase"));
         syncLayerPanel();
     }
     emit paramsChanged();
-    if (done) emit layerBakeRequested(true);        // if the strokes have become slow
+    if (done && l->pixels.strokes.size() > LayerStrokes::kLongJson)
+        emit layerStrokesLong();
 }
 
 void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &start)
@@ -386,8 +382,8 @@ void DevelopProperties::resetPixelLayer()
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     l->pixels.rotation = 0;
     if (!frame.isEmpty()) l->pixels = LayerTransform::scaledTo(l->pixels, 1.0, frame);
-    l->pixels.eraseStrokes.clear();
-    l->pixels.eraseAsset.clear();
+    l->pixels.strokes.clear();
+    l->pixels.strokeAsset.clear();
     l->opacity = 1.0f;
     noteEdit("Reset size, rotation, opacity and eraser");
     syncLayerPanel();
@@ -499,50 +495,52 @@ bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &
     return true;
 }
 
-void DevelopProperties::setLayerBaking(bool baking)
-{
-    if (layerBaking == baking) return;
-    layerBaking = baking;
-    syncLayerPanel();
-}
-
-bool DevelopProperties::eraserBaked(const QString &fPath, const PixelContent &was,
-                                    const QString &eraseAsset)
+bool DevelopProperties::strokesPacked(const QString &fPath, const PixelContent &was,
+                                      const QString &strokeAsset)
 {
 /*
-    The strokes of `was` are now in eraseAsset: take them out of the recipe. Strokes made
-    since stay on top of the bitmap, where they were on top of the strokes. False when the
-    layer is no longer what was baked (undone, deleted, another image) and there is nothing
-    to do. A bake that lands in the middle of a stroke waits for it.
+    The strokes of `was` are now in strokeAsset: take them out of the recipe, here and in
+    every History step that begins with them. Strokes made since stay, after those. False
+    when the layer is no longer what was packed (undone, deleted, another image).
+
+    NOT A STEP OF ITS OWN: the picture is the same, so there is nothing to undo. For the
+    same reason a baked layer over it that was up to date still is, and gets the new key.
 */
-    if (G::isLogger) G::log("DevelopProperties::eraserBaked", fPath);
-    if (fPath != currentImagePath || eraseAsset.isEmpty()) return false;
-    if (layerStrokeOpen) {
-        QTimer::singleShot(150, this, [this, fPath, was, eraseAsset] {
-            eraserBaked(fPath, was, eraseAsset);
-        });
+    if (G::isLogger) G::log("DevelopProperties::strokesPacked", fPath);
+    if (fPath != currentImagePath || strokeAsset.isEmpty()) return false;
+    auto take = [&was, &strokeAsset](PixelContent &c) {
+        if (c.asset != was.asset || c.strokeAsset != was.strokeAsset) return false;
+        if (!LayerStrokes::Without(c.strokes, was.strokes, &c.strokes)) return false;
+        c.strokeAsset = strokeAsset;
         return true;
-    }
+    };
+    auto repack = [this, &fPath, &take](EditStack &s) {
+        EditStack t = s;
+        bool any = false;
+        for (EditScope &l : t.scopes)
+            if (l.isPixelLayer() && take(l.pixels)) any = true;
+        if (!any) return false;
+        for (int i = 1; i < t.scopes.size(); ++i)
+            if (t.scopes.at(i).pixels.isBaked() &&
+                s.scopes.at(i).pixels.bakedFrom == bakeKey(fPath, s, i))
+                t.scopes[i].pixels.bakedFrom = bakeKey(fPath, t, i);
+        s = t;
+        return true;
+    };
     EditStack &s = stackCache[currentImagePath];
-    const QJsonArray baked = PixelLayer::strokesOf(was.eraseStrokes);
-    for (EditScope &l : s.scopes) {
-        if (!l.isPixelLayer() || l.pixels.asset != was.asset ||
-            l.pixels.eraseAsset != was.eraseAsset)
-            continue;
-        QJsonArray now = PixelLayer::strokesOf(l.pixels.eraseStrokes);
-        if (now.size() < baked.size()) continue;
-        bool same = true;
-        for (int i = 0; i < baked.size() && same; ++i) same = now.at(i) == baked.at(i);
-        if (!same) continue;
-        for (int i = 0; i < baked.size(); ++i) now.removeFirst();
-        l.pixels.eraseAsset = eraseAsset;
-        l.pixels.eraseStrokes = PixelLayer::strokesToJson(now);
-        noteScopeEdit(l.name, tr("Bake eraser"));
-        syncLayerPanel();
-        emit paramsChanged();               // the same picture, from the bitmap
-        return true;
-    }
-    return false;
+    if (!repack(s)) return false;
+    /* As in addPixelLayer: what diffLinkedScopes compares with gets the same change. */
+    if (propagateScopesBase.size() == s.scopes.size())
+        for (int i = 1; i < s.scopes.size(); ++i)
+            if (s.scopes.at(i).isPixelLayer())
+                propagateScopesBase[i].pixels = s.scopes.at(i).pixels;
+    if (history) history->transformAll(currentImagePath, [&](EditStack &h) { repack(h); });
+    dirty.insert(currentImagePath);
+    if (G::isDevelopDebounceWrite && debounceWriteTimer)
+        debounceWriteTimer->start(kDebounceWriteMs);
+    syncLayerPanel();
+    emit paramsChanged();       // the same picture, drawn now and not at the next stroke
+    return true;
 }
 
 void DevelopProperties::setLayerProblem(const QString &asset, const QString &problem)

@@ -73,7 +73,7 @@ public:
 signals:
     /* Move: the layer's new placement. done = the gesture is over (one undo step). */
     void placed(const PixelContent &content, bool done);
-    /* Erase: the stroke so far, in the format a layer stores (BrushStamp's). */
+    /* Erase: the stroke so far, as a layer stores it (layerstrokes.h). */
     void stroked(const QJsonObject &stroke, bool done);
     void brushChanged(double size, double feather);
     /* The tool was put down. revert = Esc in Move: back to where the layer started. */

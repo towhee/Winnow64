@@ -30,7 +30,8 @@ constexpr qint64 kFileHead = 12;
 constexpr qint64 kRecordHead = 4 + 8 + 20;
 constexpr char kPixels[] = "PNG ";
 constexpr char kBaked[] = "JXL ";
-constexpr char kErase[] = "ERA ";
+constexpr char kStrokes[] = "STK ";
+constexpr char kRetiredErase[] = "ERA ";        // layerassets.h
 
 /* All reads and writes of .wlayers files. One lock for every file: they are few, small
    next to a raw, and a reader holding one open would make Windows refuse the rename that
@@ -350,7 +351,7 @@ KnownFiles &Files()
 struct Cached {
     QString file;               // PathFor: what Forget drops by
     std::shared_ptr<const PixelLayer::Source> pixels;
-    std::shared_ptr<const PixelLayer::EraseMap> erase;
+    std::shared_ptr<const LayerStrokes::List> strokes;
     qint64 bytes = 0;
 };
 
@@ -495,20 +496,14 @@ QString LayerAssets::AddPixels(const QString &fPath, const QImage &image, QStrin
     return Add(fPath, kPixels, bytes, err);
 }
 
-QString LayerAssets::AddErase(const QString &fPath, const PixelLayer::EraseMap &map,
-                              QString *err)
+QString LayerAssets::AddStrokes(const QString &fPath, const LayerStrokes::List &strokes,
+                                QString *err)
 {
-    if (fPath.isEmpty() || !map.isValid()) {
-        Say(err, QObject::tr("There is nothing erased to store."));
+    if (fPath.isEmpty() || strokes.empty()) {
+        Say(err, QObject::tr("There are no brush strokes to store."));
         return QString();
     }
-    const QImage img(map.a.data(), map.w, map.h, map.w, QImage::Format_Grayscale8);
-    const QByteArray bytes = ToPng(img);
-    if (bytes.isEmpty()) {
-        Say(err, QObject::tr("The eraser could not be encoded."));
-        return QString();
-    }
-    return Add(fPath, kErase, bytes, err);
+    return Add(fPath, kStrokes, LayerStrokes::Pack(strokes), err);
 }
 
 QString LayerAssets::AddBaked(const QString &fPath, const QImage &image, QString *err)
@@ -605,39 +600,30 @@ LayerAssets::Pixels(const QString &fPath, const QString &id, QString *err)
     return c.pixels;
 }
 
-std::shared_ptr<const PixelLayer::EraseMap>
-LayerAssets::Erase(const QString &fPath, const QString &id, QString *err)
+std::shared_ptr<const LayerStrokes::List>
+LayerAssets::Strokes(const QString &fPath, const QString &id, QString *err)
 {
     if (id.isEmpty()) return nullptr;
     const QString file = PathFor(fPath);
     const QString key = Cache::Key(file, id);
-    if (auto hit = Decoded().get(key).erase) return hit;
-    const QByteArray bytes = ReadBytes(fPath, id, {kErase}, err);
+    if (auto hit = Decoded().get(key).strokes) return hit;
+    const QByteArray bytes = ReadBytes(fPath, id, {kStrokes}, err);
     if (bytes.isEmpty()) return nullptr;
-    const QImage img = FromPng(bytes).convertToFormat(QImage::Format_Grayscale8);
-    if (img.isNull()) {
-        Say(err, QObject::tr("The layer's erased area could not be decoded."));
-        return nullptr;
-    }
-    auto map = std::make_shared<PixelLayer::EraseMap>();
-    map->w = img.width();
-    map->h = img.height();
-    map->a.resize(size_t(map->w) * size_t(map->h));
-    for (int y = 0; y < map->h; ++y)
-        std::copy(img.constScanLine(y), img.constScanLine(y) + map->w,
-                  map->a.data() + size_t(y) * map->w);
+    LayerStrokes::List list;
+    if (!LayerStrokes::Unpack(bytes, list, err)) return nullptr;
     Cached c;
     c.file = file;
-    c.erase = map;
-    c.bytes = qint64(map->a.size());
+    for (const LayerStrokes::Stroke &s : list)
+        c.bytes += qint64(sizeof(s) + s.pts.size() * sizeof(QPointF));
+    c.strokes = std::make_shared<const LayerStrokes::List>(std::move(list));
     Decoded().put(key, c);
-    return map;
+    return c.strokes;
 }
 
 bool LayerAssets::IsLoaded(const QString &fPath, const QString &id)
 {
     const Cached c = Decoded().get(Cache::Key(PathFor(fPath), id));
-    return c.pixels || c.erase;
+    return c.pixels || c.strokes;
 }
 
 QSet<QString> LayerAssets::Ids(const QString &fPath, int *damaged)
@@ -686,7 +672,8 @@ int LayerAssets::Prune(const QString &fPath, const QSet<QString> &keep, QString 
     f.close();
     /* A type this build does not know is not this build's to judge. */
     auto stays = [&keep](const Record &r) {
-        const bool known = r.type == kPixels || r.type == kBaked || r.type == kErase;
+        const bool known = r.type == kPixels || r.type == kBaked || r.type == kStrokes ||
+                           r.type == kRetiredErase;
         return !known || keep.contains(r.id);
     };
     int drop = 0, left = 0;

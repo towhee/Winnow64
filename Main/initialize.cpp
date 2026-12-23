@@ -3872,8 +3872,8 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::onLayerStroked);
     connect(layerTool, &LayerTool::finished,
             developProperties, &DevelopProperties::onLayerToolFinished);
-    connect(developProperties, &DevelopProperties::layerBakeRequested,
-            this, &MW::bakeLayer);
+    connect(developProperties, &DevelopProperties::layerStrokesLong,
+            this, &MW::packStrokes);
     connect(developProperties, &DevelopProperties::layerPasteRequested,
             this, &MW::pasteLayer);
     connect(developProperties, &DevelopProperties::layerFromFileRequested,

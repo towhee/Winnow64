@@ -139,12 +139,13 @@ struct PixelContent {
     double  cx = 0.5, cy = 0.5; // centre, normalized in the oriented frame
     double  size = 0.25;        // drawn width / the photo's long edge
     double  rotation = 0.0;     // degrees, clockwise on screen, -180..180
-    /* The eraser: brush strokes ({"strokes":[...]}, BrushStamp's format) in the LAYER's
-       own normalized coordinates, so they move, scale and turn with it. A stroke paints
-       erasure; one with "erase" set restores. Laid over eraseAsset, the strokes already
-       baked to a bitmap (8-bit, 255 = erased); empty = none. */
-    QString eraseStrokes;
-    QString eraseAsset;
+    /* What has been brushed on it, in order (Develop/Layers/layerstrokes.h has the
+       format), in the LAYER's own normalized coordinates, so it moves, scales and turns
+       with the layer. strokeAsset names the older strokes, packed in the .wlayers file
+       once the JSON gets long; strokes come after those. Empty = none. */
+    QString strokes;
+    QString strokeAsset;
+    bool hasStrokes() const { return !strokes.isEmpty() || !strokeAsset.isEmpty(); }
     QString source;             // where the pixels came from, as the user typed it
     /* Copied from this photo (Copy to New Layer). The pixels are as the photo has them just
        BEFORE the output step fits its colors into the output's gamut, and take that step
@@ -165,7 +166,7 @@ struct PixelContent {
     bool operator==(const PixelContent &o) const {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
                size == o.size && rotation == o.rotation &&
-               eraseStrokes == o.eraseStrokes && eraseAsset == o.eraseAsset &&
+               strokes == o.strokes && strokeAsset == o.strokeAsset &&
                source == o.source && fromPhoto == o.fromPhoto &&
                bakedFrom == o.bakedFrom && beforeLook == o.beforeLook;
     }
@@ -447,6 +448,8 @@ struct EditStack {
     int formatNeeded() const {
         int v = hasContentLayers() ? 3 : 1;
         for (const EditScope &l : scopes)
+            if (l.isPixelLayer() && l.pixels.hasStrokes()) return 5;
+        for (const EditScope &l : scopes)
             for (const MaskComponent &m : l.components)
                 if (m.tool == int(MaskTool::Lasso) || m.tool == int(MaskTool::Marquee))
                     return 4;
@@ -455,13 +458,13 @@ struct EditStack {
 
     /* Every LayerAssets id this recipe draws from. What must stay in the .wlayers file.
        baked false leaves out the baked pictures, which can be made again: a History step
-       asks for the rest only. An eraser on one is the user's work, and stays. */
+       asks for the rest only. What was brushed on one is the user's work, and stays. */
     QSet<QString> assetIds(bool baked = true) const {
         QSet<QString> ids;
         for (const EditScope &l : scopes) {
             if (!l.pixels.asset.isEmpty() && (baked || !l.pixels.isBaked()))
                 ids.insert(l.pixels.asset);
-            if (!l.pixels.eraseAsset.isEmpty()) ids.insert(l.pixels.eraseAsset);
+            if (!l.pixels.strokeAsset.isEmpty()) ids.insert(l.pixels.strokeAsset);
         }
         return ids;
     }
@@ -851,8 +854,8 @@ struct EditStack {
         o["cy"] = p.cy;
         o["size"] = p.size;
         if (p.rotation != 0.0)         o["rotation"]     = p.rotation;
-        if (!p.eraseStrokes.isEmpty()) o["eraseStrokes"] = p.eraseStrokes;
-        if (!p.eraseAsset.isEmpty())   o["eraseAsset"]   = p.eraseAsset;
+        if (!p.strokes.isEmpty())      o["strokes"]      = p.strokes;
+        if (!p.strokeAsset.isEmpty())  o["strokeAsset"]  = p.strokeAsset;
         if (!p.source.isEmpty())       o["source"]       = p.source;
         if (p.fromPhoto)               o["fromPhoto"]    = true;
         if (p.isBaked())               o["bakedFrom"]    = p.bakedFrom;
@@ -869,8 +872,8 @@ struct EditStack {
         p.cy           = o.value("cy").toDouble(p.cy);
         p.size         = o.value("size").toDouble(p.size);
         p.rotation     = o.value("rotation").toDouble(p.rotation);
-        p.eraseStrokes = o.value("eraseStrokes").toString();
-        p.eraseAsset   = o.value("eraseAsset").toString();
+        p.strokes      = o.value("strokes").toString();
+        p.strokeAsset  = o.value("strokeAsset").toString();
         p.source       = o.value("source").toString();
         p.fromPhoto    = o.value("fromPhoto").toBool(false);
         p.bakedFrom    = o.value("bakedFrom").toString();

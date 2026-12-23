@@ -451,10 +451,10 @@ public:
         EditScope from;                 // the mask as it was then
     };
     bool pixelCopyJob(PixelCopyJob &out, QString *why);     // false = *why for the user
-    /* MW finished baking `was`'s eraser strokes into eraseAsset. */
-    bool eraserBaked(const QString &fPath, const PixelContent &was,
-                     const QString &eraseAsset);
-    void setLayerBaking(bool baking);
+    /* MW stored `was`'s brush strokes, packed, in strokeAsset. */
+    bool strokesPacked(const QString &fPath, const PixelContent &was,
+                       const QString &strokeAsset);
+    bool layerStrokeUnderWay() const { return layerStrokeOpen; }
 
     /* ---- Baked layers (developbake.cpp): the photo and the layers up to one of them
        as a single full-frame pixel layer. ---- */
@@ -1111,7 +1111,7 @@ signals:
     void layerToolChanged(int mode, const PixelContent &content);
     void layerContentChanged(const PixelContent &content);
     void layerBrushChanged(double size, double feather, double flow);
-    void layerBakeRequested(bool onlyIfSlow);
+    void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
     void layerFromFileRequested();
@@ -2046,7 +2046,6 @@ private:
     PixelContent layerMoveFrom;
     bool layerStrokeOpen = false;             // a stroke is, on top of these
     QJsonArray layerStrokesBefore;
-    bool layerBaking = false;
 
     /* Baked layers. */
     static QByteArray bakeKeyOf(const StackRenderJob &job);

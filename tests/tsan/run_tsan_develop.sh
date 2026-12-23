@@ -15,11 +15,12 @@
 #   g_spotHealMutex     LaMa / MI-GAN, now reachable from two render pools
 #
 # A PIXEL LAYER adds a third thread, the layer worker (MW::layerPool), which pastes,
-# matches, reads and bakes while the proxy worker draws. What they share:
+# matches, reads, packs and bakes while the proxy worker draws. What they share:
 #
 #   LayerAssets         the decoded layers (byte-budgeted LRU) and the .wlayers file
 #   PixelLayer::Source  a layer's halved copies, made by whoever asks first
-#   the eraser cache    coverage per stroke list, also read on the GUI thread
+#   the drawn layers    (PixelLayer::drawShared) with their strokes, also asked for on
+#                       the GUI thread
 #
 # The driver is MW::runDevelopStressTest (--devtest). It simulates a brush drag on
 # a multi-submask scope, taking turns with a pixel layer being moved, erased,
@@ -164,7 +165,7 @@ fi
 # this test permanently red for something it is not testing, so they are counted
 # and printed as a warning instead.
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
-DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|JxlFrame|JxlRunner|bakeLayers|readHiddenLayers|floorOf|ClipboardImage|scopeCoverage|bakeLayer|layerPhoto|layerThumbOf"
+DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerStrokes|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|JxlFrame|JxlRunner|bakeLayers|readHiddenLayers|floorOf|ClipboardImage|scopeCoverage|packStrokes|usePackedStrokes|layerPhoto|layerThumbOf"
 
 DEV_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
     /WARNING: ThreadSanitizer/ && $0 ~ re {n++} END{print n+0}' "$LOG")"
@@ -197,17 +198,17 @@ if [[ -z "$TICKS" || "$TICKS" -lt 50 ]]; then
     exit 1
 fi
 
-# Nor does a run whose layer never arrived, or was never baked.
+# Nor does a run whose layer never arrived, or whose strokes were never packed.
 reached() { sed -n "s/.*DEVTEST: done .*$1=\([0-9]*\).*/\1/p" "$LOG" | tail -1; }
 RENDERS="$(grep -c '\[DevTime\] proxy' "$LOG")"
 if [[ "$LAYER" == "1" ]]; then
-    if [[ "$(reached layer)" -lt 50 || "$(reached pasted)" -lt 1 || "$(reached bakes)" -lt 1 ]]; then
+    if [[ "$(reached layer)" -lt 50 || "$(reached pasted)" -lt 1 || "$(reached packs)" -lt 1 ]]; then
         echo "FAIL: the pixel layer was not exercised: $(reached layer) layer ticks," \
-             "$(reached pasted) pasted, $(reached bakes) bakes — see $LOG"
+             "$(reached pasted) pasted, strokes packed $(reached packs) times — see $LOG"
         exit 1
     fi
     echo "    pixel layer: $(reached layer) ticks, on $(reached pasted) images," \
-         "$(reached bakes) bakes"
+         "strokes packed $(reached packs) times"
 fi
 if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
     echo "FAIL: the Lasso, the Marquee or Bake Layers did not work by hand:" \

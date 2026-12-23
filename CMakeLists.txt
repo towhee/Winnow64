@@ -194,6 +194,7 @@ set(WINNOW_SOURCES
     Develop/Layers/layerrowdelegate.cpp
     Develop/Layers/layertool.cpp
     Develop/selectiontool.cpp
+    Develop/Layers/layerstrokes.cpp
     Develop/Layers/pixellayer.cpp
     Develop/Replace/replacepanel.cpp
     Develop/History/historypanel.cpp
@@ -715,6 +716,7 @@ set(WINNOW_HEADERS
     Develop/Layers/layerrowdelegate.h
     Develop/Layers/layertool.h
     Develop/Layers/layertransform.h
+    Develop/Layers/layerstrokes.h
     Develop/Layers/pixellayer.h
     Develop/Replace/replacepanel.h
     Develop/History/develophistory.h
