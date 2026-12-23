@@ -143,6 +143,8 @@ signals:
     void renameRequested();                      // menu: rename the selected scope
     void renameToRequested(const QString &name); // combo text edit: rename the active scope
     void duplicateRequested();                   // menu: copy of the scope
+    void copyToLayerRequested();                 // menu, mask: its pixels as a new layer
+    void copyPixelsRequested();                  // menu, mask: its pixels, to the clipboard
     void resetScopeRequested();                  // menu: reset the scope to identity
     void resetPlacementRequested();              // menu, pixel layer: size, eraser, ...
     void removeScopeRequested();                 // [-] / menu: remove the selected scope

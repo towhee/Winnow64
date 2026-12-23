@@ -85,8 +85,8 @@ grep -c 'prefix +layer' /tmp/winnow_tsan_develop.log           # cached-layer re
 
 A useful run reaches all three states: `noPrefix` (cold), `prefix` (cached prefix
 reused) and `prefix +layer` (cached layer reused). A reference run (2026-12-23, 45 s, with
-the pixel layer) is 375 ticks / 57 renders / 39 cold / 7 prefix / 11 prefix+layer, the
-layer on 4 images with 5 bakes. Runs that produced 2–7 renders, or
+the pixel layer and the copies) is 257 ticks / 59 renders / 38 cold / 4 prefix / 17
+prefix+layer, the layer on 4 images with 3 bakes. Saving pictures takes from that time. Runs that produced 2–7 renders, or
 never left `noPrefix`, proved nothing — and looked identical at the PASS line.
 
 Scope count matters too: `resume -1 / 21` means the stack grew to 21 scopes and every
@@ -115,6 +115,9 @@ pixels are stored beside the photo, so it must never run against a real folder).
 
 Before the drag it draws a **Lasso and a Marquee by hand**, with real key and mouse events
 (L, drags, clicks, Return, Backspace, Opt), and fails if a step does not do what it should.
+It copies what each selects to a pasteboard of its own (Cmd+C, never the user's clipboard)
+and to a layer (Cmd+J), and fails if the photo looks different with the copy on it or if one
+undo does not take it back.
 `WINNOW_DEVTEST_SHOT=<folder>` saves a picture of each.
 
 The copies are shrunk to 400 px (`LONGEDGE`). At the fixture's full 1363 x 2048 one serial

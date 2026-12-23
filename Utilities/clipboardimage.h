@@ -1,6 +1,7 @@
 #ifndef CLIPBOARDIMAGE_H
 #define CLIPBOARDIMAGE_H
 
+#include <QByteArray>
 #include <QImage>
 #include <QPoint>
 #include <QString>
@@ -20,6 +21,11 @@
       Linux    image/png, then image/tiff, then whatever Qt reads.
 
     The result is straight (not premultiplied) RGBA, 8 or 16 bits, with its color space.
+
+    WRITING puts the same formats there: a PNG and, but on Windows, a TIFF, both with the
+    depth, transparency and profile of the picture. Windows and Linux also get it as 8-bit
+    sRGB through Qt (CF_DIBV5 and CF_DIB on Windows), for the applications that read
+    nothing else. Which of them Photoshop takes on each platform is not measured yet.
 */
 namespace ClipboardImage {
 
@@ -36,6 +42,21 @@ bool HasTransparency(const QImage &image);
 /* Without its fully transparent margins; offset gets the corner that was cut to. Null
    when nothing is visible at all. */
 QImage Trimmed(const QImage &image, QPoint *offset = nullptr);
+
+/* A picture encoded for the clipboard. Any thread: it takes seconds for a large one. */
+struct Encoded {
+    QByteArray png, tiff;
+    QImage plain;               // 8-bit sRGB; not made on the Mac
+    bool isValid() const { return !png.isEmpty(); }
+};
+Encoded Encode(const QImage &image);
+
+/* Replace what is on the clipboard. GUI thread. */
+bool Write(const Encoded &e);
+
+/* For a scripted check, on the Mac: Read and Write use a pasteboard of this name and
+   leave the user's alone. An empty name goes back to it and discards the other. */
+void UseTestBoard(const QString &name);
 
 } // namespace ClipboardImage
 

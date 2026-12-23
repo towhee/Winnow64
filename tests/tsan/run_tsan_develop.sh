@@ -164,7 +164,7 @@ fi
 # this test permanently red for something it is not testing, so they are counted
 # and printed as a warning instead.
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
-DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerAssets|LayerMatch|LayerTool|layersReady|placeLayer|bakeLayer|layerPhoto|layerThumbOf"
+DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|ClipboardImage|scopeCoverage|bakeLayer|layerPhoto|layerThumbOf"
 
 DEV_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
     /WARNING: ThreadSanitizer/ && $0 ~ re {n++} END{print n+0}' "$LOG")"
@@ -214,7 +214,12 @@ if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
          "$(sed -n 's/^DEVTEST: selections=//p' "$LOG" | tail -1) — see $LOG"
     exit 1
 fi
-echo "    Lasso and Marquee: drawn by hand, ok"
+if ! grep -q "DEVTEST: copies=2" "$LOG"; then
+    echo "FAIL: the pixels the Lasso and the Marquee select were not both copied — see $LOG"
+    exit 1
+fi
+echo "    Lasso and Marquee: drawn by hand and copied to a layer and the clipboard, ok" \
+     "($(sed -n 's/^DEVTEST: copies=2 worst=//p' "$LOG" | tail -1) of 255 off at worst)"
 echo "    mask brush: $(reached brush) ticks; $RENDERS proxy renders"
 
 echo "PASS: no Develop-path data races over $TICKS drag ticks (${OTHER_RACES} unrelated)"

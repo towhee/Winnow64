@@ -3,6 +3,7 @@
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layermatch.h"
 #include "Develop/Layers/layertool.h"
+#include "Develop/selectiontool.h"
 #include "Utilities/clipboardimage.h"
 #include "Utilities/versionkey.h"
 #include <QColorSpace>
@@ -59,7 +60,7 @@ bool MW::canAddLayer()
     else if (currentIsVideo())
         why = tr("A video cannot have layers.");
     else if (layerPlacing)
-        why = tr("The last layer is still being placed.");
+        why = tr("The last layer or copy is not finished yet. Try again in a moment.");
     else if (layerFrameSize().isEmpty())
         why = tr("The photo is still being prepared for Develop. Try again in a moment.");
     if (why.isEmpty()) return true;
@@ -266,6 +267,179 @@ void MW::placeLayer(const LayerRequest &q)
              tr("The layer could not be added: something went wrong while placing it. The "
                 "issue log has the details."));
     }));
+}
+
+/* ---- Copying from the photo ---- */
+
+bool MW::selectionToolOpen() const
+{
+    return imageView && imageView->selectionTool()->isActive();
+}
+
+bool MW::pixelCopyJob(DevelopProperties::PixelCopyJob &q)
+{
+    if (!canAddLayer()) return false;
+    QString why;
+    const SelectionTool *tool = imageView->selectionTool();
+    if (tool->isDown() || tool->isDrawing())
+        why = tr("The outline is not finished. Press Return to close it, then copy.");
+    else if (developProperties->pixelCopyJob(q, &why)) return true;
+    if (G::popup) G::popup->showPopup(why, 4000);
+    return false;
+}
+
+void MW::cutOutPixels(const DevelopProperties::PixelCopyJob &q,
+                      OutputTransform::Space space,
+                      std::function<void(const QImage &, QPoint, QSize)> use,
+                      std::function<void(const QString &)> fail)
+{
+/*
+    The picture is rendered as an export is, from the full-size photo, and only then cut
+    down to what the mask covers: the heals, Lens Blur and every slider that measures the
+    whole photo come out as they are shown. 16 bits, in the primaries a layer is held in.
+*/
+    const QString fPath = dm->currentKey;
+    developRecipePixels(fPath, q.job,
+                        std::make_shared<const DevelopProperties::StackRenderJob::Scope>(
+                            q.mask),
+                        /*want16Bit*/true, space,
+                        [this, fPath, use, fail](bool ok, const QImage &image) {
+        if (!ok) {
+            fail(tr("Nothing was copied: the photo could not be developed at full size. The "
+                    "issue log has the details."));
+            return;
+        }
+        layerPool->start(guardedJob(this, "Copying pixels", "MW::cutOutPixels", fPath,
+                                    [this, image, use, fail]() {
+            QPoint at;
+            const QImage cut = ClipboardImage::Trimmed(image, &at);
+            if (!cut.isNull()) { use(cut, at, image.size()); return; }
+            QMetaObject::invokeMethod(this, [fail] {
+                fail(tr("The mask covers nothing on this photo, so there is nothing to "
+                        "copy."));
+            });
+        }, [fail]() {
+            fail(tr("Nothing was copied: something went wrong. The issue log has the "
+                    "details."));
+        }));
+    });
+}
+
+void MW::copyToLayer()
+{
+/*
+    Cmd+J: what the active mask covers, as the photo shows it there, becomes a pixel layer
+    in the same place (DevelopProperties::addPixelLayer says where in the stack). On a pixel
+    layer it duplicates that, which needs no render.
+*/
+    if (G::isLogger) G::log("MW::copyToLayer");
+    if (!canAddLayer()) return;
+    if (developProperties->activeIsPixelLayer()) {
+        developProperties->duplicateActiveScope();
+        return;
+    }
+    DevelopProperties::PixelCopyJob q;
+    if (!pixelCopyJob(q)) return;
+    const QString fPath = dm->currentKey;
+    layerPlacing = true;
+    G::popup->showPopupNow(tr("Copying to a new layer…"), 0);
+
+    auto done = [this, fPath, from = q.from](const PixelContent &content,
+                                             const QImage &thumb, const QString &err) {
+        layerPlacing = false;
+        G::popup->reset();
+        if (!err.isEmpty()) {
+            G::issue("Warning", "Not copied to a layer: " + err, "MW::copyToLayer", -1,
+                     fPath);
+            G::popup->showPopup(err, 5000);
+            return;
+        }
+        layersTouched.insert(VersionKey::sourceOf(fPath));
+        if (!dm || fPath != dm->currentKey || !developMode() || !developProperties) {
+            tidyLayers(VersionKey::sourceOf(fPath));
+            G::popup->showPopup(tr("The copy was not added: the photo it was for is no "
+                                   "longer open in Develop."), 4000);
+            return;
+        }
+        layerTried.insert(content.asset);
+        developProperties->setLayerThumb(content.asset, thumb);
+        bool instead = false;
+        if (!developProperties->addPixelLayer(fPath, content, tr("%1 copy").arg(from.name),
+                                              tr("Copy to layer"), &from, &instead))
+            return;
+        /* The photo looks the same, so say that something happened. */
+        QString say = tr("The copy is a new layer, in the same place. Press %1 to move it.")
+                          .arg(QKeySequence("Ctrl+T").toString(QKeySequence::NativeText));
+        if (instead)
+            say += "\n\n" + tr("It took the place of \"%1\", which had no adjustments. Undo "
+                               "brings that back.").arg(from.name);
+        G::popup->showPopup(say, instead ? 6000 : 4000);
+    };
+
+    cutOutPixels(q, OutputTransform::Space::Layer,
+                 [this, fPath, done](const QImage &cut, QPoint at, QSize photo) {
+        auto finish = [this, done](const PixelContent &c, const QImage &thumb,
+                                   const QString &err) {
+            QMetaObject::invokeMethod(this, [=] { done(c, thumb, err); });
+        };
+        QString err;
+        PixelContent c;
+        c.asset = LayerAssets::AddPixels(fPath, cut, &err);
+        if (c.asset.isEmpty()) {
+            finish(c, QImage(),
+                   tr("The layer could not be saved beside the photo. %1").arg(err));
+            return;
+        }
+        c.w = cut.width();
+        c.h = cut.height();
+        c.source = VersionKey::displayName(fPath);
+        c.fromPhoto = true;
+        PixelLayer::place(c, at, 1.0, photo.width(), photo.height());
+        /* Decoded here, so the first render has it. */
+        const auto pixels = LayerAssets::Pixels(fPath, c.asset, &err);
+        finish(c, pixels ? layerThumbOf(*pixels) : QImage(), pixels ? QString() : err);
+    }, [done](const QString &why) { done(PixelContent(), QImage(), why); });
+}
+
+void MW::copyPixels()
+{
+/*
+    The same pixels, to the clipboard: for Photoshop, another app, or another photo here.
+    Finished even if the user has gone on to another photo meanwhile.
+*/
+    if (G::isLogger) G::log("MW::copyPixels");
+    DevelopProperties::PixelCopyJob q;
+    if (!pixelCopyJob(q)) return;
+    const QString fPath = dm->currentKey;
+    layerPlacing = true;
+    G::popup->showPopupNow(tr("Copying pixels…"), 0);
+
+    auto done = [this, fPath](const ClipboardImage::Encoded &encoded, QSize size,
+                              const QString &err) {
+        layerPlacing = false;
+        const bool ok = err.isEmpty() && ClipboardImage::Write(encoded);
+        G::popup->reset();
+        if (!ok) {
+            const QString say = err.isEmpty()
+                ? tr("Nothing was copied: the clipboard did not take the picture.") : err;
+            G::issue("Warning", "Pixels not copied: " + say, "MW::copyPixels", -1, fPath);
+            G::popup->showPopup(say, 5000);
+            return;
+        }
+        G::popup->showPopup(
+            tr("Copied %1 x %2 pixels. Paste them in Photoshop or another app, or with %3 "
+               "on a photo in Develop.")
+                .arg(size.width()).arg(size.height())
+                .arg(QKeySequence("Ctrl+V").toString(QKeySequence::NativeText)), 4000);
+    };
+
+    cutOutPixels(q, OutputTransform::Space::Rec2020,
+                 [this, done](const QImage &cut, QPoint, QSize) {
+        const ClipboardImage::Encoded encoded = ClipboardImage::Encode(cut);
+        const QString err = encoded.isValid() ? QString()
+            : tr("Nothing was copied: the picture could not be encoded.");
+        QMetaObject::invokeMethod(this, [=] { done(encoded, cut.size(), err); });
+    }, [done](const QString &why) { done(ClipboardImage::Encoded(), QSize(), why); });
 }
 
 QImage MW::layerThumbOf(const PixelLayer::Source &pixels)

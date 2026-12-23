@@ -5,6 +5,9 @@ WHAT'S NEW
 - Keyword groups.
 
 BUGS / TO DO
+- Include 'Open export folder' in export presets
+- On raw photos shot in portrait, the white balance dropper seems to ignore the rotation,
+  so it would sample the wrong spot.
 - Enable zoom ('+', '-' keys) and pan (spacebar) at all times in Develop mode.
 - Add dimensions below Recipes and in transform panel
 - Enable crop to actual pixel dimensions

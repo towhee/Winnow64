@@ -3874,6 +3874,10 @@ void MW::createDevelopDock()
             this, &MW::pasteLayer);
     connect(developProperties, &DevelopProperties::layerFromFileRequested,
             this, &MW::layerFromFile);
+    connect(developProperties, &DevelopProperties::layerCopyRequested,
+            this, &MW::copyToLayer);
+    connect(developProperties, &DevelopProperties::pixelsCopyRequested,
+            this, &MW::copyPixels);
     connect(developProperties, &DevelopProperties::layersUnwatched,
             this, &MW::tidyLayers);
 

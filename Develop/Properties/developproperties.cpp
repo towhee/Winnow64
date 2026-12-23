@@ -603,6 +603,10 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::renameToRequested,   this, &DevelopProperties::renameActiveScopeTo);
     connect(scopeHeader, &ScopeHeader::duplicateRequested,  this,
             &DevelopProperties::duplicateActiveScope);
+    connect(scopeHeader, &ScopeHeader::copyToLayerRequested,
+            this, &DevelopProperties::layerCopyRequested);
+    connect(scopeHeader, &ScopeHeader::copyPixelsRequested,
+            this, &DevelopProperties::pixelsCopyRequested);
     connect(scopeHeader, &ScopeHeader::resetScopeRequested, this, &DevelopProperties::resetActiveScope);
     connect(scopeHeader, &ScopeHeader::resetPlacementRequested,
             this, &DevelopProperties::resetPixelLayer);
@@ -10586,40 +10590,48 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
         if (!l.enabled) continue;
         /* A pixel layer draws whatever its sliders say, so it is never skipped as having
            no adjustment. */
-        const bool isPixels = l.isPixelLayer();
-        EditParams ep = effectiveScopeParams(l);
-        if (isPixels) ep.lensBlurRefine = 0.0f;     // Lens Blur runs under the layers
+        const StackRenderJob::Scope lj = stackScope(l);
         /* No (visible) adjustment -> nothing to composite. Except under "Hide global
            image", where a mask with no edits still decides what SHOWS -- unless its own
            eye is shut, which hides it there too. */
-        if (!isPixels && ep.isIdentity() && !(job.maskedOnly && l.showScope)) continue;
-        StackRenderJob::Scope lj;
-        lj.params  = ep;
-        lj.isPixels = isPixels;
-        if (isPixels) lj.pixels = l.pixels;
-        lj.name = l.name;
-        lj.combine = l.combine;
-        lj.maskEdge = l.maskEdge;
-        lj.maskHalo = l.maskHalo;
-        lj.maskFeather = l.maskFeather;
-        lj.maskRefine = l.maskRefine;
-        lj.maskRefineStrokes = l.maskRefineStrokes;
-        lj.opacity = l.opacity;
-        lj.inverted = l.inverted;
-        for (const MaskComponent &m : l.components) {
-            if (!m.enabled) continue;
-            /* Content-derived AI masks (Select Subject/Sky/Background) carry NO paramsJson -- their
-               coverage is the model's map, not stored geometry -- so the empty-params skip must not
-               drop them (it still drops a geometry tool that has not been placed yet). */
-            const bool contentDerived = (m.tool == int(MaskTool::Subject) ||
-                                         m.tool == int(MaskTool::Sky) ||
-                                         m.tool == int(MaskTool::Background));
-            if (m.paramsJson.isEmpty() && !contentDerived) continue;
-            lj.components.append(m);
-        }
+        if (!lj.isPixels && lj.params.isIdentity() && !(job.maskedOnly && l.showScope))
+            continue;
         job.scopes.append(lj);
     }
     return job;
+}
+
+DevelopProperties::StackRenderJob::Scope
+DevelopProperties::stackScope(const EditScope &l) const
+{
+    StackRenderJob::Scope lj;
+    lj.params = effectiveScopeParams(l);
+    lj.isPixels = l.isPixelLayer();
+    if (lj.isPixels) {
+        lj.pixels = l.pixels;
+        lj.params.lensBlurRefine = 0.0f;            // Lens Blur runs under the layers
+    }
+    lj.name = l.name;
+    lj.combine = l.combine;
+    lj.maskEdge = l.maskEdge;
+    lj.maskHalo = l.maskHalo;
+    lj.maskFeather = l.maskFeather;
+    lj.maskRefine = l.maskRefine;
+    lj.maskRefineStrokes = l.maskRefineStrokes;
+    lj.opacity = l.opacity;
+    lj.inverted = l.inverted;
+    for (const MaskComponent &m : l.components) {
+        if (!m.enabled) continue;
+        /* Content-derived AI masks (Select Subject/Sky/Background) carry NO paramsJson -- their
+           coverage is the model's map, not stored geometry -- so the empty-params skip must not
+           drop them (it still drops a geometry tool that has not been placed yet). */
+        const bool contentDerived = (m.tool == int(MaskTool::Subject) ||
+                                     m.tool == int(MaskTool::Sky) ||
+                                     m.tool == int(MaskTool::Background));
+        if (m.paramsJson.isEmpty() && !contentDerived) continue;
+        lj.components.append(m);
+    }
+    return lj;
 }
 
 Geometry DevelopProperties::currentGeometry() const

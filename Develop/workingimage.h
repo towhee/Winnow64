@@ -204,6 +204,11 @@ struct WorkingImage {
     */
     std::shared_ptr<std::vector<unsigned char>> display;
 
+    /* The share copied from this photo (PixelContent::fromPhoto), in the same form: those
+       pixels have had the profile's LookTable already, and only that. Null when there are
+       none, or no LookTable. */
+    std::shared_ptr<std::vector<unsigned char>> looked;
+
     /* The heals and Lens Blur that run under the pixel layers have run (or there were
        none): WorkingImageCache::renderStack is past its first layer. False elsewhere. */
     bool retouched = false;
@@ -327,6 +332,7 @@ inline void copyMetadata(WorkingImage &dst, const WorkingImage &src)
     dst.sceneReferred = src.sceneReferred;
     dst.decoderToneMapped = src.decoderToneMapped;
     dst.display       = src.display;
+    dst.looked        = src.looked;
     dst.retouched     = src.retouched;
     dst.rawRenderTag  = src.rawRenderTag;
     dst.look          = src.look;
@@ -338,15 +344,25 @@ inline void copyMetadata(WorkingImage &dst, const WorkingImage &src)
     dst.frameH        = src.frameH;
 }
 
-/* img's display plane, to write: made if there is none, and its own if it was shared. */
-inline std::vector<unsigned char> &WritableDisplay(WorkingImage &img)
+/* img's display (or looked) plane, to write: made if there is none, and its own if it was
+   shared. */
+inline std::vector<unsigned char> &
+WritablePlane(const WorkingImage &img, std::shared_ptr<std::vector<unsigned char>> &plane)
 {
     const size_t n = size_t(img.width) * size_t(img.height);
-    if (!img.display || img.display->size() != n)
-        img.display = std::make_shared<std::vector<unsigned char>>(n, 0);
-    else if (img.display.use_count() > 1)
-        img.display = std::make_shared<std::vector<unsigned char>>(*img.display);
-    return *img.display;
+    if (!plane || plane->size() != n)
+        plane = std::make_shared<std::vector<unsigned char>>(n, 0);
+    else if (plane.use_count() > 1)
+        plane = std::make_shared<std::vector<unsigned char>>(*plane);
+    return *plane;
+}
+inline std::vector<unsigned char> &WritableDisplay(WorkingImage &img)
+{
+    return WritablePlane(img, img.display);
+}
+inline std::vector<unsigned char> &WritableLooked(WorkingImage &img)
+{
+    return WritablePlane(img, img.looked);
 }
 
 /*

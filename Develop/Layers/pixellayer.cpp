@@ -222,6 +222,40 @@ void place(PixelContent &c, QPointF topLeft, double scale, double ow, double oh)
     c.cy = (y + scale * c.h * 0.5) / oh;
 }
 
+QImage cutOut(const QImage &picture, const std::vector<float> &mask, int w, int h,
+              int degrees)
+{
+    const bool swap = degrees == 90 || degrees == 270;
+    if (w <= 0 || h <= 0 || mask.size() != size_t(w) * size_t(h) ||
+        picture.size() != QSize(swap ? h : w, swap ? w : h))
+        return QImage();
+    constexpr float kFaintest = 1.0f / 512.0f;
+    QImage out = picture.convertToFormat(QImage::Format_RGBA64);
+    if (out.isNull()) return out;
+    const float *cover = mask.data();
+    uchar *bits = out.bits();                   // detached here, not in the threads
+    const qsizetype stride = out.bytesPerLine();
+    const int ow = out.width(), oh = out.height();
+    ParallelRows(oh, qint64(ow) * oh, [=](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            quint16 *p = reinterpret_cast<quint16 *>(bits + y * stride);
+            for (int x = 0; x < ow; ++x, p += 4) {
+                int sx = x, sy = y;             // the same pixel on the unturned frame
+                switch (degrees) {
+                case 90:  sx = y;         sy = h - 1 - x; break;
+                case 180: sx = w - 1 - x; sy = h - 1 - y; break;
+                case 270: sx = w - 1 - y; sy = x;         break;
+                default: break;
+                }
+                const float v = cover[size_t(sy) * size_t(w) + size_t(sx)];
+                if (v >= kFaintest) p[3] = quint16(std::min(v, 1.0f) * kTop + 0.5f);
+                else p[0] = p[1] = p[2] = p[3] = 0;
+            }
+        }
+    });
+    return out;
+}
+
 int levelFor(double scale)
 {
     if (!(scale > 0.0) || scale >= 1.0) return 0;
@@ -337,6 +371,7 @@ Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
             int ww, int wh, int degrees, const QRect &windowIn)
 {
     Raster out;
+    out.fromPhoto = c.fromPhoto;
     if (ww <= 0 || wh <= 0 || c.w != src.width() || c.h != src.height()) return out;
     const QRect window = windowIn.isNull() ? QRect(0, 0, ww, wh) : windowIn;
     const double scale = scaleIn(c, std::max(ww, wh));
@@ -472,18 +507,58 @@ inline void SceneColor(const std::vector<float> &dec, const quint16 *s,
 
 } // namespace
 
+/* `over` laid on `under` at coverage a (0..1, both ends out), as scene light, in place.
+   exempt = the share of `under` that takes no LookTable, or below 0 to leave the table
+   out of it. */
+static void MixEdge(float under[3], const float over[3], float a, float exempt,
+                    const OutputTransform::Inverse &tone)
+{
+    auto mix = [&](const float from[3], float to[3]) {
+        for (int c = 0; c < 3; ++c)
+            to[c] = tone.Decode(tone.Encode(from[c]) * (1.0f - a) + tone.Encode(over[c]) * a);
+    };
+    if (exempt < 0.0f || exempt >= 1.0f) { mix(under, under); return; }
+
+    /* What it has to look like, and the color that does so through what is left of the
+       table: found by correcting a first guess by what it is off. Continuous in a, where
+       solving it exactly would put a line at the layer's faintest edge. */
+    float want[3] = {under[0], under[1], under[2]};
+    tone.Look(want, exempt);
+    mix(want, want);
+    mix(under, under);
+    const float left = exempt + (1.0f - exempt) * a;
+    for (int pass = 0; pass < 12; ++pass) {
+        float seen[3] = {under[0], under[1], under[2]};
+        tone.Look(seen, left);
+        float off = 0.0f, size = 1e-4f;
+        for (int c = 0; c < 3; ++c) {
+            off = qMax(off, std::abs(want[c] - seen[c]));
+            size = qMax(size, std::abs(want[c]));
+            under[c] += want[c] - seen[c];
+        }
+        if (off < 0.002f * size) return;
+    }
+}
+
+/* ...the exempt share of pixel i for it. */
+static float ExemptAt(const LookShares *look, const OutputTransform::Inverse &tone, size_t i)
+{
+    if (!look || !tone.hasLook()) return -1.0f;
+    const int share = (look->display ? look->display[i] : 0) +
+                      (look->looked ? look->looked[i] : 0);
+    return qMin(share, 255) / 255.0f;
+}
+
 void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
-               float opacity, const OutputTransform::Inverse &tone)
+               float opacity, const OutputTransform::Inverse &tone, const LookShares *look)
 {
     const std::vector<float> &dec = DecodeTable();
     EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *s, float a) {
         float v[3];
         float *d = rgb + i * 3;
         SceneColor(dec, s, tone, v);
-        if (a < 1.0f)
-            for (int c = 0; c < 3; ++c)
-                v[c] = tone.Decode(tone.Encode(d[c]) * (1.0f - a) + tone.Encode(v[c]) * a);
-        for (int c = 0; c < 3; ++c) d[c] = v[c];
+        if (a < 1.0f) MixEdge(d, v, a, ExemptAt(look, tone, i), tone);
+        else for (int c = 0; c < 3; ++c) d[c] = v[c];
     });
 }
 
@@ -504,25 +579,24 @@ void paint(float *rgb, int w, int h, const Raster &r, const OutputTransform::Inv
 }
 
 void blendEdited(float *rgb, const float *edited, int w, int h, const Raster &r,
-                 const float *mask, float opacity, const OutputTransform::Inverse &tone)
+                 const float *mask, float opacity, const OutputTransform::Inverse &tone,
+                 const LookShares *look)
 {
     EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *, float a) {
         float *d = rgb + i * 3;
         const float *e = edited + i * 3;
-        for (int c = 0; c < 3; ++c)
-            d[c] = a >= 1.0f ? e[c]
-                             : tone.Decode(tone.Encode(d[c]) * (1.0f - a) +
-                                           tone.Encode(e[c]) * a);
+        if (a < 1.0f) MixEdge(d, e, a, ExemptAt(look, tone, i), tone);
+        else for (int c = 0; c < 3; ++c) d[c] = e[c];
     });
 }
 
-void markDisplay(std::vector<uchar> &display, int w, int h, const Raster &r,
-                 const float *mask, float opacity)
+void markDisplay(std::vector<uchar> &plane, int w, int h, const Raster &r,
+                 const float *mask, float opacity, uchar to)
 {
-    if (display.size() != size_t(w) * size_t(h)) return;
+    if (plane.size() != size_t(w) * size_t(h)) return;
     EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *, float a) {
-        const float was = display[i];
-        display[i] = uchar(was + (255.0f - was) * a + 0.5f);
+        const float was = plane[i];
+        plane[i] = uchar(was + (float(to) - was) * a + 0.5f);
     });
 }
 
@@ -547,6 +621,7 @@ QByteArray keyOf(const PixelContent &c)
         k += ':' + QByteArray::number(v, 'g', 12);
     k += ':' + c.eraseAsset.toLatin1();
     if (!c.eraseStrokes.isEmpty()) k += ':' + HashOf(c.eraseStrokes.toUtf8());
+    if (c.fromPhoto) k += ":p";
     return k;
 }
 

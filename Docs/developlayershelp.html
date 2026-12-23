@@ -8,8 +8,8 @@
 <h1>Pixel Layers</h1>
 
 <h2>What it does</h2>
-<p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, or a
-picture file.  You can move it, resize it, turn it, fade it and erase parts of it, and the
+<p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, a
+picture file, or a part of the photo itself.  You can move it, resize it, turn it, fade it and erase parts of it, and the
 photo underneath is never changed.</p>
 
 <p>The usual job is a round trip.  Copy a selection in Photoshop, paste it here, and clean
@@ -23,6 +23,10 @@ up its edges with the eraser.</p>
 bar, or from the Develop menu.  A PNG or TIFF keeps its transparency and its 16-bit color.
 Use this if a paste arrives without its soft edges, which some apps cause on Windows.</p>
 
+<p><b>From the photo.</b>  Draw a mask around the part you want, with the Lasso (<b>L</b>)
+or any other mask tool, and press <b>Cmd/Ctrl + J</b>.  See <b>Copying part of the photo</b>
+below.</p>
+
 <p>If you copied files rather than a picture, <b>Cmd/Ctrl + V</b> pastes the files into the
 folder, as it does everywhere else.</p>
 
@@ -33,8 +37,31 @@ goes back exactly where it was.</p>
 <p>If it matches nothing, it goes to the middle of the view at its own size, one pixel of the
 layer to one pixel of the photo.</p>
 
+<h2>Copying part of the photo</h2>
+<p><b>Cmd/Ctrl + J</b> copies what the selected mask covers to a new pixel layer, in the same
+place.  The photo looks the same until you move or change the copy.</p>
+
+<p>The copy is the photo as you see it with that mask and everything below it.  A soft mask
+gives a soft copy.</p>
+
+<p>If the mask has no adjustments, the new layer takes its place, since it was only there to
+say what to copy.  <b>Edit &gt; Undo</b> brings the mask back.  A mask with adjustments
+stays, and the new layer goes directly above it.</p>
+
+<p>With a pixel layer selected, <b>Cmd/Ctrl + J</b> duplicates the layer.</p>
+
+<p><b>For Photoshop or another app</b>, choose <b>Copy Pixels</b> from the Develop menu or the
+mask's <b>[&#8942;]</b> menu, and paste there.  While a Lasso or Marquee is open,
+<b>Cmd/Ctrl + C</b> does the same.  At any other time it copies files.</p>
+
+<p>Copied highlights stop at white: lowering Exposure on the copy does not bring back detail
+that was too bright to show.</p>
+
+<p>A copy does not follow later changes to the photo.  If you change Base afterward, copy
+again.</p>
+
 <h2>Moving, resizing and turning</h2>
-<p>The Move tool is ready as soon as a layer is added.  Later, click <b>Move</b> in the panel
+<p>The Move tool is ready as soon as a layer is pasted.  Otherwise click <b>Move</b> in the panel
 or press <b>Cmd/Ctrl + T</b>.</p>
 
 <table>

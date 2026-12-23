@@ -1,4 +1,5 @@
 #include "Develop/workingimagecache.h"
+#include "Develop/outputlook.h"
 #include "Utilities/versionkey.h"
 #include "Develop/develop.h"
 #include "Develop/outputtransform.h"
@@ -377,6 +378,31 @@ OutputTransform::Inverse WorkingImageCache::LayerTone(const WorkingImage &work,
     return OutputTransform::Inverse(dot, OutputTransform::ViewFromInt(base.viewTransform));
 }
 
+/* What of acc takes no LookTable, for a layer about to be laid on it. */
+static PixelLayer::LookShares lookShares(const WorkingImage &acc)
+{
+    const size_t n = size_t(acc.width) * size_t(acc.height);
+    PixelLayer::LookShares s;
+    if (acc.display && acc.display->size() == n) s.display = acc.display->data();
+    if (acc.looked && acc.looked->size() == n) s.looked = acc.looked->data();
+    return s;
+}
+
+/* Which output steps the pixels of a layer just laid on acc still have to take: none of
+   the photo's for a pasted one, all but its LookTable for a copy of the photo. */
+static void markLayer(WorkingImage &acc, const WorkingImageCache::StackScope &L,
+                      const float *mask)
+{
+    auto mark = [&](std::vector<unsigned char> &plane, unsigned char to) {
+        PixelLayer::markDisplay(plane, acc.width, acc.height, *L.pixels, mask, L.opacity,
+                                to);
+    };
+    const bool copied = L.pixels->fromPhoto;
+    if (!copied || acc.display) mark(WritableDisplay(acc), copied ? 0 : 255);
+    if (acc.looked || (copied && acc.look && acc.look->hasLookTable()))
+        mark(WritableLooked(acc), copied ? 255 : 0);
+}
+
 bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &base,
                                     const std::vector<StackScope> &scopes,
                                     QImage &out, RenderTimings *timings, OutDepth depth,
@@ -535,10 +561,10 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
 
         /* A layer with no adjustments: straight over what is below. */
         if (L.pixels && L.params.isIdentity()) {
+            const PixelLayer::LookShares look = lookShares(acc);
             PixelLayer::blendOver(acc.rgb.data(), acc.width, acc.height, *L.pixels,
-                                  maskAt, L.opacity, tone);
-            PixelLayer::markDisplay(WritableDisplay(acc), acc.width, acc.height,
-                                    *L.pixels, maskAt, L.opacity);
+                                  maskAt, L.opacity, tone, &look);
+            markLayer(acc, L, maskAt);
             acc.statSlot = layered;
             if (capture) resume->outLayer.reset();
             if (timings) timings->stackBlendMs += sub.restart();
@@ -601,10 +627,10 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
         const float *hi = layP->rgb.data();
         float *dst = acc.rgb.data();
         if (L.pixels) {
+            const PixelLayer::LookShares look = lookShares(acc);
             PixelLayer::blendEdited(dst, hi, acc.width, acc.height, *L.pixels, maskAt,
-                                    L.opacity, tone);
-            PixelLayer::markDisplay(WritableDisplay(acc), acc.width, acc.height,
-                                    *L.pixels, maskAt, L.opacity);
+                                    L.opacity, tone, &look);
+            markLayer(acc, L, maskAt);
             acc.statSlot = layered;
         }
         else if (!masked) {                         // global scope: its params on top of acc

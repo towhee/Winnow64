@@ -1418,6 +1418,22 @@ void MW::createUtilActions()
     connect(developEraseLayerAction, &QAction::triggered, this,
             [this] { toggleLayerTool(LayerTool::Erase); });
 
+    /* What the active mask covers. Cmd+C copies files, as everywhere, unless a Lasso or
+       Marquee is open (developShortcutIntercept); syncDevelopMenuEnabled shows the key
+       only then. */
+    developCopyToLayerAction = new QAction(tr("Copy to New Layer")
+                                           + developKeyHint("Ctrl+J"), this);
+    developCopyToLayerAction->setObjectName("developCopyToLayer");
+    developCopyToLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developCopyToLayerAction);
+    connect(developCopyToLayerAction, &QAction::triggered, this, &MW::copyToLayer);
+
+    developCopyPixelsAction = new QAction(tr("Copy Pixels"), this);
+    developCopyPixelsAction->setObjectName("developCopyPixels");
+    developCopyPixelsAction->setShortcutVisibleInContextMenu(true);
+    addAction(developCopyPixelsAction);
+    connect(developCopyPixelsAction, &QAction::triggered, this, &MW::copyPixels);
+
     developAddToMaskAction = new QAction(tr("New Submask") + developKeyHint("Alt+M"), this);
     developAddToMaskAction->setObjectName("developAddToMask");
     developAddToMaskAction->setShortcutVisibleInContextMenu(true);
@@ -3483,6 +3499,8 @@ void MW::createDevelopMenu()
     developMenu->addAction(developMarqueeAction);
     developMenu->addAction(toggleMaskOverlayAction);
     developMenu->addSeparator();
+    developMenu->addAction(developCopyToLayerAction);
+    developMenu->addAction(developCopyPixelsAction);
     developMenu->addAction(developPasteLayerAction);
     developMenu->addAction(developLayerFileAction);
     developMenu->addAction(developMoveLayerAction);
@@ -5056,6 +5074,7 @@ void MW::loadDevelopShortcuts()
     bind(developLastGlobalAction,    Qt::Key_V, cmd | Qt::AltModifier);     // unbound
 
     bind(developPasteLayerAction,    Qt::Key_V, cmd);                       // Paste files
+    bind(developCopyToLayerAction,   Qt::Key_J, cmd);                       // unbound
     bind(developMoveLayerAction,     Qt::Key_T, cmd);                       // unbound
     bind(developEraseLayerAction,    Qt::Key_E, Qt::ShiftModifier);         // unbound
 
@@ -5099,9 +5118,13 @@ void MW::syncDevelopMenuEnabled()
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
         developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
-        developEraseLayerAction
+        developEraseLayerAction, developCopyToLayerAction, developCopyPixelsAction
     };
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
+    if (developCopyPixelsAction)
+        developCopyPixelsAction->setText(
+            tr("Copy Pixels") + (inDevelop && selectionToolOpen()
+                                 ? developKeyHint("Ctrl+C") : QString()));
     syncDevelopLastActions();           // mode-local too, plus a source to take from
 
     /* The Export with preset submenu is Develop-local for the same reason, but it is a

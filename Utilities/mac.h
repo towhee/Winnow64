@@ -49,8 +49,13 @@ public:
     static QString defaultMailAppId();      // bundle id of the mailto: handler
     static QStringList listMountedVolumes();
     /* The picture on the pasteboard, straight alpha, tagged with its color space, 16 bits
-       a channel when it has more than 8. Null when there is none. */
-    static QImage clipboardImage();
+       a channel when it has more than 8. Null when there is none.
+       board: a pasteboard of that name instead of the user's, for a scripted check;
+       discardClipboard is the end of one. */
+    static QImage clipboardImage(const QString &board = QString());
+    static bool setClipboardImage(const QByteArray &png, const QByteArray &tiff,
+                                  const QString &board = QString());
+    static void discardClipboard(const QString &board);
 
     /* DRAG COUNT BADGE. installDragBadgeHook() once at start-up; a drop target then
        calls setDragBadgeCount(n) from its dragEnter/dragMove handler to make the

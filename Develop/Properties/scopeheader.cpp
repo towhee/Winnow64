@@ -786,7 +786,8 @@ void ScopeHeader::showScopeMenu()
        actions and the panel-wide ones ("Reset all edits"). Read the choice as an int code
        while the menu is alive, then fire everything on the next tick (a select refills
        the combo this menu hangs off -- must not happen inside its own click handler). */
-    enum { AddMask = 1, Reset, ResetPlacement, Remove, Rename, NewScope, Duplicate };
+    enum { AddMask = 1, Reset, ResetPlacement, Remove, Rename, NewScope, Duplicate,
+           CopyToLayer, CopyPixels };
     const int index = activeIndex;
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
@@ -811,7 +812,21 @@ void ScopeHeader::showScopeMenu()
         menu.addAction(tr("Reset %1").arg(name))->setData(Reset);
         if (isPixels) menu.addAction(resetPlacementName())->setData(ResetPlacement);
         menu.addAction(tr("Rename %1").arg(name))->setData(Rename);
-        menu.addAction(tr("Duplicate %1").arg(name))->setData(Duplicate);
+        const QString copyKey =
+            "\t" + QKeySequence("Ctrl+J").toString(QKeySequence::NativeText);
+        menu.addAction(tr("Duplicate %1").arg(name) + (isPixels ? copyKey : QString()))
+            ->setData(Duplicate);
+        if (!isPixels) {
+            menu.addSeparator();
+            QAction *a = menu.addAction(tr("Copy %1 to new layer").arg(name) + copyKey);
+            a->setData(CopyToLayer);
+            a->setToolTip(tr("Put the part of the photo this mask covers on a layer of its "
+                             "own, which can be moved, resized and erased"));
+            a = menu.addAction(tr("Copy %1 pixels").arg(name));
+            a->setData(CopyPixels);
+            a->setToolTip(tr("Copy the part of the photo this mask covers, to paste in "
+                             "Photoshop or another app"));
+        }
         menu.addSeparator();
         menu.addAction(tr("Delete %1").arg(name))->setData(Remove);
     }
@@ -871,6 +886,8 @@ void ScopeHeader::showScopeMenu()
             case Remove:   emit removeScopeRequested();  break;
             case Rename:   emit renameRequested();      break;
             case Duplicate: emit duplicateRequested();  break;
+            case CopyToLayer: emit copyToLayerRequested(); break;
+            case CopyPixels:  emit copyPixelsRequested();  break;
             case NewScope: emit addScopeRequested();    break;
         }
     });

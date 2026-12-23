@@ -43,6 +43,7 @@
 #include "Metadata/colorspaces.h"
 #include "Utilities/titlebar.h"
 #include "Utilities/panelbuttonbar.h"
+#include "Utilities/clipboardimage.h"
 #include "Cache/catalog.h"
 #include "Cache/pipelinecounters.h"
 #include "Metadata/indexmetadata.h"
@@ -1205,6 +1206,30 @@ static QImage devTestCutout(const QString &file)
     return cut;
 }
 
+/* A key as the window system would send it, for runDevelopStressTest. True when it was
+   claimed before the global shortcuts could have it. */
+static bool devTestKey(ImageView *view, int key, Qt::KeyboardModifiers mods = {})
+{
+    QKeyEvent over(QEvent::ShortcutOverride, key, mods), press(QEvent::KeyPress, key, mods);
+    over.ignore();
+    QApplication::sendEvent(view, &over);
+    QApplication::sendEvent(view, &press);
+    return over.isAccepted();
+}
+
+/* The worst difference between two renders, in 8-bit levels. */
+static int devTestWorst(const QImage &a, const QImage &b)
+{
+    if (a.isNull() || a.size() != b.size()) return 999;
+    const QImage x = a.convertToFormat(QImage::Format_RGB888);
+    const QImage y = b.convertToFormat(QImage::Format_RGB888);
+    int worst = 0;
+    for (int r = 0; r < x.height(); ++r)
+        for (int i = 0; i < x.width() * 3; ++i)
+            worst = qMax(worst, std::abs(int(x.constScanLine(r)[i]) - y.constScanLine(r)[i]));
+    return worst;
+}
+
 /* The Lasso and the Marquee worked by hand, for runDevelopStressTest: keys and mouse
    events sent as the window system would, through MW's filter, ImageView, SelectionTool
    and DevelopProperties, so the wiring between them is checked and not only each part.
@@ -1231,13 +1256,8 @@ static QString devTestSelection(int step, ImageView *view, DevelopProperties *de
                       Qt::LeftButton, mods);
         mouse(QEvent::MouseButtonRelease, mid + path.last(), Qt::NoButton, mods);
     };
-    /* True when the key was claimed before the global shortcuts could have it. */
     auto key = [&](int k, Qt::KeyboardModifiers mods = {}) {
-        QKeyEvent over(QEvent::ShortcutOverride, k, mods), press(QEvent::KeyPress, k, mods);
-        over.ignore();
-        QApplication::sendEvent(view, &over);
-        QApplication::sendEvent(view, &press);
-        return over.isAccepted();
+        return devTestKey(view, k, mods);
     };
     auto open = [&] {
         const QVector<MaskComponent> all = dev->activeScopeComponents();
@@ -1282,7 +1302,8 @@ static QString devTestSelection(int step, ImageView *view, DevelopProperties *de
         if (open().paramsJson == drawn || !open().paramsJson.contains("\"rx\""))
             return "a drag inside did not move it";
     }
-    dev->selfTestNudgeAdjustment(false, 1.5f);          // something for the mask to limit
+    /* Something for the Lasso to limit. The Marquee only says what to copy. */
+    if (step == 0) dev->selfTestNudgeAdjustment(false, 0.6f);
     return QString();
 }
 
@@ -1404,6 +1425,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             QSet<QString> pasted, bakes;
             int step = 0, wait = 0;                     // devTestSelection
             QString wrong;
+            /* The copy of what each of the two selected. */
+            int phase = 0, copies = 0, mask = 0, worst = 0;
+            bool rendering = false;
+            QImage before, after;
         };
         Reached *reached = new Reached;
 
@@ -1456,17 +1481,94 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             return true;
         };
 
+        /* What the Lasso or the Marquee holds, copied with the keys: Cmd+C (to a
+           pasteboard of its own, on the Mac only, where there is one) and Cmd+J. The
+           photo rendered with the copy on it must be the photo without. Meanwhile the
+           loupe goes on rendering, on its own worker. False = not finished. */
+        ClipboardImage::UseTestBoard("com.winnow.devtest");
+        auto copySelection = [this, reached]() -> bool {
+            if (reached->rendering || layerPlacing) {
+                if (++reached->wait % 5 == 0) renderDevelopPreview(false);
+                if (reached->wait % 7 == 0) imageView->toggleMaskTint();
+                return false;
+            }
+            auto render = [this, reached](QImage Reached::*into) {
+                reached->rendering = true;
+                developPixelSource(dm->currentKey, false, OutputTransform::Space::sRGB,
+                                   [reached, into](bool, const QImage &image) {
+                    reached->*into = image;
+                    reached->rendering = false;
+                });
+            };
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = what;
+                return true;
+            };
+            DevelopProperties *dev = developProperties;
+            const bool marquee = reached->step == 1;
+            switch (reached->phase++) {
+            case 0:
+                reached->mask = dev->activeScopeNumber();
+                render(&Reached::before);
+                return false;
+            case 1:
+#ifdef Q_OS_MAC
+                if (!devTestKey(imageView, Qt::Key_C, Qt::ControlModifier) || !layerPlacing)
+                    return wrong("Cmd+C did not copy the pixels");
+#endif
+                return false;
+            case 2: {
+#ifdef Q_OS_MAC
+                const QImage back = ClipboardImage::Read();
+                if (back.width() < 20 || back.depth() != 64 ||
+                    (!marquee && !ClipboardImage::HasTransparency(back)))
+                    return wrong("the clipboard did not get the pixels");
+#endif
+                if (!devTestKey(imageView, Qt::Key_J, Qt::ControlModifier) || !layerPlacing)
+                    return wrong("Cmd+J did not start a copy");
+                return false;
+            }
+            case 3:
+                /* Over a mask that adjusts something, in place of one that does not. */
+                if (!dev->activeIsPixelLayer())
+                    return wrong("Cmd+J did not make a layer");
+                if (dev->activeScopeNumber() != reached->mask + (marquee ? 0 : 1))
+                    return wrong("the copy is in the wrong place among the layers");
+                render(&Reached::after);
+                return false;
+            default:
+                reached->worst = qMax(reached->worst,
+                                      devTestWorst(reached->before, reached->after));
+                if (reached->worst > 4)
+                    return wrong(QString("the copy changed the photo by %1 levels")
+                                     .arg(reached->worst));
+                dev->stepHistory(-1);
+                if (!dev->pixelLayers().isEmpty())
+                    return wrong("one undo did not take the copy back");
+                if (!dev->selfTestActivateLayer(/*pixelLayer=*/false) ||
+                    dev->activeScopeNumber() != reached->mask)
+                    return wrong("one undo did not bring the mask back");
+                ++reached->copies;
+                reached->phase = 0;
+                return true;
+            }
+        };
+
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
-                                               reached, dragLayer]() {
+                                               reached, dragLayer, copySelection]() {
             /* First the Lasso and the Marquee, once each, as soon as there is a photo to
-               draw on. WINNOW_DEVTEST_SHOT=<folder> also saves a picture of each, a few
-               seconds later when it has been rendered. */
+               draw on, and a copy of what they select. WINNOW_DEVTEST_SHOT=<folder> also
+               saves a picture of each, a few seconds later when it has been rendered. */
             if (reached->step < 2) {
                 if (layerFrameSize().isEmpty()) return;
                 const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
-                if (reached->wait == 0 && reached->wrong.isEmpty())
+                if (reached->wait == 0 && reached->phase == 0 && reached->wrong.isEmpty())
                     reached->wrong = devTestSelection(reached->step, imageView,
                                                       developProperties);
+                if (reached->copies <= reached->step && reached->wrong.isEmpty()) {
+                    if (!copySelection()) return;
+                    reached->wait = 0;
+                }
                 if (!shots.isEmpty() && ++reached->wait < 300) return;
                 if (!shots.isEmpty())
                     imageView->viewport()->grab().save(
@@ -1555,6 +1657,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         churn->start();
 
         QTimer::singleShot(durationMs, this, [this, tick, reached]() {
+            ClipboardImage::UseTestBoard(QString());
+            fprintf(stderr, "DEVTEST: copies=%d worst=%d\n", reached->copies,
+                    reached->worst);
             fprintf(stderr, "DEVTEST: selections=%d %s\n", reached->step,
                     reached->wrong.isEmpty() ? "ok" : qPrintable(reached->wrong));
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d bakes=%d\n",
@@ -2671,6 +2776,14 @@ bool MW::developShortcutIntercept(QEvent *event)
     if (key == Qt::Key_V && e->modifiers() == Qt::ControlModifier
         && (qobject_cast<QAbstractSpinBox *>(fw) || qobject_cast<QLineEdit *>(fw)))
         return false;
+    /* Cmd+C copies the pixels inside an open Lasso or Marquee, as in Photoshop. With none
+       open it is the global Copy, of files. A number field copies its own text. */
+    if (key == Qt::Key_C && e->modifiers() == Qt::ControlModifier && selectionToolOpen()
+        && !qobject_cast<QAbstractSpinBox *>(fw) && !qobject_cast<QLineEdit *>(fw)) {
+        event->accept();
+        if (!isOverride && !e->isAutoRepeat()) copyPixels();
+        return true;
+    }
     /* Esc from a Develop slider or spin box (whose focus proxy is its QLineEdit) is not
        the editor's either: it hands the focus back to the thumbnails (rule 1c below),
        after any armed dropper/picker has had the chance to claim it. */
@@ -14424,7 +14537,8 @@ static void retouchUnderLayers(WorkingImage &img,
     const bool adobe = space == WorkingImageCache::Space::AdobeRGB;
     const CS primaries = space == WorkingImageCache::Space::DisplayP3 ? CS::LinearP3
                          : adobe                                      ? CS::LinearAdobeRGB
-                         : space == WorkingImageCache::Space::Rec2020 ? CS::LinearRec2020
+                         : space == WorkingImageCache::Space::Rec2020 ||
+                           space == WorkingImageCache::Space::Layer   ? CS::LinearRec2020
                                                                       : CS::LinearSRGB;
     float m[3][3];
     ColorSpaceMath::matrixF(primaries, img.space, m);
@@ -14579,6 +14693,26 @@ static void noteLayerMissing(const QString &fPath, const QString &layer, const Q
     G::issue("Warning", msg, "developCompositeStack", -1, fPath);
     if (G::popup)
         QMetaObject::invokeMethod(G::popup, [msg] { G::popup->showPopup(msg, 6000); });
+}
+
+/* What a mask covers of src, as developCompositeStack builds it but without the mask's
+   Opacity: what a copy of its pixels takes. */
+static std::vector<float> scopeCoverage(const DevelopProperties::StackRenderJob::Scope &L,
+                                        const WorkingImage &src, int degrees,
+                                        const QString &fPath)
+{
+    std::vector<float> haloGuide, refineGuide;
+    if (L.maskHalo >= MaskHalo::kMinAmount) buildHaloGuide(src, haloGuide);
+    if (componentsHaveRefine(L.components)) buildRefineGuide(src, refineGuide);
+    std::vector<float> built =
+        buildMaskBuffer(L.components, src.width, src.height, degrees, fPath, nullptr,
+                        nullptr, double(src.renderScale), L.maskEdge, L.maskHalo,
+                        L.maskFeather, haloGuide.empty() ? nullptr : &haloGuide,
+                        refineGuide.empty() ? nullptr : &refineGuide,
+                        L.maskRefine, L.maskRefineStrokes);
+    if (L.inverted)
+        for (float &v : built) v = 1.0f - v;
+    return built;
 }
 
 QImage developCompositeStack(const WorkingImage &src,
@@ -21706,13 +21840,36 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
     export can be pinned on the decode, the denoise, the masks or the composite.
 */
     if (G::isLogger) G::log("MW::developPixelSource");
+    if (fPath.isEmpty() || !developProperties) { done(false, QImage()); return; }
+    developRecipePixels(fPath, developProperties->stackJobFor(fPath), nullptr, want16Bit,
+                        space, done, mSnap, degreesSnap, requireSensor, maxEdge, reportTime,
+                        cancel);
+}
+
+void MW::developRecipePixels(const QString &fPath,
+                             const DevelopProperties::StackRenderJob &mj,
+                             std::shared_ptr<const DevelopProperties::StackRenderJob::Scope>
+                                 cut,
+                             bool want16Bit, OutputTransform::Space space,
+                             std::function<void(bool, const QImage &)> done,
+                             const ImageMetadata *mSnap, int degreesSnap,
+                             bool requireSensor, int maxEdge, bool reportTime,
+                             std::shared_ptr<std::atomic<bool>> cancel)
+{
+/*
+    developPixelSource, from a recipe the caller made: the stages described there.
+
+    cut: a mask to cut the picture out to (Copy to New Layer, Copy Pixels). Its coverage
+    becomes the picture's transparency, so mj must have no crop and maxEdge be 0. It needs
+    the same preparation as the recipe's own masks, and may not be one of them: a mask that
+    adjusts nothing is not in a render job.
+*/
+    if (G::isLogger) G::log("MW::developRecipePixels");
 
     /* [ExportTime]: the steps hop threads, so the timings travel with them. */
     struct StepTimes { QElapsedTimer t; qint64 decode = 0, denoise = 0, masks = 0; };
     auto times = std::make_shared<StepTimes>();
     times->t.start();
-
-    if (fPath.isEmpty() || !developProperties) { done(false, QImage()); return; }
 
     const auto depth = want16Bit ? WorkingImageCache::OutDepth::Sixteen
                                  : WorkingImageCache::OutDepth::Eight;
@@ -21721,8 +21878,7 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
        of converting. */
     const QColorSpace outSpace = OutputTransform::ColorSpaceOf(space);
 
-    /* GUI thread: this image's stored recipe, and the metadata the decoder needs. */
-    const DevelopProperties::StackRenderJob mj = developProperties->stackJobFor(fPath);
+    /* GUI thread: the metadata the decoder needs. */
     ImageMetadata m = mSnap ? *mSnap : dm->imMetadata(fPath);
     if (m.fPath.isEmpty()) m.fPath = fPath;
     const LensDb::Shot lensShot = lensShotFromMetadata(m);   // the lens profile's lookup
@@ -21773,7 +21929,7 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
        cache hit. */
     developRenderPool->start(guardedJob(this, "Develop decode for export",
                                         "MW::developPixelSource", fPath,
-                             [this, fPath, m, mj, depth, space, outSpace, wantDenoise,
+                             [this, fPath, m, mj, cut, depth, space, outSpace, wantDenoise,
                               pmridCached, degreesSnap, sensorRaw, requireSensor,
                               lensShot, render, maxEdge, done, times,
                               reportTime, cancel]() mutable {
@@ -21844,12 +22000,16 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
 
         /* Step 2 (GUI thread): orientation + the mask prerequisites, which must not run
            concurrently with the live session's use of the same path-keyed caches. */
-        QMetaObject::invokeMethod(this, [this, fPath, work, src, mj, depth, space, outSpace,
+        QMetaObject::invokeMethod(this, [this, fPath, work, src, recipe = mj, cut, depth,
+                                         space, outSpace,
                                          decodedHere, degreesSnap, lensShot, maxEdge,
                                          done, times, reportTime, wantDenoise,
                                          cancel]() {
             if (cancel && cancel->load()) { done(false, QImage()); return; }
             times->t.restart();          // the hop's queue wait is not the masks' cost
+            DevelopProperties::StackRenderJob mj = recipe;      // plus the cut, here only
+            if (cut && (mj.scopes.isEmpty() || mj.scopes.last().name != cut->name))
+                mj.scopes.append(*cut);
             const int degrees = !work->sceneReferred ? 0
                               : degreesSnap >= 0     ? degreesSnap
                                                      : developOrientationDegrees(*work, fPath);
@@ -21915,7 +22075,8 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
             times->masks = times->t.restart();
             developRenderPool->start(guardedJob(this, "Develop render for export",
                                                 "MW::developPixelSource", fPath,
-                                     [this, fPath, work, src, mj, degrees, depth, space,
+                                     [this, fPath, work, src, mj = recipe, cut, degrees,
+                                      depth, space,
                                       outSpace, decodedHere, lensShot, maxEdge, edges,
                                       done, times, reportTime, wantDenoise, cancel]() {
                 if (cancel && cancel->load()) {
@@ -21940,6 +22101,10 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
                 QImage out = developCompositeStack(*lensSrc, mj, degrees,
                                                    /*fullRes*/true, 0, 0, fPath,
                                                    nullptr, depth, space);
+                if (cut && !out.isNull())
+                    out = PixelLayer::cutOut(out, scopeCoverage(*cut, *lensSrc, degrees,
+                                                                fPath),
+                                             lensSrc->width, lensSrc->height, degrees);
                 /* Tag at the export boundary, not inside the composite: the geometry and
                    spot stages round-trip through OpenCV / fresh QImages, which would drop
                    a tag set any earlier. */

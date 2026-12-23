@@ -52,7 +52,8 @@ ColorSpaceMath::ColorSpace LinearOf(OutputTransform::Space space)
     switch (space) {
     case OutputTransform::Space::DisplayP3: return CS::LinearP3;
     case OutputTransform::Space::AdobeRGB:  return CS::LinearAdobeRGB;
-    case OutputTransform::Space::Rec2020:   return CS::LinearRec2020;
+    case OutputTransform::Space::Rec2020:
+    case OutputTransform::Space::Layer:     return CS::LinearRec2020;
     case OutputTransform::Space::sRGB:      break;
     }
     return CS::LinearSRGB;
@@ -815,37 +816,42 @@ inline bool CameraPathActive(const CameraPath &cp)
     return cp.lookTable || cp.curve || cp.offset * cp.unOffset != 1.0f;
 }
 
+/* The profile's LookTable on a scene color, but for the `exempt` share (0..1) of it. The
+   offset comes with it: what is exempt gets that alone. */
+inline void ApplyLook(const CameraPath &cp, float exempt, float v[3])
+{
+    const OutputLook &l = *cp.look;
+    const float plain[3] = {v[0], v[1], v[2]};
+    float p0 = l.toTable[0][0]*v[0] + l.toTable[0][1]*v[1] + l.toTable[0][2]*v[2];
+    float p1 = l.toTable[1][0]*v[0] + l.toTable[1][1]*v[1] + l.toTable[1][2]*v[2];
+    float p2 = l.toTable[2][0]*v[0] + l.toTable[2][1]*v[1] + l.toTable[2][2]*v[2];
+    p0 *= cp.offset; p1 *= cp.offset; p2 *= cp.offset;
+    HueSatMap::Apply(l.lookTable, p0, p1, p2);
+    p0 *= cp.unOffset; p1 *= cp.unOffset; p2 *= cp.unOffset;
+    v[0] = l.fromTable[0][0]*p0 + l.fromTable[0][1]*p1 + l.fromTable[0][2]*p2;
+    v[1] = l.fromTable[1][0]*p0 + l.fromTable[1][1]*p1 + l.fromTable[1][2]*p2;
+    v[2] = l.fromTable[2][0]*p0 + l.fromTable[2][1]*p1 + l.fromTable[2][2]*p2;
+    if (exempt > 0.0f) {
+        const float k = cp.offset * cp.unOffset;
+        for (int c = 0; c < 3; ++c) v[c] += (plain[c] * k - v[c]) * exempt;
+    }
+}
+
 /*
     Look, then tone, for one pixel: scene-linear working RGB in, display-linear out (or,
     for None, still scene-linear -- HighlightRolloff handles what is over range).
     viewLut, when given, is the view-only table for a per-channel transform; null means
     evaluate the curve exactly (the 16-bit path).
 
-    display (0..255, WorkingImage::display) is the share of the pixel that was made for a
-    display. That share does not take the LookTable: it is this camera's rendering of its
-    own sensor's colors, and a pasted picture has had its own.
+    display (0..255) is the share of the pixel that does not take the LookTable, which is
+    this camera's rendering of its own sensor's colors: a pasted picture has had its own
+    (WorkingImage::display), and a copy of the photo has had this one (looked).
 */
 inline void CameraLookAndTone(const CameraPath &cp, OutputTransform::ViewTransform vt,
                               const ViewMatrices &vm, const TransferLut *viewLut,
                               uchar display, float v[3])
 {
-    if (cp.lookTable && display < 255) {
-        const OutputLook &l = *cp.look;
-        const float plain[3] = {v[0], v[1], v[2]};
-        float p0 = l.toTable[0][0]*v[0] + l.toTable[0][1]*v[1] + l.toTable[0][2]*v[2];
-        float p1 = l.toTable[1][0]*v[0] + l.toTable[1][1]*v[1] + l.toTable[1][2]*v[2];
-        float p2 = l.toTable[2][0]*v[0] + l.toTable[2][1]*v[1] + l.toTable[2][2]*v[2];
-        p0 *= cp.offset; p1 *= cp.offset; p2 *= cp.offset;
-        HueSatMap::Apply(l.lookTable, p0, p1, p2);
-        p0 *= cp.unOffset; p1 *= cp.unOffset; p2 *= cp.unOffset;
-        v[0] = l.fromTable[0][0]*p0 + l.fromTable[0][1]*p1 + l.fromTable[0][2]*p2;
-        v[1] = l.fromTable[1][0]*p0 + l.fromTable[1][1]*p1 + l.fromTable[1][2]*p2;
-        v[2] = l.fromTable[2][0]*p0 + l.fromTable[2][1]*p1 + l.fromTable[2][2]*p2;
-        if (display > 0) {
-            const float share = float(display) / 255.0f, k = cp.offset * cp.unOffset;
-            for (int c = 0; c < 3; ++c) v[c] += (plain[c] * k - v[c]) * share;
-        }
-    }
+    if (cp.lookTable && display < 255) ApplyLook(cp, float(display) / 255.0f, v);
     else {
         /* No table: the offset is a scalar and commutes, so it nets out to one multiply
            (and to nothing at all for Winnow's own curves). */
@@ -948,12 +954,43 @@ inline void GamutStep(const GamutOp::Op &op, const Encoding &enc,
     for (int c = 0; c < 3; ++c) v[c] = display < 255 ? v[c] + (p[c] - v[c]) * k : p[c];
 }
 
-/* img's display plane, or null when there is none for its size. */
-inline const uchar *DisplayPlane(const WorkingImage &img)
+/* The gamut step for Space::Layer. The op is the photo's to come, so a color Rec.2020 can
+   hold is left as it is. One it cannot hold (blown out with no tone mapping, mostly) has
+   to be brought in somehow: by the op, which is what the photo shows there, coming in over
+   the first quarter past the edge so that no line is drawn where it starts. */
+inline void LayerStep(const GamutOp::Op &op, const Encoding &enc,
+                      const ColorSpaceMath::Luma &lw, float v[3])
 {
-    const size_t n = size_t(img.width) * size_t(img.height);
-    return img.display && img.display->size() == n ? img.display->data() : nullptr;
+    float p[3] = {v[0], v[1], v[2]};
+    if (!enc.identity) ToPrimaries(enc.m, p[0], p[1], p[2]);
+    const float past = qMax(qMax(p[0], qMax(p[1], p[2])) - 1.0f,
+                            -qMin(p[0], qMin(p[1], p[2])));
+    if (past > 0.0f) {
+        const float t = qMin(1.0f, past * 4.0f);
+        GamutOpApply(op, v);
+        for (int c = 0; c < 3; ++c) p[c] += (v[c] - p[c]) * t;
+        DisplayGamutClip(lw, p[0], p[1], p[2]);
+    }
+    for (int c = 0; c < 3; ++c) v[c] = p[c];
 }
+
+/* img's display and looked planes, null when there is none for its size. */
+struct LayerPlanes {
+    const uchar *made = nullptr, *looked = nullptr;
+    explicit LayerPlanes(const WorkingImage &img)
+    {
+        const size_t n = size_t(img.width) * size_t(img.height);
+        if (img.display && img.display->size() == n) made = img.display->data();
+        if (img.looked && img.looked->size() == n) looked = img.looked->data();
+    }
+    /* The share made for a display: it takes no gamut op. */
+    uchar shown(size_t i) const { return made ? made[i] : 0; }
+    /* The share that takes no LookTable: that, and what was copied from the photo. */
+    uchar noLook(size_t i) const
+    {
+        return uchar(std::min(255, int(shown(i)) + (looked ? looked[i] : 0)));
+    }
+};
 
 /* The soft proof's gamut warning (ToImage's gamutAlarm): v is the display-referred
    working color after the view curve; enc.m (the outset folded in) takes it to the
@@ -973,6 +1010,7 @@ QColorSpace OutputTransform::ColorSpaceOf(Space space)
     case Space::DisplayP3: return QColorSpace(QColorSpace::DisplayP3);
     case Space::AdobeRGB:  return QColorSpace(QColorSpace::AdobeRgb);
     case Space::Rec2020:
+    case Space::Layer:
         return QColorSpace(QColorSpace::Primaries::Bt2020, QColorSpace::TransferFunction::SRgb);
     case Space::sRGB:      break;
     }
@@ -1039,7 +1077,7 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
     }
     GamutOp::Op gop;
     const bool useGop = GamutOpFor(img, enc, vm, gop);
-    const uchar *made = DisplayPlane(img);      // pasted pixels: no look, no gamut op
+    const LayerPlanes layers(img);              // what a layer's pixels do not take
 
     /* CAMERA path -- a profile look and/or a camera tone curve (see CameraPath). Tables
        throughout: the view-only table for a per-channel transform, the camera curve's own
@@ -1070,8 +1108,10 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     const size_t o = base + static_cast<size_t>(x) * 3;
                     float v[3];
                     for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
-                    const uchar shown = made ? made[base / 3 + x] : 0;
-                    if (camActive) CameraLookAndTone(cp, vt, vm, camViewLut, shown, v);
+                    const uchar shown = layers.shown(base / 3 + x);
+                    if (camActive)
+                        CameraLookAndTone(cp, vt, vm, camViewLut,
+                                          layers.noLook(base / 3 + x), v);
                     else {
                         if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                         if (applyView)
@@ -1112,8 +1152,8 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     const size_t o = base + static_cast<size_t>(x) * 3;
                     float v[3];
                     for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
-                    const uchar shown = made ? made[base / 3 + x] : 0;
-                    CameraLookAndTone(cp, vt, vm, viewLut, shown, v);
+                    const uchar shown = layers.shown(base / 3 + x);
+                    CameraLookAndTone(cp, vt, vm, viewLut, layers.noLook(base / 3 + x), v);
                     if (gamutAlarm && AlarmAt(enc, outLuma, v)) {
                         line[x * 3] = line[x * 3 + 1] = line[x * 3 + 2] = kAlarm;
                         continue;
@@ -1221,7 +1261,7 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     continue;
                 }
                 if (useGop)
-                    GamutStep(gop, enc, lumaOut, made ? made[base / 3 + x] : 0, v);
+                    GamutStep(gop, enc, lumaOut, layers.shown(base / 3 + x), v);
                 else {
                     ToPrimaries(enc.m, v[0], v[1], v[2]);
                     if (clipGamut) DisplayGamutClip(lumaOut, v[0], v[1], v[2]);
@@ -1284,9 +1324,10 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
     const bool camActive = CameraPathActive(cp);
     const ColorSpaceMath::Luma outLuma = ColorSpaceMath::lumaWeights(LinearOf(space));
     const bool displayClip = ClipsGamut(img);
+    const bool forLayer = space == Space::Layer;
     GamutOp::Op gop;
     const bool useGop = GamutOpFor(img, enc, vm, gop);
-    const uchar *made = DisplayPlane(img);      // pasted pixels: no look, no gamut op
+    const LayerPlanes layers(img);              // what a layer's pixels do not take
 
     auto processRows = [=](int y0, int y1) {
         for (int y = y0; y < y1; ++y) {
@@ -1296,16 +1337,19 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
                 const size_t o = base + static_cast<size_t>(x) * 3;
                 float v[3];
                 for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
-                const uchar shown = made ? made[base / 3 + x] : 0;
+                const uchar shown = layers.shown(base / 3 + x);
                 if (camActive) {
-                    CameraLookAndTone(cp, vt, vm, nullptr, shown, v);   // exact maths
+                    CameraLookAndTone(cp, vt, vm, nullptr,              // exact maths
+                                      layers.noLook(base / 3 + x), v);
                 }
                 else {
                     if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                     for (int c = 0; c < 3; ++c) v[c] = ViewCurve(vt, v[c]);
                 }
-                if (useGop && !(camActive && cp.perChannel))
-                    GamutStep(gop, enc, outLuma, shown, v);
+                if (useGop && !(camActive && cp.perChannel)) {
+                    if (forLayer) LayerStep(gop, enc, outLuma, v);
+                    else          GamutStep(gop, enc, outLuma, shown, v);
+                }
                 else {
                     if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
                     if (camActive && cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
@@ -1471,6 +1515,20 @@ void OutputTransform::Inverse::ToScene(float v[3]) const
     }
     const float k = p.white / (p.cp.offset * p.cp.unOffset);
     if (k != 1.0f) for (int c = 0; c < 3; ++c) v[c] *= k;
+}
+
+bool OutputTransform::Inverse::hasLook() const
+{
+    return d && d->cp.lookTable;
+}
+
+void OutputTransform::Inverse::Look(float v[3], float exempt) const
+{
+    if (!hasLook() || exempt >= 1.0f) return;
+    const float unWhite = 1.0f / d->white, k = d->white / (d->cp.offset * d->cp.unOffset);
+    for (int c = 0; c < 3; ++c) v[c] *= unWhite;
+    ApplyLook(d->cp, exempt, v);
+    for (int c = 0; c < 3; ++c) v[c] *= k;
 }
 
 float OutputTransform::Inverse::Encode(float v) const

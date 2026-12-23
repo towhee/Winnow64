@@ -419,9 +419,21 @@ public:
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
     void sendLayerBrush();                                // the saved eraser, to the canvas
     /* A new pixel layer on top of fPath's stack, made active; false when fPath is no
-       longer the current image. */
+       longer the current image.
+       copiedFrom: the mask its pixels were copied from (PixelCopyJob::from). The layer
+       goes directly over that mask, or in its place when it adjusts nothing. *instead
+       says which. */
     bool addPixelLayer(const QString &fPath, const PixelContent &content,
-                       const QString &name, const QString &action);
+                       const QString &name, const QString &action,
+                       const EditScope *copiedFrom = nullptr, bool *instead = nullptr);
+    /* What "Copy to New Layer" and "Copy Pixels" take: the picture as it is up to and
+       including the active mask, where that mask covers it. */
+    struct PixelCopyJob {
+        StackRenderJob job;             // the recipe cut off there; no crop, no folds
+        StackRenderJob::Scope mask;     // the coverage (its Opacity is not part of it)
+        EditScope from;                 // the mask as it was then
+    };
+    bool pixelCopyJob(PixelCopyJob &out, QString *why);     // false = *why for the user
     /* MW finished baking `was`'s eraser strokes into eraseAsset. */
     bool eraserBaked(const QString &fPath, const PixelContent &was,
                      const QString &eraseAsset);
@@ -1054,6 +1066,9 @@ signals:
     void layerBakeRequested(bool onlyIfSlow);
     void layerFromFileRequested();
     void layerPasteRequested();
+    /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard. */
+    void layerCopyRequested();
+    void pixelsCopyRequested();
     /* source was left, or (cleared) its edits and History were: its unused layer pixels
        can go. */
     void layersUnwatched(const QString &source, bool cleared);
@@ -1721,6 +1736,8 @@ private:
        components survive into a render job. The callers differ only in which EditStack
        they supply and whether the geometry / spots view toggles apply. */
     StackRenderJob buildStackJob(const EditStack &s, bool useGeometry, bool useSpots) const;
+    /* One mask or pixel layer as buildStackJob hands it on. */
+    StackRenderJob::Scope stackScope(const EditScope &l) const;
 
     /* ---- Multi-image editing (Lightroom's Auto Sync) -------------------------------
        With more than one image selected, an adjustment made on the current image is

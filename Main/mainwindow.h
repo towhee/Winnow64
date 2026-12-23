@@ -1336,6 +1336,9 @@ private slots:
     void pasteInDevelop();              // Cmd+V: a picture as a layer, files as files
     void pasteLayer();
     void layerFromFile();
+    void copyToLayer();                 // Cmd+J: the active mask's pixels, as a layer
+    void copyPixels();                  // Cmd+C with a Lasso or Marquee open: for other apps
+    bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
     void bakeLayer(bool onlyIfSlow);
     /* Later, once it has been left, if its stored pixels changed (or edits were cleared). */
@@ -2067,6 +2070,17 @@ private:
                             bool requireSensor = false, int maxEdge = 0,
                             bool reportTime = false,
                             std::shared_ptr<std::atomic<bool>> cancel = {});
+    /* ...from a recipe other than fPath's stored one, and cut out to a mask. */
+    void developRecipePixels(const QString &fPath,
+                             const DevelopProperties::StackRenderJob &mj,
+                             std::shared_ptr<const DevelopProperties::StackRenderJob::Scope>
+                                 cut,
+                             bool want16Bit, OutputTransform::Space space,
+                             std::function<void(bool, const QImage &)> done,
+                             const ImageMetadata *mSnap = nullptr, int degreesSnap = -1,
+                             bool requireSensor = false, int maxEdge = 0,
+                             bool reportTime = false,
+                             std::shared_ptr<std::atomic<bool>> cancel = {});
     /* developPixelSource's pieces, shared with the preset Auto-settings batch:
        developWantsSensor decides (GUI thread) whether the render starts from the sensor
        decode; developBaseFor fetches or decodes that base (WORKER thread). cancel (an
@@ -2430,6 +2444,8 @@ private:
     QAction *developLayerFileAction;
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
+    QAction *developCopyToLayerAction = nullptr;    // Cmd+J
+    QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
     QAction *developAddToMaskAction;      // Opt+M
     QAction *developLassoAction = nullptr;      // L
     QAction *developMarqueeAction = nullptr;    // Shift+L
@@ -3726,6 +3742,14 @@ private:
     bool canAddLayer();                             // false = said why
     void placeLayer(const LayerRequest &q);
     LayerPhoto layerPhoto();
+    bool pixelCopyJob(DevelopProperties::PixelCopyJob &q);      // false = said why
+    /* Render and cut out what q takes, in `space`. use gets the visible part, the point on
+       the oriented uncropped photo where its corner goes, and that photo's size; it runs on
+       the layer worker. fail gets a reason to show, on the GUI thread. */
+    void cutOutPixels(const DevelopProperties::PixelCopyJob &q,
+                      OutputTransform::Space space,
+                      std::function<void(const QImage &cut, QPoint at, QSize photo)> use,
+                      std::function<void(const QString &why)> fail);
     QSize layerPhotoSize(const QString &fPath) const;
     bool layersReady(const QString &fPath);         // false = reading them, then renders
     static QImage layerThumbOf(const PixelLayer::Source &pixels);

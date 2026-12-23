@@ -1,8 +1,10 @@
 #include "Utilities/clipboardimage.h"
 #include <QBuffer>
 #include <QClipboard>
+#include <QColorSpace>
 #include <QGuiApplication>
 #include <QImageReader>
+#include <QImageWriter>
 #include <QMimeData>
 #ifdef Q_OS_MAC
 #include "Utilities/mac.h"
@@ -22,6 +24,19 @@ QStringList EncodedFormats()
 }
 #endif
 
+QString testBoard;                  // UseTestBoard; empty = the user's clipboard
+
+QByteArray EncodedAs(const char *format, const QImage &image, int compression)
+{
+    QByteArray bytes;
+    QBuffer buf(&bytes);
+    buf.open(QIODevice::WriteOnly);
+    QImageWriter w(&buf, format);
+    if (compression >= 0) w.setCompression(compression);
+    else                  w.setQuality(85);         // PNG: zlib level 1, quick
+    return w.write(image) ? bytes : QByteArray();
+}
+
 } // namespace
 
 bool ClipboardImage::Available()
@@ -34,7 +49,7 @@ QImage ClipboardImage::Read(QString *err)
 {
     QImage image;
 #ifdef Q_OS_MAC
-    image = Mac::clipboardImage();
+    image = Mac::clipboardImage(testBoard);
 #else
     if (const QMimeData *mime = QGuiApplication::clipboard()->mimeData()) {
         for (const QString &format : EncodedFormats()) {
@@ -49,7 +64,8 @@ QImage ClipboardImage::Read(QString *err)
         }
     }
 #endif
-    if (image.isNull()) image = QGuiApplication::clipboard()->image();
+    if (image.isNull() && testBoard.isEmpty())
+        image = QGuiApplication::clipboard()->image();
     if (image.isNull()) {
         if (err) *err = QObject::tr("There is no picture on the clipboard that Winnow "
                                     "can read.");
@@ -94,4 +110,52 @@ QImage ClipboardImage::Trimmed(const QImage &image, QPoint *offset)
     if (x1 < 0) return QImage();
     if (offset) *offset = QPoint(x0, y0);
     return image.copy(QRect(QPoint(x0, y0), QPoint(x1, y1)));
+}
+
+ClipboardImage::Encoded ClipboardImage::Encode(const QImage &image)
+{
+    Encoded e;
+    if (image.isNull()) return e;
+    QImage img = image;
+    if (!img.colorSpace().isValid()) img.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    e.png = EncodedAs("png", img, -1);
+#ifndef Q_OS_WIN
+    /* Premultiplied and uncompressed, as Photoshop's own is. */
+    const bool deep = img.depth() > 32;
+    e.tiff = EncodedAs("tiff", img.convertToFormat(
+                           deep ? QImage::Format_RGBA64_Premultiplied
+                                : QImage::Format_RGBA8888_Premultiplied), 0);
+#endif
+#ifndef Q_OS_MAC
+    e.plain = img.convertedToColorSpace(QColorSpace(QColorSpace::SRgb))
+                  .convertToFormat(QImage::Format_ARGB32);
+#endif
+    return e;
+}
+
+bool ClipboardImage::Write(const Encoded &e)
+{
+    if (!e.isValid()) return false;
+#ifdef Q_OS_MAC
+    return Mac::setClipboardImage(e.png, e.tiff, testBoard);
+#else
+    QMimeData *mime = new QMimeData;
+    if (!e.plain.isNull()) mime->setImageData(e.plain);
+#ifdef Q_OS_WIN
+    mime->setData("application/x-qt-windows-mime;value=\"PNG\"", e.png);
+#else
+    mime->setData("image/png", e.png);
+    if (!e.tiff.isEmpty()) mime->setData("image/tiff", e.tiff);
+#endif
+    QGuiApplication::clipboard()->setMimeData(mime);        // which owns it now
+    return true;
+#endif
+}
+
+void ClipboardImage::UseTestBoard(const QString &name)
+{
+#ifdef Q_OS_MAC
+    if (name.isEmpty() && !testBoard.isEmpty()) Mac::discardClipboard(testBoard);
+#endif
+    testBoard = name;
 }

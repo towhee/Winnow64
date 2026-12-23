@@ -793,6 +793,12 @@ bool Mac::setDragMovedHandler(std::function<void()> onMoved)
     return true;
 }
 
+static NSPasteboard *PasteboardNamed(const QString &board)
+{
+    return board.isEmpty() ? [NSPasteboard generalPasteboard]
+                           : [NSPasteboard pasteboardWithName:board.toNSString()];
+}
+
 /*
     The picture on the pasteboard (Utilities/clipboardimage.h). PNG first, being straight
     alpha as stored; Photoshop offers only TIFF. ImageIO decodes either; it is drawn into
@@ -800,11 +806,11 @@ bool Mac::setDragMovedHandler(std::function<void()> onMoved)
     the premultiplied result is divided out once by Qt. A picture that is not RGB (gray,
     CMYK, Lab) is drawn into sRGB instead.
 */
-QImage Mac::clipboardImage()
+QImage Mac::clipboardImage(const QString &board)
 {
     QImage image;
     @autoreleasepool {
-        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        NSPasteboard *pb = PasteboardNamed(board);
         NSData *data = [pb dataForType:NSPasteboardTypePNG];
         if (!data) data = [pb dataForType:NSPasteboardTypeTIFF];
         if (!data) return image;
@@ -854,4 +860,29 @@ QImage Mac::clipboardImage()
         CGImageRelease(cg);
     }
     return image;
+}
+
+bool Mac::setClipboardImage(const QByteArray &png, const QByteArray &tiff,
+                            const QString &board)
+{
+/*
+    Both, already encoded, in the order an application should prefer them. The bytes are
+    copied by the pasteboard, so they stay there after Winnow quits.
+*/
+    bool ok = false;
+    @autoreleasepool {
+        NSPasteboard *pb = PasteboardNamed(board);
+        [pb clearContents];
+        if (!png.isEmpty())
+            ok = [pb setData:png.toNSData() forType:NSPasteboardTypePNG];
+        if (!tiff.isEmpty())
+            ok = [pb setData:tiff.toNSData() forType:NSPasteboardTypeTIFF] || ok;
+    }
+    return ok;
+}
+
+void Mac::discardClipboard(const QString &board)
+{
+    if (board.isEmpty()) return;                    // never the user's
+    @autoreleasepool { [PasteboardNamed(board) releaseGlobally]; }
 }

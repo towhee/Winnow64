@@ -146,12 +146,17 @@ struct PixelContent {
     QString eraseStrokes;
     QString eraseAsset;
     QString source;             // where the pixels came from, as the user typed it
+    /* Copied from this photo (Copy to New Layer). The pixels are as the photo has them just
+       BEFORE the output step fits its colors into the output's gamut, and take that step
+       with it (OutputTransform::Space::Layer), so the copy looks the same in every output
+       space. A pasted picture has been through one of its own. */
+    bool    fromPhoto = false;
 
     bool operator==(const PixelContent &o) const {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
                size == o.size && rotation == o.rotation &&
                eraseStrokes == o.eraseStrokes && eraseAsset == o.eraseAsset &&
-               source == o.source;
+               source == o.source && fromPhoto == o.fromPhoto;
     }
     bool operator!=(const PixelContent &o) const { return !(*this == o); }
 };
@@ -835,6 +840,7 @@ struct EditStack {
         if (!p.eraseStrokes.isEmpty()) o["eraseStrokes"] = p.eraseStrokes;
         if (!p.eraseAsset.isEmpty())   o["eraseAsset"]   = p.eraseAsset;
         if (!p.source.isEmpty())       o["source"]       = p.source;
+        if (p.fromPhoto)               o["fromPhoto"]    = true;
         return o;
     }
 
@@ -850,6 +856,7 @@ struct EditStack {
         p.eraseStrokes = o.value("eraseStrokes").toString();
         p.eraseAsset   = o.value("eraseAsset").toString();
         p.source       = o.value("source").toString();
+        p.fromPhoto    = o.value("fromPhoto").toBool(false);
         return p;
     }
 

@@ -23,6 +23,24 @@
     eraser stroke, and the sidecar is not written mid-drag.
 */
 
+namespace {
+
+/* Is b's mask still the one a is a copy of? */
+bool sameSubmasks(const EditScope &a, const EditScope &b)
+{
+    if (a.components.size() != b.components.size() || a.inverted != b.inverted) return false;
+    for (int i = 0; i < a.components.size(); ++i) {
+        const MaskComponent &x = a.components.at(i), &y = b.components.at(i);
+        if (x.tool != y.tool || x.op != y.op || x.enabled != y.enabled ||
+            x.inverted != y.inverted || x.feather != y.feather || x.edge != y.edge ||
+            x.paramsJson != y.paramsJson)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
 bool DevelopProperties::activeIsPixelLayer() const
 {
     const auto it = stackCache.constFind(currentImagePath);
@@ -358,12 +376,68 @@ void DevelopProperties::resetPixelLayer()
 
 /* ---- What MW does for the layers ---- */
 
-bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &content,
-                                      const QString &name, const QString &action)
+bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why)
 {
 /*
-    A new pixel layer on top of the CURRENT image's stack, made the active one. Appended,
-    like every new scope (see duplicateActiveScope), which is also where a paste belongs.
+    THE PICTURE UNDER THE COPY is the recipe cut off above the active mask, so what the
+    layers over it do is done to the copy once, as it is to the photo, and not twice. No
+    crop, because a layer is placed on the uncropped photo; no kaleidoscope, because it
+    folds the finished frame with the copy in it.
+
+    The mask counts whether or not it is shown or adjusts anything, but a submask whose
+    eye is off does not, as in the render. A submask not folded in yet is taken as
+    flushMaskAutoCommit would leave it: with the op it is being shown with, or not at all
+    when nothing has been drawn.
+*/
+    auto no = [why](const QString &reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    out = PixelCopyJob();
+    EditStack s;
+    if (!currentImagePath.isEmpty()) s = stackFor(currentImagePath);
+    const int at = activeScopeIndex;
+    if (at <= 0 || at >= s.scopes.size())
+        return no(tr("There is no mask to copy from. Draw one with the Lasso (L) or the "
+                     "Marquee (Shift+L), or choose one under Layers."));
+    if (s.scopes.at(at).isPixelLayer())
+        return no(tr("Pixels are copied from the photo where a mask covers it. Choose a "
+                     "mask, or draw one with the Lasso (L)."));
+    EditScope &l = s.scopes[at];
+    if (pendingIdx >= 0 && pendingIdx < l.components.size()) {
+        if (pendingMaskCoversNothing(l.components.at(pendingIdx)))
+            l.components.removeAt(pendingIdx);
+        else if (pendingIdx > 0) l.components[pendingIdx].op = pendingOp;
+    }
+    out.from = l;
+    out.mask = stackScope(l);
+    bool covers = false;
+    for (const MaskComponent &m : std::as_const(out.mask.components))
+        if (l.inverted || m.inverted || !pendingMaskCoversNothing(m)) covers = true;
+    if (!covers)
+        return no(tr("\"%1\" covers nothing yet, so there is nothing to copy.").arg(l.name));
+
+    s.scopes.resize(at + 1);
+    s.scopes[0].maskedOnly = false;
+    out.job = buildStackJob(s, /*useGeometry*/false, /*useSpots*/true);
+    out.job.global.kaleidoSegments = 0;
+    for (StackRenderJob::Scope &scope : out.job.scopes) scope.params.kaleidoSegments = 0;
+    return true;
+}
+
+bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &content,
+                                      const QString &name, const QString &action,
+                                      const EditScope *copiedFrom, bool *instead)
+{
+/*
+    A new pixel layer on the CURRENT image's stack, made the active one. A paste goes on
+    top, like every new scope (see duplicateActiveScope).
+
+    A COPY goes directly over the mask it was copied from: it holds the picture as it was
+    at that point, and what is above has still to be done to it. A mask that adjusts
+    nothing was drawn only to say what to copy, so the layer takes its place, in the same
+    History step: one Undo brings it back. Not when it was changed while the copy was
+    being made, which would throw that work away.
 */
     if (G::isLogger) G::log("DevelopProperties::addPixelLayer", fPath);
     if (currentImagePath.isEmpty() || fPath != currentImagePath) return false;
@@ -376,9 +450,31 @@ bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &
     l.kind = int(LayerKind::Pixel);
     l.name = uniqueScopeName(isReservedScopeName(name) ? tr("Layer") : name);
     l.pixels = content;
-    s.scopes.append(l);
-    activeScopeIndex = s.scopes.size() - 1;
+    int at = int(s.scopes.size());
+    bool replaces = false;
+    for (int i = 1; copiedFrom && i < s.scopes.size(); ++i) {
+        const EditScope &mask = s.scopes.at(i);
+        if (mask.name != copiedFrom->name || mask.isPixelLayer()) continue;
+        at = i + 1;
+        replaces = mask.params.isIdentity() && sameSubmasks(mask, *copiedFrom);
+        break;
+    }
+    /* The state diffLinkedScopes compares with gets the same change, as in moveScope: it
+       matches by position. It also keeps a mask that is linked to other selected images
+       on those, where nothing was copied. */
+    const bool mirrored = propagateScopesBase.size() == s.scopes.size();
+    if (replaces) {
+        s.scopes[--at] = l;
+        if (mirrored) propagateScopesBase[at] = l;
+    }
+    else {
+        s.scopes.insert(at, l);
+        if (mirrored) propagateScopesBase.insert(at, l);
+    }
+    if (instead) *instead = replaces;
+    activeScopeIndex = at;
     selectedMaskIndex = -1;
+    maskLatched = false;                    // a pixel layer has no mask to show
     noteScopeEdit(l.name, action);
     refreshScopeList();
     buildTree();

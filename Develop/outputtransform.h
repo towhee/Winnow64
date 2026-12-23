@@ -51,7 +51,11 @@ public:
     /* Output color space. Deliberately NOT Export/exportsettings.h's OutputSpace: that
        one is a published preset key owned by the export layer, and Develop must not
        depend on Export. ImageExporter maps between them. */
-    enum class Space { sRGB, DisplayP3, AdobeRGB, Rec2020 };
+    /* Layer is Rec2020 for a copy that goes back on the photo (PixelContent::fromPhoto),
+       not for a file: the gamut op is left off, but for what Rec.2020 itself cannot hold.
+       It rolls off from inside the gamut, so a copy that had been through it once would
+       come out changed by the second. ToImage16 only. */
+    enum class Space { sRGB, DisplayP3, AdobeRGB, Rec2020, Layer };
 
     /*
         THE VIEW TRANSFORM -- how scene-linear data is mapped to a displayable range.
@@ -282,6 +286,11 @@ public:
         */
         float Encode(float v) const;
         float Decode(float e) const;
+
+        /* The profile's LookTable, on all of a scene color but its `exempt` share (0..1):
+           the color that shows without the table as v does with it. */
+        bool hasLook() const;
+        void Look(float v[3], float exempt) const;
 
     private:
         struct Impl;

@@ -501,6 +501,10 @@ winnow_add_unit_test(tst_selection unit/tst_selection.cpp
     ${CMAKE_SOURCE_DIR}/Develop/selectiontool.h)
 target_link_libraries(tst_selection PRIVATE winnow_test_develop)
 
+# tst_clipboardimage: Copy Pixels' formats, encoded and read back (Utilities/clipboardimage).
+winnow_add_unit_test(tst_clipboardimage unit/tst_clipboardimage.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/clipboardimage.cpp)
+
 # tst_autotone drives the Basic panel's Auto through the real render closure (it
 # measures proxies rendered by WorkingImageCache::render), so it links like tst_renderstack.
 # tst_displaycolor pins the sRGB -> display conversion of the Develop loupe

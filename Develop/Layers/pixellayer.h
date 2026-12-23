@@ -3,6 +3,7 @@
 
 #include "Develop/editstack.h"
 #include "Develop/outputtransform.h"
+#include <QImage>
 #include <QMutex>
 #include <QRect>
 #include <QString>
@@ -90,6 +91,7 @@ struct EraseMap {
 struct Raster {
     int x = 0, y = 0, w = 0, h = 0;
     std::vector<quint16> px;            // premultiplied RGBA, as Bitmap
+    bool fromPhoto = false;             // PixelContent's
     bool isEmpty() const { return w <= 0 || h <= 0; }
 };
 
@@ -110,6 +112,18 @@ double scaleIn(const PixelContent &c, double longEdge);
    pixels), unrotated. At scale 1 the corner is rounded to a whole pixel, so the layer's
    own pixels are drawn untouched (see draw). */
 void place(PixelContent &c, QPointF topLeft, double scale, double ow, double oh);
+
+/*
+    COPYING PIXELS OUT OF THE PHOTO: the finished picture (16 bits, as shown) with a mask's
+    coverage as its transparency. The mask is w x h, 0..1, in the unrotated work frame, and
+    the picture is that frame turned `degrees`, as a render hands it back. Straight alpha.
+
+    Coverage too faint to show (under 1/512, MaskFalloff's own cutoff) becomes none: a
+    model's mask is rarely exactly 0 away from what it found, and the copy would otherwise
+    be as large as the photo. A null image when the sizes do not match.
+*/
+QImage cutOut(const QImage &picture, const std::vector<float> &mask, int w, int h,
+              int degrees);
 
 /* The level of `Source` a render at `scale` samples: the one closest to 1:1. */
 int levelFor(double scale);
@@ -147,11 +161,25 @@ EraseMap bakeErase(const PixelContent &c, const EraseMap *baked);
 Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
             int ww, int wh, int degrees, const QRect &window = QRect());
 
-/* Lay a raster over the stack's scene light (working-space RGB, w x h, interleaved).
-   mask, when given, is a further coverage per pixel (w x h). Soft edges are mixed as the
-   display shows them (Inverse::Encode). */
+/* The shares of the frame that take no LookTable (WorkingImage's planes, null = none), as
+   they are before the layer is marked on them. */
+struct LookShares {
+    const uchar *display = nullptr, *looked = nullptr;
+};
+
+/*
+    Lay a raster over the stack's scene light (working-space RGB, w x h, interleaved).
+    mask, when given, is a further coverage per pixel (w x h). Soft edges are mixed as the
+    display shows them (Inverse::Encode).
+
+    look, given, allows for the profile's LookTable where the photo shows through: the
+    photo takes the table and the layer does not, and a pixel that is part one and part the
+    other takes it in part. Mixed without regard to that, the soft edge of a copy on a
+    black and white profile showed the color the profile had taken out.
+*/
 void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
-               float opacity, const OutputTransform::Inverse &tone);
+               float opacity, const OutputTransform::Inverse &tone,
+               const LookShares *look = nullptr);
 
 /*
     A LAYER WITH ADJUSTMENTS goes on in two steps. paint puts its own color at full
@@ -165,11 +193,13 @@ void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
 */
 void paint(float *rgb, int w, int h, const Raster &r, const OutputTransform::Inverse &tone);
 void blendEdited(float *rgb, const float *edited, int w, int h, const Raster &r,
-                 const float *mask, float opacity, const OutputTransform::Inverse &tone);
+                 const float *mask, float opacity, const OutputTransform::Inverse &tone,
+                 const LookShares *look = nullptr);
 
-/* Add the layer's coverage to a WorkingImage::display plane (w x h). */
-void markDisplay(std::vector<uchar> &display, int w, int h, const Raster &r,
-                 const float *mask, float opacity);
+/* Move a WorkingImage::display or looked plane (w x h) toward `to` by the layer's
+   coverage. */
+void markDisplay(std::vector<uchar> &plane, int w, int h, const Raster &r,
+                 const float *mask, float opacity, uchar to = 255);
 
 /* The raster's coverage as a w x h buffer (0..1), times mask and opacity: what the layer
    shows, for "Hide global image". */

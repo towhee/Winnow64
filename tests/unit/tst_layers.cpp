@@ -199,6 +199,9 @@ private slots:
     void invisibleLayerChangesNothing();
     void opaqueLayerComesOutAsPasted_data();
     void opaqueLayerComesOutAsPasted();
+    void copiedPixelsChangeNothing_data();
+    void copiedPixelsChangeNothing();
+    void copyOverAPasteIsThePhotoAgain();
     void layerTakesItsOwnAdjustments();
     void adjustedLayerMeetsAnUnadjustedOne();
     void displayPlaneIsNotShared();
@@ -210,6 +213,7 @@ private slots:
     void placeAtOneToOneIsExact();
     void sameLookAtHalfSize();
     void rotationTurnsClockwise();
+    void cutOutFollowsTheMask();
     void windowMatchesTheWhole();
     void levelsKeepCoverage();
 
@@ -422,6 +426,165 @@ void TstLayers::opaqueLayerComesOutAsPasted()
     QVERIFY(WorkingImageCache::renderStack(photo, base, {layer}, out));
     const int d = worst8(out.copy(31, 22, 64, 48), pasted);
     QVERIFY2(d <= 1, qPrintable(QString::number(d)));
+}
+
+void TstLayers::copiedPixelsChangeNothing_data()
+{
+    QTest::addColumn<int>("view");
+    QTest::addColumn<bool>("scene");
+    QTest::addColumn<int>("look");              // 1 = black and white, 2 = a mild one
+    QTest::addColumn<int>("space");
+    QTest::addColumn<bool>("blown");
+    const QList<QPair<const char *, View>> views = {
+        {"none", View::None}, {"filmic", View::Filmic}, {"agx", View::AgX},
+        {"camera", View::CameraContrast}, {"profile", View::ProfileCurve},
+        {"filmic hue", View::FilmicHue}, {"auto", View::Auto}};
+    const QList<QPair<const char *, Space>> spaces = {
+        {"sRGB", Space::sRGB}, {"P3", Space::DisplayP3}, {"2020", Space::Rec2020}};
+    for (bool blown : {false, true})
+        for (const auto &s : spaces) {
+            const char *kind = blown ? ", blown" : "";
+            for (const auto &v : views)
+                for (int look : {0, 1, 2})
+                    QTest::addRow("raw %s %s%s%s", v.first, s.first,
+                                  look == 1 ? " in B&W" : look ? " with a look" : "", kind)
+                        << int(v.second) << true << look << int(s.second) << blown;
+            QTest::addRow("jpeg %s%s", s.first, kind)
+                << int(View::Auto) << false << 0 << int(s.second) << blown;
+        }
+}
+
+void TstLayers::copiedPixelsChangeNothing()
+{
+/*
+    Copy to New Layer: the picture up to a mask, cut out to it and laid back over it, is
+    the same picture (MW::copyToLayer, with the same steps), in every output space.
+
+    Blown: Rec.2020's own corners at up to three times white, where a copy cannot hold what
+    the photo does. Inside the mask it still has to match under every tone mapping but
+    None. A soft edge is part photo and part copy, and there it may be off.
+*/
+    QFETCH(int, view);
+    QFETCH(bool, scene);
+    QFETCH(int, look);
+    QFETCH(int, space);
+    QFETCH(bool, blown);
+    const int W = 96, H = 64;
+    WorkingImage photo = makePhoto(W, H, scene);
+    if (!blown) {
+        /* sRGB's colors, and under white after the edits below. */
+        float m[3][3];
+        ColorSpaceMath::matrixF(ColorSpaceMath::ColorSpace::LinearSRGB, photo.space, m);
+        for (size_t i = 0; i < photo.rgb.size(); i += 3) {
+            float *p = photo.rgb.data() + i;
+            for (int c = 0; c < 3; ++c) p[c] = 0.002f + p[c] * (scene ? 0.26f : 0.8f);
+            ColorSpaceMath::apply(m, p[0], p[1], p[2]);
+        }
+    }
+    if (look) photo.look = monochromeLook();
+    if (look == 2) {
+        /* What a camera's own rendering does: hues turned, some color added. */
+        auto mild = std::make_shared<OutputLook>(*photo.look);
+        for (size_t i = 0; i < mild->lookTable.v.size(); i += 3) {
+            mild->lookTable.v[i] = (i / 6) % 2 ? 9.0f : -7.0f;
+            mild->lookTable.v[i + 1] = 1.12f;
+            mild->lookTable.v[i + 2] = 0.94f;
+        }
+        photo.look = mild;
+    }
+    EditParams base;
+    base.viewTransform = view;
+    base.exposure = -0.3f;
+
+    std::vector<float> cover(size_t(W) * H);            // soft on every side
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+            cover[size_t(y) * W + x] = std::clamp(
+                std::min({x - 8, W - 5 - x, y - 6, H - 9 - y}) / 14.0f, 0.0f, 1.0f);
+    WorkingImageCache::StackScope mask;
+    mask.mask = std::make_shared<const std::vector<float>>(cover);
+    mask.params.exposure = 0.4f;
+    mask.params.contrast = 15.0f;
+
+    QImage picture;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {mask}, picture, nullptr,
+                                           WorkingImageCache::OutDepth::Sixteen,
+                                           Space::Layer));
+    picture.setColorSpace(OutputTransform::ColorSpaceOf(Space::Layer));
+    const QImage cut = PixelLayer::cutOut(picture, cover, W, H, 0);
+    QCOMPARE(cut.size(), picture.size());
+
+    const PixelLayer::Source src(LayerAssets::ToBitmap(cut));
+    WorkingImageCache::StackScope layer;
+    PixelContent c = contentOverAll(cut);
+    c.fromPhoto = true;
+    layer.pixels = rasterOf(src, c, W, H);
+    QImage with, plain;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {mask}, plain, nullptr,
+                                           WorkingImageCache::OutDepth::Eight,
+                                           Space(space)));
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {mask, layer}, with, nullptr,
+                                           WorkingImageCache::OutDepth::Eight,
+                                           Space(space)));
+    /* Clipped: a color this output cannot hold, one of its channels cut off at 0. */
+    int inside = 0, edge = 0, clipped = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const uchar *a = with.constScanLine(y) + x * 3;
+            const uchar *b = plain.constScanLine(y) + x * 3;
+            int d = 0;
+            for (int c = 0; c < 3; ++c) d = qMax(d, std::abs(int(a[c]) - b[c]));
+            int &worst = cover[size_t(y) * W + x] >= 1.0f ? inside
+                         : std::min({b[0], b[1], b[2]}) == 0 ? clipped : edge;
+            worst = qMax(worst, d);
+        }
+    qInfo("inside %d edge %d clipped %d", inside, edge, clipped);
+    /* A LookTable has no exact way back, and how much of a pixel has had it is kept in 8
+       bits. What that leaves shows where a channel is near 0 and a level is hardly any
+       light, most of all in a color that is clipped there. */
+    if (View(view) != View::None || !blown)
+        QVERIFY2(inside <= (look ? 2 : 1), qPrintable(QString::number(inside)));
+    if (blown) return;
+    QVERIFY2(edge <= (look ? 4 : 1), qPrintable(QString::number(edge)));
+    QVERIFY2(clipped <= (look ? 6 : 1), qPrintable(QString::number(clipped)));
+}
+
+void TstLayers::copyOverAPasteIsThePhotoAgain()
+{
+/*
+    A pasted picture and a copy of the photo leave out different output steps, kept pixel by
+    pixel. A copy laid over a paste has to hide it and what was noted for it, and a paste
+    over a copy likewise.
+*/
+    const int W = 120, H = 80;
+    WorkingImage photo = makePhoto(W, H, true);
+    photo.look = monochromeLook();
+    const EditParams base;
+    QImage picture, plain, out;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {}, picture, nullptr,
+                                           WorkingImageCache::OutDepth::Sixteen,
+                                           Space::Layer));
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {}, plain));
+    picture.setColorSpace(OutputTransform::ColorSpaceOf(Space::Layer));
+    const QImage pic = makeLayer(W, H, true);
+    const PixelLayer::Source copied(LayerAssets::ToBitmap(picture));
+    const PixelLayer::Source given(LayerAssets::ToBitmap(pic));
+
+    WorkingImageCache::StackScope copy, paste;
+    PixelContent c = contentOverAll(picture);
+    c.fromPhoto = true;
+    copy.pixels = rasterOf(copied, c, W, H);
+    paste.pixels = rasterOf(given, contentOverAll(pic), W, H);
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {paste, copy}, out));
+    QVERIFY2(worst8(out, plain) <= 1, qPrintable(QString::number(worst8(out, plain))));
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {copy, paste}, out));
+    QVERIFY2(worst8(out, pic) <= 1, qPrintable(QString::number(worst8(out, pic))));
+
+    /* It is part of the recipe, and of what the render cache tells layers apart by. */
+    PixelContent pasted = c;
+    pasted.fromPhoto = false;
+    QVERIFY(pasted != c);
+    QVERIFY(PixelLayer::keyOf(pasted) != PixelLayer::keyOf(c));
 }
 
 void TstLayers::layerTakesItsOwnAdjustments()
@@ -692,6 +855,50 @@ void TstLayers::rotationTurnsClockwise()
 }
 
 /* The Detail patch: a window onto the frame shows what the whole frame has there. */
+void TstLayers::cutOutFollowsTheMask()
+{
+/*
+    The mask is in the unturned frame and the picture is not: whichever way the photo is
+    turned, each pixel takes the coverage it had before.
+*/
+    const int W = 7, H = 5;
+    QImage flat(W, H, QImage::Format_RGBX64);
+    std::vector<float> mask(size_t(W) * H);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            /* The pixel says which one it is. */
+            flat.setPixelColor(x, y, QColor::fromRgba64(quint16(1000 * (x + 1)),
+                                                        quint16(1000 * (y + 1)), 500));
+            mask[size_t(y) * W + x] = float(y * W + x) / float(W * H - 1);
+        }
+    for (int degrees : {0, 90, 180, 270}) {
+        const QImage turned = flat.transformed(QTransform().rotate(degrees));
+        const QImage cut = PixelLayer::cutOut(turned, mask, W, H, degrees);
+        QCOMPARE(cut.size(), turned.size());
+        for (int y = 0; y < cut.height(); ++y)
+            for (int x = 0; x < cut.width(); ++x) {
+                const QRgba64 was = turned.pixelColor(x, y).rgba64();
+                const QRgba64 now = cut.pixelColor(x, y).rgba64();
+                const int sx = was.red() / 1000 - 1, sy = was.green() / 1000 - 1;
+                const float v = mask[size_t(sy) * W + sx];
+                if (v < 1.0f / 512.0f) { QCOMPARE(now.alpha(), quint16(0)); continue; }
+                QVERIFY(std::abs(int(now.alpha()) - int(v * 65535.0f + 0.5f)) <= 1);
+                QCOMPARE(now.red(), was.red());
+                QCOMPARE(now.green(), was.green());
+            }
+    }
+    /* A mask of another size is refused, not read past its end. */
+    QVERIFY(PixelLayer::cutOut(flat, mask, H, W, 0).isNull());
+    QVERIFY(PixelLayer::cutOut(flat, mask, W, H, 90).isNull());
+
+    /* Too faint to show, and over full. */
+    std::vector<float> odd(size_t(W) * H, 0.001f);
+    odd[0] = 1.5f;
+    const QImage cut = PixelLayer::cutOut(flat, odd, W, H, 0);
+    QCOMPARE(cut.pixelColor(0, 0).rgba64().alpha(), quint16(65535));
+    QCOMPARE(cut.pixelColor(1, 0).rgba64().alpha(), quint16(0));
+}
+
 void TstLayers::windowMatchesTheWhole()
 {
     const QImage pic = makeLayer(90, 70);
@@ -836,6 +1043,7 @@ EditStack stackWithLayer()
     l.pixels.eraseStrokes = R"({"strokes":[{"pts":[0.1,0.2],"size":4}]})";
     l.pixels.eraseAsset = "4567";
     l.pixels.source = "heron_0412.NEF";
+    l.pixels.fromPhoto = true;
     l.params.exposure = -0.65f;                 // a layer has adjustments of its own
     l.showCurves = false;
     return s;

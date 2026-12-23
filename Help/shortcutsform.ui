@@ -1389,6 +1389,28 @@
        </item>
        <item>
         <property name="text">
+         <string>Copy to New Layer</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + J</string>
+        </property>
+        <property name="text">
+         <string>Copies what the selected mask covers to a new pixel layer. On a pixel layer, duplicates it</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Copy Pixels</string>
+        </property>
+        <property name="text">
+         <string>Cmd/Ctrl + C</string>
+        </property>
+        <property name="text">
+         <string>With a Lasso or Marquee open: copies the pixels it covers, to paste in Photoshop. Otherwise copies files</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Move Layer</string>
         </property>
         <property name="text">
