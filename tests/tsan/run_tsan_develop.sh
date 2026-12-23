@@ -14,8 +14,16 @@
 #   g_maskFoldCache     fold prefixes, both threads
 #   g_spotHealMutex     LaMa / MI-GAN, now reachable from two render pools
 #
+# A PIXEL LAYER adds a third thread, the layer worker (MW::layerPool), which pastes,
+# matches, reads and bakes while the proxy worker draws. What they share:
+#
+#   LayerAssets         the decoded layers (byte-budgeted LRU) and the .wlayers file
+#   PixelLayer::Source  a layer's halved copies, made by whoever asks first
+#   the eraser cache    coverage per stroke list, also read on the GUI thread
+#
 # The driver is MW::runDevelopStressTest (--devtest). It simulates a brush drag on
-# a multi-submask scope while switching images, toggling the veil, re-rendering
+# a multi-submask scope, taking turns with a pixel layer being moved, erased,
+# adjusted and sampled, while switching images, toggling the veil, re-rendering
 # through the crop-style caller, and re-selecting the folder.
 #
 # Race detection is by LOG SCAN, not exit code: --devtest ends with std::_Exit,
@@ -40,6 +48,8 @@
 #          WINNOW_DEVTEST_SUBMASKS=<n>   WINNOW_DEVTEST_TICK_MS=<ms>
 #          WINNOW_DEVTEST_FOLDER=<dir>   COPIES=<n>   NOBUILD=1
 #          WINNOW_DEVTEST_SERIAL=0       (opt OUT of serial parallel-for)
+#          WINNOW_DEVTEST_LAYER=0        (leave the pixel layer out)
+#          LONGEDGE=<px>                 (size of the copies; 0 = as they are)
 #          PRESET=<configure preset>     BUILD=<binary dir>
 #
 set -uo pipefail
@@ -61,7 +71,9 @@ PRESET="${PRESET:-mac-tsan}"
 BUILD="${BUILD:-$ROOT/build/mac-tsan}"
 APP="$BUILD/Winnow.app/Contents/MacOS/Winnow"
 LOG="${LOG:-/tmp/winnow_tsan_develop.log}"
-COPIES="${COPIES:-6}"
+COPIES="${COPIES:-4}"
+LAYER="${WINNOW_DEVTEST_LAYER:-1}"
+LONGEDGE="${LONGEDGE:-400}"
 
 if [[ "${NOBUILD:-0}" != "1" ]]; then
     echo "==> Configuring + building the ThreadSanitizer app (mac-tsan)…"
@@ -73,13 +85,18 @@ fi
 # ALWAYS a throwaway copy, never the source folder. The driver makes thousands of
 # develop edits, and Develop flushes an image's stack to its .xmp sidecar on
 # navigate-away regardless of the debounce setting -- so running this directly
-# against a real photo folder would write sidecars all over it.
+# against a real photo folder would write sidecars all over it, and a .wlayers file
+# beside each photo.
 #
 # The committed fixtures are also deliberately tiny (64x48), which makes the
 # render finish before the GUI thread can collide with it. Default to copies of
 # the one real camera JPEG so each tick does enough work for the worker and the
 # GUI thread to actually overlap; WINNOW_DEVTEST_FOLDER sources images from
 # somewhere else instead (still copied).
+#
+# SHRUNK to 400 px, though: overlap is what finds a race, not pixels. At the camera
+# JPEG's 1363 x 2048 one serial render took 9 s under TSan, and so did a few repaints
+# of the mask veil on the GUI thread, so a 45 s run got 25 ticks (measured 2026-12-23).
 TREE="$(mktemp -d "${TMPDIR:-/tmp}/winnow_devtest.XXXXXX")"
 cleanup() { rm -rf "$TREE"; }
 trap cleanup EXIT
@@ -109,16 +126,23 @@ else
     echo "==> Built a $COPIES-image tree at $TREE"
 fi
 
+if [[ "$LONGEDGE" -gt 0 ]]; then
+    for f in "$TREE"/*; do sips -Z "$LONGEDGE" "$f" >/dev/null || exit 1; done
+fi
+
 echo "==> Running --devtest under ThreadSanitizer (log: $LOG)…"
 # report_thread_leaks=0: --devtest ends with std::_Exit, so worker threads are
 # never joined -- an expected "leak", not a concurrency bug.
+# caffeinate: a Mac that goes to sleep mid-run stops the drag, and the few ticks left
+# look like a stalled app (it happened, 2026-12-23).
 TSAN_OPTIONS="suppressions=$ROOT/tsan.supp halt_on_error=0 history_size=7 report_thread_leaks=0" \
 WINNOW_DEVTEST_SERIAL="${WINNOW_DEVTEST_SERIAL:-1}" \
+WINNOW_DEVTEST_LAYER="$LAYER" \
 WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-45000}" \
 WINNOW_DEVTEST_SUBMASKS="${WINNOW_DEVTEST_SUBMASKS:-8}" \
 WINNOW_DEVTEST_TICK_MS="${WINNOW_DEVTEST_TICK_MS:-10}" \
 WINNOW_DEVTEST_LOAD_MS="${WINNOW_DEVTEST_LOAD_MS:-6000}" \
-    "$APP" --devtest "$TREE" > "$LOG" 2>&1
+    caffeinate -di "$APP" --devtest "$TREE" > "$LOG" 2>&1
 echo "    app exit=$? (ignored; race detection is by log scan)"
 
 # A crash is not a race report and would otherwise slip through the scan below --
@@ -138,6 +162,7 @@ fi
 # this test permanently red for something it is not testing, so they are counted
 # and printed as a warning instead.
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
+DEV_RE="$DEV_RE|PixelLayer|LayerAssets|LayerMatch|LayerTool|layersReady|placeLayer|bakeLayer|layerPhoto|layerThumbOf"
 
 DEV_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
     /WARNING: ThreadSanitizer/ && $0 ~ re {n++} END{print n+0}' "$LOG")"
@@ -169,6 +194,20 @@ if [[ -z "$TICKS" || "$TICKS" -lt 50 ]]; then
     echo "FAIL: only ${TICKS:-0} drag ticks ran — the driver is not exercising the render"
     exit 1
 fi
+
+# Nor does a run whose layer never arrived, or was never baked.
+reached() { sed -n "s/.*DEVTEST: done .*$1=\([0-9]*\).*/\1/p" "$LOG" | tail -1; }
+RENDERS="$(grep -c '\[DevTime\] proxy' "$LOG")"
+if [[ "$LAYER" == "1" ]]; then
+    if [[ "$(reached layer)" -lt 50 || "$(reached pasted)" -lt 1 || "$(reached bakes)" -lt 1 ]]; then
+        echo "FAIL: the pixel layer was not exercised: $(reached layer) layer ticks," \
+             "$(reached pasted) pasted, $(reached bakes) bakes — see $LOG"
+        exit 1
+    fi
+    echo "    pixel layer: $(reached layer) ticks, on $(reached pasted) images," \
+         "$(reached bakes) bakes"
+fi
+echo "    mask brush: $(reached brush) ticks; $RENDERS proxy renders"
 
 echo "PASS: no Develop-path data races over $TICKS drag ticks (${OTHER_RACES} unrelated)"
 exit 0

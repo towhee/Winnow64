@@ -73,18 +73,20 @@ while the cache claims otherwise.
 
 ### Reading a Develop TSan result
 
-`PASS` on its own means little — the driver can pass while barely rendering. Check the
-coverage the run actually achieved:
+`PASS` on its own means little — the driver can pass while barely rendering. The script
+prints what the run reached (mask brush ticks, proxy renders, and the pixel layer's ticks,
+images and bakes) and fails one whose layer was never dragged or baked. How the renders
+resumed is in the log (the driver turns the `[DevTime]` lines on itself):
 
 ```sh
-grep -c '\[DevTime\] proxy' /tmp/winnow_tsan_develop.log      # renders, not ticks
 grep -oE 'resume -?[0-9]+ / [0-9]+' /tmp/winnow_tsan_develop.log | sort | uniq -c
 grep -c 'prefix +layer' /tmp/winnow_tsan_develop.log           # cached-layer reuse
 ```
 
 A useful run reaches all three states: `noPrefix` (cold), `prefix` (cached prefix
-reused) and `prefix +layer` (cached layer reused). A reference run is 1206 ticks / 77
-renders / 56 cold / 10 prefix / 11 prefix+layer. Runs that produced 2–7 renders, or
+reused) and `prefix +layer` (cached layer reused). A reference run (2026-12-23, 45 s, with
+the pixel layer) is 375 ticks / 57 renders / 39 cold / 7 prefix / 11 prefix+layer, the
+layer on 4 images with 5 bakes. Runs that produced 2–7 renders, or
 never left `noPrefix`, proved nothing — and looked identical at the PASS line.
 
 Scope count matters too: `resume -1 / 21` means the stack grew to 21 scopes and every
@@ -105,8 +107,17 @@ WINNOW_DEVTEST_MS=180000 tests/tsan/run_tsan_develop.sh    # longer hunt
 Driven by the hidden `--devtest <folder>` flag → `MW::runDevelopStressTest`:
 a simulated brush drag on a multi-submask scope, while switching images,
 toggling the veil, re-rendering through the crop-style caller and re-selecting
-the folder. It always works on a **throwaway copy** of the images (Develop
-flushes sidecars on navigate-away, so it must never run against a real folder).
+the folder. It takes turns with a **pixel layer** (`WINNOW_DEVTEST_LAYER=0` leaves it
+out), which is pasted, moved, erased, baked, adjusted and sampled: that brings in the
+layer worker as a third thread beside the GUI and the proxy render. It always works on a
+**throwaway copy** of the images (Develop flushes sidecars on navigate-away and a layer's
+pixels are stored beside the photo, so it must never run against a real folder).
+
+The copies are shrunk to 400 px (`LONGEDGE`). At the fixture's full 1363 x 2048 one serial
+render took 9 s under TSan and a 45 s run got 25 ticks; overlap finds races, not pixels.
+
+Checked 2026-12-23 that it can fail: with the lock taken out of the decoded-layer cache
+(`LayerAssets`), a 25 s run reported three races there and then crashed.
 
 Two things about reading its output:
 
@@ -118,7 +129,9 @@ Two things about reading its output:
   reported as a race. Measured here: **49 reports parallel, 5 serial**, and the
   44 that vanish are all that artifact — confirmed by A/B, since the same
   reports appear with the render forced back onto the GUI thread where the
-  concurrency cannot exist. Serial mode leaves one axis, GUI vs worker, which is
+  concurrency cannot exist. OpenCV's `cv::parallel_for_` (TBB, not instrumented
+  either) is capped with it, and `QtConcurrent::blockingMap` is not: it uses a pool
+  thread even at a cap of one, so a loop under test has to run in line instead. Serial mode leaves one axis, GUI vs worker, which is
   the point. `WINNOW_DEVTEST_SERIAL=0` shows the noisy picture.
 - **Failure is scoped.** Only races naming the Develop render fail the run; the
   folder-load / metadata-reader family is counted and printed as a warning (it

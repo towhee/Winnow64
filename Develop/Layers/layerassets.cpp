@@ -12,6 +12,7 @@
 #include <QImageWriter>
 #include <QMutex>
 #include <QSaveFile>
+#include <QThreadPool>
 #include <QtConcurrent>
 #include <QtEndian>
 #include <algorithm>
@@ -347,7 +348,7 @@ PixelLayer::Bitmap LayerAssets::ToBitmap(const QImage &image)
         if (!InputTransform().FromImage(strip, lin, icc)) return PixelLayer::Bitmap();
         QVector<int> list(rows);
         for (int y = 0; y < rows; ++y) list[y] = y;
-        QtConcurrent::blockingMap(list, [&](const int &y) {
+        auto convert = [&](const int &y) {
             const float *s = lin.rgb.data() + size_t(y) * out.w * 3;
             const uchar *a8 = src.constScanLine(y0 + y);
             const quint16 *a16 = reinterpret_cast<const quint16 *>(a8);
@@ -361,7 +362,13 @@ PixelLayer::Bitmap LayerAssets::ToBitmap(const QImage &image)
                     o[c] = quint16(v * float(a) + 0.5f);
                 }
             }
-        });
+        };
+        /* In line when the pool is capped at one, as every other layer loop is: the
+           ThreadSanitizer run depends on it (tests/tsan/run_tsan_develop.sh). */
+        if (QThreadPool::globalInstance()->maxThreadCount() > 1)
+            QtConcurrent::blockingMap(list, convert);
+        else
+            for (const int &y : std::as_const(list)) convert(y);
     }
     return out;
 }

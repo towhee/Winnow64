@@ -1181,6 +1181,28 @@ void MW::runSelfTest(const QString &folderPath, int settleMs)
     QTimer::singleShot(settleMs, this, [settleExit]() { (*settleExit)(); });
 }
 
+/* The middle of the photo in a soft oval: what a feathered selection copied in Photoshop
+   looks like when it is pasted. A piece of the photo itself, so the paste is matched and
+   refined, not just dropped in the middle. */
+static QImage devTestCutout(const QString &file)
+{
+    const QImage whole(file);
+    if (whole.isNull()) return QImage();
+    QImage cut = whole.copy(whole.width() / 4, whole.height() / 4,
+                            whole.width() / 2, whole.height() / 2)
+                     .convertToFormat(QImage::Format_ARGB32);
+    const double rx = cut.width() / 2.0, ry = cut.height() / 2.0;
+    for (int y = 0; y < cut.height(); ++y) {
+        QRgb *row = reinterpret_cast<QRgb *>(cut.scanLine(y));
+        for (int x = 0; x < cut.width(); ++x) {
+            const double r = std::hypot((x - rx) / rx, (y - ry) / ry);
+            row[x] = qRgba(qRed(row[x]), qGreen(row[x]), qBlue(row[x]),
+                           int(std::clamp((1.0 - r) * 6.0, 0.0, 1.0) * 255.0));
+        }
+    }
+    return cut;
+}
+
 void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 {
 /*
@@ -1207,7 +1229,16 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         that re-render WITHOUT bumping developParamsGen -- the case developProxyPending
         exists for;
       o folder re-selection, which clears developStackCache and the fold cache from the GUI
-        thread while a worker may be reading them.
+        thread while a worker may be reading them;
+      o with WINNOW_DEVTEST_LAYER=1, A PIXEL LAYER on each image, which brings in the
+        layer worker (layerPool) as a third thread. It pastes, matches, reads and bakes
+        while the proxy worker draws, and all three share the decoded layers
+        (LayerAssets), a layer's halved copies (PixelLayer::Source), the eraser coverage
+        cache and the .wlayers file. The layer is moved, erased, adjusted and sampled in
+        turns with the mask.
+
+    THE LAYER IS OFF UNLESS ASKED FOR, because a paste stores the pixels beside the photo:
+    the folder has to be a throwaway copy, as the script's is.
 
     Exits by std::_Exit like runSelfTest: TSan reports each race live as a WARNING, and the
     script scans the log rather than trusting an exit code.
@@ -1218,6 +1249,11 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
     const int submasks = qMax(1, qEnvironmentVariableIntValue("WINNOW_DEVTEST_SUBMASKS"));
     const int loadMs   = qMax(1000, qEnvironmentVariableIntValue("WINNOW_DEVTEST_LOAD_MS"));
     const int tickMs   = qMax(1, qEnvironmentVariableIntValue("WINNOW_DEVTEST_TICK_MS"));
+    const bool withLayer = qEnvironmentVariableIntValue("WINNOW_DEVTEST_LAYER") == 1;
+
+    /* The [DevTime] lines are how a run is judged: they count the renders and say which
+       resumed (tests/README.md). Set before any worker can read it. */
+    G::isReportDevelopTime = true;
 
     /* WINNOW_DEVTEST_SERIAL=1 caps the GLOBAL pool at one thread, which makes every
        developParallelRows / maskParallelFor / Develop::parallelFor take its SERIAL path.
@@ -1230,10 +1266,14 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
        edge is invisible to the tool. A parallel-for's lambdas capture the caller's stack by
        reference; once the caller returns and reuses that stack, every one of those reads is
        reported as a race. Confirmed by A/B: the same reports appear with the proxy render
-       forced back onto the GUI thread, where that concurrency cannot exist. */
+       forced back onto the GUI thread, where that concurrency cannot exist.
+
+       OpenCV's cv::parallel_for_ is the same artifact by another road: it runs on TBB,
+       which is not instrumented either. */
     if (qEnvironmentVariableIntValue("WINNOW_DEVTEST_SERIAL") == 1) {
         QThreadPool::globalInstance()->setMaxThreadCount(1);
-        fprintf(stderr, "DEVTEST: global pool capped at 1 (parallel-for serial)\n");
+        cv::setNumThreads(1);
+        fprintf(stderr, "DEVTEST: global pool and OpenCV capped at 1 (parallel-for serial)\n");
         fflush(stderr);
     }
 
@@ -1248,7 +1288,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
     /* Let the folder load and the first image decode before Develop is switched on: the
        mode change rebuilds the image cache, and racing it with the initial load would
        measure a different thing (that path is what run_tsan.sh already covers). */
-    QTimer::singleShot(loadMs, this, [this, folderPath, submasks, tickMs, durationMs]() {
+    QTimer::singleShot(loadMs, this, [this, folderPath, submasks, tickMs, durationMs,
+                                      withLayer]() {
         const int rows = dm ? dm->sf->rowCount() : 0;
         if (rows < 1) {
             fprintf(stderr, "DEVTEST: no images in %s\n", folderPath.toLocal8Bit().constData());
@@ -1272,27 +1313,93 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         QTimer *drag = new QTimer(this);
         drag->setInterval(tickMs);
         int *tick = new int(0);
-        connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks]() {
+
+        /* What the run reached, printed at the end. A run that never pasted, dragged or
+           baked would otherwise pass like one that did. */
+        struct Reached { int brush = 0, layer = 0; QSet<QString> pasted, bakes; };
+        Reached *reached = new Reached;
+
+        /* One tick of the pixel layer's turn, through the slots LayerTool's signals reach.
+           False while the image has no layer yet: the first call pastes one, the way
+           Cmd+V does, and the mask drag goes on while the layer worker places it. */
+        auto dragLayer = [this, reached](int t) -> bool {
+            if (!developProperties->selfTestActivateLayer(/*pixelLayer=*/true)) {
+                if (layerPlacing || layerFrameSize().isEmpty()) return false;
+                const QString file = VersionKey::sourceOf(dm->currentKey);
+                LayerRequest q;
+                q.name = "Devtest";
+                q.action = "Paste layer";
+                q.read = [file](QString *) { return devTestCutout(file); };
+                placeLayer(q);
+                return false;
+            }
+            PixelContent c = developProperties->activePixels();
+            reached->pasted.insert(dm->currentKey);
+            if (!c.eraseAsset.isEmpty()) reached->bakes.insert(c.eraseAsset);
+
+            const int step = t % 15;                // a gesture is 15 ticks, one History step
+            const bool done = step == 14;
+            const bool erase = (t / 15) % 2 == 1;
+            const int tool = erase ? int(LayerTool::Erase) : int(LayerTool::Move);
+            if (developProperties->layerTool() != tool) developProperties->setLayerTool(tool);
+            if (!erase) {
+                c.cx = 0.5 + 0.15 * qSin(t * 0.21);
+                c.cy = 0.5 + 0.15 * qCos(t * 0.17);
+                c.rotation = 12.0 * qSin(t * 0.05);
+                developProperties->onLayerPlaced(c, done);
+            }
+            else {
+                /* A long stroke: finished, it is past the size at which MW::bakeLayer
+                   bakes without being asked. Every third gives back what was erased. */
+                QJsonArray pts;
+                const int n = 100 * (step + 1);
+                for (int i = 0; i < n; ++i) {
+                    const double u = double(i) / 1500.0;
+                    pts.append(0.1 + 0.8 * u);
+                    pts.append(0.2 + 0.1 * ((t / 30) % 6) + 0.08 * qSin(u * 25.0));
+                }
+                QJsonObject stroke{{"pts", pts}, {"size", 5}, {"feather", 40}, {"flow", 80}};
+                if ((t / 30) % 3 == 2) stroke.insert("erase", true);
+                developProperties->onLayerStroked(stroke, done);
+            }
+            /* The white balance dropper draws the layer on THIS thread. */
+            if (t % 60 == 44) developProperties->onWbSampled(c.cx, c.cy, false);
+            ++reached->layer;
+            return true;
+        };
+
+        connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
+                                               reached, dragLayer]() {
             ++(*tick);
             /* Re-arm after a churn: re-selecting the folder resets the datamodel, which
                reloads each image's stack from its sidecar -- and the scope built above was
                never written to one. Without this the drag silently degrades into rendering
-               an empty stack, which is what the first run of this driver actually did. */
-            if (developProperties->activeScopeComponents().size() < submasks) {
-                if (!developProperties->selfTestAddMaskScope(submasks)) return;
+               an empty stack, which is what the first run of this driver actually did.
+               The same after an image switch, which closes the submask (see
+               selfTestActivateLayer).
+
+               Mask and layer take turns of 60 ticks, which the 120-tick hold below meets
+               with both a Global nudge and one of their own. */
+            const bool layerTurn = withLayer && (*tick / 60) % 2 == 1 && dragLayer(*tick);
+            if (!layerTurn) {
+                if (developProperties->activeScopeComponents().size() < submasks ||
+                    developProperties->activeMaskIndex() < 0) {
+                    if (!developProperties->selfTestAddMaskScope(submasks)) return;
+                }
+                const int n = 2 + (*tick % 40);          // stroke grows, then restarts
+                QString pts;
+                for (int i = 0; i < n; ++i) {
+                    const double t = double(i) / double(n);
+                    pts += QString("%1,%2").arg(0.10 + 0.80 * t)
+                                           .arg(0.30 + 0.35 * qSin(t * 6.0));
+                    if (i < n - 1) pts += ",";
+                }
+                if (developProperties->activeMaskIndex() >= 0) ++reached->brush;
+                developProperties->setActiveMaskParams(
+                    QString("{\"size\":22,\"flow\":100,\"autoMask\":false,\"strokes\":"
+                            "[{\"size\":22,\"feather\":0,\"flow\":100,\"erase\":false,"
+                            "\"autoMask\":false,\"pts\":[%1]}]}").arg(pts));
             }
-            const int n = 2 + (*tick % 40);          // stroke grows, then restarts
-            QString pts;
-            for (int i = 0; i < n; ++i) {
-                const double t = double(i) / double(n);
-                pts += QString("%1,%2").arg(0.10 + 0.80 * t)
-                                       .arg(0.30 + 0.35 * qSin(t * 6.0));
-                if (i < n - 1) pts += ",";
-            }
-            developProperties->setActiveMaskParams(
-                QString("{\"size\":22,\"flow\":100,\"autoMask\":false,\"strokes\":"
-                        "[{\"size\":22,\"feather\":0,\"flow\":100,\"erase\":false,"
-                        "\"autoMask\":false,\"pts\":[%1]}]}").arg(pts));
 
             /* ADJUSTMENT drag, alternating Global and the mask scope. The brush drag
                above moves the MASK; this moves PARAMS, which is a different path through
@@ -1322,7 +1429,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 
             if (*tick % 7 == 0)  imageView->toggleMaskTint();      // veil on/off mid-drag
             if (*tick % 11 == 0) renderDevelopPreview(false);      // the crop-style caller
-            if (*tick % 23 == 0 && rows > 1)                       // switch image mid-drag
+            /* Switch image mid-drag -- but not while a layer is being placed: it is only
+               added to the photo it was pasted on, and that takes longer than 23 ticks. */
+            if (*tick % 23 == 0 && rows > 1 && !layerPlacing)
                 sel->setCurrentRow(*tick / 23 % rows);
         });
         drag->start();
@@ -1331,13 +1440,18 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
            clears developStackCache and the mask fold cache on the GUI thread. */
         QTimer *churn = new QTimer(this);
         churn->setInterval(qMax(500, durationMs / 8));
-        connect(churn, &QTimer::timeout, this, [this, folderPath]() {
+        connect(churn, &QTimer::timeout, this, [this, folderPath, withLayer]() {
+            /* Let the decoded layers go under a worker that is drawing one. It also has
+               the next render read them from the file again, beside a paste or a bake. */
+            if (withLayer) LayerAssets::ClearCache();
             folderSelectionChange(folderPath, G::FolderOp::Add, /*resetDataModel*/true, false);
         });
         churn->start();
 
-        QTimer::singleShot(durationMs, this, [this, tick]() {
-            fprintf(stderr, "DEVTEST: done ticks=%d\n", *tick);
+        QTimer::singleShot(durationMs, this, [this, tick, reached]() {
+            fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d bakes=%d\n",
+                    *tick, reached->brush, reached->layer, int(reached->pasted.size()),
+                    int(reached->bakes.size()));
             fflush(stderr);
             HardExit(0);
         });

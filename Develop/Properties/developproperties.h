@@ -111,7 +111,7 @@ public:
     StackRenderJob stackJobFor(const QString &fPath);
 
     /* ---- TEST HOOK, no production caller ----
-       Build a scope carrying `submasks` committed brush submasks plus one pending, on the
+       Build a scope carrying `submasks` brush submasks, the last one pending, on the
        current image. The UI route to this is newScope() -> chooseMaskTool() -> beginMaskTool,
        and both of those are MODAL (a name dialog and a popup menu), so a headless driver
        cannot use them. MW::runDevelopStressTest calls this to exercise the Develop render
@@ -124,9 +124,14 @@ public:
        Returns false if there is no current image. */
     bool selfTestAddMaskScope(int submasks);
 
-    /* TEST HOOK. Nudge one adjustment on the GLOBAL scope (scope 0) or on the last mask
-       scope, then emit paramsChanged -- i.e. exactly what an Exposure drag does, minus
-       the property editor. MW::runDevelopStressTest alternates the two under
+    /* TEST HOOK. Select the topmost pixel layer, or the topmost mask with its last submask
+       open, as clicks in the Layers bar and the mask panel do. False when the current
+       image has none. */
+    bool selfTestActivateLayer(bool pixelLayer);
+
+    /* TEST HOOK. Nudge one adjustment on the GLOBAL scope (scope 0) or on the active mask
+       or pixel layer, then emit paramsChanged -- i.e. exactly what an Exposure drag does,
+       minus the property editor. MW::runDevelopStressTest alternates the two under
        ThreadSanitizer.
 
        WHY BOTH SCOPES: they drive DIFFERENT halves of the interactive cache and each has

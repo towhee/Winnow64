@@ -3181,9 +3181,9 @@ bool DevelopProperties::selfTestNudgeAdjustment(bool globalScope, float exposure
 
     EditStack &s = stackFor(currentImagePath);
     if (s.scopes.isEmpty()) return false;
-    /* Scope 0 is always Global; the last scope is the mask scope selfTestAddMaskScope
-       built. With no mask scope yet, both requests fall back to Global. */
-    const int idx = globalScope ? 0 : s.scopes.size() - 1;
+    /* Scope 0 is always Global; otherwise the mask or pixel layer selfTestActivateLayer
+       selected. With neither yet, both requests fall back to Global. */
+    const int idx = globalScope ? 0 : qBound(0, activeScopeIndex, int(s.scopes.size()) - 1);
     s.scopes[idx].params.exposure = exposure;
 
     /* DELIBERATELY NOT noteScopeEdit(). Mirroring the real edit's bookkeeping looks
@@ -3198,14 +3198,37 @@ bool DevelopProperties::selfTestNudgeAdjustment(bool globalScope, float exposure
     return true;
 }
 
+bool DevelopProperties::selfTestActivateLayer(bool pixelLayer)
+{
+/*
+    TEST HOOK -- see the header. Through the same two slots the clicks reach. The submask
+    has to be open: setActiveMaskParams drops the strokes of a mask with none, so a mask
+    that was only selected turned the driver's brush drag into nothing, silently, on every
+    image it came back to.
+*/
+    if (currentImagePath.isEmpty()) return false;
+    const EditStack s = stackCache.value(currentImagePath);
+    int at = int(s.scopes.size()) - 1;
+    while (at > 0 && s.scopes.at(at).isPixelLayer() != pixelLayer) --at;
+    if (at <= 0) return false;
+    onScopeSelected(s.scopes.at(at).name);              // nothing when it is active already
+    if (!pixelLayer && selectedMaskIndex < 0)
+        reopenSubmask(int(activeScopeComponents().size()) - 1);
+    return true;
+}
+
 bool DevelopProperties::selfTestAddMaskScope(int submasks)
 {
 /*
     TEST HOOK -- see the header. Mirrors newScope() without its modal name dialog, then
-    beginMaskTool() without showMaskMenu()'s popup, committing each submask so the scope
-    ends up with `submasks` COMMITTED brush submasks and one pending. That shape is the
-    point: the render cost this exercises is per-component, so a scope with one submask
-    proves nothing about the caches the drag path leans on.
+    beginMaskTool() without showMaskMenu()'s popup, so the scope ends up with `submasks`
+    brush submasks, the last one PENDING. That shape is the point: the render cost this
+    exercises is per-component, so a scope with one submask proves nothing about the
+    caches the drag path leans on.
+
+    The committed ones are appended, not built through beginMaskTool() and
+    commitPendingMask(): each of those rebuilds the panel and the veil, which under
+    ThreadSanitizer took over half a second a time and most of the run (2026-12-23).
 
     IDEMPOTENT: "ensure this image has a mask scope and make it active", not "append
     one". The driver re-arms whenever the ACTIVE scope is short of components, and an
@@ -3221,14 +3244,9 @@ bool DevelopProperties::selfTestAddMaskScope(int submasks)
     if (s.scopes.isEmpty()) s.scopes.append(EditScope());   // index 0 is always Global
     s.scopes[0].name = "Global";
 
-    /* Already has one: re-activate it rather than stacking another. */
-    if (s.scopes.size() > 1) {
-        activeScopeIndex = s.scopes.size() - 1;
-        selectedMaskIndex = -1;
-        refreshScopeList();
-        buildTree();
-        return true;
-    }
+    /* Already has one: re-activate it rather than stacking another. A pixel layer is not
+       one, wherever it is in the stack. */
+    if (selfTestActivateLayer(/*pixelLayer=*/false)) return true;
 
     EditScope l;
     l.name = uniqueScopeName("Mask " + QString::number(s.scopes.size()));
@@ -3237,26 +3255,30 @@ bool DevelopProperties::selfTestAddMaskScope(int submasks)
        hide exactly the work under test. */
     l.params.exposure = 0.35f;
     l.params.contrast = 12.0f;
+    /* A stroke of its own for each submask, or it rasterizes to nothing and the
+       per-component caches have no work to cache. */
+    const int n = qMax(1, submasks);
+    auto stroke = [n](int i) {
+        const double y = 0.15 + 0.7 * (double(i) / n);
+        return QString("{\"size\":18,\"flow\":100,\"autoMask\":false,\"strokes\":"
+                       "[{\"size\":18,\"feather\":0,\"flow\":100,\"erase\":false,"
+                       "\"autoMask\":false,\"pts\":[0.15,%1,0.45,%2,0.80,%3]}]}")
+                   .arg(y).arg(y + 0.03).arg(y);
+    };
+    for (int i = 0; i < n - 1; ++i) {
+        MaskComponent m;
+        m.tool = int(MaskTool::Brush);
+        m.paramsJson = stroke(i);
+        l.components.append(m);
+    }
     s.scopes.append(l);
     activeScopeIndex = s.scopes.size() - 1;
     selectedMaskIndex = -1;
     refreshScopeList();
     buildTree();
 
-    for (int i = 0; i < qMax(1, submasks); ++i) {
-        beginMaskTool(int(MaskTool::Brush));
-        /* Give each committed submask a stroke of its own, or it rasterizes to nothing and
-           the per-component caches have no work to cache. */
-        if (MaskComponent *c = editingMaskComp()) {
-            const double y = 0.15 + 0.7 * (double(i) / qMax(1, submasks));
-            c->paramsJson = QString(
-                "{\"size\":18,\"flow\":100,\"autoMask\":false,\"strokes\":"
-                "[{\"size\":18,\"feather\":0,\"flow\":100,\"erase\":false,"
-                "\"autoMask\":false,\"pts\":[0.15,%1,0.45,%2,0.80,%3]}]}")
-                .arg(y).arg(y + 0.03).arg(y);
-        }
-        if (i < submasks - 1) commitPendingMask();   // leave the LAST one pending
-    }
+    beginMaskTool(int(MaskTool::Brush));
+    if (MaskComponent *c = editingMaskComp()) c->paramsJson = stroke(n - 1);
     return true;
 }
 
