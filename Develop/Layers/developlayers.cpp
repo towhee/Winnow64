@@ -5,6 +5,8 @@
 #include "Develop/History/historystore.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/layertool.h"
+#include "Develop/Layers/layerassets.h"
+#include "Develop/workingimagecache.h"
 #include "Utilities/versionkey.h"
 #include "Metadata/versions.h"
 #include "Utilities/fileops.h"
@@ -44,13 +46,50 @@ QVector<PixelContent> DevelopProperties::pixelLayers() const
     return r;
 }
 
-bool DevelopProperties::refuseOnPixelLayer(const QString &what)
+QString DevelopProperties::pixelLayerOnlyNote() const
 {
-    if (!activeIsPixelLayer()) return false;
-    if (G::popup)
-        G::popup->showPopup(tr("%1 is for the photo or a mask, and a pixel layer is "
-                               "selected. Select Base or a mask in Layers first.")
-                                .arg(what), 3500);
+    if (!activeIsPixelLayer() || otherSelectedPaths().isEmpty()) return QString();
+    return tr(" It went to the selected pixel layer only, not to the other selected "
+              "images.");
+}
+
+bool DevelopProperties::layerSceneColor(const WorkingImage &work, double nx, double ny,
+                                        float v[3]) const
+{
+/*
+    For the white balance dropper: 5 x 5 photo pixels of the layer, as the renderer takes
+    them into the stack (WorkingImageCache::LayerTone), weighed by how much of the layer is
+    there. nx, ny are in the photo as shown, which is the frame a layer is placed in.
+*/
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    if (!activeIsPixelLayer() || frame.isEmpty()) return false;
+    const PixelContent c = activePixels();
+    const auto pixels = LayerAssets::Pixels(currentImagePath, c.asset);
+    if (!pixels) return false;
+    std::shared_ptr<const PixelLayer::EraseMap> erased;
+    if (!c.eraseAsset.isEmpty())
+        erased = LayerAssets::Erase(currentImagePath, c.eraseAsset);
+    const int w = qRound(frame.width()), h = qRound(frame.height());
+    const PixelLayer::Raster r = PixelLayer::draw(
+        *pixels, c, erased.get(), w, h, 0,
+        QRect(int(nx * w) - 2, int(ny * h) - 2, 5, 5).intersected(QRect(0, 0, w, h)));
+
+    const EditStack s = stackCache.value(currentImagePath);
+    const OutputTransform::Inverse tone = WorkingImageCache::LayerTone(
+        work, s.scopes.isEmpty() ? EditParams() : effectiveScopeParams(s.scopes.at(0)));
+    double sum[3] = {0, 0, 0}, cover = 0;
+    for (size_t i = 0; i + 3 < r.px.size(); i += 4) {
+        const float a = r.px[i + 3] / 65535.0f;
+        if (a < 0.1f) continue;
+        float p[3];
+        for (int k = 0; k < 3; ++k)
+            p[k] = PixelLayer::decode(qMin(1.0f, r.px[i + size_t(k)] / 65535.0f / a));
+        tone.ToScene(p);
+        for (int k = 0; k < 3; ++k) sum[k] += double(p[k]) * a;
+        cover += a;
+    }
+    if (cover < 0.5) return false;
+    for (int k = 0; k < 3; ++k) v[k] = float(sum[k] / cover);
     return true;
 }
 
@@ -301,8 +340,8 @@ void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &sta
 
 void DevelopProperties::resetPixelLayer()
 {
-    /* Everything done to the layer in Winnow but where it was put: full size, upright,
-       opaque, nothing erased. */
+    /* The layer as it was pasted but for where it was put: full size, upright, opaque,
+       nothing erased. Its adjustments are resetActiveScope's. */
     EditScope *l = activeScope();
     if (!l || !l->isPixelLayer()) return;
     layerMoveOpen = layerStrokeOpen = false;
@@ -312,7 +351,7 @@ void DevelopProperties::resetPixelLayer()
     l->pixels.eraseStrokes.clear();
     l->pixels.eraseAsset.clear();
     l->opacity = 1.0f;
-    noteEdit("Reset layer");
+    noteEdit("Reset size, rotation, opacity and eraser");
     syncLayerPanel();
     emit paramsChanged();
 }

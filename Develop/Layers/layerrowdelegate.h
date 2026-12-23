@@ -9,7 +9,7 @@
                      |     |           | source                 |
 
     The same delegate draws the layers bar's drop-down and its always-visible list
-    (ScopeHeader, "Single line layer bar"), so the two ways of showing the stack cannot
+    (ScopeHeader, "Compact layers"), so the two ways of showing the stack cannot
     drift apart. Only the list has the eye: in one-line mode the bar's own eye acts on the
     selected layer.
 

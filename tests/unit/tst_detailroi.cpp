@@ -143,6 +143,36 @@ private slots:
                 }
     }
 
+    /* The white balance dropper: a click on any pixel of the photo as shown must read THAT
+       pixel of the unrotated buffer. Before 2026-12-23 it read the buffer as if it were
+       upright, so a portrait raw was balanced on another part of the picture. */
+    void sourcePixelIsTheOneClicked()
+    {
+        const int w = 13, h = 7;
+        for (int degrees : {0, 90, 180, 270, 360, -90}) {
+            int fw = 0, fh = 0;
+            DetailRoi::orientedSize(w, h, ((degrees % 360) + 360) % 360, fw, fh);
+            for (int oy = 0; oy < fh; ++oy)
+                for (int ox = 0; ox < fw; ++ox) {
+                    const DetailRoi::Rect s = DetailRoi::sourcePixel(
+                        (ox + 0.5) / fw, (oy + 0.5) / fh, w, h, degrees);
+                    QCOMPARE(s.w, 1);
+                    QCOMPARE(s.h, 1);
+                    QVERIFY(s.x >= 0 && s.x < w && s.y >= 0 && s.y < h);
+                    int bx = -1, by = -1;
+                    fwd(s.x, s.y, w, h, degrees, bx, by);
+                    QCOMPARE(bx, ox);
+                    QCOMPARE(by, oy);
+                }
+            // the far edges and beyond stay inside the buffer
+            for (double e : {-0.5, 0.0, 1.0, 1.5}) {
+                const DetailRoi::Rect s = DetailRoi::sourcePixel(e, e, w, h, degrees);
+                QVERIFY(s.x >= 0 && s.x < w && s.y >= 0 && s.y < h);
+            }
+        }
+        QVERIFY(DetailRoi::sourcePixel(0.5, 0.5, 0, 0, 90).isEmpty());
+    }
+
     /* Degenerate inputs must yield an empty rect, not a negative-size one that would be
        read as a huge unsigned length by a crop loop. */
     void degenerateInputsAreEmpty()

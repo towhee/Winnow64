@@ -26,7 +26,8 @@ class BarBtn;
         |   MaskPanel / LayerPanel               |   <- details: a mask's / a pixel layer's
         |   Basic / Color / ...                  |   <- detail, slot EditsDetail (the tree)
 
-    ONE LINE OR A LIST ("Single line layer bar", setSingleLine; the Develop context menu).
+    ONE LINE OR A LIST ("Compact layers", setSingleLine; the bar's [:] and the Develop
+    context menu).
     Off, the combo and the bar's eye give way to a list under the bar that is always
     open, a row a layer, each with its own eye:
 
@@ -91,6 +92,7 @@ public:
         QImage  thumb;
     };
     static QString baseName();      // "Base": what index 0 is called on screen
+    static QString resetPlacementName();    // the menus' second reset for a pixel layer
 
     /* Refill the combo and select currentIndex WITHOUT emitting scopeSelected. */
     void setScopes(const QStringList &names, int currentIndex);
@@ -102,6 +104,7 @@ public:
     /* The combo (true) or the always-open list (false). */
     void setSingleLine(bool on);
     bool isSingleLine() const { return singleLine; }
+    static QString compactLayersName() { return tr("Compact layers"); }
 
     /* The editor widgets, drawn top to bottom in slot order: MaskDetail is the MaskPanel,
        LayerDetail the LayerPanel, EditsDetail the adjustment tree. Each is owned by the
@@ -141,10 +144,12 @@ signals:
     void renameToRequested(const QString &name); // combo text edit: rename the active scope
     void duplicateRequested();                   // menu: copy of the scope
     void resetScopeRequested();                  // menu: reset the scope to identity
+    void resetPlacementRequested();              // menu, pixel layer: size, eraser, ...
     void removeScopeRequested();                 // [-] / menu: remove the selected scope
     void addScopeRequested();                    // [+] / menu: add a layer
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
+    void compactLayersToggled(bool on);     // menu: "Compact layers"
     void addMaskRequested();                     // menu: add a mask tool to this scope
     void maskOverlayToggled();                   // show/hide the mask overlay
     void previewToggled(bool shown);             // show/ignore the whole scope

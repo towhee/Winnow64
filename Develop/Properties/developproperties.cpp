@@ -15,6 +15,7 @@
 #include "Develop/profilewb.h"
 #include "Cache/devpreviewcache.h"
 #include "Develop/editrotate.h"
+#include "Develop/detailroi.h"
 #include "Develop/Properties/scopeheader.h"
 #include "Develop/Properties/rawpanel.h"
 #include "Develop/Properties/maskpanel.h"
@@ -597,6 +598,8 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::duplicateRequested,  this,
             &DevelopProperties::duplicateActiveScope);
     connect(scopeHeader, &ScopeHeader::resetScopeRequested, this, &DevelopProperties::resetActiveScope);
+    connect(scopeHeader, &ScopeHeader::resetPlacementRequested,
+            this, &DevelopProperties::resetPixelLayer);
     connect(scopeHeader, &ScopeHeader::removeScopeRequested,this, &DevelopProperties::deleteScope);
     connect(scopeHeader, &ScopeHeader::scopeMoveRequested,  this, &DevelopProperties::moveScope);
     connect(scopeHeader, &ScopeHeader::addScopeRequested,   this, &DevelopProperties::newScope);
@@ -604,6 +607,8 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::resetAllEditsRequested, this, &DevelopProperties::resetAllEdits);
     connect(scopeHeader, &ScopeHeader::maskedOnlyToggled,
             this, &DevelopProperties::setMaskedOnly);
+    connect(scopeHeader, &ScopeHeader::compactLayersToggled,
+            this, &DevelopProperties::setCompactLayers);
     connect(scopeHeader, &ScopeHeader::maskOverlayToggled,  this,
             &DevelopProperties::maskOverlayToggleRequested);
     connect(scopeHeader, &ScopeHeader::previewToggled,      this, &DevelopProperties::onScopePreviewToggled);
@@ -2305,11 +2310,9 @@ void DevelopProperties::applyTreeEnabled()
 {
     /* The tree view: blocks interaction and (because the sliders/checkboxes/combos are
        persistent editors parented under the viewport) inherits a disabled look to every
-       control without clobbering their individual enabled flags. Greyed too while a pixel
-       layer is active: it takes no adjustments yet, and the LayerPanel above says so. */
-    const bool on = panelEnabled && !activeIsPixelLayer();
-    setEnabled(on);
-    applyItemsEnabled(on);
+       control without clobbering their individual enabled flags. */
+    setEnabled(panelEnabled);
+    applyItemsEnabled(panelEnabled);
 }
 
 void DevelopProperties::applyItemsEnabled(bool enabled)
@@ -2703,9 +2706,9 @@ void DevelopProperties::resetActiveScope()
     if (currentImagePath.isEmpty()) return;
     EditScope *l = activeScope();
     if (!l) return;
-    if (l->isPixelLayer()) { resetPixelLayer(); return; }
     /* Restore this scope's adjustments to their defaults and un-hide every group (non-destructive to
-       the mask geometry, which defines WHERE the scope applies). */
+       the mask geometry, which defines WHERE the scope applies, and to where a pixel
+       layer was put and what was erased from it: resetPixelLayer). */
     l->params = EditParams();
     l->showScope = l->showBasic = l->showCurves = l->showColor = l->showCalibrate =
         l->showColorGrade = l->showPointColor = l->showMixer = l->showDetail =
@@ -4006,7 +4009,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     }
 
     /* -------- The scope bands: the mask band's reset, the scope's, the panel's -------- */
-    QAction *aResetScope = nullptr, *aResetMask = nullptr;
+    QAction *aResetScope = nullptr, *aResetMask = nullptr, *aResetLayer = nullptr;
     if (section == SectionScopeBar || section == SectionMask) {
         EditScope *l = activeScope();
         const QString scopeName = !l ? tr("layer")
@@ -4017,6 +4020,8 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         }
         aResetScope = menu.addAction(tr("Reset %1").arg(scopeName));
         aResetScope->setEnabled(haveImage && l != nullptr);
+        if (l && l->isPixelLayer())
+            aResetLayer = menu.addAction(ScopeHeader::resetPlacementName());
         menu.addSeparator();
     }
 
@@ -4040,7 +4045,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     /* Also offered from a gap in the dock (SectionOther): blank space belongs to no band,
        so the panel-wide layout items are what it can do. */
     QAction *aExpandAll = nullptr, *aCollapseAll = nullptr, *aSolo = nullptr;
-    QAction *aAboveBelow = nullptr, *aSingleLine = nullptr;
+    QAction *aAboveBelow = nullptr, *aCompactLayers = nullptr;
     if (section == SectionEdits || section == SectionScopeBar || section == SectionMask
         || section == SectionRaw || section == SectionOther) {
         aExpandAll = menu.addAction(tr("Expand all"));
@@ -4050,9 +4055,10 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         aSolo->setChecked(setting->value("Develop/isSolo", false).toBool());
         menu.addSeparator();
         // the Layers bar: one line with a drop-down, or a list that is always open
-        aSingleLine = menu.addAction(tr("Single line layer bar"));
-        aSingleLine->setCheckable(true);
-        aSingleLine->setChecked(scopeHeader && scopeHeader->isSingleLine());
+        // (also in the bar's own [:] menu)
+        aCompactLayers = menu.addAction(ScopeHeader::compactLayersName());
+        aCompactLayers->setCheckable(true);
+        aCompactLayers->setChecked(scopeHeader && scopeHeader->isSingleLine());
         // the Develop-only slider layout override
         aAboveBelow = menu.addAction(tr("Above:below sliders"));
         aAboveBelow->setCheckable(true);
@@ -4111,6 +4117,8 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         QTimer::singleShot(0, this, [this]{ resetMaskLevel(); });
     else if (chosen == aResetScope)
         QTimer::singleShot(0, this, [this]{ resetActiveScope(); });
+    else if (chosen == aResetLayer)
+        QTimer::singleShot(0, this, [this]{ resetPixelLayer(); });
     else if (chosen == aResetAll)
         QTimer::singleShot(0, this, [this]{ resetAllEdits(); });
     /* The Transform reset belongs to that panel: emit its own signal so the handler MW
@@ -4134,11 +4142,17 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         setSolo(aSolo->isChecked());
         setting->setValue("Develop/isSolo", aSolo->isChecked());
     }
-    else if (chosen == aSingleLine) {
-        setting->setValue("Develop/singleLineLayerBar", aSingleLine->isChecked());
-        if (scopeHeader) scopeHeader->setSingleLine(aSingleLine->isChecked());
-    }
+    else if (chosen == aCompactLayers) setCompactLayers(aCompactLayers->isChecked());
     else if (chosen == aAboveBelow)    setDevelopSlidersAboveBelow(aAboveBelow->isChecked());
+}
+
+void DevelopProperties::setCompactLayers(bool on)
+{
+    /* The key keeps the name the item had at first ("Single line layer bar"). */
+    if (G::isLogger) G::log("DevelopProperties::setCompactLayers", on ? "on" : "off");
+    setting->setValue("Develop/singleLineLayerBar", on);
+    if (scopeHeader) scopeHeader->setSingleLine(on);
+    refreshScopeList();                     // the rows' tooltips differ between the two
 }
 
 void DevelopProperties::setDevelopSlidersAboveBelow(bool on)
@@ -5791,13 +5805,18 @@ void DevelopProperties::addWhiteBalanceRow(QModelIndex parIdx)
         combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         combo->setToolTip("Standard white balances.");
         using WB = WhiteBalance::Preset;
-        QVector<WB> items{WB::AsShot, WB::Auto};
-        if (currentIsRaw())
+        /* A pixel layer's colors came from somewhere else: neither the light this photo
+           was taken in nor its own Auto says anything about them. */
+        const bool pasted = activeIsPixelLayer();
+        QVector<WB> items{WB::AsShot};
+        if (!pasted) items << WB::Auto;
+        if (!pasted && currentIsRaw())
             items << WB::Daylight << WB::Cloudy << WB::Shade
                   << WB::Tungsten << WB::Fluorescent << WB::Flash;
         items << WB::Custom;
         for (WB w : items)
-            combo->addItem(WhiteBalance::presetName(w), int(w));
+            combo->addItem(pasted && w == WB::AsShot ? tr("As pasted")
+                                                     : WhiteBalance::presetName(w), int(w));
         connect(combo, QOverload<int>::of(&QComboBox::activated), this, [this, combo](int ix){
             setWbPreset(combo->itemData(ix).toInt());
         });
@@ -5856,6 +5875,9 @@ void DevelopProperties::onWbSampled(double nx, double ny, bool skin)
 
     A small patch is averaged rather than a single pixel, which is what Lightroom does:
     on a noisy raw one pixel is a poor estimate of the local color.
+
+    On a PIXEL LAYER the sample is the layer's own color (layerSceneColor), which is what
+    its white balance acts on, and the photo's camera profile has no say in it.
 */
     if (G::isLogger) G::log("DevelopProperties::onWbSampled");
     setWbDropperActive(false);              // auto-dismiss, like Lightroom
@@ -5871,8 +5893,15 @@ void DevelopProperties::onWbSampled(double nx, double ny, bool skin)
         return;
     }
 
-    const int cx = qBound(0, int(nx * work->width),  work->width  - 1);
-    const int cy = qBound(0, int(ny * work->height), work->height - 1);
+    const bool pasted = activeIsPixelLayer();
+    /* The click is on the photo as shown. A raw's buffer is still as the sensor read it,
+       so on a portrait the point has to be turned back first. */
+    const int degrees = work->sceneReferred && mw
+        ? mw->developOrientationDegrees(*work, currentImagePath) : 0;
+    const DetailRoi::Rect at =
+        DetailRoi::sourcePixel(nx, ny, work->width, work->height, degrees);
+    if (at.isEmpty()) return;
+    const int cx = at.x, cy = at.y;
     const int r = 2;                        // 5x5 patch
     double sum[3] = {0, 0, 0};
     int count = 0;
@@ -5895,13 +5924,25 @@ void DevelopProperties::onWbSampled(double nx, double ny, bool skin)
        wrong space and hand back the wrong temperature. Converting the AVERAGE rather than
        each of the 25 samples is exact -- the transform is linear. No-op for non-raw. */
     const float camRgb[3] = {sr, sg, sb};   // camera-native, for the profile solves
-    toWorkingColor(*work, sr, sg, sb);
+    if (!pasted) toWorkingColor(*work, sr, sg, sb);
+    else {
+        float v[3];
+        if (!layerSceneColor(*work, nx, ny, v)) {
+            if (G::popup)
+                G::popup->showPopup(tr("There is no part of the layer at that spot. Click "
+                                       "on the layer itself."), 2500);
+            return;
+        }
+        sr = v[0]; sg = v[1]; sb = v[2];
+    }
 
     /* Solve against the profile the render uses (Develop/profilewb.h); nullptr when it
        has none, and the built-in solves stand. */
     const EditStack es = stackCache.value(currentImagePath);
-    const auto prof = ProfileWb::profileFor(
-        *work, es.scopes.isEmpty() ? QString() : es.scopes[0].params.cameraProfile);
+    decltype(ProfileWb::profileFor(*work, QString())) prof{};
+    if (!pasted)
+        prof = ProfileWb::profileFor(
+            *work, es.scopes.isEmpty() ? QString() : es.scopes[0].params.cameraProfile);
 
     float k = 0.0f, t = 0.0f;
     if (skin) {
@@ -6215,7 +6256,10 @@ void DevelopProperties::refreshWbRow()
 
     if (wbCombo) {
         QSignalBlocker b(wbCombo);
-        const int ix = wbCombo->findData(p.wbPreset);
+        int ix = wbCombo->findData(p.wbPreset);
+        /* A preset can bring a balance this row does not list (Daylight, on a layer). */
+        if (ix < 0 && p.temp > 0.0f)
+            ix = wbCombo->findData(int(WhiteBalance::Preset::Custom));
         wbCombo->setCurrentIndex(ix >= 0 ? ix : 0);
     }
     if (wbDropperBtn) wbDropperBtn->setEnabled(!currentImagePath.isEmpty());
@@ -9212,7 +9256,9 @@ void DevelopProperties::addLens()
        Global's Lens Blur is off (syncLensBlurAvailability). */
     if (activeScopeIndex != 0) {
         addHeader("LensHeader", "???", "Lens",
-                  "Refine Base's Lens Blur over this mask.", PV_Lens);
+                  activeIsPixelLayer() ? "Lens corrections and Lens Blur act on the photo, "
+                                         "not on a pixel layer."
+                                       : "Refine Base's Lens Blur over this mask.", PV_Lens);
         QModelIndex parIdx = capIdx;
         addSlider("lensBlurRefine", "Lens blur",
                   "Over this mask: - keeps it in focus, + blurs it.\n"
@@ -9525,7 +9571,10 @@ void DevelopProperties::syncLensBlurAvailability()
     /* The reason, if any, Lens Blur cannot work here -- see the header. */
     QString reason;
     const bool global = activeScopeIndex == 0;
-    if (!InferenceSession::BackendCompiledIn())
+    if (activeIsPixelLayer())
+        reason = tr("Lens Blur acts on the photo under the layers, so it does not reach "
+                    "this one.");
+    else if (!InferenceSession::BackendCompiledIn())
         reason = tr("Needs the AI depth model, which this build cannot run.");
     else if (!global) {
         const EditStack s = stackCache.value(currentImagePath);
@@ -10422,10 +10471,11 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
     for (int i = 1; i < s.scopes.size(); ++i) {
         const EditScope &l = s.scopes[i];
         if (!l.enabled) continue;
-        /* A pixel layer draws whatever its sliders say (it has none yet), so it is never
-           skipped as having no adjustment. */
+        /* A pixel layer draws whatever its sliders say, so it is never skipped as having
+           no adjustment. */
         const bool isPixels = l.isPixelLayer();
-        const EditParams ep = isPixels ? EditParams() : effectiveScopeParams(l);
+        EditParams ep = effectiveScopeParams(l);
+        if (isPixels) ep.lensBlurRefine = 0.0f;     // Lens Blur runs under the layers
         /* No (visible) adjustment -> nothing to composite. Except under "Hide global
            image", where a mask with no edits still decides what SHOWS -- unless its own
            eye is shut, which hides it there too. */
@@ -11529,12 +11579,11 @@ QVector<PresetGroup> DevelopProperties::buildChecklistGroups(const EditStack &s)
 
 DevelopProperties::SettingsScopes DevelopProperties::settingsScopes(const EditStack &s) const
 {
-    /* The layers whose settings can be copied or saved: Base and the masks. A pixel layer
-       has none, so it is not offered; Base stands in when one is active. */
+    /* The layers whose settings can be copied or saved: all of them. Of a pixel layer that
+       is its adjustments; its pixels stay with the photo. */
     SettingsScopes r;
     for (int i = 0; i < s.scopes.size(); ++i) {
         const EditScope &l = s.scopes.at(i);
-        if (l.isPixelLayer()) continue;
         if (i == activeScopeIndex) r.active = int(r.at.size());
         r.at << i;
         r.names << (i == 0 ? ScopeHeader::baseName() : l.name);
@@ -11725,7 +11774,7 @@ void DevelopProperties::previewPreset(const QString &name)
     if (!presets || currentImagePath.isEmpty()) return;
     /* The crop overlay and an open mask tool own the canvas; a hover preview underneath
        them would fight for it (same guard as previewHistoryEntry). */
-    if (maskPanelOpen || spotMode || activeIsPixelLayer()) return;
+    if (maskPanelOpen || spotMode || layerToolMode) return;
     const EditStack s = stackCache.value(currentImagePath);
     /* NOT previewed: the raw decode engine. Switching it forces a full raw re-decode,
        which a passing cursor must never trigger -- it is applied on click only. */
@@ -11752,7 +11801,6 @@ void DevelopProperties::applyPreset(const QString &name)
         if (G::popup) G::popup->showPopup("No image to apply a develop preset to.");
         return;
     }
-    if (refuseOnPixelLayer(tr("A preset"))) return;
     const int n = applyPresetObject(presets->read(name), "Preset: " + name,
                                     "Preset \"" + name + "\"");
     /* Silent on a single image (the sliders move, which is confirmation enough), but a
@@ -11760,6 +11808,8 @@ void DevelopProperties::applyPreset(const QString &name)
     if (n > 1 && G::popup)
         G::popup->showPopup("Applied preset \"" + name + "\" to " +
                             QString::number(n) + " images.");
+    else if (G::popup && !pixelLayerOnlyNote().isEmpty())
+        G::popup->showPopup("Applied preset \"" + name + "\"." + pixelLayerOnlyNote(), 3500);
 }
 
 void DevelopProperties::retireForStackReplace()
@@ -11952,7 +12002,6 @@ void DevelopProperties::pasteDevelopSettings()
                                 "Use Copy Develop Settings first.");
         return;
     }
-    if (refuseOnPixelLayer(tr("Paste Develop Settings"))) return;
     const int n = applyPresetObject(buf, "Paste settings", "The copied develop settings");
     if (G::popup) {
         const QString from = buf.sourceImage.isEmpty()
@@ -11961,7 +12010,9 @@ void DevelopProperties::pasteDevelopSettings()
            reaches all of them, and silence about that is how a user overwrites 40
            images without noticing. */
         const QString onto = n > 1 ? " onto " + QString::number(n) + " images" : QString();
-        G::popup->showPopup("Pasted develop settings" + from + onto + ".");
+        const QString note = pixelLayerOnlyNote();
+        G::popup->showPopup("Pasted develop settings" + from + onto + "." + note,
+                            note.isEmpty() ? 1500 : 3500);
     }
 }
 
@@ -13338,7 +13389,11 @@ int DevelopProperties::propagatePreset(const DevelopPreset &preset, const QStrin
     -- crop, straighten, warp and appended spot heals -- travel exactly as they do on
     the current image. The target is always scope 0: a mask scope on the current image
     has no counterpart on another image (the mask never travels).
+
+    Except from a PIXEL LAYER: what suits a pasted object is no edit for whole photos, so
+    it stays there (pixelLayerOnlyNote says so).
 */
+    if (activeIsPixelLayer()) return 0;
     const QStringList targets = otherSelectedPaths();
     if (targets.isEmpty()) return 0;
     if (G::isLogger) G::log("DevelopProperties::propagatePreset",

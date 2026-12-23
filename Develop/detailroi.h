@@ -143,6 +143,22 @@ inline Rect sourceRoi(double nx, double ny, int w, int h, int degrees, int size)
     return orientedRectToSource(orientedRoi(nx, ny, fw, fh, size), w, h, degrees);
 }
 
+/* The one SOURCE pixel under an oriented point, as a 1 x 1 rect: the white balance dropper
+   reads around it. A point off the frame gives the nearest edge pixel; no image, an empty
+   rect. */
+inline Rect sourcePixel(double nx, double ny, int w, int h, int degrees)
+{
+    Rect r;
+    if (w <= 0 || h <= 0) return r;
+    degrees = ((degrees % 360) + 360) % 360;
+    int fw = 0, fh = 0;
+    orientedSize(w, h, degrees, fw, fh);
+    r.x = std::clamp(static_cast<int>(std::clamp(nx, 0.0, 1.0) * fw), 0, fw - 1);
+    r.y = std::clamp(static_cast<int>(std::clamp(ny, 0.0, 1.0) * fh), 0, fh - 1);
+    r.w = r.h = 1;
+    return orientedRectToSource(r, w, h, degrees);
+}
+
 /* Where a source-space ROI lands in a PROXY of the same image, for sampling a mask that
    was rasterized at proxy resolution. Returns the proxy-pixel origin and step per source
    pixel; the caller walks the ROI and samples. Kept here so the scale factor is derived

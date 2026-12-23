@@ -664,7 +664,7 @@
   - [11.43 Auto Tone](#1143-auto-tone)
   - [11.44 Soft Proofing](#1144-soft-proofing)
   - [11.45 Layers in Develop](#1145-layers-in-develop)
-    - [11.45.1 The Boundary](#11451-the-boundary)
+    - [11.45.1 Pasted Pixels as Scene Light](#11451-pasted-pixels-as-scene-light)
     - [11.45.2 Pixels and Placement](#11452-pixels-and-placement)
     - [11.45.3 The .wlayers File](#11453-the-wlayers-file)
     - [11.45.4 Pasting](#11454-pasting)
@@ -6889,7 +6889,7 @@ The dock body, from top to bottom: the action row, the Scopes strip (histogram /
 
 Develop/Properties/scopeheader.cpp: ONE gradient-headed line carrying the whole control, "Layers: n [Base v] [+] [-] [eye] [:]", with the Mask or Layer panel and the adjustment tree directly below it as its DETAILS (setRowDetail).
 
-LAYERS (2026-12-23, [11.45](#1145-layers-in-develop)): the caption was "Masks" and scope 0 reads "Base" on screen (still "Global" in code, the recipe and the notes below; HistoryView maps it too). "Single line layer bar" off (setSingleLine) hides the combo and the bar's eye and shows a list under the bar instead, up to 8 rows, an eye on each. The combo's open list and that list are two views of ONE QStandardItemModel drawn by one LayerRowDelegate and share the drag code (rowDragEvent). THE TOP ROW IS THE TOP OF THE STACK, so a row is not a scope index: rowOf / layerOf convert, and Base is always the last row. setScopeRows updates the rows in place, so a refresh keeps the scroll position.
+LAYERS (2026-12-23, [11.45](#1145-layers-in-develop)): the caption was "Masks" and scope 0 reads "Base" on screen (still "Global" in code, the recipe and the notes below; HistoryView maps it too). "Compact layers" off (setSingleLine; "Single line layer bar" until later that day) hides the combo and the bar's eye and shows a list under the bar instead, up to 8 rows, an eye on each. The combo's open list and that list are two views of ONE QStandardItemModel drawn by one LayerRowDelegate and share the drag code (rowDragEvent). THE TOP ROW IS THE TOP OF THE STACK, so a row is not a scope index: rowOf / layerOf convert, and Base is always the last row. setScopeRows updates the rows in place, so a refresh keeps the scroll position.
 
 - The caption reads "Masks" in G::header2Color (2026-12-01; "Scope" from 2026-09-28, renamed so it no longer collides with the Scopes strip's header), followed by ": n", the number of masks on the image, Global excluded (2026-12-03; Global was counted from 2026-10-14), in the [+] glyph's own grey #b8b8b8 at G::iconOpacity (barCountLabel, refilled in updateScopeBar; a click on it folds like the caption).
 - The gradient is painted by ScopeHeader::paintEvent, the same header gradient TransformPanel and RawPanel use.
@@ -6898,7 +6898,7 @@ LAYERS (2026-12-23, [11.45](#1145-layers-in-develop)): the caption was "Masks" a
 - [+] -> addScopeRequested -> newScope, promoted out of the menu because it is the primary action. It pops the mask tools menu ([11.15.9](#11159-the-mask-tools-menu)) and only then makes the scope, named for the tool with no dialog (see Naming below), and begins the picked tool on it: a new scope exists to carry a masked adjustment. Escape creates nothing.
 - [-] -> removeScopeRequested -> deleteScope, the menu's Delete promoted to the bar (2026-12-03). barRemoveBtn is visible only while a MASK is active (updateScopeBar: activeIndex != 0) and retains its size when hidden, so the combo does not change width as the selection moves between Global and a mask. No confirmation: the delete is a History/Undo step. Its icon, images/icon16/minus.png, is new.png with the vertical stroke removed.
 - [eye] -> scopeEnabledToggled(activeIndex, !on) -> onScopeEnabledToggled (EditScope::enabled; the compositor skips a disabled scope, so Global off renders with no develop adjustments).
-- [:] (tooltip "Mask actions") -> showScopeMenu, the ONLY menu in the panel, so it carries both the active scope's actions and the panel-wide ones: Global gets "New mask" (M) + "Reset Global"; a mask scope gets "Modify &lt;mask> mask" (Opt+M) / Reset / Rename / Duplicate / Delete; then, always, a checkable "Show masked areas only" (any scope; disabled, with a tooltip saying why, while the image has no masks; its own connect -> maskedOnlyToggled -> DevelopProperties::setMaskedOnly, ticked from refreshPreviewButtons via setMaskedOnly), "Reset all edits" (see [11.38 Reset All Edits](#1138-reset-all-edits)) and "Masks help" ("Edits help" until 2026-12-01, when the bar, its help page and the help pages' "scope" wording all became "Masks" / "mask"; Global is named as Global).
+- [:] (tooltip "Mask actions") -> showScopeMenu, the ONLY menu in the panel, so it carries both the active scope's actions and the panel-wide ones: Global gets "New mask" (M) + "Reset Global"; a mask scope gets "Modify &lt;mask> mask" (Opt+M) / Reset / Rename / Duplicate / Delete; then, always, a checkable "Show masked areas only" (any scope; disabled, with a tooltip saying why, while the image has no masks; its own connect -> maskedOnlyToggled -> DevelopProperties::setMaskedOnly, ticked from refreshPreviewButtons via setMaskedOnly), a checkable "Compact layers" (2026-12-23; compactLayersToggled -> setCompactLayers), "Reset all edits" (see [11.38 Reset All Edits](#1138-reset-all-edits)) and "Masks help" ("Edits help" until 2026-12-01, when the bar, its help page and the help pages' "scope" wording all became "Masks" / "mask"; Global is named as Global).
 
 "Show masked areas only" (2026-10-20; "Hide global image" until 2026-12-01, history rows "Show masked areas only" / "Show whole image") is EditScope::maskedOnly (hideImage until 2026-12-01; the sidecar key is still "hideImage") on the GLOBAL scope: a recipe setting like the eyes (written to the sidecar only when true, joins EditStack::isIdentity, cleared by "Reset all" on Global; one History row per toggle, no merge key; not propagated by multi-image editing). buildStackJob carries it as StackRenderJob::maskedOnly and, while it is on, KEEPS a mask scope with no visible adjustment (normally skipped as identity) unless that scope's own eye (showScope) is shut, because such a mask still decides what shows. MW::developCompositeStack applies it LAST, after the geometry and the kaleidoscopes: it keeps every mask scope's coverage buffer (foldMasks), carries each into the frame (kaleidoMaskInFrame), unions them (unionCoverage, a + b - ab; a scope with no placed mask covers everything) -- a folding scope contributes its FOLDED coverage, and Global's kaleidoscope folds the union -- and cuts the frame out to it (cutOutToCoverage: PREMULTIPLIED ARGB32 / RGBA64, so a format without alpha gets black, not the hidden photo). The masked pixels are the full render's, Global's adjustments included. It changes nothing before the cut, so no develop cache is invalidated. The choice is read as an int code while the menu is alive and fired on the NEXT TICK, after re-selecting the scope it was raised on. A select can be REFUSED (a pending submask prompts; Cancel keeps the old scope), so the code re-checks currentScopeName() before acting, or "Delete Mask 2" would delete Mask 1.
 - Every emission from this widget is DEFERRED a tick, since each loops back through setScopeRows and refills the combo the click came from.
@@ -8546,7 +8546,7 @@ TWO gates are needed against the loupe's click-to-toggle-zoom, which fires on mo
 Sampling:
 
 - A left click is checked FIRST in mousePressEvent (while armed, the dropper owns the click ahead of any crop or mask tool) and emits wbSampled(nx, ny); Esc emits wbPickExited.
-- ImageView only reports WHERE. DevelopProperties::onWbSampled reads that point out of the PRE-DEVELOP WorkingImage (the same buffer Develop's WB acts on, so the solve is exact and independent of any exposure / tone already dialled in), averages a 5x5 patch (one pixel is a poor estimate on a noisy raw), and solves. It auto-dismisses on use, like Lightroom. A black or clipped sample is refused with a message rather than silently mis-balancing.
+- ImageView only reports WHERE. DevelopProperties::onWbSampled reads that point out of the PRE-DEVELOP WorkingImage (the same buffer Develop's WB acts on, so the solve is exact and independent of any exposure / tone already dialled in), averages a 5x5 patch (one pixel is a poor estimate on a noisy raw), and solves. The point is on the photo AS SHOWN and a raw's buffer is not rotated, so DetailRoi::sourcePixel turns it back by developOrientationDegrees (2026-12-23; until then a portrait raw was sampled in the wrong place). It auto-dismisses on use, like Lightroom. A black or clipped sample is refused with a message rather than silently mis-balancing.
 - The button is enabled whenever there is a current image and deliberately NOT gated on the cached WorkingImage: buildTree can run before the decode populates the cache, which used to leave the dropper dead for the session.
 
 The on-demand buffer: the dropper and Auto WB are the only Develop actions that need the pre-develop WorkingImage BEFORE any edit exists, and for a DISPLAY-REFERRED file nothing has built one (ImageDecoder::applyDevelop skips identity params and MW::applyDevelopPreviewIfEdited skips an unedited image), so a freshly opened JPEG answered "not ready to sample yet" until a slider was touched. Both now go through DevelopProperties::ensureWorkingImage, which on a miss emits workingImageNeeded -> MW::ensureWorkingImageNow: a display-referred file is built there and then (one InputTransform pass, direct connection, so the value is ready when emit returns); a raw missing its scene-linear image hands off to the async ensureDevelopWork, and the caller reports "not ready" as before. Deliberately not eager on selection: that would pay a full-res float conversion per navigation.
@@ -9399,14 +9399,20 @@ From greycard's trial F1, adopted for every user 2026-11-30 (before that, isRory
 
 Built 2026-12-23 (Phase 1). An image's edits are one stack: Base (the photo and its whole-image edits, scope 0, "Global" in code and in the recipe), and on top of it MASKS and PIXEL LAYERS in any order. A pixel layer holds pasted pixels. In code a layer is an EditScope; EditScope::kind (LayerKind: Adjust, Pixel) says which.
 
-#### 11.45.1 The Boundary
+#### 11.45.1 Pasted Pixels as Scene Light
 
-Pasted pixels are display-ready color, while the stack is scene-linear and tone mapping comes last, so blending them in directly would change them. At the FIRST pixel layer WorkingImageCache::renderStack calls OutputTransform::Finish (tone mapping, camera look and gamut handling) on everything below, converts back to linear working space and sets WorkingImage::finished. From there up the stack is a finished picture, and ToImage / ToImage16 only encode.
+Changed 2026-12-23, the day it was built. Pasted pixels were made for a display, while the stack is scene-linear and tone mapping comes last. OutputTransform::Inverse is the photo's own output transform reversed: it takes a layer's pixels back to this photo's scene light as they enter the stack, so they print as they were pasted and every adjustment between works on light, as it does on the photo. (The first version ran the tone mapping early, under the first layer. Everything above then worked on a finished picture, which behaves like a JPEG.)
 
+- The .wlayers file keeps the pixels as pasted, at 16 bits. The conversion runs in float at each render, for that render's tone mapping, so nothing is lost and a layer keeps its look when Base's tone mapping changes. A display-referred photo (JPEG) has nothing to take off.
+- TWO OUTPUT STEPS SKIP THESE PIXELS: a camera profile's LookTable, and the gamut op (DisplayGamutClip runs instead, as for a JPEG). Neither can be undone exactly. Measured on Sony's Camera Standard and Vivid, reversing the LookTable left saturated colors 100 to 200 levels off and took 0.7 s for 8 MP; Camera Monochrome has no way back at all. WorkingImage::display holds each pixel's share, 0..255, and OutputTransform reads it (CameraLookAndTone, GamutStep).
+- MEASURED 2026-12-23, 5832 colors over the sRGB cube, with and without a Sony profile: every tone mapping returned the pasted 8-bit value, but for white under Camera and Profile curve, which prints as 254 (those curves never reach white). tst_layers' other 4096 colors stay within one level: at the very edge of the gamut, such as (255, 255, 17), rounding costs up to 0.9 of a level, as it does in a JPEG. 8 MP takes 20 to 40 ms opaque, 100 to 120 ms all soft.
+- SCENE VALUE OF WHITE: 2.3 under Standard roll-off, 16 under Soft roll-off, 64 under the camera curves. So under a camera curve pasted white resists being darkened, as the photo's own highlights do.
+- SOFT EDGES are mixed on Inverse::Encode's scale: display light at gamma 2.2, carried on past white as a logarithm so it always has an inverse. Mixed as scene light, a white edge over a dark photo comes out far too wide.
+- THE LAYER'S OWN ADJUSTMENTS (StackScope::params): PixelLayer::paint puts its color, coverage taken out, on a copy of the picture below, Develop::Apply runs on that, and blendEdited lays it over at the layer's coverage. So Clarity or a blur meets the photo past the edge, not emptiness. Without adjustments blendOver does it in one step.
 - Base's settings do not touch a pasted layer, a mask ABOVE it adjusts layer and photo together, and a mask BELOW it adjusts the photo only.
-- Replace heals and Lens Blur normally run after the whole stack and would smear the layer, so with a layer present they run at the boundary (retouchUnderLayers, through StackResume's AtBoundary). Geometry (crop, warp) still comes last.
+- Replace heals and Lens Blur normally run on the finished frame and would smear the layer, so with a layer present they run under the first one (retouchUnderLayers, through renderStack's UnderLayers): out to a 16-bit frame, and only the pixels they changed come back, through the same inverse. WorkingImage::retouched says they have run. Geometry (crop, warp) still comes last.
 - A stack without a pixel layer takes the old path unchanged.
-- The proxy's cached prefix under a layer depends on the output space, the spots and Lens Blur as well as on the base: prefixKey in developCompositeStack.
+- The proxy's cached prefix under a layer depends on the output space, the spots and Lens Blur as well as on the base: prefixKey in developCompositeStack. The layer's pixels and placement are in its PARAMS key, because its developed copy contains them; only its opacity can change and leave that copy good.
 
 #### 11.45.2 Pixels and Placement
 
@@ -9431,9 +9437,11 @@ Main/mwlayers.cpp. Cmd+V in Develop is in the Develop key table: a picture becom
 #### 11.45.5 The Tools, the Panel and the Bar
 
 - LayerTool (canvas gestures) holds no recipe: ImageView forwards mouse, wheel, keys and painting to it, and it emits placed / stroked / finished. It is part of ImageView::developToolActive. One gesture is one History step. LayerTransform is its geometry, in full-size photo pixels.
-- DevelopProperties' side is Develop/Layers/developlayers.cpp. The adjustment tree is greyed while a pixel layer is active (applyTreeEnabled) and the LayerPanel says why.
+- DevelopProperties' side is Develop/Layers/developlayers.cpp. The adjustment tree edits the active pixel layer as it does a mask, with these differences: Lens Blur's refine is greyed with the reason (it runs under the layers); white balance offers As pasted and Custom only, since the photo's light says nothing about these pixels; and the dropper reads the layer's own color (layerSceneColor).
+- TWO RESETS, as a mask has: "Reset <name>" clears the adjustments; "Reset size, rotation, opacity and eraser" (resetPixelLayer) puts the pixels back as pasted, where they are.
+- A preset or Paste Settings lands on the active pixel layer and, unlike from Base or a mask, on no other selected image; the popup says so (pixelLayerOnlyNote).
 - Move, Eraser, Transform and Replace exclude each other. Leaving Develop, changing image or selecting a mask puts the layer tool away; selecting another pixel layer carries it over.
-- "Single line layer bar" (Develop context menu; settings key Develop/singleLineLayerBar, default on): see [11.13.3](#11133-the-layers-bar-scopeheader).
+- "Compact layers" (the Layers bar's [:] menu and the Develop context menu, both through DevelopProperties::setCompactLayers; settings key Develop/singleLineLayerBar, from the item's first name, default on): see [11.13.3](#11133-the-layers-bar-scopeheader).
 
 #### 11.45.6 Baking
 
@@ -9441,14 +9449,13 @@ MW::bakeLayer turns the strokes into an 8-bit bitmap (PixelContent::eraseAsset).
 
 #### 11.45.7 Limits of Phase 1
 
-- No adjustments on a pixel layer itself.
-- Pixel layers do not travel: presets, Copy / Paste Settings, Last + masks and multi-image edits leave them on their own photo.
+- Pixel layers do not travel: Last + masks and multi-image edits leave them, and the edits made to them, on their own photo. Their adjustments can be copied or saved as a preset like any layer's.
 - Range and AI masks above a layer read the photo, not the layer.
 - Planned next: Lasso and Marquee, copying pixels out of a mask, and baking the layers below (Phase 2); Paint and Blur brushes (Phase 3); text and vector layers (Phase 4).
 
 An older Winnow warns that the recipe is from a newer version (schema 3, which converts nothing) instead of dropping the layers silently.
 
-Tests: tst_layers (placement, eraser, bake, the file), tst_layertool (the canvas gestures and their geometry), tst_layermatch, tst_renderstack (the boundary).
+Tests: tst_layers (pasted colors coming back in every view and space, adjustments, placement, eraser, bake, the file), tst_layertool (the canvas gestures and their geometry), tst_layermatch.
 
 ## 12 Previews
 

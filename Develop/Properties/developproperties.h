@@ -77,8 +77,8 @@ public:
             QString                maskRefineStrokes; // its painted widen/erase strokes
             float                  opacity = 1;  // scales the FOLDED mask (EditScope)
             bool                   inverted = false; // FOLDED mask -> 1 - mask, pre-opacity
-            /* A PIXEL LAYER (EditScope::kind): its pixels go over what is below, and
-               params are not used. The mask, when there is one, limits it further. */
+            /* A PIXEL LAYER (EditScope::kind): its pixels, adjusted by params, go over
+               what is below. The mask, when there is one, limits it further. */
             bool                   isPixels = false;
             PixelContent           pixels;
             QString                name;            // to say which layer has a problem
@@ -618,6 +618,9 @@ public:
     /* Menu "Above:below sliders" (Scope header [:] and the dock context menu): set the
        Develop-only slider layout override, persist it and re-lay the Develop trees. */
     void setDevelopSlidersAboveBelow(bool on);
+    /* Menu "Compact layers" (the Layers bar's [:] and the dock context menu): the bar on
+       one line, or with the layers listed under it. Persisted. */
+    void setCompactLayers(bool on);
 
 protected:
     /* PropertyEditor::mousePressEvent does not select rows (it only handles expand/collapse), so we
@@ -1942,7 +1945,12 @@ private:
        rather than coloring the operand. maskPanelOpen tracks whether the strip is up,
        so Esc cancels the panel edit rather than collapsing a legacy tree tool. */
     /* Pixel layers (developlayers.cpp). */
-    bool refuseOnPixelLayer(const QString &what);         // true = said why, do nothing
+    /* What a preset or a paste adds to its popup when a pixel layer took it and other
+       images are selected; empty otherwise. */
+    QString pixelLayerOnlyNote() const;
+    /* The active layer's own color (scene light, working space) around a point of the
+       photo; false where it has none. */
+    bool layerSceneColor(const WorkingImage &work, double nx, double ny, float v[3]) const;
     void syncLayerPanel();
     void saveLayerEraser();
     void resetPixelLayer();

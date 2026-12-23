@@ -253,7 +253,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     hb->addWidget(barMenuBtn, 0, vc);
     outer->addWidget(scopeBar);
 
-    /* The always-open list ("Single line layer bar" off). Every press, click and drag is
+    /* The always-open list ("Compact layers" off). Every press, click and drag is
        handled in listEvent: the view would select on the press, and a drag to reorder
        must not switch layers. */
     layerList = new QListView(this);
@@ -281,6 +281,11 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     });
     outer->addWidget(layerList);
     updateEditsCollapseIcon();
+}
+
+QString ScopeHeader::resetPlacementName()
+{
+    return tr("Reset size, rotation, opacity and eraser");
 }
 
 QString ScopeHeader::baseName()
@@ -781,7 +786,7 @@ void ScopeHeader::showScopeMenu()
        actions and the panel-wide ones ("Reset all edits"). Read the choice as an int code
        while the menu is alive, then fire everything on the next tick (a select refills
        the combo this menu hangs off -- must not happen inside its own click handler). */
-    enum { AddMask = 1, Reset, Remove, Rename, NewScope, Duplicate };
+    enum { AddMask = 1, Reset, ResetPlacement, Remove, Rename, NewScope, Duplicate };
     const int index = activeIndex;
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
@@ -804,6 +809,7 @@ void ScopeHeader::showScopeMenu()
             menu.addSeparator();
         }
         menu.addAction(tr("Reset %1").arg(name))->setData(Reset);
+        if (isPixels) menu.addAction(resetPlacementName())->setData(ResetPlacement);
         menu.addAction(tr("Rename %1").arg(name))->setData(Rename);
         menu.addAction(tr("Duplicate %1").arg(name))->setData(Duplicate);
         menu.addSeparator();
@@ -826,6 +832,17 @@ void ScopeHeader::showScopeMenu()
         : tr("No masks on this image: add one with New layer (M)"));
     connect(aMaskedOnly, &QAction::triggered, this,
             [this](bool on){ emit maskedOnlyToggled(on); });
+
+    /* How the bar shows the stack; also in the Develop context menu. Next tick, once the
+       menu has closed: it hides the combo or the list. */
+    QAction *aCompact = menu.addAction(compactLayersName());
+    aCompact->setCheckable(true);
+    aCompact->setChecked(singleLine);
+    aCompact->setToolTip(tr("Keep the layers in a dropdown on one line. Off, they are all "
+                            "listed under the bar."));
+    connect(aCompact, &QAction::triggered, this, [this](bool on){
+        QTimer::singleShot(0, this, [this, on]{ emit compactLayersToggled(on); });
+    });
 
     /* Wipes the whole recipe (every scope, the geometry and the spots), the history and
        the sidecar record, on every selected image. DevelopProperties confirms first.
@@ -850,6 +867,7 @@ void ScopeHeader::showScopeMenu()
         switch (code) {
             case AddMask:  emit addMaskRequested();     break;
             case Reset:    emit resetScopeRequested();  break;
+            case ResetPlacement: emit resetPlacementRequested(); break;
             case Remove:   emit removeScopeRequested();  break;
             case Rename:   emit renameRequested();      break;
             case Duplicate: emit duplicateRequested();  break;

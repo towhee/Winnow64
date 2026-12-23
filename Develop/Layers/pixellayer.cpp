@@ -436,11 +436,14 @@ Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
     return out;
 }
 
-void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
-               float opacity)
+namespace {
+
+/* fn(pixel index, raster pixel, coverage 0..1] for every pixel of the frame that the
+   raster covers at all, rows in parallel. */
+template <class Fn>
+void EachCovered(int w, int h, const Raster &r, const float *mask, float opacity, Fn fn)
 {
     if (r.isEmpty() || opacity <= 0.0f) return;
-    const std::vector<float> &dec = DecodeTable();
     const int x0 = qMax(0, r.x), x1 = qMin(w, r.x + r.w);
     const int y0 = qMax(0, r.y), y1 = qMin(h, r.y + r.h);
     if (x1 <= x0 || y1 <= y0) return;
@@ -448,21 +451,78 @@ void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
         for (int y = y0 + r0; y < y0 + r1; ++y) {
             const quint16 *s = r.px.data() +
                                (size_t(y - r.y) * r.w + size_t(x0 - r.x)) * 4;
-            float *d = rgb + (size_t(y) * w + x0) * 3;
-            const float *m = mask ? mask + size_t(y) * w + x0 : nullptr;
-            for (int x = x0; x < x1; ++x, s += 4, d += 3) {
+            size_t i = size_t(y) * w + x0;
+            for (int x = x0; x < x1; ++x, ++i, s += 4) {
                 if (s[3] == 0) continue;
-                const float cover = m ? opacity * m[x - x0] : opacity;
-                if (cover <= 0.0f) continue;
-                if (s[3] == 65535 && cover >= 1.0f) {
-                    for (int c = 0; c < 3; ++c) d[c] = dec[s[c]];
-                    continue;
-                }
-                const float a = cover * s[3] / kTop;
-                for (int c = 0; c < 3; ++c)
-                    d[c] = decode(encode(d[c]) * (1.0f - a) + cover * s[c] / kTop);
+                const float a = opacity * (mask ? mask[i] : 1.0f) * s[3] / kTop;
+                if (a > 0.0f) fn(i, s, qMin(a, 1.0f));
             }
         }
+    });
+}
+
+/* A raster pixel's own color, its coverage taken out, as scene light. */
+inline void SceneColor(const std::vector<float> &dec, const quint16 *s,
+                       const OutputTransform::Inverse &tone, float v[3])
+{
+    if (s[3] == 65535) for (int c = 0; c < 3; ++c) v[c] = dec[s[c]];
+    else for (int c = 0; c < 3; ++c) v[c] = decode(qMin(1.0f, float(s[c]) / s[3]));
+    tone.ToScene(v);
+}
+
+} // namespace
+
+void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
+               float opacity, const OutputTransform::Inverse &tone)
+{
+    const std::vector<float> &dec = DecodeTable();
+    EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *s, float a) {
+        float v[3];
+        float *d = rgb + i * 3;
+        SceneColor(dec, s, tone, v);
+        if (a < 1.0f)
+            for (int c = 0; c < 3; ++c)
+                v[c] = tone.Decode(tone.Encode(d[c]) * (1.0f - a) + tone.Encode(v[c]) * a);
+        for (int c = 0; c < 3; ++c) d[c] = v[c];
+    });
+}
+
+void paint(float *rgb, int w, int h, const Raster &r, const OutputTransform::Inverse &tone)
+{
+    constexpr float kFaint = 8.0f / 255.0f;
+    const std::vector<float> &dec = DecodeTable();
+    EachCovered(w, h, r, nullptr, 1.0f, [&](size_t i, const quint16 *s, float a) {
+        float v[3];
+        float *d = rgb + i * 3;
+        SceneColor(dec, s, tone, v);
+        const float k = a / kFaint;
+        for (int c = 0; c < 3; ++c)
+            d[c] = k >= 1.0f ? v[c]
+                             : tone.Decode(tone.Encode(d[c]) * (1.0f - k) +
+                                           tone.Encode(v[c]) * k);
+    });
+}
+
+void blendEdited(float *rgb, const float *edited, int w, int h, const Raster &r,
+                 const float *mask, float opacity, const OutputTransform::Inverse &tone)
+{
+    EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *, float a) {
+        float *d = rgb + i * 3;
+        const float *e = edited + i * 3;
+        for (int c = 0; c < 3; ++c)
+            d[c] = a >= 1.0f ? e[c]
+                             : tone.Decode(tone.Encode(d[c]) * (1.0f - a) +
+                                           tone.Encode(e[c]) * a);
+    });
+}
+
+void markDisplay(std::vector<uchar> &display, int w, int h, const Raster &r,
+                 const float *mask, float opacity)
+{
+    if (display.size() != size_t(w) * size_t(h)) return;
+    EachCovered(w, h, r, mask, opacity, [&](size_t i, const quint16 *, float a) {
+        const float was = display[i];
+        display[i] = uchar(was + (255.0f - was) * a + 0.5f);
     });
 }
 

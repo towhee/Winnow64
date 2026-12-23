@@ -144,20 +144,14 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addLayout(rows);
     eraserRows->hide();
 
-    /* ---- What is wrong, and why the tree below is greyed ---- */
-    auto sentence = [&](const QColor &color) {
-        QLabel *l = new QLabel(this);
-        l->setStyleSheet(G::labelCss(color, qMax(7, G::strFontSize.toInt() - 1)));
-        l->setWordWrap(true);
-        l->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
-        outer->addWidget(l);
-        return l;
-    };
-    problemLbl = sentence(QColor(255, 92, 92));
+    /* ---- What is wrong ---- */
+    problemLbl = new QLabel(this);
+    problemLbl->setStyleSheet(G::labelCss(QColor(255, 92, 92),
+                                          qMax(7, G::strFontSize.toInt() - 1)));
+    problemLbl->setWordWrap(true);
+    problemLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
+    outer->addWidget(problemLbl);
     problemLbl->hide();
-    noteLbl = sentence(G::disabledColor);
-    noteLbl->setText(tr("The adjustments below do not apply to a pixel layer. A mask above "
-                        "it adjusts the layer and the photo under it together."));
 }
 
 QDoubleSpinBox *LayerPanel::makeField(Field field, double min, double max, int decimals,

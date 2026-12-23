@@ -14105,12 +14105,14 @@ static void applyLensBlur(QImage &out, const DevelopProperties::StackRenderJob &
 /*
     THE REPLACE HEALS AND LENS BLUR UNDER THE PIXEL LAYERS. Both work on the finished,
     oriented frame, and without layers they run last (developCompositeStack). Over a stack
-    with layers they would heal and blur those too, so there they run at the boundary, on
-    the picture below the first one (WorkingImageCache::AtBoundary).
+    with layers they would heal and blur those too, so there they run on the picture below
+    the first one (WorkingImageCache::UnderLayers).
 
-    img is that picture, linear and unrotated. It goes out to a 16-bit frame as shown and
-    only the pixels that came back CHANGED are written, so the rest keep their float
-    values and an image whose heal covers one spot is otherwise untouched.
+    img is that picture, scene light and unrotated. It goes out to a 16-bit frame as shown
+    and only the pixels that came back CHANGED are written, taken back to scene light by
+    the same output transform reversed, so the rest keep their float values and an image
+    whose heal covers one spot is otherwise untouched. The changed ones were made for a
+    display and say so (WorkingImage::display).
 */
 static void retouchUnderLayers(WorkingImage &img,
                                const DevelopProperties::StackRenderJob &job,
@@ -14122,7 +14124,9 @@ static void retouchUnderLayers(WorkingImage &img,
     const bool lensBlur = job.global.hasLensBlur() || job.lensVisualize;
     if (job.spots.isEmpty() && !lensBlur) return;
     QImage before;
-    if (!OutputTransform().ToImage16(img, before, space)) return;
+    const OutputTransform::ViewTransform view =
+        OutputTransform::ViewFromInt(job.global.viewTransform);
+    if (!OutputTransform().ToImage16(img, before, space, view)) return;
     if (degrees != 0) before = before.transformed(QTransform().rotate(degrees));
     QImage after = before;
     after.detach();
@@ -14148,6 +14152,8 @@ static void retouchUnderLayers(WorkingImage &img,
     for (int i = 0; i < 65536; ++i) lut[size_t(i)] = decodeTransfer(i / 65535.0f, adobe);
 
     const int W = img.width, H = img.height;
+    const OutputTransform::Inverse tone(img, view);
+    std::vector<uchar> &made = WritableDisplay(img);
     cv::parallel_for_(cv::Range(0, after.height()), [&](const cv::Range &rr) {
         for (int oy = rr.start; oy < rr.end; ++oy) {
             const quint16 *a = reinterpret_cast<const quint16 *>(after.constScanLine(oy));
@@ -14161,8 +14167,11 @@ static void retouchUnderLayers(WorkingImage &img,
                 if (x < 0 || y < 0 || x >= W || y >= H) continue;
                 float v[3] = {lut[a[0]], lut[a[1]], lut[a[2]]};
                 ColorSpaceMath::apply(m, v[0], v[1], v[2]);
-                float *p = img.rgb.data() + (size_t(y) * W + x) * 3;
+                tone.ToScene(v);
+                const size_t i = size_t(y) * W + x;
+                float *p = img.rgb.data() + i * 3;
                 p[0] = v[0]; p[1] = v[1]; p[2] = v[2];
+                made[i] = 255;
             }
         }
     });
@@ -14384,14 +14393,6 @@ QImage developCompositeStack(const WorkingImage &src,
                 const DevelopProperties::StackRenderJob::Scope &L = job.scopes.at(int(i));
                 maskKeys[i] = maskComponentsSignature(L.components, L.maskEdge,
                                                       L.maskHalo, L.maskFeather);
-                /* A pixel layer moved, erased or replaced is this scope changed, and
-                   nothing below it: the drag resumes from the picture underneath. */
-                if (L.isPixels) {
-                    maskKeys[i] += PixelLayer::keyOf(L.pixels);
-                    /* Not drawn yet, or not found: what is above must not resume from a
-                       picture without it once it is there. */
-                    if (!LayerAssets::IsLoaded(fPath, L.pixels.asset)) maskKeys[i] += '?';
-                }
                 /* A content-range mask thresholds a reference derived from the developed
                    base, so its coverage moves when the base does even though no component
                    changed -- fold the base signature in for those scopes and ONLY those.
@@ -14422,6 +14423,16 @@ QImage developCompositeStack(const WorkingImage &src,
                    changes the scope's pixels, so the cache key has to carry it. */
                 if (L.params.pointColorVisualize >= 0)
                     paramsKeys[i] += "#pcv" + QByteArray::number(L.params.pointColorVisualize);
+                /* A pixel layer moved, erased or replaced is this scope changed, and
+                   nothing below it: the drag resumes from the picture underneath. With
+                   the params, because the layer is developed WITH its pixels: only its
+                   opacity (above) can change and leave the developed layer good. */
+                if (L.isPixels) {
+                    paramsKeys[i] += PixelLayer::keyOf(L.pixels);
+                    /* Not drawn yet, or not found: what is above must not resume from a
+                       picture without it once it is there. */
+                    if (!LayerAssets::IsLoaded(fPath, L.pixels.asset)) paramsKeys[i] += '?';
+                }
             }
             first = cache->firstDirty(maskKeys, paramsKeys);
         }
@@ -14455,7 +14466,7 @@ QImage developCompositeStack(const WorkingImage &src,
         for (size_t i = 0; i < nScopes; ++i) {
             const DevelopProperties::StackRenderJob::Scope &L = job.scopes.at(int(i));
             WorkingImageCache::StackScope s;
-            s.params = L.params;
+            if (!L.isPixels) s.params = L.params;       // a layer's only with its pixels
             if (L.isPixels) {
                 QString why;
                 const auto pixels = LayerAssets::Pixels(fPath, L.pixels.asset, &why);
@@ -14465,6 +14476,7 @@ QImage developCompositeStack(const WorkingImage &src,
                 if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, pixels != nullptr);
                 if (pixels) {
                     layered = true;
+                    s.params = L.params;
                     const PixelContent c = L.pixels;
                     s.pixelsAt = [pixels, erased, c, degrees](int w, int h,
                                                               const QRect &window) {
@@ -14520,8 +14532,9 @@ QImage developCompositeStack(const WorkingImage &src,
             if (jobIn.maskedOnly || jobIn.scopes.at(int(i)).params.hasKaleido() ||
                 (lensBlur && jobIn.scopes.at(int(i)).params.lensBlurRefine != 0.0f))
                 foldMasks[i] = s.mask;
-            /* "Hide global image": a layer shows where it has pixels. */
-            if (jobIn.maskedOnly && s.pixels)
+            /* "Hide global image", and the folds: a layer is where it has pixels. */
+            if ((jobIn.maskedOnly || foldMasks[i] ||
+                 jobIn.scopes.at(int(i)).params.hasKaleido()) && s.pixels)
                 foldMasks[i] = std::make_shared<const std::vector<float>>(
                     PixelLayer::coverageOf(*s.pixels, src.width, src.height,
                                            s.mask ? s.mask->data() : nullptr, s.opacity));
@@ -14534,13 +14547,12 @@ QImage developCompositeStack(const WorkingImage &src,
            layer is reusable only when this scope's PARAMS are also unchanged. */
         WorkingImageCache::StackResume resume;
         WorkingImageCache::StackResume *resumeP = nullptr;
-        /* Under a layer the prefix is a FINISHED picture, healed and lens-blurred, in the
-           output's gamut: it is a function of all of those as well as of the base. */
+        /* Under a layer the prefix has been healed and lens-blurred, as shown in the
+           output's space: it is a function of those as well as of the base. */
         QByteArray prefixKey = baseKey;
-        WorkingImageCache::AtBoundary atBoundary;
+        WorkingImageCache::UnderLayers underLayers;
         if (layered) {
             prefixKey += "#layers" + QByteArray::number(int(space));
-            if (proof && proof->gamutAlarm) prefixKey += "#alarm";
             for (const FillSpot &sp : jobIn.spots)
                 prefixKey += "#sp" + QByteArray::number(qulonglong(qHash(sp.paramsJson)))
                              + (sp.enabled ? '1' : '0');
@@ -14558,7 +14570,7 @@ QImage developCompositeStack(const WorkingImage &src,
                             prefixKey += "#lr" + maskKeys[i];
             }
             if (!jobIn.spots.isEmpty() || lensBlur)
-                atBoundary = [&jobIn, &foldMasks, degrees, fullRes, space, &fPath]
+                underLayers = [&jobIn, &foldMasks, degrees, fullRes, space, &fPath]
                              (WorkingImage &img) {
                     retouchUnderLayers(img, jobIn, foldMasks, degrees, fullRes, space, fPath);
                 };
@@ -14585,7 +14597,7 @@ QImage developCompositeStack(const WorkingImage &src,
             resumeP = &resume;
         }
         if (!WorkingImageCache::renderStack(src, job.global, sl, out, timings, depth,
-                                           space, resumeP, proof, atBoundary))
+                                           space, resumeP, proof, underLayers))
             return QImage();
         /* setHot REPLACES the previous tick's prefix/layer, so the shared_ptrs it drops
            free two proxy-resolution WorkingImages here. That is not bookkeeping -- it is
@@ -14671,6 +14683,7 @@ QImage developCompositeStack(const WorkingImage &src,
             const bool fold = p.hasKaleido();
             if (!fold && !maskedOnly) continue;
             const std::shared_ptr<const std::vector<float>> &m = foldMasks[size_t(i)];
+            if (jobIn.scopes.at(i).isPixels && !m) continue;    // a layer not drawn
             /* No mask: the scope covers the whole frame. */
             const QImage cov = m ? kaleidoMaskInFrame(*m, src.width, src.height, degrees,
                                                       job.geometry, frame.size(), fullRes)

@@ -189,11 +189,24 @@ struct WorkingImage {
        OutputTransform::EffectiveView forces None. */
     bool decoderToneMapped = false;
 
-    /* THE OUTPUT STEP HAS RUN (OutputTransform::Finish): the tone mapping, the profile's
-       look and the gamut step are in these pixels, which are now a finished picture in
-       linear working-space light, as a JPEG arrives. Set by renderStack at the first
-       pixel layer, whose own pixels are finished too; false in every other render. */
-    bool finished = false;
+    /*
+        HOW MUCH OF EACH PIXEL WAS MADE FOR A DISPLAY, 0..255, one a pixel; null = none of
+        it. A pasted layer's pixels (WorkingImageCache::renderStack), and a photo's own
+        that were healed or lens-blurred under one (MW, retouchUnderLayers).
+
+        They are scene light like the rest -- the tone mapping was taken off them
+        (OutputTransform::Inverse) -- but they have to come out as they went in, so the
+        output step finishes them as it does a JPEG's: without the profile's LookTable, and
+        with DisplayGamutClip in place of the gamut op. Neither of those two has an exact
+        way back.
+
+        Shared by copies: whoever writes it takes its own first (WritableDisplay).
+    */
+    std::shared_ptr<std::vector<unsigned char>> display;
+
+    /* The heals and Lens Blur that run under the pixel layers have run (or there were
+       none): WorkingImageCache::renderStack is past its first layer. False elsewhere. */
+    bool retouched = false;
 
     /* The RAW RENDERER that decoded these pixels (RawRender::Choice::tag(): "w", "a0",
        "a9"), set by RawFormat::Decode; empty for anything not decoded from a raw (a
@@ -313,7 +326,8 @@ inline void copyMetadata(WorkingImage &dst, const WorkingImage &src)
     dst.space         = src.space;
     dst.sceneReferred = src.sceneReferred;
     dst.decoderToneMapped = src.decoderToneMapped;
-    dst.finished      = src.finished;
+    dst.display       = src.display;
+    dst.retouched     = src.retouched;
     dst.rawRenderTag  = src.rawRenderTag;
     dst.look          = src.look;
     dst.renderScale   = src.renderScale;
@@ -322,6 +336,17 @@ inline void copyMetadata(WorkingImage &dst, const WorkingImage &src)
     dst.frameY        = src.frameY;
     dst.frameW        = src.frameW;
     dst.frameH        = src.frameH;
+}
+
+/* img's display plane, to write: made if there is none, and its own if it was shared. */
+inline std::vector<unsigned char> &WritableDisplay(WorkingImage &img)
+{
+    const size_t n = size_t(img.width) * size_t(img.height);
+    if (!img.display || img.display->size() != n)
+        img.display = std::make_shared<std::vector<unsigned char>>(n, 0);
+    else if (img.display.use_count() > 1)
+        img.display = std::make_shared<std::vector<unsigned char>>(*img.display);
+    return *img.display;
 }
 
 /*

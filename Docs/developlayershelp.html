@@ -72,8 +72,18 @@ restore.  Winnow does this by itself when the strokes become slow.</p>
 otherwise type the name of the image yourself.  It is shown in the Layers list.</p>
 
 <h2>Layers and the other edits</h2>
-<p>Pasted pixels are already a finished picture, so the settings of <b>Base</b> do not change
-them.  They look as they did in Photoshop.</p>
+<p>A pasted layer looks as it did in Photoshop.  The settings of <b>Base</b> do not change it,
+and it keeps its look when you change Base's tone mapping or camera profile.</p>
+
+<p><b>To adjust the layer itself</b>, select it and use the panels below: Basic, Curves, color,
+Detail and Effects all work on it, as they do on a mask.  Only the layer changes.</p>
+
+<p>White balance starts at <b>As pasted</b>.  The dropper reads the layer, so click something in
+it that should be gray.  <b>Auto</b> tone is for Base only, and Lens Blur does not reach a
+layer.</p>
+
+<p>Very bright parts of a layer darken slowly when you lower Exposure, as the photo's own
+highlights do.</p>
 
 <p>A <b>mask above</b> a pixel layer adjusts the layer and the photo under it together.  A
 <b>mask below</b> it adjusts only the photo.  Drag the rows in the Layers list to change the
@@ -82,15 +92,18 @@ order.</p>
 <p>Spot and Inpaint repairs, and Lens Blur, act on the photo under the layer, not on the
 layer.  The crop applies to everything.</p>
 
-<p>The adjustment panels are greyed while a pixel layer is selected.  To adjust one, add a
-mask above it.</p>
+<p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity and
+eraser</b> brings the pixels back as they were pasted.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
 layer.</p>
 
 <h2>One photo only</h2>
-<p>A pixel layer belongs to the photo it was placed on.  It does not travel with presets, Copy
-and Paste Develop Settings, Last + masks, or edits to several images.</p>
+<p>A pixel layer belongs to the photo it was placed on.  It does not travel with Last + masks or
+with edits to several images, and neither do the adjustments you make to it.</p>
+
+<p>You can copy a layer's adjustments, save them as a preset, and apply a preset to a layer.
+With several images selected, a preset applied to a layer stays on that layer.</p>
 
 <h2>What is saved</h2>
 <p>The layer's pixels are saved in a file beside the photo with <b>.wlayers</b> added to its

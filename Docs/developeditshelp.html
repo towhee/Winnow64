@@ -20,13 +20,15 @@ picture.  A <b>pixel layer</b> holds pasted pixels, and has
 mask tool you picked (Radial Gradient, Subject ...), with its own complete set of Basic, Curves, Color, Calibrate, Color Grade and
 Effects values, applied only where the mask says.</p>
 
-<p>Selecting Base or a mask is what points the panels below at it.  The section
+<p>Selecting Base, a mask or a pixel layer is what points the panels below at it.  The section
 headers do not change; their values do.</p>
 
 <h2>One line or a list</h2>
 <p>The bar normally takes one line, with the layers in a dropdown.  To see all of them all the
-time, right-click the Develop panel and untick <b>Single line layer bar</b>.  The layers are
-then listed under the bar, each with its own eye.</p>
+time, untick <b>Compact layers</b> in the bar's <b>[&#8942;]</b> menu.  The layers are then
+listed under the bar, each with its own eye.</p>
+
+<p>The same item is in the menu you get by right-clicking the Develop panel.</p>
 
 <p>In both, <b>the top of the list is the top of the stack</b>, and Base is always at the
 bottom.</p>
@@ -119,9 +121,10 @@ masks are the exception &mdash; a brush stroke or a gradient belongs to the pixe
 image, so it never travels.  <b>Subject</b>, <b>Sky</b> and <b>Background</b> masks do:
 the model finds the subject or the sky in each image itself, so adding one with several
 images selected adds it to all of them, and the adjustments you make in it land on all of
-them too.  A preset or Copy / Paste Settings merges onto the selected mask, or Base.</p>
+them too.  A preset or Copy / Paste Settings merges onto the selected layer, or Base.</p>
 
-<p>Pixel layers never travel to other images.</p>
+<p>Pixel layers never travel to other images, and neither do edits made while one is
+selected.</p>
 
 <h2>Related</h2>
 <ul>

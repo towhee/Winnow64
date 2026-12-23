@@ -237,26 +237,56 @@ public:
                    ViewTransform view = ViewTransform::None);
 
     /*
-        THE BOUNDARY UNDER THE FIRST PIXEL LAYER (WorkingImageCache::renderStack): the
-        output step run early, in place, all but the transfer function. Look, view
-        transform, output primaries and the gamut step, then back to the working space.
-        What is left is a finished picture in linear light, in the state a JPEG arrives
-        in (sceneReferred false, WorkingImage::finished), so a pasted layer -- finished
-        too -- can be laid over it, and ToImage / ToImage16 then only encode it.
+        THE INVERSE: a picture made for a display, back to img's scene light. What puts a
+        pasted layer into the stack (Develop/Layers, "Layers in Develop"): its pixels have
+        been tone-mapped already, by Photoshop's source or a camera, and the photo's still
+        have it to come. With this photo's own look and tone mapping taken off first, the
+        output step puts them back and the layer comes out as it was pasted -- while every
+        adjustment in between works on light, as it does on the photo.
 
-        ToImage(Finish(img)) is ToImage(img) to within a level: the same maths, exact
-        where ToImage reads tables (tst_layers, every view transform and space).
+        For img: view is Base's, resolved against the image as ToImage does (Auto, a JPEG's
+        None), and the profile's curve is img.look's, so img must have been through the
+        base develop. A display-referred photo has nothing to take off (isIdentity).
 
-        THE GAMUT STEP IS INCLUDED, and that is why this takes the output space. The Oklab
-        op starts below the edge of the gamut, so left to the end it would also move the
-        saturated colors of a pasted layer that need no help. mapGamut false leaves it
-        out: for the soft proof's gamut warning, which has to see what is out of range.
+        TWO STEPS ARE NOT UNDONE; WorkingImage::display keeps them off these pixels.
+          The profile's LookTable  is this camera's rendering of its own sensor's colors.
+              Many colors have no way back through one: measured with Sony's Camera Standard,
+              saturated ones came out up to 200 levels off, and Camera Monochrome leaves
+              no color at all.
+          The gamut op  rolls off from below the edge of the gamut.
 
-        A display-referred image takes only its own clip. The frame's statistics sample is
-        finished with it. Calling it on a finished image does nothing.
+        WHERE THERE IS NO INVERSE. Display white is a range of scene values: the lowest is
+        taken (2.3 for Standard roll-off). The camera curves never reach white, and 64 is
+        the top of their table, which prints as 254 of 255.
     */
-    static void Finish(WorkingImage &img, Space space, ViewTransform view,
-                       bool mapGamut = true);
+    class Inverse
+    {
+    public:
+        Inverse() = default;                        // changes nothing
+        Inverse(const WorkingImage &img, ViewTransform view);
+        bool isIdentity() const { return !d; }
+
+        /* Display light (linear, in img's primaries, 0..1) -> img's scene light. */
+        void ToScene(float v[3]) const;
+
+        /*
+            THE SCALE A SOFT EDGE IS MIXED ON. Encode takes one channel of scene light to
+            about where the display shows it, at gamma 2.2; Decode comes back. Mixed here,
+            a half-covered pixel lands halfway between the two as SEEN, which is what
+            Photoshop's blend gives; mixed as scene light, a white edge over a dark photo
+            comes out far too wide.
+
+            Unlike the tone curve it goes on rising past white (as a logarithm) and below
+            zero, so it always has an inverse and a photo's highlights survive a faint
+            edge laid over them.
+        */
+        float Encode(float v) const;
+        float Decode(float e) const;
+
+    private:
+        struct Impl;
+        std::shared_ptr<const Impl> d;
+    };
 };
 
 #endif // OUTPUTTRANSFORM_H

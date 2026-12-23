@@ -820,13 +820,18 @@ inline bool CameraPathActive(const CameraPath &cp)
     for None, still scene-linear -- HighlightRolloff handles what is over range).
     viewLut, when given, is the view-only table for a per-channel transform; null means
     evaluate the curve exactly (the 16-bit path).
+
+    display (0..255, WorkingImage::display) is the share of the pixel that was made for a
+    display. That share does not take the LookTable: it is this camera's rendering of its
+    own sensor's colors, and a pasted picture has had its own.
 */
 inline void CameraLookAndTone(const CameraPath &cp, OutputTransform::ViewTransform vt,
                               const ViewMatrices &vm, const TransferLut *viewLut,
-                              float v[3])
+                              uchar display, float v[3])
 {
-    if (cp.lookTable) {
+    if (cp.lookTable && display < 255) {
         const OutputLook &l = *cp.look;
+        const float plain[3] = {v[0], v[1], v[2]};
         float p0 = l.toTable[0][0]*v[0] + l.toTable[0][1]*v[1] + l.toTable[0][2]*v[2];
         float p1 = l.toTable[1][0]*v[0] + l.toTable[1][1]*v[1] + l.toTable[1][2]*v[2];
         float p2 = l.toTable[2][0]*v[0] + l.toTable[2][1]*v[1] + l.toTable[2][2]*v[2];
@@ -836,6 +841,10 @@ inline void CameraLookAndTone(const CameraPath &cp, OutputTransform::ViewTransfo
         v[0] = l.fromTable[0][0]*p0 + l.fromTable[0][1]*p1 + l.fromTable[0][2]*p2;
         v[1] = l.fromTable[1][0]*p0 + l.fromTable[1][1]*p1 + l.fromTable[1][2]*p2;
         v[2] = l.fromTable[2][0]*p0 + l.fromTable[2][1]*p1 + l.fromTable[2][2]*p2;
+        if (display > 0) {
+            const float share = float(display) / 255.0f, k = cp.offset * cp.unOffset;
+            for (int c = 0; c < 3; ++c) v[c] += (plain[c] * k - v[c]) * share;
+        }
     }
     else {
         /* No table: the offset is a scalar and commutes, so it nets out to one multiply
@@ -924,6 +933,28 @@ inline void GamutOpApply(const GamutOp::Op &op, float v[3])
     op.Apply(c, v);
 }
 
+/* The gamut step where the op runs, for a pixel whose `display` share (0..255,
+   WorkingImage::display) was made for a display: that share takes the step a JPEG's does.
+   v comes in as the op takes it and leaves in the output's linear primaries. */
+inline void GamutStep(const GamutOp::Op &op, const Encoding &enc,
+                      const ColorSpaceMath::Luma &lw, uchar display, float v[3])
+{
+    if (display == 0) { GamutOpApply(op, v); return; }
+    float p[3] = {v[0], v[1], v[2]};
+    if (!enc.identity) ToPrimaries(enc.m, p[0], p[1], p[2]);
+    DisplayGamutClip(lw, p[0], p[1], p[2]);
+    if (display < 255) GamutOpApply(op, v);
+    const float k = float(display) / 255.0f;
+    for (int c = 0; c < 3; ++c) v[c] = display < 255 ? v[c] + (p[c] - v[c]) * k : p[c];
+}
+
+/* img's display plane, or null when there is none for its size. */
+inline const uchar *DisplayPlane(const WorkingImage &img)
+{
+    const size_t n = size_t(img.width) * size_t(img.height);
+    return img.display && img.display->size() == n ? img.display->data() : nullptr;
+}
+
 /* The soft proof's gamut warning (ToImage's gamutAlarm): v is the display-referred
    working color after the view curve; enc.m (the outset folded in) takes it to the
    output's linear primaries, as every output step does. */
@@ -1008,6 +1039,7 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
     }
     GamutOp::Op gop;
     const bool useGop = GamutOpFor(img, enc, vm, gop);
+    const uchar *made = DisplayPlane(img);      // pasted pixels: no look, no gamut op
 
     /* CAMERA path -- a profile look and/or a camera tone curve (see CameraPath). Tables
        throughout: the view-only table for a per-channel transform, the camera curve's own
@@ -1038,13 +1070,15 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     const size_t o = base + static_cast<size_t>(x) * 3;
                     float v[3];
                     for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
-                    if (camActive) CameraLookAndTone(cp, vt, vm, camViewLut, v);
+                    const uchar shown = made ? made[base / 3 + x] : 0;
+                    if (camActive) CameraLookAndTone(cp, vt, vm, camViewLut, shown, v);
                     else {
                         if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                         if (applyView)
                             for (int c = 0; c < 3; ++c) v[c] = LutValue(viewLut, v[c]);
                     }
-                    if (useGop && !(camActive && cp.perChannel)) GamutOpApply(gop, v);
+                    if (useGop && !(camActive && cp.perChannel))
+                        GamutStep(gop, enc, lumaOut, shown, v);
                     else {
                         if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
                         if (camActive && cp.perChannel) GamutClip(lumaOut, v[0], v[1], v[2]);
@@ -1078,12 +1112,14 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     const size_t o = base + static_cast<size_t>(x) * 3;
                     float v[3];
                     for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
-                    CameraLookAndTone(cp, vt, vm, viewLut, v);
+                    const uchar shown = made ? made[base / 3 + x] : 0;
+                    CameraLookAndTone(cp, vt, vm, viewLut, shown, v);
                     if (gamutAlarm && AlarmAt(enc, outLuma, v)) {
                         line[x * 3] = line[x * 3 + 1] = line[x * 3 + 2] = kAlarm;
                         continue;
                     }
-                    if (useGop && !cp.perChannel) GamutOpApply(gop, v);
+                    if (useGop && !cp.perChannel)
+                        GamutStep(gop, enc, outLuma, shown, v);
                     else {
                         if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
                         if (cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
@@ -1184,7 +1220,8 @@ bool OutputTransform::ToImage(const WorkingImage &img, QImage &out, Space space,
                     line[x * 3] = line[x * 3 + 1] = line[x * 3 + 2] = kAlarm;
                     continue;
                 }
-                if (useGop) GamutOpApply(gop, v);
+                if (useGop)
+                    GamutStep(gop, enc, lumaOut, made ? made[base / 3 + x] : 0, v);
                 else {
                     ToPrimaries(enc.m, v[0], v[1], v[2]);
                     if (clipGamut) DisplayGamutClip(lumaOut, v[0], v[1], v[2]);
@@ -1249,6 +1286,7 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
     const bool displayClip = ClipsGamut(img);
     GamutOp::Op gop;
     const bool useGop = GamutOpFor(img, enc, vm, gop);
+    const uchar *made = DisplayPlane(img);      // pasted pixels: no look, no gamut op
 
     auto processRows = [=](int y0, int y1) {
         for (int y = y0; y < y1; ++y) {
@@ -1258,14 +1296,16 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
                 const size_t o = base + static_cast<size_t>(x) * 3;
                 float v[3];
                 for (int c = 0; c < 3; ++c) v[c] = rgb[o + c] * scale;
+                const uchar shown = made ? made[base / 3 + x] : 0;
                 if (camActive) {
-                    CameraLookAndTone(cp, vt, vm, nullptr, v);   // exact maths
+                    CameraLookAndTone(cp, vt, vm, nullptr, shown, v);   // exact maths
                 }
                 else {
                     if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
                     for (int c = 0; c < 3; ++c) v[c] = ViewCurve(vt, v[c]);
                 }
-                if (useGop && !(camActive && cp.perChannel)) GamutOpApply(gop, v);
+                if (useGop && !(camActive && cp.perChannel))
+                    GamutStep(gop, enc, outLuma, shown, v);
                 else {
                     if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
                     if (camActive && cp.perChannel) GamutClip(outLuma, v[0], v[1], v[2]);
@@ -1284,98 +1324,178 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
     return true;
 }
 
-void OutputTransform::Finish(WorkingImage &img, Space space, ViewTransform view,
-                             bool mapGamut)
+/* ---- The inverse (see the header) ---- */
+
+namespace {
+
+/*
+    A tone curve backwards: the scene value it shows at display light e^2.2, for e over
+    0..1. On the gamma axis because that is how the eye, and a layer's own encoding, space
+    their tones; interpolated, it is within a hundredth of an 8-bit level.
+*/
+struct InverseCurve {
+    static constexpr int kSize = 4096;
+    std::vector<float> x;                   // kSize + 1
+    /* Where Encode leaves the curve for its logarithm, and the slope it leaves at. */
+    float kneeE = 0.0f, kneeV = 0.0f, rise = 0.0f;
+
+    float At(float e) const
+    {
+        const float f = Clamp01(e) * float(kSize);
+        const int i = qMin(int(f), kSize - 1);
+        return x[size_t(i)] + (x[size_t(i) + 1] - x[size_t(i)]) * (f - float(i));
+    }
+};
+
+template <class Curve>
+InverseCurve Reversed(Curve curve, float top)
+{
+    InverseCurve t;
+    t.x.resize(InverseCurve::kSize + 1);
+    t.x[0] = 0.0f;
+    constexpr double kBottom = -24.0;
+    const double bottomV = std::exp2(kBottom), bottomY = curve(float(bottomV));
+    double from = kBottom;                  // the curve rises, so the search only does too
+    for (int i = 1; i <= InverseCurve::kSize; ++i) {
+        const double y = std::pow(double(i) / InverseCurve::kSize, 2.2);
+        if (y <= bottomY) { t.x[size_t(i)] = float(bottomV * y / bottomY); continue; }
+        double lo = from, hi = std::log2(double(top));
+        for (int k = 0; k < 30; ++k) {
+            const double mid = 0.5 * (lo + hi);
+            if (curve(float(std::exp2(mid))) < y) lo = mid; else hi = mid;
+        }
+        t.x[size_t(i)] = float(std::exp2(hi));
+        from = lo;
+    }
+    const int k = int(0.985 * InverseCurve::kSize);
+    t.kneeE = float(k) / InverseCurve::kSize;
+    t.kneeV = t.x[size_t(k)];
+    const float dv = t.x[size_t(k) + 8] - t.x[size_t(k) - 8];
+    t.rise = dv > 1e-9f ? 16.0f / InverseCurve::kSize / dv * t.kneeV : 1.0f;
+    return t;
+}
+
+/* The reversed curve of a tone mapping, made once: a render asks for the same one every
+   time. Keyed on the camera curves' own table, since a profile's is loaded per image. */
+std::shared_ptr<const InverseCurve> ReversedFor(OutputTransform::ViewTransform vt,
+                                                const CameraCurve::Curve *curve)
+{
+    struct Entry { quint64 key; std::shared_ptr<const InverseCurve> t; };
+    static QMutex mutex;
+    static std::vector<Entry> cache;
+    const quint64 key = curve
+        ? quint64(qHashBits(curve->lut.data(), curve->lut.size() * sizeof(float), 1)) | 1u
+        : quint64(vt) << 1;
+    QMutexLocker lock(&mutex);
+    for (const Entry &e : cache) if (e.key == key) return e.t;
+    std::shared_ptr<const InverseCurve> t;
+    if (curve)
+        t = std::make_shared<const InverseCurve>(Reversed(
+            [curve](float v) { return curve->eval(v); }, std::exp2(CameraCurve::kLogMax)));
+    else
+        t = std::make_shared<const InverseCurve>(Reversed(
+            [vt](float v) { return ViewCurve(vt, v); },
+            vt == OutputTransform::ViewTransform::AgX ? std::exp2(kAgxMaxEv)
+                                                      : kToneDomainMax));
+    if (cache.size() >= 16) cache.erase(cache.begin());
+    cache.push_back({key, t});
+    return t;
+}
+
+bool Inverted(const float m[9], float out[9])
+{
+    double a[3][3], b[3][3];
+    for (int i = 0; i < 9; ++i) a[i / 3][i % 3] = m[i];
+    if (!ColorSpaceMath::invert3x3(a, b)) return false;
+    for (int i = 0; i < 9; ++i) out[i] = float(b[i / 3][i % 3]);
+    return true;
+}
+
+} // namespace
+
+struct OutputTransform::Inverse::Impl {
+    float white = 1.0f;
+    std::shared_ptr<const OutputLook> look;         // cp points into it
+    CameraPath cp;
+    std::shared_ptr<const InverseCurve> curve;      // null = no tone mapping
+    bool rgbTone = false;                           // the curve holds hue (ApplyRGBTone)
+    bool matrices = false;                          // AgX's outset and inset, reversed
+    float unPost[9], unPre[9];
+};
+
+OutputTransform::Inverse::Inverse(const WorkingImage &img, ViewTransform view)
+{
+    const ViewTransform vt = EffectiveView(view, img);
+    auto p = std::make_shared<Impl>();
+    p->white = img.white > 0.0f ? img.white : 1.0f;
+    p->look = img.look;
+    p->cp = CameraPathFor(vt, img);
+    if (p->cp.curve) {
+        p->curve = ReversedFor(vt, p->cp.curve);
+        p->rgbTone = !p->cp.perChannel;
+    }
+    else if (vt != ViewTransform::None) {
+        p->curve = ReversedFor(vt, nullptr);
+        const ViewMatrices vm = ViewMatricesFor(vt, img.space);
+        p->matrices = !vm.preIdentity && !vm.postIdentity &&
+                      Inverted(vm.post, p->unPost) && Inverted(vm.pre, p->unPre);
+    }
+    if (!CameraPathActive(p->cp) && !p->curve && p->white == 1.0f) return;     // identity
+    d = std::move(p);
+}
+
+void OutputTransform::Inverse::ToScene(float v[3]) const
 {
 /*
-    See the header. The per-pixel chain is ToImage16's, up to the transfer; keep the two in
-    step. A negative channel left by HighlightRolloff is cut to 0 here because that is
-    what the transfer's clamp does with it at the end; left in, the display-referred clip
-    that follows would desaturate the pixel instead.
+    CameraLookAndTone, backwards, but for the LookTable, which these pixels do not take.
+    Keep the two in step.
 */
-    if (!img.isValid() || img.finished) return;
-
-    const float scale = img.white > 0.0f ? 1.0f / img.white : 1.0f;
-    const ViewTransform vt = EffectiveView(view, img);
-    const ColorSpaceMath::ColorSpace out = LinearOf(space);
-    Encoding enc = EncodingFor(space, img.space);
-    const ViewMatrices vm = ViewMatricesFor(vt, img.space);
-    if (!vm.postIdentity) {
-        float folded[9];
-        Mul3x3(enc.m, vm.post, folded);
-        for (int i = 0; i < 9; ++i) enc.m[i] = folded[i];
-        enc.identity = false;
+    if (!d) return;
+    const Impl &p = *d;
+    if (p.curve) {
+        auto back = [&p](float y) { return p.curve->At(std::pow(Clamp01(y), 1.0f / 2.2f)); };
+        if (p.matrices) ToPrimaries(p.unPost, v[0], v[1], v[2]);
+        if (p.rgbTone) {
+            /* The largest and smallest channels went through the curve and the middle one
+               kept its place between them, so it does on the way back. */
+            float *hi = &v[0], *mid = &v[1], *lo = &v[2];
+            if (*hi < *mid) std::swap(hi, mid);
+            if (*mid < *lo) std::swap(mid, lo);
+            if (*hi < *mid) std::swap(hi, mid);
+            const float share = *hi > *lo ? (*mid - *lo) / (*hi - *lo) : 1.0f;
+            const float h = back(*hi), l = back(*lo);
+            *hi = h; *lo = l; *mid = l + (h - l) * share;
+        }
+        else for (int c = 0; c < 3; ++c) v[c] = back(v[c]);
+        if (p.matrices) ToPrimaries(p.unPre, v[0], v[1], v[2]);
     }
-    const CameraPath cp = CameraPathFor(vt, img);
-    const bool camActive = CameraPathActive(cp);
-    const ColorSpaceMath::Luma outLuma = ColorSpaceMath::lumaWeights(out);
-    const bool displayClip = ClipsGamut(img);
-    GamutOp::Op gop;
-    const bool useGop = GamutOpFor(img, enc, vm, gop);
+    const float k = p.white / (p.cp.offset * p.cp.unOffset);
+    if (k != 1.0f) for (int c = 0; c < 3; ++c) v[c] *= k;
+}
 
-    const bool back = out != img.space;
-    float m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    if (back) ColorSpaceMath::matrixF(out, img.space, m);
-    float toWork[9];
-    for (int i = 0; i < 9; ++i) toWork[i] = m[i / 3][i % 3];
-
-    const int W = img.width;
-    float *rgb = img.rgb.data();
-    auto processRows = [=](int y0, int y1) {
-        for (int y = y0; y < y1; ++y) {
-            float *p = rgb + static_cast<size_t>(y) * W * 3;
-            for (int x = 0; x < W; ++x, p += 3) {
-                float v[3] = {p[0] * scale, p[1] * scale, p[2] * scale};
-                if (camActive) CameraLookAndTone(cp, vt, vm, nullptr, v);
-                else {
-                    if (!vm.preIdentity) ToPrimaries(vm.pre, v[0], v[1], v[2]);
-                    for (int c = 0; c < 3; ++c) v[c] = ViewCurve(vt, v[c]);
-                }
-                if (mapGamut && useGop && !(camActive && cp.perChannel)) {
-                    GamutOpApply(gop, v);
-                }
-                else {
-                    if (!enc.identity) ToPrimaries(enc.m, v[0], v[1], v[2]);
-                    if (!mapGamut) { /* the gamut warning reads these as they are */ }
-                    else if (camActive && cp.perChannel)
-                        GamutClip(outLuma, v[0], v[1], v[2]);
-                    else if (displayClip) DisplayGamutClip(outLuma, v[0], v[1], v[2]);
-                    else {
-                        HighlightRolloff(v[0], v[1], v[2]);
-                        for (int c = 0; c < 3; ++c) v[c] = qMax(0.0f, v[c]);
-                    }
-                }
-                if (back) ToPrimaries(toWork, v[0], v[1], v[2]);
-                p[0] = v[0];
-                p[1] = v[1];
-                p[2] = v[2];
-            }
-        }
-    };
-    RunRows(img.height, processRows);
-
-    /* The frame's sample goes through with it, so a mask above the layer measures the
-       same picture it adjusts. A new slot: the old one is shared with the original. */
-    if (!img.statSample && img.statSlot) {
-        std::shared_ptr<const WorkingImage> s;
-        {
-            std::lock_guard<std::mutex> lock(img.statSlot->mutex);
-            s = img.statSlot->sample;
-        }
-        auto slot = std::make_shared<StatSampleSlot>();
-        if (s) {
-            auto done = std::make_shared<WorkingImage>(*s);
-            Finish(*done, space, view, mapGamut);
-            slot->sample = done;
-        }
-        img.statSlot = slot;
+float OutputTransform::Inverse::Encode(float v) const
+{
+    if (v < 0.0f) return -Encode(-v);
+    if (!d || !d->curve) return std::pow(d ? v / d->white : v, 1.0f / 2.2f);
+    v /= d->white;
+    const InverseCurve &c = *d->curve;
+    if (v >= c.kneeV) return c.kneeE + c.rise * std::log(v / c.kneeV);
+    /* The table read the other way: it rises, so the entry is found by halving. */
+    int lo = 0, hi = InverseCurve::kSize;
+    while (hi - lo > 1) {
+        const int mid = (lo + hi) / 2;
+        if (c.x[size_t(mid)] <= v) lo = mid; else hi = mid;
     }
+    const float w = c.x[size_t(hi)] - c.x[size_t(lo)];
+    return (float(lo) + (w > 0.0f ? (v - c.x[size_t(lo)]) / w : 0.0f)) / InverseCurve::kSize;
+}
 
-    img.white = 1.0f;
-    img.sceneReferred = false;
-    img.decoderToneMapped = false;
-    img.look.reset();
-    img.finished = true;
+float OutputTransform::Inverse::Decode(float e) const
+{
+    if (e < 0.0f) return -Decode(-e);
+    if (!d || !d->curve) return std::pow(e, 2.2f) * (d ? d->white : 1.0f);
+    const InverseCurve &c = *d->curve;
+    return d->white * (e >= c.kneeE ? c.kneeV * std::exp((e - c.kneeE) / c.rise) : c.At(e));
 }
 
 /*

@@ -479,8 +479,8 @@ winnow_add_unit_test(tst_renderstack unit/tst_renderstack.cpp
 target_link_libraries(tst_renderstack PRIVATE winnow_test_develop)
 
 # tst_layers tests pixel layers (Develop/Layers, "Layers in Develop"): placement and
-# resampling, the eraser and its bake, the .wlayers file (damage, pruning), and the output
-# step run early under the first layer -- which must change nothing by itself.
+# resampling, the eraser and its bake, the .wlayers file (damage, pruning), and the color:
+# pasted pixels taken back to scene light must come out as they went in.
 file(GLOB WINNOW_LCMS_SOURCES ${CMAKE_SOURCE_DIR}/Lcms2/*.c)
 winnow_add_unit_test(tst_layers unit/tst_layers.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layerassets.cpp

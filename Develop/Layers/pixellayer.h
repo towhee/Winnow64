@@ -2,6 +2,7 @@
 #define PIXELLAYER_H
 
 #include "Develop/editstack.h"
+#include "Develop/outputtransform.h"
 #include <QMutex>
 #include <QRect>
 #include <QString>
@@ -29,6 +30,12 @@
 
     Colors outside Rec.2020 are clipped to it on the way in; no output Winnow writes can
     show them.
+
+    THESE ARE DISPLAY COLORS, as they were pasted, and stay so in the file and in memory:
+    resampled as Photoshop would, exact, and free of any photo's tone mapping. They become
+    SCENE LIGHT as they enter the stack, pixel by pixel, through the photo's own output
+    transform run backwards (OutputTransform::Inverse, at float precision from these 16
+    bits). So the layer shows as pasted, and adjusts as the photo does.
 
     THE FRAMES. A layer is placed in the ORIENTED frame (PixelContent), but the develop
     renders the UNROTATED source, so every raster is made in the source ("work") frame
@@ -140,10 +147,29 @@ EraseMap bakeErase(const PixelContent &c, const EraseMap *baked);
 Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
             int ww, int wh, int degrees, const QRect &window = QRect());
 
-/* Lay a raster over linear working-space RGB (w x h, interleaved). mask, when given, is
-   a further coverage per pixel (w x h). */
+/* Lay a raster over the stack's scene light (working-space RGB, w x h, interleaved).
+   mask, when given, is a further coverage per pixel (w x h). Soft edges are mixed as the
+   display shows them (Inverse::Encode). */
 void blendOver(float *rgb, int w, int h, const Raster &r, const float *mask,
-               float opacity);
+               float opacity, const OutputTransform::Inverse &tone);
+
+/*
+    A LAYER WITH ADJUSTMENTS goes on in two steps. paint puts its own color at full
+    strength wherever it has any, on a copy of the picture below, and that is what gets
+    developed: an adjustment that looks around itself (Clarity, Texture, a blur) then
+    meets the photo past the layer's edge and not emptiness. blendEdited lays the result
+    over the picture at the layer's coverage, once.
+
+    Under a coverage of 8 of 255 the color has almost no bits left (a pasted 8-bit edge is
+    premultiplied), so there paint fades into the photo.
+*/
+void paint(float *rgb, int w, int h, const Raster &r, const OutputTransform::Inverse &tone);
+void blendEdited(float *rgb, const float *edited, int w, int h, const Raster &r,
+                 const float *mask, float opacity, const OutputTransform::Inverse &tone);
+
+/* Add the layer's coverage to a WorkingImage::display plane (w x h). */
+void markDisplay(std::vector<uchar> &display, int w, int h, const Raster &r,
+                 const float *mask, float opacity);
 
 /* The raster's coverage as a w x h buffer (0..1), times mask and opacity: what the layer
    shows, for "Hide global image". */
@@ -157,7 +183,7 @@ QByteArray keyOf(const PixelContent &c);
    strokes should be baked. */
 int lastEraseMs();
 
-/* Linear <-> the layers' gamma. */
+/* Linear <-> the layers' own gamma. */
 float encode(float linear);
 float decode(float encoded);
 

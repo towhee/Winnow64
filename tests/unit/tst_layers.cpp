@@ -3,9 +3,10 @@
 
     Four things have to hold, and each fails in a way that is easy to miss by eye:
 
-      THE BOUNDARY  Under the first pixel layer the output step runs early. On its own
-                    that must change nothing: a photo with an invisible layer has to
-                    render as the photo, for every tone mapping and output space.
+      THE COLOR     Pasted pixels were made for a display and enter the stack as scene
+                    light, through the photo's own output transform reversed. Unedited
+                    they must come out as they went in, for every tone mapping, output
+                    space and camera look; and a layer must leave the photo alone.
       PLACEMENT     A layer pasted at 1:1 must come out pixel for pixel, whichever way up
                     the photo is stored.
       THE ERASER    Baking the strokes must not move a pixel.
@@ -22,6 +23,7 @@
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/pixellayer.h"
 #include "Develop/editstack.h"
+#include "Develop/outputlook.h"
 #include "Develop/outputtransform.h"
 #include "Develop/workingimagecache.h"
 
@@ -51,6 +53,40 @@ WorkingImage makePhoto(int w, int h, bool scene)
     return img;
 }
 
+/* A camera look that takes all color out, and an S-shaped profile curve: what pasted
+   pixels must not get, and what they must come back through. */
+std::shared_ptr<const OutputLook> monochromeLook()
+{
+    auto look = std::make_shared<OutputLook>();
+    look->lookTable.hueDivs = 6;
+    look->lookTable.satDivs = 2;
+    look->lookTable.valDivs = 1;
+    for (int i = 0; i < 12; ++i) {
+        const bool gray = i % 2 == 0;               // saturation innermost
+        for (float v : {0.0f, gray ? 1.0f : 0.0f, 1.0f}) look->lookTable.v.push_back(v);
+    }
+    look->exposureScale = 1.3f;
+    std::vector<float> pairs;
+    for (int i = 0; i <= 32; ++i) {
+        const float x = i / 32.0f;
+        pairs.push_back(x);
+        pairs.push_back(x * x * (3.0f - 2.0f * x) * 0.5f + 0.5f * std::sqrt(x) * x);
+    }
+    CameraCurve::BuildFromPairs(pairs, 1.0f, look->profileCurve);
+    return look;
+}
+
+/* Every 17th sRGB color, opaque, one pixel each. */
+QImage allColors()
+{
+    QImage img(64, 64, QImage::Format_RGB888);
+    for (int i = 0; i < 64 * 64; ++i)
+        img.setPixel(i % 64, i / 64, qRgb((i & 15) * 17, ((i >> 4) & 15) * 17,
+                                          ((i >> 8) & 15) * 17));
+    img.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    return img;
+}
+
 /* A layer image: a gradient with a soft alpha edge, in sRGB. */
 QImage makeLayer(int w, int h, bool opaque = false)
 {
@@ -75,6 +111,15 @@ PixelContent contentFor(const QImage &img)
     c.asset = "test";
     c.w = img.width();
     c.h = img.height();
+    return c;
+}
+
+/* ...laid pixel for pixel over a photo of its own size (contentFor alone draws it at the
+   default quarter of the width). */
+PixelContent contentOverAll(const QImage &img)
+{
+    PixelContent c = contentFor(img);
+    PixelLayer::place(c, QPointF(0, 0), 1.0, img.width(), img.height());
     return c;
 }
 
@@ -107,6 +152,21 @@ int worst16(const QImage &a, const QImage &b, int from = 0, int to = 65536)
     return worst;
 }
 
+/* The worst difference in 8-bit levels, leaving out what is under 1/10000 of white as
+   light. Adobe RGB's curve is a plain power, endlessly steep at black, so rounding there
+   reads as three levels that nobody could see. */
+double worstShown(const QImage &a, const QImage &b)
+{
+    double worst = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int i = 0; i < a.width() * 3; ++i) {
+            const double p = a.constScanLine(y)[i], q = b.constScanLine(y)[i];
+            if (std::abs(std::pow(p / 255, 2.2) - std::pow(q / 255, 2.2)) > 1e-4)
+                worst = qMax(worst, std::abs(p - q));
+        }
+    return worst;
+}
+
 std::shared_ptr<const PixelLayer::Raster> rasterOf(const PixelLayer::Source &src,
                                                    const PixelContent &c, int w, int h,
                                                    int degrees = 0)
@@ -131,14 +191,20 @@ class TstLayers : public QObject
     Q_OBJECT
 
 private slots:
-    void finishedPhotoRendersAsThePhoto_data();
-    void finishedPhotoRendersAsThePhoto();
+    void pastedColorsComeBack_data();
+    void pastedColorsComeBack();
+    void softEdgeScaleHasAnInverse_data();
+    void softEdgeScaleHasAnInverse();
+    void softEdgeIsMixedAsSeen();
     void invisibleLayerChangesNothing();
     void opaqueLayerComesOutAsPasted_data();
     void opaqueLayerComesOutAsPasted();
+    void layerTakesItsOwnAdjustments();
+    void adjustedLayerMeetsAnUnadjustedOne();
+    void displayPlaneIsNotShared();
     void resumedRenderMatchesACold();
     void prefixFromTheOtherSideIsRefused();
-    void boundaryHookRunsOnceUnderTheFirstLayer();
+    void healsRunOnceUnderTheFirstLayer();
 
     void placeAtOneToOneIsExact_data();
     void placeAtOneToOneIsExact();
@@ -165,13 +231,13 @@ private slots:
     void versionsShareTheirImagesFile();
 };
 
-/* ---- The boundary ---- */
+/* ---- The color ---- */
 
-void TstLayers::finishedPhotoRendersAsThePhoto_data()
+void TstLayers::pastedColorsComeBack_data()
 {
     QTest::addColumn<int>("view");
     QTest::addColumn<int>("space");
-    QTest::addColumn<bool>("scene");
+    QTest::addColumn<bool>("look");
     const QList<QPair<const char *, View>> views = {
         {"none", View::None}, {"filmic", View::Filmic}, {"agx", View::AgX},
         {"camera", View::CameraContrast}, {"profile", View::ProfileCurve},
@@ -181,35 +247,113 @@ void TstLayers::finishedPhotoRendersAsThePhoto_data()
         {"2020", Space::Rec2020}};
     for (const auto &v : views)
         for (const auto &s : spaces)
-            for (bool scene : {true, false})
-                QTest::addRow("%s %s %s", v.first, s.first, scene ? "raw" : "jpeg")
-                    << int(v.second) << int(s.second) << scene;
+            for (bool look : {false, true})
+                QTest::addRow("%s %s%s", v.first, s.first, look ? " with a look" : "")
+                    << int(v.second) << int(s.second) << look;
 }
 
-void TstLayers::finishedPhotoRendersAsThePhoto()
+void TstLayers::pastedColorsComeBack()
 {
+/*
+    A raw photo with every color laid over it has to print what a JPEG of those colors
+    prints: the inverse, and the two output steps these pixels skip, in one comparison.
+*/
     QFETCH(int, view);
     QFETCH(int, space);
-    QFETCH(bool, scene);
-    const WorkingImage photo = makePhoto(97, 61, scene);
-    WorkingImage done = photo;
-    OutputTransform::Finish(done, Space(space), View(view));
-    QVERIFY(done.finished);
-    QVERIFY(!done.sceneReferred);
+    QFETCH(bool, look);
+    const QImage colors = allColors();
+    const int W = colors.width(), H = colors.height();
+    const PixelLayer::Source src(LayerAssets::ToBitmap(colors));
+    const auto raster = rasterOf(src, contentOverAll(colors), W, H);
+    QCOMPARE(raster->w * raster->h, W * H);
+
+    WorkingImage jpeg = makePhoto(W, H, false), raw = makePhoto(W, H, true);
+    if (look) raw.look = monochromeLook();
+    PixelLayer::blendOver(jpeg.rgb.data(), W, H, *raster, nullptr, 1.0f,
+                          OutputTransform::Inverse(jpeg, View(view)));
+    PixelLayer::blendOver(raw.rgb.data(), W, H, *raster, nullptr, 1.0f,
+                          OutputTransform::Inverse(raw, View(view)));
+    PixelLayer::markDisplay(WritableDisplay(raw), W, H, *raster, nullptr, 1.0f);
 
     OutputTransform out;
     QImage a, b;
-    QVERIFY(out.ToImage(photo, a, Space(space), View(view)));
-    QVERIFY(out.ToImage(done, b, Space(space), View(view)));
-    QVERIFY2(worst8(a, b) <= 1, qPrintable(QString::number(worst8(a, b))));
-    QVERIFY(out.ToImage16(photo, a, Space(space), View(view)));
-    QVERIFY(out.ToImage16(done, b, Space(space), View(view)));
-    /* Of 65535. Within 0.6 % of black Adobe RGB is given more: its curve is a plain power
-       there, so the matrix there and back in float (2e-8 of light) reads as some 20. */
-    QVERIFY2(worst16(a, b, 400) <= 2, qPrintable(QString::number(worst16(a, b, 400))));
-    const int black = Space(space) == Space::AdobeRGB ? 40 : 2;
-    QVERIFY2(worst16(a, b, 0, 400) <= black,
-             qPrintable(QString::number(worst16(a, b, 0, 400))));
+    QVERIFY(out.ToImage(jpeg, a, Space(space), View(view)));
+    QVERIFY(out.ToImage(raw, b, Space(space), View(view)));
+    QVERIFY2(worstShown(a, b) <= 1.0, qPrintable(QString::number(worstShown(a, b))));
+    if (Space(space) != Space::sRGB) return;
+
+    /* In sRGB what was pasted is known, so there it is the yardstick. */
+    QVERIFY(worst8(b, colors) <= 1);
+    QVERIFY(out.ToImage16(raw, b, Space(space), View(view)));
+    QImage exact(W, H, QImage::Format_RGBX64);
+    for (int y = 0; y < H; ++y) {
+        quint16 *p = reinterpret_cast<quint16 *>(exact.scanLine(y));
+        for (int x = 0; x < W; ++x, p += 4) {
+            const QRgb c = colors.pixel(x, y);
+            p[0] = quint16(qRed(c) * 257);
+            p[1] = quint16(qGreen(c) * 257);
+            p[2] = quint16(qBlue(c) * 257);
+            p[3] = 65535;
+        }
+    }
+    /* Of 65535, so 257 is one 8-bit level. A JPEG of these colors is 0.9 of a level off
+       itself, on (255, 255, 17): rounded a hair out of gamut, it is clipped back in. A
+       camera curve never reaches white: its top prints as 254 of 255. */
+    const bool camera = View(view) == View::CameraContrast ||
+                        View(view) == View::ProfileCurve;
+    const int d = worst16(exact, b);
+    QVERIFY2(d <= (camera ? 450 : 257), qPrintable(QString::number(d)));
+}
+
+void TstLayers::softEdgeScaleHasAnInverse_data()
+{
+    QTest::addColumn<int>("view");
+    QTest::newRow("none") << int(View::None);
+    QTest::newRow("filmic") << int(View::Filmic);
+    QTest::newRow("agx") << int(View::AgX);
+    QTest::newRow("camera") << int(View::CameraContrast);
+}
+
+void TstLayers::softEdgeScaleHasAnInverse()
+{
+    /* Past white and below black too: a photo's highlight under a faint edge must not be
+       pulled down to what the display can show. */
+    QFETCH(int, view);
+    const WorkingImage photo = makePhoto(8, 8, true);
+    const OutputTransform::Inverse tone(photo, View(view));
+    float before = tone.Encode(-0.5f);
+    for (float v = -0.499f; v < 60.0f; v += v < 0.2f ? 0.001f : v * 0.01f) {
+        const float e = tone.Encode(v);
+        QVERIFY2(e >= before, qPrintable(QString::number(v)));
+        before = e;
+        const float back = tone.Decode(e);
+        QVERIFY2(std::abs(back - v) <= 0.002f * std::abs(v) + 1e-5f,
+                 qPrintable(QString("%1 -> %2").arg(v).arg(back)));
+    }
+}
+
+void TstLayers::softEdgeIsMixedAsSeen()
+{
+    /* White at half coverage over a black photo is a middle gray, whatever the photo's
+       tone mapping: in Photoshop it is 128. */
+    QImage white(20, 20, QImage::Format_RGBA8888);
+    white.fill(QColor(255, 255, 255, 128));
+    white.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    const PixelLayer::Source src(LayerAssets::ToBitmap(white));
+    for (bool scene : {false, true})
+        for (View v : {View::Filmic, View::AgX, View::CameraContrast}) {
+            WorkingImage photo = makePhoto(20, 20, scene);
+            std::fill(photo.rgb.begin(), photo.rgb.end(), 0.0f);
+            EditParams base;
+            base.viewTransform = int(v);
+            WorkingImageCache::StackScope layer;
+            layer.pixels = rasterOf(src, contentFor(white), 20, 20);
+            QImage out;
+            QVERIFY(WorkingImageCache::renderStack(photo, base, {layer}, out));
+            const int got = out.pixelColor(10, 10).green();
+            QVERIFY2(std::abs(got - 128) <= (scene ? 6 : 1),
+                     qPrintable(QString("%1 %2: %3").arg(scene).arg(int(v)).arg(got)));
+        }
 }
 
 void TstLayers::invisibleLayerChangesNothing()
@@ -232,7 +376,7 @@ void TstLayers::invisibleLayerChangesNothing()
     WorkingImageCache::StackScope layer;
     layer.pixels = rasterOf(src, contentFor(clear), 120, 80);
     QVERIFY(WorkingImageCache::renderStack(photo, base, {mask, layer}, with));
-    QVERIFY2(worst8(plain, with) <= 1, qPrintable(QString::number(worst8(plain, with))));
+    QCOMPARE(with, plain);
 
     /* ...and one that lies wholly outside the frame. */
     PixelContent away = contentFor(clear);
@@ -240,7 +384,12 @@ void TstLayers::invisibleLayerChangesNothing()
     layer.pixels = rasterOf(src, away, 120, 80);
     QVERIFY(layer.pixels->isEmpty());
     QVERIFY(WorkingImageCache::renderStack(photo, base, {mask, layer}, with));
-    QVERIFY(worst8(plain, with) <= 1);
+    QCOMPARE(with, plain);
+
+    /* With adjustments of its own as well. */
+    layer.params.exposure = 1.0f;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {mask, layer}, with));
+    QCOMPARE(with, plain);
 }
 
 void TstLayers::opaqueLayerComesOutAsPasted_data()
@@ -250,6 +399,7 @@ void TstLayers::opaqueLayerComesOutAsPasted_data()
     QTest::newRow("raw, standard roll-off") << int(View::Filmic) << true;
     QTest::newRow("raw, soft roll-off") << int(View::AgX) << true;
     QTest::newRow("raw, none") << int(View::None) << true;
+    QTest::newRow("raw, camera") << int(View::CameraContrast) << true;
     QTest::newRow("jpeg") << int(View::Auto) << false;
 }
 
@@ -272,6 +422,79 @@ void TstLayers::opaqueLayerComesOutAsPasted()
     QVERIFY(WorkingImageCache::renderStack(photo, base, {layer}, out));
     const int d = worst8(out.copy(31, 22, 64, 48), pasted);
     QVERIFY2(d <= 1, qPrintable(QString::number(d)));
+}
+
+void TstLayers::layerTakesItsOwnAdjustments()
+{
+/*
+    A layer's sliders move the layer as they would a photo, and nothing around it. The
+    yardstick is a mask over everything, above the untouched layer, with the same sliders.
+*/
+    const int W = 120, H = 80;
+    const WorkingImage photo = makePhoto(W, H, true);
+    const QImage pic = makeLayer(W, H, true);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    EditParams edits;
+    edits.exposure = -0.8f;
+    edits.contrast = 20.0f;
+
+    WorkingImageCache::StackScope plain, edited, above;
+    plain.pixels = edited.pixels = rasterOf(src, contentOverAll(pic), W, H);
+    edited.params = above.params = edits;
+    QImage a, b, untouched;
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {edited}, a));
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {plain, above}, b));
+    QVERIFY2(worst8(a, b) <= 1, qPrintable(QString::number(worst8(a, b))));
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {plain}, untouched));
+    QVERIFY(worst8(a, untouched) > 20);
+
+    /* A smaller one: the photo beside it is as it was without the layer. */
+    const QImage bit = makeLayer(40, 30, true);
+    const PixelLayer::Source bitSource(LayerAssets::ToBitmap(bit));
+    PixelContent c = contentFor(bit);
+    PixelLayer::place(c, QPointF(10, 12), 1.0, W, H);
+    edited.pixels = rasterOf(bitSource, c, W, H);
+    QImage with, without;
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {edited}, with));
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {}, without));
+    QCOMPARE(with.copy(50, 0, 70, H), without.copy(50, 0, 70, H));
+    QCOMPARE(with.copy(0, 42, W, 38), without.copy(0, 42, W, 38));
+}
+
+void TstLayers::adjustedLayerMeetsAnUnadjustedOne()
+{
+    /* An adjusted layer is drawn another way (PixelLayer::paint, blendEdited). The two
+       have to agree, soft edges too, or a slider's first tick would jump. */
+    const int W = 120, H = 80;
+    const QImage pic = makeLayer(70, 50);
+    const PixelLayer::Source src(LayerAssets::ToBitmap(pic));
+    for (bool scene : {true, false}) {
+        const WorkingImage photo = makePhoto(W, H, scene);
+        WorkingImageCache::StackScope plain;
+        plain.pixels = rasterOf(src, contentFor(pic), W, H);
+        plain.opacity = 0.8f;
+        WorkingImageCache::StackScope nudged = plain;
+        nudged.params.exposure = 0.0005f;
+        QVERIFY(!nudged.params.isIdentity());
+        QImage a, b;
+        QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {plain}, a));
+        QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {nudged}, b));
+        QVERIFY2(worst8(a, b) <= 2, qPrintable(QString::number(worst8(a, b))));
+    }
+}
+
+void TstLayers::displayPlaneIsNotShared()
+{
+    /* Copies share it until one is written: a cached prefix must not see what is drawn
+       over a copy of it. */
+    WorkingImage a = makePhoto(4, 4, true);
+    QVERIFY(!a.display);
+    WritableDisplay(a)[3] = 9;
+    WorkingImage b = a;
+    QCOMPARE(b.display.get(), a.display.get());
+    WritableDisplay(b)[3] = 200;
+    QCOMPARE(int(a.display->at(3)), 9);
+    QCOMPARE(int(b.display->at(3)), 200);
 }
 
 void TstLayers::resumedRenderMatchesACold()
@@ -303,7 +526,7 @@ void TstLayers::resumedRenderMatchesACold()
     QVERIFY(WorkingImageCache::renderStack(photo, base, {below, layer, above}, first,
                                            nullptr, WorkingImageCache::OutDepth::Eight,
                                            Space::sRGB, &r));
-    QVERIFY(r.outPrefix && r.outPrefix->finished);
+    QVERIFY(r.outPrefix && r.outPrefix->retouched);
 
     /* The layer dragged on: only it and what is above are drawn again. */
     at(0.55);
@@ -316,10 +539,27 @@ void TstLayers::resumedRenderMatchesACold()
     QVERIFY(WorkingImageCache::renderStack(photo, base, {below, layer, above}, cold));
     QCOMPARE(resumed, cold);
     QVERIFY(resumed != first);
+
+    /* Adjusted, and then only its opacity dragged: the developed layer is used again. */
+    layer.params.exposure = 0.7f;
+    r.prefix = r.outPrefix;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {below, layer, above}, first,
+                                           nullptr, WorkingImageCache::OutDepth::Eight,
+                                           Space::sRGB, &r));
+    QVERIFY(r.outLayer);
+    layer.opacity = 0.4f;
+    r.prefix = r.outPrefix;
+    r.layer = r.outLayer;
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {below, layer, above}, resumed,
+                                           nullptr, WorkingImageCache::OutDepth::Eight,
+                                           Space::sRGB, &r));
+    QVERIFY(WorkingImageCache::renderStack(photo, base, {below, layer, above}, cold));
+    QCOMPARE(resumed, cold);
+    QVERIFY(resumed != first);
 }
 
-/* A prefix captured under a layer that has since gone (undo, a reorder) is a finished
-   picture; a stack with no layer must not start from one, nor the reverse. */
+/* A prefix captured under a layer that has since gone (undo, a reorder) has been healed;
+   a stack with no layer must not start from one, nor the reverse. */
 void TstLayers::prefixFromTheOtherSideIsRefused()
 {
     const int W = 100, H = 60;
@@ -345,13 +585,13 @@ void TstLayers::prefixFromTheOtherSideIsRefused()
     run(layer, &r);
     r.prefix = r.outPrefix;
     QCOMPARE(run(mask, &r), run(mask, nullptr));
-    r.prefix = r.outPrefix;                         // now one with no boundary run
-    QVERIFY(!r.prefix->finished);
+    r.prefix = r.outPrefix;                         // now one with no heals run
+    QVERIFY(!r.prefix->retouched);
     QCOMPARE(run(layer, &r), run(layer, nullptr));
-    QVERIFY(r.outPrefix->finished);                 // and the next tick skips it
+    QVERIFY(r.outPrefix->retouched);                // and the next tick skips them
 }
 
-void TstLayers::boundaryHookRunsOnceUnderTheFirstLayer()
+void TstLayers::healsRunOnceUnderTheFirstLayer()
 {
     const WorkingImage photo = makePhoto(80, 60, true);
     const QImage pic = makeLayer(30, 30, true);
@@ -361,7 +601,7 @@ void TstLayers::boundaryHookRunsOnceUnderTheFirstLayer()
     int runs = 0;
     auto hook = [&runs](WorkingImage &img) {
         ++runs;
-        QVERIFY(img.finished);
+        QVERIFY(!img.retouched && img.sceneReferred);
         std::fill(img.rgb.begin(), img.rgb.end(), 0.0f);
     };
     QImage out;
@@ -371,7 +611,7 @@ void TstLayers::boundaryHookRunsOnceUnderTheFirstLayer()
     QCOMPARE(runs, 1);
     QCOMPARE(out.pixelColor(2, 2), QColor(0, 0, 0));        // the photo, blacked out
     QVERIFY(out.pixelColor(50, 30) != QColor(0, 0, 0));     // the layer, untouched
-    /* No layer, no boundary. */
+    /* No layer: they run on the finished frame, not here. */
     QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {}, out, nullptr,
                                            WorkingImageCache::OutDepth::Eight, Space::sRGB,
                                            nullptr, nullptr, hook));
@@ -596,6 +836,8 @@ EditStack stackWithLayer()
     l.pixels.eraseStrokes = R"({"strokes":[{"pts":[0.1,0.2],"size":4}]})";
     l.pixels.eraseAsset = "4567";
     l.pixels.source = "heron_0412.NEF";
+    l.params.exposure = -0.65f;                 // a layer has adjustments of its own
+    l.showCurves = false;
     return s;
 }
 }
@@ -609,6 +851,8 @@ void TstLayers::stackRoundTrip()
     QCOMPARE(t.scopes.size(), 2);
     QVERIFY(t.scopes[1].isPixelLayer());
     QVERIFY(t.scopes[1].pixels == s.scopes[1].pixels);
+    QCOMPARE(t.scopes[1].params.exposure, -0.65f);
+    QVERIFY(!t.scopes[1].showCurves);
     QCOMPARE(t.migratedFrom, 0);
     QCOMPARE(t.assetIds(), (QSet<QString>{"0123", "4567"}));
     /* A stack without one says nothing about kinds. */

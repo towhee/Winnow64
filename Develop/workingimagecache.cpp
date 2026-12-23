@@ -363,12 +363,26 @@ inline float maskEnc(float x) { return x <= 0.0f ? 0.0f : std::pow(x, 1.0f / 2.2
 inline float maskDec(float y) { return y <= 0.0f ? 0.0f : std::pow(y, 2.2f); }         // perc->linear
 }
 
+OutputTransform::Inverse WorkingImageCache::LayerTone(const WorkingImage &work,
+                                                      const EditParams &base)
+{
+    /* The input stage puts a profile's look on the image, so one pixel goes through it.
+       Base's adjustments do not change the output transform. */
+    WorkingImage dot;
+    copyMetadata(dot, work);
+    dot.width = dot.height = 1;
+    dot.rgb.assign(3, 0.18f);
+    attachProfile(dot, base);
+    Develop().Apply(dot, EditParams());
+    return OutputTransform::Inverse(dot, OutputTransform::ViewFromInt(base.viewTransform));
+}
+
 bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &base,
                                     const std::vector<StackScope> &scopes,
                                     QImage &out, RenderTimings *timings, OutDepth depth,
                                     Space space, StackResume *resume,
                                     const OutputTransform::Proof *proof,
-                                    const AtBoundary &atBoundary)
+                                    const UnderLayers &underLayers)
 {
     if (!work.isValid()) return false;
     const size_t n = size_t(work.width) * size_t(work.height);
@@ -393,21 +407,19 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
     WorkingImage accLocal;
     WorkingImage &acc = (resume && resume->accScratch) ? *resume->accScratch : accLocal;
 
-    /* The first pixel layer, where the output step runs (scopes.size() = none). */
-    size_t boundary = 0;
-    while (boundary < scopes.size() && !scopes[boundary].pixels) ++boundary;
+    /* The first pixel layer, under which the heals run (scopes.size() = none). */
+    size_t lowest = 0;
+    while (lowest < scopes.size() && !scopes[lowest].pixels) ++lowest;
     const OutputTransform::ViewTransform view =
         OutputTransform::ViewFromInt(base.viewTransform);
-    /* The gamut warning has to see what is out of range, so it is not mapped away. */
-    const bool mapGamut = !(proof && proof->gamutAlarm);
 
     size_t first = 0;
-    /* A prefix is on one side of the boundary or the other. One taken at this index when
-       a pixel layer stood there (or below) is no use now that none does. */
+    /* A prefix is healed or not yet. One taken at this index when a pixel layer stood
+       there (or below) is no use now that none does. */
     const bool resumed = resume && resume->prefix && resume->prefix->isValid()
                          && resume->start <= scopes.size()
-                         && (!resume->prefix->finished || boundary <= resume->start)
-                         && (resume->prefix->finished || boundary >= resume->start)
+                         && (!resume->prefix->retouched || lowest <= resume->start)
+                         && (resume->prefix->retouched || lowest >= resume->start)
                          && size_t(resume->prefix->width) * size_t(resume->prefix->height) == n;
     if (resumed) {
         assignReusing(acc, *resume->prefix);
@@ -452,16 +464,25 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
        and conclude it is free.) */
     WorkingImage layLocal;
 
+    /* Display colors to this photo's scene light. Made at the first layer met, when acc
+       has been through the base develop and carries the profile's look. */
+    OutputTransform::Inverse tone;
+    bool haveTone = false;
+
     for (size_t i = first; i < scopes.size(); ++i) {
         const StackScope &L = scopes[i];
         const bool masked = L.mask && !L.mask->empty();
         if (masked && L.mask->size() != n) continue;   // malformed mask: skip the scope
 
-        /* Before the capture, so the prefix handed back is past the boundary and a drag
-           of this layer does not tone-map (or heal) the photo again on every tick. */
-        if (L.pixels && !acc.finished) {
-            OutputTransform::Finish(acc, space, view, mapGamut);
-            if (atBoundary) atBoundary(acc);
+        if (L.pixels && !haveTone) {
+            tone = OutputTransform::Inverse(acc, view);
+            haveTone = true;
+        }
+        /* Before the capture, so the prefix handed back is healed already and a drag of
+           this layer does not heal (or lens-blur) the photo again on every tick. */
+        if (L.pixels && !acc.retouched) {
+            if (underLayers) underLayers(acc);
+            acc.retouched = true;
             if (timings) timings->stackBlendMs += sub.restart();
         }
 
@@ -471,9 +492,9 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
            prefix is still untouched, so re-share it instead of copying it. */
         const bool capture = resume && i == resume->capture;
         if (capture) {
-            /* Untouched, unless the boundary has just run on the copy. */
+            /* Untouched, unless the heals have just run on the copy. */
             if (resumed && i == resume->start &&
-                resume->prefix->finished == acc.finished) {
+                resume->prefix->retouched == acc.retouched) {
                 resume->outPrefix = resume->prefix;      // untouched: re-share it
             }
             else if (resume->preScratch) {
@@ -489,28 +510,36 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
             if (timings) timings->stackCopyMs += sub.restart();
         }
 
+        /* The statistics sample is shared by the proxy, the settle render and the Detail
+           patch so that all three draw one curve, so it takes the layer too. The LOCAL
+           sample is left to be made from the pixels when it is asked for. */
+        std::shared_ptr<StatSampleSlot> layered;
         if (L.pixels) {
-            PixelLayer::blendOver(acc.rgb.data(), acc.width, acc.height, *L.pixels,
-                                  masked ? L.mask->data() : nullptr, L.opacity);
-            /* The statistics sample is shared by the proxy, the settle render and the
-               Detail patch so that all three draw one curve; it takes the layer too. The
-               LOCAL sample is left to be made from the pixels when it is asked for. */
-            auto slot = std::make_shared<StatSampleSlot>();
+            layered = std::make_shared<StatSampleSlot>();
             std::shared_ptr<const WorkingImage> s;
             if (acc.statSlot) {
                 std::lock_guard<std::mutex> lock(acc.statSlot->mutex);
                 s = acc.statSlot->sample;
             }
             if (s && L.pixelsAt) {
-                if (const auto small = L.pixelsAt(s->width, s->height, QRect())) {
+                if (const auto reduced = L.pixelsAt(s->width, s->height, QRect())) {
                     auto with = std::make_shared<WorkingImage>(*s);
                     PixelLayer::blendOver(with->rgb.data(), with->width, with->height,
-                                          *small, nullptr, L.opacity);
+                                          *reduced, nullptr, L.opacity, tone);
                     s = with;
                 }
             }
-            slot->sample = s;
-            acc.statSlot = slot;
+            layered->sample = s;
+        }
+        const float *maskAt = masked ? L.mask->data() : nullptr;
+
+        /* A layer with no adjustments: straight over what is below. */
+        if (L.pixels && L.params.isIdentity()) {
+            PixelLayer::blendOver(acc.rgb.data(), acc.width, acc.height, *L.pixels,
+                                  maskAt, L.opacity, tone);
+            PixelLayer::markDisplay(WritableDisplay(acc), acc.width, acc.height,
+                                    *L.pixels, maskAt, L.opacity);
+            acc.statSlot = layered;
             if (capture) resume->outLayer.reset();
             if (timings) timings->stackBlendMs += sub.restart();
             continue;
@@ -537,6 +566,11 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
             }
             else {
                 assignReusing(layBuf, acc);
+                if (L.pixels) {         // its own color, on the photo (PixelLayer::paint)
+                    PixelLayer::paint(layBuf.rgb.data(), layBuf.width, layBuf.height,
+                                      *L.pixels, tone);
+                    layBuf.statSlot = layered;
+                }
                 if (timings) timings->stackCopyMs += sub.restart();
                 Develop::StageTimings stage;
                 develop.Apply(layBuf, L.params, timings ? &stage : nullptr);
@@ -566,7 +600,14 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
 
         const float *hi = layP->rgb.data();
         float *dst = acc.rgb.data();
-        if (!masked) {                         // global scope: its params on top of acc
+        if (L.pixels) {
+            PixelLayer::blendEdited(dst, hi, acc.width, acc.height, *L.pixels, maskAt,
+                                    L.opacity, tone);
+            PixelLayer::markDisplay(WritableDisplay(acc), acc.width, acc.height,
+                                    *L.pixels, maskAt, L.opacity);
+            acc.statSlot = layered;
+        }
+        else if (!masked) {                         // global scope: its params on top of acc
             const float *src = hi;
             maskParallelFor(n, [=](size_t i0, size_t i1) {
                 std::copy(src + i0*3, src + i1*3, dst + i0*3);
@@ -614,8 +655,7 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
 
     OutputTransform output;
     /* view is from the BASE (scope 0) params: the view transform maps the whole image, so
-       a per-scope value would mean different looks in different parts of one picture.
-       Past a pixel layer it has been applied already, and this only encodes. */
+       a per-scope value would mean different looks in different parts of one picture. */
     const bool ok = depth == OutDepth::Sixteen
                         ? output.ToImage16(acc, out, space, view)
                         : output.ToImage(acc, out, space, view, proof);

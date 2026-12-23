@@ -173,6 +173,12 @@ public:
        that runs Develop::Apply on a raw calls this first. */
     static void AttachProfile(WorkingImage &img, const EditParams &p);
 
+    /* What takes a pixel layer's display colors to this photo's scene light: the output
+       transform the photo gets with Base's recipe, reversed. renderStack makes its own
+       from the picture it has; this is for a caller with only the pre-develop image. */
+    static OutputTransform::Inverse LayerTone(const WorkingImage &work,
+                                              const EditParams &base);
+
     /* proof: the soft proof's part of the output step (OutputTransform::Proof). 8-bit
        only; the Develop loupe passes it while proofing, everything else null. */
     static bool render(const WorkingImage &work, const EditParams &edit, QImage &out,
@@ -194,10 +200,9 @@ public:
 
         /*
             A PIXEL LAYER: the raster it draws in this frame (Develop/Layers/pixellayer.h),
-            laid over everything below at opacity x mask. Null for an adjustment scope,
-            and params are not read when it is set. An EMPTY raster still counts as a
-            layer -- the Detail patch may lie beside it -- so that the boundary below runs
-            in the patch exactly when it runs in the loupe.
+            laid over everything below at opacity x mask. Null for an adjustment scope.
+            params adjust the layer itself, before it is laid down. An EMPTY raster still
+            counts as a layer -- the Detail patch may lie beside it.
 
             pixelsAt draws the same layer for a frame of another size, or a window of one
             (a null rect = all of it): for the statistics sample, so a mask above measures
@@ -209,10 +214,10 @@ public:
         float opacity = 1.0f;
     };
 
-    /* Run once, right after the boundary (OutputTransform::Finish), on the finished
-       picture under the first pixel layer: the Replace heals and Lens Blur, which would
-       otherwise run on the finished frame and heal or blur the layers with it. */
-    using AtBoundary = std::function<void(WorkingImage &)>;
+    /* Run once, on the picture under the first pixel layer (scene light, in the working
+       space): the Replace heals and Lens Blur, which would otherwise run on the finished
+       frame and heal or blur the layers with it. */
+    using UnderLayers = std::function<void(WorkingImage &)>;
 
     /* Interactive resume point: lets a repeated render skip the scopes it already knows
        the answer for. Optional -- pass nullptr and renderStack computes everything from
@@ -303,10 +308,10 @@ public:
        replaces). One final OutputTransform. An identity params side skips its develop
        (aliases work).
 
-       WITH A PIXEL LAYER in the stack the output transform's look, tone mapping and gamut
-       step run at the FIRST one, on everything below it (OutputTransform::Finish). From
-       there up the accumulator is a finished picture: the layers are laid over it as
-       they are, and a scope above adjusts the two together, as it would a JPEG. */
+       A PIXEL LAYER's colors were made for a display. They are taken back to this photo's
+       scene light (OutputTransform::Inverse), adjusted by the layer's own params and laid
+       over the accumulator, so the one output transform at the end shows them as pasted
+       and every scope above adjusts photo and layer alike. */
     static bool renderStack(const WorkingImage &work, const EditParams &base,
                             const std::vector<StackScope> &scopes,
                             QImage &out, RenderTimings *timings = nullptr,
@@ -314,7 +319,7 @@ public:
                             Space space = Space::sRGB,
                             StackResume *resume = nullptr,
                             const OutputTransform::Proof *proof = nullptr,
-                            const AtBoundary &atBoundary = AtBoundary());
+                            const UnderLayers &underLayers = UnderLayers());
 
     /* Area-downsampled copy of src whose longest edge is <= targetLongEdge (white /
        sceneReferred carried through). Used to build the interactive develop PROXY so a slider

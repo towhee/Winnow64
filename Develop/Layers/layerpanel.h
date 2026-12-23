@@ -21,7 +21,9 @@ class QPushButton;
         Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]
         Opacity   ------------------o  100
         Size / Feather / Flow            (while the eraser is on)
-        why the adjustments below are greyed
+        why its pixels cannot be drawn   (when they cannot)
+
+    The adjustment sections below it are the layer's own, as they are a mask's.
 
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as MaskPanel and ReplacePanel work. X and Y are the top left corner of the
@@ -77,7 +79,6 @@ private:
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *eraserRows  = nullptr;
     QLabel         *problemLbl  = nullptr;
-    QLabel         *noteLbl     = nullptr;
     int             tool        = 0;
     bool            populating  = false;
 };

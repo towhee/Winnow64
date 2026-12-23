@@ -5,6 +5,10 @@ WHAT'S NEW
 - Keyword groups.
 
 BUGS / TO DO
+- Enable zoom ('+', '-' keys) and pan (spacebar) at all times in Develop mode.
+- Add dimensions below Recipes and in transform panel
+- Enable crop to actual pixel dimensions
+- Convert pasted pixels to scene linear? Inverse Output Device Transform
 - New mask tooltip shortcut is M, not N.
 - Update thumbnail anatomy.
 - Paint sky tool glyph.
