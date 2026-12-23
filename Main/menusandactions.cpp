@@ -1424,6 +1424,22 @@ void MW::createUtilActions()
     addAction(developAddToMaskAction);
     connect(developAddToMaskAction, &QAction::triggered, this, &MW::developAddToMask);
 
+    /* Photoshop's Lasso key, and with Shift its neighbor (M, the Marquee's there, is New
+       Layer here). */
+    developLassoAction = new QAction(tr("Lasso Mask") + developKeyHint("L"), this);
+    developLassoAction->setObjectName("developLasso");
+    developLassoAction->setShortcutVisibleInContextMenu(true);
+    addAction(developLassoAction);
+    connect(developLassoAction, &QAction::triggered, this,
+            [this] { toggleSelectionTool(MaskTool::Lasso); });
+
+    developMarqueeAction = new QAction(tr("Marquee Mask") + developKeyHint("Shift+L"), this);
+    developMarqueeAction->setObjectName("developMarquee");
+    developMarqueeAction->setShortcutVisibleInContextMenu(true);
+    addAction(developMarqueeAction);
+    connect(developMarqueeAction, &QAction::triggered, this,
+            [this] { toggleSelectionTool(MaskTool::Marquee); });
+
     /* Q is Lightroom's spot / healing key (S is its Soft Proofing, as here). */
     developSpotAction = new QAction(tr("Replace Tool\tQ"), this);
     developSpotAction->setObjectName("developSpot");
@@ -3463,6 +3479,8 @@ void MW::createDevelopMenu()
     developMenu->addSeparator();
     developMenu->addAction(developNewScopeAction);
     developMenu->addAction(developAddToMaskAction);
+    developMenu->addAction(developLassoAction);
+    developMenu->addAction(developMarqueeAction);
     developMenu->addAction(toggleMaskOverlayAction);
     developMenu->addSeparator();
     developMenu->addAction(developPasteLayerAction);
@@ -5014,6 +5032,8 @@ void MW::loadDevelopShortcuts()
     bind(developTransformAction,   Qt::Key_R);          // global: unbound
     bind(developNewScopeAction,    Qt::Key_M);          // global: unbound
     bind(developAddToMaskAction,   Qt::Key_M, Qt::AltModifier);   // global: unbound
+    bind(developLassoAction,       Qt::Key_L);          // global: unbound
+    bind(developMarqueeAction,     Qt::Key_L, Qt::ShiftModifier);   // global: unbound
     bind(toggleMaskOverlayAction,  Qt::Key_O);          // global: Open folder
     bind(developSpotAction,        Qt::Key_Q);          // global: Ingest
     bind(developSoftProofAction,   Qt::Key_S);          // global: Slideshow
@@ -5073,6 +5093,7 @@ void MW::syncDevelopMenuEnabled()
         developTransformAction->setEnabled(inDevelop || operationModeAction->isEnabled());
     const QList<QAction *> modeLocal {
         developNewScopeAction, developAddToMaskAction, toggleMaskOverlayAction,
+        developLassoAction, developMarqueeAction,
         developSpotAction, developWbSamplerAction, screenSamplerAction,
         developBeforeAfterAction, developClipOverlayAction, developPeakOverlayAction,
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,

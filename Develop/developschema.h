@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <algorithm>
 
 /*
     The develop settings SCHEMA VERSION and its migration chain.
@@ -49,7 +50,7 @@ namespace DevelopSchema {
 
 /* The schema version this build reads and writes. Must equal the `to` of the last
    released step (tst_developschema checks). */
-constexpr int kVersion = 3;
+constexpr int kVersion = 4;
 
 struct Step {
     int         to;         // the version this step produces (previous + 1)
@@ -100,6 +101,12 @@ inline const QVector<Step> &releasedSteps()
             Winnow"). Only a recipe that HAS such a layer is stamped 3 (stampFor).
         */
         { 3, "2026-12-23", "Pixel layers", nullptr, nullptr },
+        /*
+            4: LASSO AND MARQUEE (MaskTool). Converts nothing, for the same reason: a
+            build that stops at 3 drops a submask whose tool it does not know. Stamped
+            only on a recipe that has one.
+        */
+        { 4, "2026-12-23", "Lasso and Marquee masks", nullptr, nullptr },
     };
     return steps;
 }
@@ -130,15 +137,14 @@ inline int current()
 inline bool convertsNothing(const Step &st) { return !st.params && !st.stack; }
 
 /* The version to STAMP on a recipe being written: the oldest one whose build reads it
-   whole. current() when it holds content layers; otherwise the newest version that
-   changed a value, so a recipe with no layers is written exactly as before and an older
-   Winnow does not warn about it. */
-inline int stampFor(bool contentLayers)
+   whole. That is the newest version that changed a VALUE, or the version its contents
+   need when that is later (EditStack::formatNeeded): a recipe with no layers and no Lasso
+   is written exactly as before, and an older Winnow does not warn about it. */
+inline int stampFor(int needed = 1)
 {
-    if (contentLayers) return current();
-    int v = 1;
+    int v = std::min(needed, current());
     for (const Step &st : steps())
-        if (st.to <= current() && !convertsNothing(st)) v = st.to;
+        if (st.to <= current() && !convertsNothing(st)) v = std::max(v, st.to);
     return v;
 }
 

@@ -2,11 +2,11 @@
 #define LAYERTOOL_H
 
 #include "Develop/Layers/layertransform.h"
+#include "Develop/toolcanvas.h"
 #include <QCursor>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
-#include <functional>
 
 class QKeyEvent;
 class QPainter;
@@ -36,14 +36,7 @@ class LayerTool : public QObject
 public:
     enum Mode { Off, Move, Erase };
 
-    struct Canvas {
-        /* Normalized photo coordinates (oriented, uncropped: the masks' space) to
-           viewport pixels and back. */
-        std::function<QPointF(QPointF)> toView;
-        std::function<QPointF(QPointF)> toNorm;
-        std::function<QSizeF()>         frame;      // the full-size oriented photo, px
-        std::function<void()>           update;     // repaint the overlay
-    };
+    using Canvas = ToolCanvas;
 
     explicit LayerTool(const Canvas &canvas, QObject *parent = nullptr);
 
@@ -90,7 +83,6 @@ private:
     QPointF photoAt(QPointF view) const;    // photo pixels
     QPointF viewAt(QPointF photo) const;
     std::array<QPointF, 4> viewCorners() const;
-    QPointF rotateHandle(const std::array<QPointF, 4> &q) const;
     void emitStroke(bool done);
     void changeBrush(double newSize, double newFeather);
 

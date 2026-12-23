@@ -13,7 +13,6 @@ namespace {
 /* Viewport pixels. */
 constexpr double kCornerReach = 11.0;       // how near a corner grabs it
 constexpr double kRotateReach = 30.0;       // ...and how far outside one still turns
-constexpr double kRotateStalk = 26.0;       // the round handle's distance from the edge
 constexpr double kHandleHalf  = 4.5;
 
 constexpr double kMinBrush = 0.05, kMaxBrush = 100.0;
@@ -91,15 +90,6 @@ std::array<QPointF, 4> LayerTool::viewCorners() const
     return q;
 }
 
-QPointF LayerTool::rotateHandle(const std::array<QPointF, 4> &q) const
-{
-    /* Out from the middle of the layer's top edge, away from its bottom one. */
-    const QPointF top = (q[0] + q[1]) / 2.0, bottom = (q[2] + q[3]) / 2.0;
-    const QLineF up(bottom, top);
-    if (up.length() < 1e-6) return top - QPointF(0, kRotateStalk);
-    return top + (top - bottom) * (kRotateStalk / up.length());
-}
-
 int LayerTool::handleAt(QPointF at) const
 {
     if (on != Move || canvas.frame().isEmpty()) return None;
@@ -113,7 +103,7 @@ int LayerTool::handleAt(QPointF at) const
         if (d <= bestDist) { best = i; bestDist = d; }
     }
     if (best != None) return best;
-    if (QLineF(at, rotateHandle(q)).length() <= kCornerReach) return Rotate;
+    if (QLineF(at, ToolBox::turnHandle(q)).length() <= kCornerReach) return Rotate;
     const QPolygonF box{QList<QPointF>{q[0], q[1], q[2], q[3]}};
     if (box.containsPoint(at, Qt::OddEvenFill)) return Inside;
     for (const QPointF &p : q)
@@ -132,15 +122,9 @@ QCursor LayerTool::cursor() const
     default: break;
     }
     /* A corner's arrow points along its diagonal as drawn, whatever way the layer is
-       turned: to the nearest of the four Qt has. */
+       turned. */
     const auto q = viewCorners();
-    const QPointF d = q[size_t(h)] - q[size_t(h ^ 2)];
-    double a = std::atan2(d.y(), d.x()) * 57.29577951308232;
-    if (a < 0.0) a += 180.0;
-    if (a < 22.5 || a >= 157.5) return Qt::SizeHorCursor;
-    if (a < 67.5)  return Qt::SizeFDiagCursor;
-    if (a < 112.5) return Qt::SizeVerCursor;
-    return Qt::SizeBDiagCursor;
+    return ToolBox::resizeCursor(q[size_t(h)] - q[size_t(h ^ 2)]);
 }
 
 /* ---- Mouse ---- */
@@ -330,7 +314,7 @@ void LayerTool::paint(QPainter *p)
     p->drawPolygon(box);
 
     if (moving) {
-        const QPointF knob = rotateHandle(q), top = (q[0] + q[1]) / 2.0;
+        const QPointF knob = ToolBox::turnHandle(q), top = (q[0] + q[1]) / 2.0;
         p->setPen(QPen(QColor(0, 0, 0, 150), 3.0));
         p->drawLine(top, knob);
         p->setPen(QPen(QColor(255, 255, 255, 235), 1.2));

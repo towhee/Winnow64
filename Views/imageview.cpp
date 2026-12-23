@@ -7,6 +7,7 @@
 #include "File/netfetch.h"
 #include "Utilities/netservers.h"
 #include "Utilities/cloudroots.h"
+#include "Develop/selectiontool.h"
 #include "Develop/Transform/croptransform.h"
 #include "Cache/devpreviewcache.h"
 #include "Image/slidepreview.h"
@@ -241,6 +242,18 @@ ImageView::ImageView(QWidget *parent,
     canvas.frame  = [this] { return layerFrame; };
     canvas.update = [this] { viewport()->update(); };
     layerCanvas = new LayerTool(canvas, this);
+
+    canvas.frame = [this] { return maskNormFrameSize(); };
+    selectCanvas = new SelectionTool(canvas, this);
+    connect(selectCanvas, &SelectionTool::opStarted, this, &ImageView::maskOpActionStarted);
+    connect(selectCanvas, &SelectionTool::drawing, this, &ImageView::maskStrokeStateChanged);
+    connect(selectCanvas, &SelectionTool::shaped, this,
+            [this](const QString &params, bool done) {
+        /* As a handle drag: throttled while it moves, and always sent when it ends. */
+        if (!done) { maskEmitLiveGeometry(LiveEmit::Selection); return; }
+        maskStrokeLiveClock.invalidate();
+        emit maskGeometryChanged(params);
+    });
 
     scene = new QGraphicsScene();
     scene->setObjectName("Scene");
@@ -1017,6 +1030,10 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
 {
     if (G::isLogger) G::log("ImageView::beginMaskEdit");
     const bool wasObjectEdit = maskEditMode && maskIsObject();
+    /* Another submask with the same tool looks the same here; its outlines tell the
+       canvas tool apart (SelectionTool::begin). */
+    const bool sameSelection = maskEditMode && maskTool == tool
+                               && selectPath == currentImagePath;
     maskTool = tool;
     maskOp = op;
     maskInverted = inverted;
@@ -1081,6 +1098,12 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
         segMessage.clear();
     }
     maskEditMode = true;
+    selectPath = currentImagePath;
+    selectCanvas->setHidden(pinsHidden);
+    selectCanvas->begin(!maskIsSelection() ? SelectionTool::Off
+                        : maskTool == int(MaskTool::Lasso) ? SelectionTool::Lasso
+                                                           : SelectionTool::Marquee,
+                        paramsJson, sameSelection);
     /* After maskEditMode: objectBuildPending / the stroke count read it, so sent from
        the Object block above, a freshly opened built submask reported "no strokes" and
        the panel asked for an outline that was already there. */
@@ -1091,6 +1114,7 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
     maskBrushCursorOn = maskHover && (maskTool == 2 || maskIsObject());
     rangeLoupeOn = false;            // no sampling loupe until the pointer is over image
     if (maskTool == 3) setCursor(dropperCursor);   // the pipette is "in the user's hand"
+    if (selectCanvas->isActive() && !spacePanOverride) setCursor(selectCanvas->cursor());
     maskDrag = -1;
     viewport()->update();
 }
@@ -1118,6 +1142,7 @@ void ImageView::endMaskEdit()
         return;
     }
     if (G::isLogger) G::log("ImageView::endMaskEdit");
+    selectCanvas->end();
     maskEditMode = false;
     maskDrag = -1;
     maskPainting = false;
@@ -1323,6 +1348,8 @@ void ImageView::setToolPinsHidden(bool hidden)
         spotHoverSource = -1;
         if (maskEditMode && maskHasHandles() && maskDrag < 0) unsetCursor();
     }
+    selectCanvas->setHidden(hidden);
+    if (selectCanvas->isActive()) setCursor(selectCanvas->cursor());
     viewport()->update();
 }
 
@@ -2061,6 +2088,20 @@ bool ImageView::developToolActive() const
            || lensFocusPickMode;
 }
 
+/* See the header: a tool or picker taken up while a Lasso or Marquee is open has the
+   canvas until it is put down. */
+bool ImageView::selectionOwnsMouse() const
+{
+    return maskEditMode && selectCanvas->isActive() && !cropActive() && !kaleidoActive()
+           && !spotEditMode && !layerCanvas->isActive() && !wbPickMode && !detailPickMode
+           && !pointColorPickMode && !lensFocusPickMode;
+}
+
+bool ImageView::selectionWants(const QKeyEvent *event) const
+{
+    return selectionOwnsMouse() && selectCanvas->wants(event);
+}
+
 /* See the header: the Curves picker is a toggle, not a one-shot tool, so it defers to
    anything the user picked up deliberately. */
 bool ImageView::curvePickOwnsMouse() const
@@ -2095,7 +2136,8 @@ void ImageView::setSpacePanOverride(bool on)
     if (on == spacePanOverride) { spacePanDeferred = false; return; }
     const bool gestureInFlight = isLeftMouseBtnPressed || maskPainting || spotPainting
                               || maskObjDrawing || maskDrag >= 0 || cropDrag >= 0 || kaleidoDrag >= 0
-                              || cropLevelDragging || layerCanvas->isDragging();
+                              || cropLevelDragging || layerCanvas->isDragging()
+                              || selectCanvas->isDown();
     if (gestureInFlight) { spacePanDeferred = true; spacePanDeferredVal = on; return; }
     spacePanDeferred = false;
     spacePanOverride = on;
@@ -2104,6 +2146,7 @@ void ImageView::setSpacePanOverride(bool on)
         maskBrushCursorOn = false;
         spotCursorOn = false;
         layerCanvas->leave();
+        selectCanvas->leave();
         /* The crop pads the scene so the image can always pan under the frame. */
         setCursor(isScrollable || cropActive() ? Qt::OpenHandCursor : Qt::ArrowCursor);
     }
@@ -2112,6 +2155,7 @@ void ImageView::setSpacePanOverride(bool on)
         if (cropActive()) cropUpdateHoverCursor(viewport()->mapFromGlobal(QCursor::pos()));
         else if (spotEditMode) setCursor(Qt::BlankCursor);   // brush-size circle is the cursor
         else if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());
+        else if (selectCanvas->isActive()) setCursor(selectCanvas->cursor());
         else if (isScrollable) setCursor(Qt::OpenHandCursor);
         else setCursor(Qt::ArrowCursor);
     }
@@ -4185,6 +4229,7 @@ int ImageView::maskHitTest(QPoint vp) const
     if (pinsHidden && maskHasHandles()) return -1;    // H: hidden handles are not grabbable
     if (maskTool == 2 || maskIsObject()) return -1;   // Brush/Object paint, no drag handles
     if (maskIsSegmenter()) return -1;                 // clicks, no handles
+    if (maskIsSelection()) return -1;                 // selectCanvas has its own
     const double rHandle = 11;          // px pick radius
     const QPointF p(vp);
 
@@ -4348,7 +4393,9 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     /* Object strokes waiting for Build Mask show off the image too: the user is on the
        panel's Build Mask button, deciding on exactly this trace. */
     const bool objPending = objectBuildPending();
-    const bool show = (content || maskIsSegmenter() || objPending)
+    /* So is a Lasso outline that is not closed yet. */
+    const bool show = (content || maskIsSegmenter() || objPending
+                       || selectCanvas->isDrawing())
                       ? (maskEditMode && pmItem && pmItem->isVisible())
                       : maskHandlesEditable();
     if (!show) return;
@@ -4361,6 +4408,12 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     else if (maskIsObject()) drawObjectMask(painter, br, tint || (objPending && showTint));
     else if (maskIsSegmenter()) { drawSegmenter(painter, tint); drawSegmenterChip(painter); }
     else if (content)       drawRangeMask(painter, br, tint);
+    else if (maskIsSelection()) {               // its coverage is MW's veil
+        painter->save();
+        painter->resetTransform();
+        selectCanvas->paint(painter);
+        painter->restore();
+    }
     else                    drawLinearMask(painter, br, tint);
 }
 
@@ -5450,7 +5503,8 @@ void ImageView::maskEmitLiveGeometry(LiveEmit kind)
        its trailing emit below is what carries the settled geometry. */
     const bool live = (kind == LiveEmit::Wheel) ? true
                     : (kind == LiveEmit::Brush) ? maskPainting
-                                                : (maskDrag >= 0);
+                    : (kind == LiveEmit::Selection) ? selectCanvas->isDragging()
+                                                    : (maskDrag >= 0);
     if (!live) return;
     if (kind == LiveEmit::Brush && maskStrokePts.size() < 2)
         return;                                   // a single dab: nothing to render yet
@@ -5476,7 +5530,8 @@ void ImageView::maskEmitLiveGeometry(LiveEmit kind)
     }
     maskStrokeLiveClock.restart();
     emit maskGeometryChanged(kind == LiveEmit::Brush ? brushParamsJson(true)
-                                                     : maskParamsJson());
+                             : kind == LiveEmit::Selection ? selectCanvas->params()
+                                                           : maskParamsJson());
 }
 
 void ImageView::brushEmitLiveGeometry()
@@ -5609,9 +5664,30 @@ void ImageView::objRebuildPreview()
     }
 }
 
+bool ImageView::maskStrokeIsErase() const
+{
+    return (maskStrokeInFlight() && maskBrushErase) || selectCanvas->isCutting();
+}
+
+bool ImageView::maskOptWouldErase() const
+{
+    if (!maskEditMode) return false;
+    if (selectCanvas->optCuts()) return true;
+    return G::useBrushEraseStroke && (maskIsBrush() || maskIsObject())
+           && (!maskBrushStrokesJson.isEmpty() || isPaintingSky());
+}
+
+bool ImageView::hasMaskStrokeToUndo() const
+{
+    if (!maskEditMode) return false;
+    if (selectCanvas->canUndo()) return true;
+    return (maskIsBrush() || maskIsObject()) && !maskBrushStrokesJson.isEmpty();
+}
+
 bool ImageView::undoMaskStroke()
 {
     if (!hasMaskStrokeToUndo()) return false;
+    if (selectCanvas->isActive()) return selectCanvas->undo();
     if (maskIsObject()) objUndoStroke();
     else                brushUndoStroke();
     return true;
@@ -7065,6 +7141,7 @@ void ImageView::leaveEvent(QEvent *event)
     maskLegendActionHover = false;
     emit cursorLeftImage();     // clear the Develop scopes readout marker
     if (layerCanvas->isActive()) layerCanvas->leave();
+    if (selectCanvas->isActive()) selectCanvas->leave();
     if (maskEditMode && maskHover && !maskPainting && !maskObjDrawing) {   // hide on leave (not mid-stroke/lasso)
         maskHover = false;
         maskDrag = -1;
@@ -7117,11 +7194,12 @@ void ImageView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    /* Shift + two-finger drag (or wheel) over a Linear/Radial/Beam gradient or the
-       Brush: change the FEATHER instead of zooming / resizing. Space held bypasses it. */
+    /* Shift + two-finger drag (or wheel) over a Linear/Radial/Beam gradient, a Lasso, a
+       Marquee or the Brush: change the FEATHER instead of zooming / resizing. Space held
+       bypasses it. */
     if (!spacePanOverride && maskEditMode &&
         (event->modifiers() & Qt::ShiftModifier) &&
-        (maskTool == 0 || maskTool == 1 || maskIsBeam() || maskIsBrush())) {
+        (maskHasHandles() || maskIsBrush())) {
         adjustMaskFeather(wheelDelta(event) * 0.15);     // up = softer
         event->accept();
         return;
@@ -7312,6 +7390,13 @@ bool ImageView::event(QEvent *event) {
         return true;
     }
 
+    /* The Lasso: Return, Esc and Backspace while an outline is being drawn. */
+    if (event->type() == QEvent::ShortcutOverride
+        && selectionWants(static_cast<QKeyEvent *>(event))) {
+        event->accept();
+        return true;
+    }
+
     /* Warp: claim Enter/Return from any global action shortcut while a perspective quad
        is being traced, so the key commits the warp (see keyPressEvent). */
     if (event->type() == QEvent::ShortcutOverride && cropActive() && cropWarp) {
@@ -7390,6 +7475,7 @@ void ImageView::keyPressEvent(QKeyEvent *event){
     /* Replace tool: [ ] Enter Esc (spotToolKey). */
     if (spotToolKey(event)) return;
     if (layerCanvas->key(event)) return;
+    if (selectionWants(event) && selectCanvas->key(event)) return;
     /* Segmenter: [ = smaller pieces (finer Detail), ] = bigger pieces -- the same sense
        [ and ] have for a brush's size. */
     if (maskEditMode && maskIsSegmenter()
@@ -7441,6 +7527,14 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
     /* Commit a perspective warp with a double-click while the quad is being traced. */
     if (!spacePanOverride && cropActive() && cropWarp && event->button() == Qt::LeftButton) {
         emit warpCommitRequested();
+        return;
+    }
+    /* The Lasso: closes the outline. A tool picked up over it comes first, as in
+       mousePressEvent. */
+    if (!spacePanOverride && selectionOwnsMouse() && event->button() == Qt::LeftButton) {
+        selectCanvas->doubleClick(event->position(), event->modifiers());
+        setCursor(selectCanvas->cursor());
+        event->accept();
         return;
     }
     /* A Develop tool owns the canvas: swallow the double-click so it can't zoom/pan.
@@ -7725,6 +7819,15 @@ void ImageView::mousePressEvent(QMouseEvent *event)
     if (!spacePanOverride && maskEditMode && maskIsSegmenter() && event->button() == Qt::LeftButton) {
         segPressed = true;
         segPressVp = event->pos();
+        return;
+    }
+
+    /* Lasso and Marquee: selectCanvas has the gestures. A tool picked up over them (the
+       dropper, a picker, Replace) has had the press already, above. */
+    if (!spacePanOverride && selectionOwnsMouse() && event->button() == Qt::LeftButton) {
+        maskStrokeLiveClock.invalidate();       // the first move of a drag shows at once
+        selectCanvas->press(event->position(), event->modifiers());
+        setCursor(selectCanvas->cursor());
         return;
     }
 
@@ -8125,6 +8228,14 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
 
+    /* Lasso and Marquee: a drag, or the outline following the pointer. A hover goes on
+       to the scopes readout, as the brush's does. */
+    if (!spacePanOverride && (selectCanvas->isDown() || selectionOwnsMouse())) {
+        selectCanvas->move(event->position(), event->modifiers());
+        setCursor(selectCanvas->cursor());
+        if (selectCanvas->isDown()) return;
+    }
+
     /* Mask edit drag. Linear: endpoint rotate+scale about centre, or translate. Radial: centre
        move, axis-handle resize, or outline rotate. */
     if (maskEditMode && maskDrag >= 0) {
@@ -8213,6 +8324,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
             viewport()->update();
         }
         else if (maskIsSegmenter()) segUpdateHover(event->pos());
+        else if (maskIsSelection()) {}          // set above
         else setCursor(maskHitTest(event->pos()) >= 0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
     }
 
@@ -8423,6 +8535,14 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         cropUpdateHoverCursor(event->pos());
         viewport()->update();
         cropEmitChanged();
+        return;
+    }
+
+    /* Lasso and Marquee. */
+    if (selectCanvas->isDown() && event->button() == Qt::LeftButton) {
+        isLeftMouseBtnPressed = false;
+        selectCanvas->release();
+        if (selectCanvas->isActive()) setCursor(selectCanvas->cursor());
         return;
     }
 

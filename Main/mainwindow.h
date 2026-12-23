@@ -1577,6 +1577,7 @@ private slots:
        background without opening the Mask panel. pos is in button coordinates. */
     void showDevelopMaskTintMenu(const QPoint &pos);
     void developNewScope();       // "N": add a scope to the current image's stack
+    void toggleSelectionTool(MaskTool tool);     // L, Shift+L
     void developAddToMask();        // "M": pop the submask type menu
     void developExport();         // "X": export the developed selection (opens ExportDlg)
     /* Develop > Export with preset > <name>: run the named export preset over the
@@ -2430,6 +2431,8 @@ private:
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
     QAction *developAddToMaskAction;      // Opt+M
+    QAction *developLassoAction = nullptr;      // L
+    QAction *developMarqueeAction = nullptr;    // Shift+L
     QAction *developSpotAction;         // Q (Replace tool)
     QAction *developSoftProofAction = nullptr;    // S (global: Slideshow)
     QAction *developAutoToneAction = nullptr;     // Cmd+U

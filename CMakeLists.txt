@@ -191,6 +191,7 @@ set(WINNOW_SOURCES
     Develop/Layers/layerpanel.cpp
     Develop/Layers/layerrowdelegate.cpp
     Develop/Layers/layertool.cpp
+    Develop/selectiontool.cpp
     Develop/Layers/pixellayer.cpp
     Develop/Replace/replacepanel.cpp
     Develop/History/historypanel.cpp
@@ -672,6 +673,9 @@ set(WINNOW_HEADERS
     Develop/developrevision.h
     Develop/inputtransform.h
     Develop/beammask.h
+    Develop/selectionmask.h
+    Develop/selectiontool.h
+    Develop/toolcanvas.h
     Develop/maskfalloff.h
     Develop/outputtransform.h
     Develop/rangemask.h

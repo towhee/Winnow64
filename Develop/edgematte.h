@@ -95,7 +95,9 @@ inline bool removesByHand(const MaskComponent &m)
         case MaskTool::Brush:
         case MaskTool::LinearGradient:
         case MaskTool::RadialGradient:
-        case MaskTool::Beam: return true;
+        case MaskTool::Beam:
+        case MaskTool::Lasso:
+        case MaskTool::Marquee: return true;
         default:             return false;
     }
 }

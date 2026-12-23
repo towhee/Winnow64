@@ -386,7 +386,8 @@ private slots:
     void tellsTheRemovalsApart()
     {
         for (const MaskTool t : {MaskTool::Brush, MaskTool::LinearGradient,
-                                 MaskTool::RadialGradient, MaskTool::Beam}) {
+                                 MaskTool::RadialGradient, MaskTool::Beam,
+                                 MaskTool::Lasso, MaskTool::Marquee}) {
             QVERIFY(!EdgeMatte::removesByHand(sub(t, MaskOp::Add)));
             QVERIFY(EdgeMatte::removesByHand(sub(t, MaskOp::Subtract)));
             QVERIFY(EdgeMatte::removesByHand(sub(t, MaskOp::Intersect)));

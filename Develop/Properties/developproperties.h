@@ -754,6 +754,7 @@ public slots:
        selected image. Confirmed, and undoable: one linked History step per image. */
     void resetAllEdits();
     void newScope();                              // [+] tools menu, then a scope named for the tool
+    void toggleSelectionTool(int tool);           // L, Shift+L: a new Lasso / Marquee mask
     void deleteScope();                           // [-] remove the selected scope (not Global)
     /* The combo's drag-to-reorder: move mask scope from -> to (both >= 1). The active
        scope stays active wherever it lands. One History step; per image only. */
@@ -2011,6 +2012,7 @@ private:
        Add on an empty mask. It is NOT written into the component here -- the component
        carries Add until the submask lands -- it seeds pendingOp/latchedMaskOp/
        chosenMaskOp, which the veil, the render and the canvas chip preview. */
+    void addMaskLayer(int tool);     // newScope once the tool is known
     void beginMaskTool(int tool, int op = int(MaskOp::Add));
     void onMaskToolChosen(int tool, int op = int(MaskOp::Add));  // -> beginMaskTool
     /* The mask tools menu at the cursor, grouped by separators; the MaskTool picked, or

@@ -113,6 +113,10 @@ layer worker as a third thread beside the GUI and the proxy render. It always wo
 **throwaway copy** of the images (Develop flushes sidecars on navigate-away and a layer's
 pixels are stored beside the photo, so it must never run against a real folder).
 
+Before the drag it draws a **Lasso and a Marquee by hand**, with real key and mouse events
+(L, drags, clicks, Return, Backspace, Opt), and fails if a step does not do what it should.
+`WINNOW_DEVTEST_SHOT=<folder>` saves a picture of each.
+
 The copies are shrunk to 400 px (`LONGEDGE`). At the fixture's full 1363 x 2048 one serial
 render took 9 s under TSan and a 45 s run got 25 ticks; overlap finds races, not pixels.
 

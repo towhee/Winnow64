@@ -56,6 +56,8 @@
 #include "Develop/inputtransform.h"
 #include "Develop/brushstamp.h"
 #include "Develop/beammask.h"
+#include "Develop/selectionmask.h"
+#include "Develop/selectiontool.h"
 #include "Develop/maskedge.h"
 #include "Develop/maskhalo.h"
 #include "Develop/maskrefine.h"
@@ -1203,6 +1205,87 @@ static QImage devTestCutout(const QString &file)
     return cut;
 }
 
+/* The Lasso and the Marquee worked by hand, for runDevelopStressTest: keys and mouse
+   events sent as the window system would, through MW's filter, ImageView, SelectionTool
+   and DevelopProperties, so the wiring between them is checked and not only each part.
+   step 0 = the Lasso, 1 = the Marquee. Each leaves its new mask open; what went wrong is
+   returned, empty = nothing. */
+static QString devTestSelection(int step, ImageView *view, DevelopProperties *dev)
+{
+    QWidget *port = view->viewport();
+    const QPointF mid = QRectF(port->rect()).center();
+    auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held,
+                     Qt::KeyboardModifiers mods) {
+        QMouseEvent e(type, at, port->mapToGlobal(at),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, mods);
+        QApplication::sendEvent(port, &e);
+    };
+    /* From the middle of the view, in screen pixels. */
+    auto drag = [&](const QVector<QPointF> &path, Qt::KeyboardModifiers mods = {}) {
+        mouse(QEvent::MouseMove, mid + path.first(), Qt::NoButton, mods);
+        mouse(QEvent::MouseButtonPress, mid + path.first(), Qt::LeftButton, mods);
+        for (int k = 1; k < path.size(); ++k)
+            for (int i = 1; i <= 10; ++i)
+                mouse(QEvent::MouseMove,
+                      mid + path.at(k - 1) + (path.at(k) - path.at(k - 1)) * i / 10.0,
+                      Qt::LeftButton, mods);
+        mouse(QEvent::MouseButtonRelease, mid + path.last(), Qt::NoButton, mods);
+    };
+    /* True when the key was claimed before the global shortcuts could have it. */
+    auto key = [&](int k, Qt::KeyboardModifiers mods = {}) {
+        QKeyEvent over(QEvent::ShortcutOverride, k, mods), press(QEvent::KeyPress, k, mods);
+        over.ignore();
+        QApplication::sendEvent(view, &over);
+        QApplication::sendEvent(view, &press);
+        return over.isAccepted();
+    };
+    auto open = [&] {
+        const QVector<MaskComponent> all = dev->activeScopeComponents();
+        const int i = dev->activeMaskIndex();
+        return i >= 0 && i < all.size() ? all.at(i) : MaskComponent{.tool = -1};
+    };
+    auto outlines = [&] { return SelectionMask::outlinesFrom(open().paramsJson).size(); };
+    const int before = dev->activeScopeNumber();
+    const int lasso = int(MaskTool::Lasso), marquee = int(MaskTool::Marquee);
+
+    if (step == 0) {
+        if (!key(Qt::Key_L) || open().tool != lasso) return "L did not open a Lasso";
+        key(Qt::Key_L);
+        if (open().tool == lasso || dev->activeScopeNumber() != before)
+            return "L again did not put the empty Lasso away";
+        key(Qt::Key_L);
+        key(Qt::Key_L, Qt::ShiftModifier);
+        if (open().tool != marquee || dev->activeScopeNumber() != before + 1)
+            return "Shift+L did not change the empty Lasso to a Marquee";
+        key(Qt::Key_L);
+        drag({{-110, -70}, {20, -80}, {30, 60}, {-100, 70}, {-108, -60}});
+        if (outlines() != 1) return "a drag did not draw an outline";
+        if (!key(Qt::Key_Backspace) || outlines() != 0)
+            return "Backspace did not take the outline back";
+        if (!key(Qt::Key_Backspace)) return "BACKSPACE GOT PAST THE LASSO";
+        if (!view->undoMaskStroke() || outlines() != 1) return "undo did not bring it back";
+        for (const QPointF p : {QPointF(60, -60), QPointF(130, -20), QPointF(70, 60)})
+            drag({p});
+        if (outlines() != 1 || !key(Qt::Key_Return) || outlines() != 2)
+            return "clicks and Return did not make an outline";
+        drag({{-70, -30}, {-10, -30}, {-10, 20}, {-70, 20}, {-70, -28}}, Qt::AltModifier);
+        if (outlines() != 3 || open().op != int(MaskOp::Add))
+            return "Opt did not cut";
+    }
+    else {
+        if (!key(Qt::Key_L, Qt::ShiftModifier) || open().tool != marquee
+            || dev->activeScopeNumber() != before + 1) return "Shift+L did not open a Marquee";
+        drag({{-90, -60}, {90, 50}});
+        const QString drawn = open().paramsJson;
+        if (!drawn.contains("\"rx\"")) return "a drag did not draw a rectangle";
+        drag({{0, 0}, {15, 10}});
+        if (open().paramsJson == drawn || !open().paramsJson.contains("\"rx\""))
+            return "a drag inside did not move it";
+    }
+    dev->selfTestNudgeAdjustment(false, 1.5f);          // something for the mask to limit
+    return QString();
+}
+
 void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 {
 /*
@@ -1316,7 +1399,12 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 
         /* What the run reached, printed at the end. A run that never pasted, dragged or
            baked would otherwise pass like one that did. */
-        struct Reached { int brush = 0, layer = 0; QSet<QString> pasted, bakes; };
+        struct Reached {
+            int brush = 0, layer = 0;
+            QSet<QString> pasted, bakes;
+            int step = 0, wait = 0;                     // devTestSelection
+            QString wrong;
+        };
         Reached *reached = new Reached;
 
         /* One tick of the pixel layer's turn, through the slots LayerTool's signals reach.
@@ -1370,6 +1458,24 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
                                                reached, dragLayer]() {
+            /* First the Lasso and the Marquee, once each, as soon as there is a photo to
+               draw on. WINNOW_DEVTEST_SHOT=<folder> also saves a picture of each, a few
+               seconds later when it has been rendered. */
+            if (reached->step < 2) {
+                if (layerFrameSize().isEmpty()) return;
+                const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
+                if (reached->wait == 0 && reached->wrong.isEmpty())
+                    reached->wrong = devTestSelection(reached->step, imageView,
+                                                      developProperties);
+                if (!shots.isEmpty() && ++reached->wait < 300) return;
+                if (!shots.isEmpty())
+                    imageView->viewport()->grab().save(
+                        QString("%1/selection-%2.png").arg(shots).arg(reached->step));
+                reached->wait = 0;
+                ++reached->step;
+                developProperties->deleteScope();       // the mask it made
+                return;
+            }
             ++(*tick);
             /* Re-arm after a churn: re-selecting the folder resets the datamodel, which
                reloads each image's stack from its sidecar -- and the scope built above was
@@ -1449,6 +1555,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         churn->start();
 
         QTimer::singleShot(durationMs, this, [this, tick, reached]() {
+            fprintf(stderr, "DEVTEST: selections=%d %s\n", reached->step,
+                    reached->wrong.isEmpty() ? "ok" : qPrintable(reached->wrong));
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d bakes=%d\n",
                     *tick, reached->brush, reached->layer, int(reached->pasted.size()),
                     int(reached->bakes.size()));
@@ -2489,6 +2597,16 @@ bool MW::developShortcutIntercept(QEvent *event)
         && !qobject_cast<QLineEdit *>(fw)) {
         event->accept();
         if (!isOverride) imageView->layerTool()->key(e);
+        return true;
+    }
+
+    /* The Lasso: Return closes the outline being drawn, Esc drops it and Backspace takes
+       back its last piece (ahead of the mask Esc below, and of the global Backspace,
+       which deletes the photo). A number field keeps its own. */
+    if (imageView && imageView->selectionWants(e) && !isTextEntryWidget(fw)
+        && !qobject_cast<QAbstractSpinBox *>(fw) && !qobject_cast<QLineEdit *>(fw)) {
+        event->accept();
+        if (!isOverride) imageView->selectionTool()->key(e);
         return true;
     }
 
@@ -12140,7 +12258,7 @@ QImage developComposite(const WorkingImage &src, const EditParams &edit, int deg
    Radial fields are precomputed in OUTPUT-PIXEL space (Wo,Ho) so the ellipse keeps its aspect and
    rotation; eval converts the normalized pixel to output pixels via Wo,Ho. */
 struct MaskComp {
-    int    tool = 0;                // 0 Linear, 1 Radial, MaskTool::Beam
+    int    tool = 0;                // 0 Linear, 1 Radial, MaskTool::Beam, Marquee
     int    op = 0;                  // 0 Add (union), 1 Subtract (removes)
     bool   inverted = false;
     bool   hardStep = true;         // feather == 0
@@ -12153,6 +12271,8 @@ struct MaskComp {
     double cpx = 0, cpy = 0, iax = 0, iay = 0, cosA = 1, sinA = 0;
     /* Beam (output-pixel space, Develop/beammask.h) */
     BeamMask::Shape beam;
+    /* Marquee (output-pixel space, Develop/selectionmask.h; its feather is in it) */
+    SelectionMask::BoxCoverage marquee;
     /* Feather profile (MaskFalloff). Radial and Beam read the table; Linear uses the CDF
        and only needs invSigma. Built once per component, never in the per-pixel loop. */
     MaskFalloff::Lut falloff;
@@ -12235,6 +12355,11 @@ MaskComp parseMaskComp(const MaskComponent &m, double Wo, double Ho, double edge
         if (!g.hardStep) g.falloff.build(m.feather);
         g.valid = true;
     }
+    else if (m.tool == int(MaskTool::Marquee)) {
+        const QSizeF frame(Wo, Ho);
+        g.valid = SelectionMask::coverageOf(SelectionMask::boxFromJson(o, frame),
+                                            m.feather, edgePx, frame, g.marquee);
+    }
     return g;
 }
 
@@ -12258,6 +12383,8 @@ inline float evalMaskComp(const MaskComp &g, double onx, double ony, double Wo, 
         if (g.hardStep) v = (d <= 1.0) ? 1.0 : 0.0;
         else            v = g.falloff.at(d);
     }
+    else if (g.tool == int(MaskTool::Marquee))  // a feathered rectangle, in closed form
+        v = g.marquee.at(onx*Wo, ony*Ho);
     else {                          // Linear: projection along p1->p2
         const double t = ((onx - g.p1x)*g.dx + (ony - g.p1y)*g.dy) * g.invLen2;
         v = g.hardStep ? (t >= 0.5 - g.tShift ? 1.0 : 0.0)
@@ -12386,6 +12513,35 @@ brushRasterCached(const QString &paramsJson, int w, int h, int degrees,
     BrushStamp::rasterize(strokes, buf->data(), scratch, w, h, degrees, guide.get());
     if (stats) stats->rasterMs += rasterProbe.elapsed();
     if (cacheable && autoInputsReady) {
+        QMutexLocker lk(&g_brushCacheMutex);
+        brushCacheInsert(key, buf);
+    }
+    return buf;
+}
+
+/* A Lasso's coverage, feathered, in the same cache: drawing it costs little, but the
+   wide blur of a large feather would run on every slider tick. Null with no outlines. */
+std::shared_ptr<const std::vector<float>>
+lassoRasterCached(const MaskComponent &m, int w, int h, int degrees, MaskBuildStats *stats)
+{
+    const QVector<SelectionMask::Outline> outlines =
+        SelectionMask::outlinesFrom(m.paramsJson);
+    if (outlines.isEmpty()) return nullptr;
+    const bool cacheable = (size_t(w) * h) <= 4'000'000;    // as brushRasterCached
+    const QString key = "lasso|" + m.paramsJson + "|" + QString::number(m.feather)
+                      + "|" + QString::number(w) + "x" + QString::number(h)
+                      + "@" + QString::number(degrees);
+    if (cacheable) {
+        QMutexLocker lk(&g_brushCacheMutex);
+        auto it = g_brushCache.find(key);
+        if (it != g_brushCache.end()) { brushCacheTouch(key); return it.value(); }
+    }
+    QElapsedTimer probe;
+    if (stats) probe.start();
+    auto buf = std::make_shared<const std::vector<float>>(
+        SelectionMask::rasterize(outlines, w, h, degrees, m.feather));
+    if (stats) stats->rasterMs += probe.elapsed();
+    if (cacheable) {
         QMutexLocker lk(&g_brushCacheMutex);
         brushCacheInsert(key, buf);
     }
@@ -13175,6 +13331,16 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             d.isBrush = true;
             d.brush = brushRasterCached(m.paramsJson, w, h, degrees, fPath,
                                         &refsHereReady, stats);
+            d.op = m.op;
+            d.inverted = m.inverted;
+            d.edgePx = morphPx;
+            comps.append(d);
+        }
+        else if (m.tool == int(MaskTool::Lasso)) {        // folded as a brush raster is
+            CompDesc d;
+            d.isBrush = true;
+            d.brush = lassoRasterCached(m, w, h, degrees, stats);
+            if (!d.brush) continue;                       // nothing drawn: no effect
             d.op = m.op;
             d.inverted = m.inverted;
             d.edgePx = morphPx;
@@ -21075,6 +21241,18 @@ void MW::developNewScope()
     developProperties->newScope();
 }
 
+void MW::toggleSelectionTool(MaskTool tool)
+{
+/*
+    "L" and "Shift+L" (Develop mode only): a new mask with a Lasso or a Marquee, ready to
+    draw. DevelopProperties owns the flow; this brings the dock forward, as "M" does.
+*/
+    if (G::isLogger) G::log("MW::toggleSelectionTool");
+    if (!developProperties) return;
+    if (developDock) { developDock->setVisible(true); developDock->raise(); }
+    developProperties->toggleSelectionTool(int(tool));
+}
+
 void MW::developSavePreset()
 {
 /*
@@ -21150,7 +21328,7 @@ void MW::toggleDevelopToolPins()
         if (developHidePinsAction) developHidePinsAction->setChecked(false);
         if (G::popup)
             G::popup->showPopup("Hide Tool Pins: no tool with pins is open. H hides the "
-                                "handles of a Linear, Radial or Beam gradient and the "
+                                "handles of a gradient, Lasso or Marquee and the "
                                 "Replace tool's pins.", 3000);
         return;
     }

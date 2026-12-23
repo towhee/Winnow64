@@ -31,6 +31,18 @@ to change the feather, as on the Radial Gradient.</li>
 <li><b>Brush</b> &mdash; paint the selection by hand; Opt/Alt erases.  Its Size, Feather,
 Flow and Auto Mask settings are remembered, so a new Brush submask starts with the
 brush you last used.</li>
+<li><b>Lasso</b> &mdash; draw around an area.  Drag to draw freehand, and let go to close
+the outline.  Or click from point to point, and double-click, press Return or click the
+first point to close it.  Draw again to add another area.</li>
+<li>To change a <b>Lasso</b>: hold <b>Opt/Alt</b> while you draw to cut an area out of it,
+and drag inside an outline to move it.  Hold <b>Shift</b> to draw inside one instead.</li>
+<li>While you draw a <b>Lasso</b>, <b>Backspace</b> takes back the last point or stroke, and
+<b>Esc</b> drops the outline you are drawing.  With none being drawn, Backspace removes the
+last outline.</li>
+<li><b>Marquee</b> &mdash; drag a rectangle; hold <b>Shift</b> for a square.  Drag inside it
+to move it, a corner or side to resize it, and the round handle to turn it.  Dragging
+outside it draws a new one.</li>
+<li>Lasso and Marquee start with a hard edge.  Raise <b>Feather</b> to soften it.</li>
 <li><b>Color Range</b> and <b>Luminance Range</b> &mdash; content-based: sample a color
 or set a band of tones and the selection follows the picture, not a shape.</li>
 <li><b>Depth Range</b> &mdash; selects a band of distance from the camera, found by an AI
@@ -86,7 +98,11 @@ band's <b>[&#8942;]</b> menu, do the same.</li>
 survives.</li>
 </ul>
 
-<p>The tools are grouped: drawn (gradients, beam and the brush), by content (color and
+<p><b>L</b> starts a new mask with a Lasso, and <b>Shift + L</b> with a Marquee, without the
+menu.  If you change your mind before drawing anything, press the same key again and the
+empty mask goes away.</p>
+
+<p>The tools are grouped: drawn (gradients, beam, brush, lasso and marquee), by content (color and
 luminance ranges), automatic (subject, sky, background, depth, object, segmenter),
 and embedded.  An empty mask has nothing to subtract from or intersect with, so
 <b>[-]</b> and <b>[&#8745;]</b> stay greyed until it has its first submask.</p>
@@ -245,8 +261,8 @@ edge, so if nothing seems to be happening, keep going &mdash; and if you push it
 narrow band just inside your subject can end up slightly under-adjusted, which is the
 trade.</p>
 
-<p>A mask made only of Linear, Radial or Beam Gradients has no edge in the picture to work
-from, and there the control is greyed out.</p>
+<p>A mask made only of gradients and Marquees has no edge in the picture to work from, and
+there the control is greyed out.</p>
 
 <p><b>Refine Edge</b>, under Halo, works the mask's edge out again from the photo, so it
 follows hair, fur and feathers strand by strand instead of cutting across them.  The number

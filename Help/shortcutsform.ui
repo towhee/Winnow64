@@ -1477,7 +1477,51 @@
        </item>
        <item>
         <property name="text">
-         <string>Feather (Gradient / Brush mask)</string>
+         <string>New Lasso Mask</string>
+        </property>
+        <property name="text">
+         <string>L</string>
+        </property>
+        <property name="text">
+         <string>Drag around an area, or click from point to point; again before drawing closes it</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>New Marquee Mask</string>
+        </property>
+        <property name="text">
+         <string>Shift + L</string>
+        </property>
+        <property name="text">
+         <string>Drag a rectangle; again before drawing closes it</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Close / Drop Lasso Outline</string>
+        </property>
+        <property name="text">
+         <string>Return / Esc</string>
+        </property>
+        <property name="text">
+         <string>While an outline is being drawn</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Take Back Lasso</string>
+        </property>
+        <property name="text">
+         <string>Backspace</string>
+        </property>
+        <property name="text">
+         <string>The last point or stroke of the outline being drawn, or the last outline</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Feather (Gradient / Brush / Lasso / Marquee)</string>
         </property>
         <property name="text">
          <string>Shift + scroll (wheel or two-finger drag)</string>
@@ -1488,13 +1532,13 @@
        </item>
        <item>
         <property name="text">
-         <string>Feather (Gradient / Brush mask)</string>
+         <string>Feather (Gradient / Brush / Lasso / Marquee)</string>
         </property>
         <property name="text">
          <string>Shift + [  /  ]</string>
         </property>
         <property name="text">
-         <string>Harder / softer mask edge; while a Linear, Radial or Beam gradient or a brush is active</string>
+         <string>Harder / softer mask edge; while a gradient, Lasso, Marquee or brush is active</string>
         </property>
        </item>
        <item>
@@ -1510,13 +1554,13 @@
        </item>
        <item>
         <property name="text">
-         <string>Undo Stroke (Brush / Object mask)</string>
+         <string>Undo Stroke (Brush / Object / Lasso mask)</string>
         </property>
         <property name="text">
          <string>Cmd/Ctrl + Z</string>
         </property>
         <property name="text">
-         <string>Removes the last painted stroke</string>
+         <string>Removes the last painted stroke; on a Lasso, takes back the last change to it</string>
         </property>
        </item>
        <item>
@@ -1802,7 +1846,7 @@
          <string>H</string>
         </property>
         <property name="text">
-         <string>Hides / shows the handles of a Linear, Radial or Beam gradient and the Replace tool's pins</string>
+         <string>Hides / shows the handles of a gradient, Lasso or Marquee and the Replace tool's pins</string>
         </property>
        </item>
       </item>

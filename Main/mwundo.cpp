@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Develop/selectiontool.h"
 #include "Undo/undomanager.h"
 #include "Metadata/createddate.h"
 
@@ -8,7 +9,7 @@
     Cmd+Z (Ctrl+Z) and Cmd+Shift+Z (Ctrl+Y / Ctrl+Shift+Z) mean "take back what I just
     did" -- and what the user just did depends on the mode:
 
-      Develop   1. a Brush or Object mask being painted takes back its last stroke
+      Develop   1. a Brush, Object or Lasso mask being drawn takes back its last stroke
                    (ImageView::undoMaskStroke), as the tool always has;
                 2. otherwise the current image's History steps one entry back or
                    forward (DevelopProperties::stepHistory) -- the same revert a click
@@ -32,7 +33,8 @@ static bool inDevelopMode()
 void MW::undoEdit()
 {
     if (G::isLogger) G::log("MW::undoEdit");
-    if (imageView && imageView->layerTool()->isDragging()) return;  // finish the gesture
+    if (imageView && (imageView->layerTool()->isDragging()
+                      || imageView->selectionTool()->isDown())) return;  // finish the gesture
     if (inDevelopMode()) {
         if (imageView && imageView->undoMaskStroke()) return;
         if (developProperties) developProperties->stepHistory(-1);
@@ -46,7 +48,8 @@ void MW::undoEdit()
 void MW::redoEdit()
 {
     if (G::isLogger) G::log("MW::redoEdit");
-    if (imageView && imageView->layerTool()->isDragging()) return;
+    if (imageView && (imageView->layerTool()->isDragging()
+                      || imageView->selectionTool()->isDown())) return;
     if (inDevelopMode()) {
         if (developProperties) developProperties->stepHistory(+1);
     }
@@ -148,7 +151,7 @@ void MW::refreshUndoActions()
     if (inDevelopMode()) {
         if (imageView && imageView->hasMaskStrokeToUndo()) {
             canUndo = true;
-            undoWhat = tr("Stroke");
+            undoWhat = imageView->selectionTool()->isActive() ? tr("Outline") : tr("Stroke");
         }
         else if (developProperties && developProperties->canStepHistory(-1)) {
             canUndo = true;

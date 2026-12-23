@@ -72,6 +72,12 @@ static bool isBrushCanvasTool(int tool)
     return tool == int(MaskTool::Brush) || tool == int(MaskTool::RefineBrush);
 }
 
+/* An area the user draws round on the canvas (Develop/selectiontool.h). */
+static bool isSelectionTool(int tool)
+{
+    return tool == int(MaskTool::Lasso) || tool == int(MaskTool::Marquee);
+}
+
 /*
     See developproperties.h for an overview. Construction mirrors EmbelProperties:
     initialize tree behaviour, read the saved scope list, add the persistent Scopes
@@ -1232,17 +1238,19 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
 /*
     Has this mask an EDGE IN THE PICTURE for Halo to snap to?
 
-    The two gradients are pure geometry -- their coverage is a ramp the user placed, with
-    no relationship to anything in the image -- so refining them against the image would
-    either do nothing or drag the ramp onto an unrelated edge. Every other tool is either
-    content-derived (the ranges, the AI cutouts) or painted onto content (the brush), and
-    all of them can be misregistered, which is the case Halo exists for.
+    The gradients and the Marquee are pure geometry -- a ramp or a rectangle the user
+    placed, with no relationship to anything in the image -- so refining them against the
+    image would either do nothing or drag the ramp onto an unrelated edge. Every other
+    tool is either content-derived (the ranges, the AI cutouts) or put onto content by
+    hand (the brush, the Lasso), and all of them can be misregistered, which is the case
+    Halo exists for.
 */
 static bool maskHasRealEdge(const EditScope &l)
 {
     for (const MaskComponent &m : l.components) {
         if (!m.enabled) continue;
         if (m.tool != int(MaskTool::LinearGradient) &&
+            m.tool != int(MaskTool::Marquee) &&
             m.tool != int(MaskTool::RadialGradient) &&
             m.tool != int(MaskTool::Beam)) return true;
     }
@@ -1918,7 +1926,7 @@ void DevelopProperties::beginMaskTool(int tool, int op)
     if (tool == int(MaskTool::Sky) || tool == int(MaskTool::Segmenter)
         || tool == int(MaskTool::Subject) || tool == int(MaskTool::Background)
         || tool == int(MaskTool::Object) || tool == int(MaskTool::Embedded)
-        || tool == int(MaskTool::Model))
+        || tool == int(MaskTool::Model) || isSelectionTool(tool))   // as a selection does
         m.feather = 0.0f;
 
     /* Append the submask; its settings render in the panel's embedded MaskEditor. EVERY
@@ -1961,15 +1969,28 @@ void DevelopProperties::beginMaskTool(int tool, int op)
     noteMaskInteraction();
     emit paramsChanged();        // overlay/tint (red committed, blue pending)
 
-    /* Object Mask starts empty and waits for a traced boundary, and the Segmenter waits
-       for clicks; neither is obvious. The first 3 uses get a popup; after that the hint
-       stays in the status bar only. */
-    if (tool == int(MaskTool::Object) || tool == int(MaskTool::Segmenter)) {
-        const bool seg = (tool == int(MaskTool::Segmenter));
-        const QString hint = seg ? "Click the objects you want in the mask"
-                                 : "Outline the object(s) with the brush, then Build Mask";
-        const QString countKey = seg ? "Develop/segmenterHintCount"
-                                     : "Develop/objectMaskHintCount";
+    /* These start empty and wait for the user -- a traced boundary, clicks, a drag -- and
+       what they wait for is not obvious. The first 3 uses get a popup; after that the
+       hint stays in the status bar only. */
+    QString hint, countKey;
+    if (tool == int(MaskTool::Object)) {
+        hint = "Outline the object(s) with the brush, then Build Mask";
+        countKey = "Develop/objectMaskHintCount";
+    }
+    else if (tool == int(MaskTool::Segmenter)) {
+        hint = "Click the objects you want in the mask";
+        countKey = "Develop/segmenterHintCount";
+    }
+    else if (tool == int(MaskTool::Lasso)) {
+        hint = "Drag around the area, or click from point to point and double-click "
+               "to close";
+        countKey = "Develop/lassoHintCount";
+    }
+    else if (tool == int(MaskTool::Marquee)) {
+        hint = "Drag a rectangle over the area";
+        countKey = "Develop/marqueeHintCount";
+    }
+    if (!hint.isEmpty()) {
         const int n = setting->value(countKey, 0).toInt();
         if (n < 3) {
             setting->setValue(countKey, n + 1);
@@ -2242,11 +2263,11 @@ bool DevelopProperties::pendingMaskCoversNothing(const MaskComponent &m) const
 {
 /*
     True when committing this pending submask would achieve nothing because it COVERS
-    NOTHING: Brush and Object start with an empty stroke list and Color Range with no
-    samples -- picking the tool alone paints no pixels, and neither does dragging the
-    brush-size slider around. Every other tool's default IS a mask (a gradient or beam
-    lands centred, the range tools open on a band, the AI tools are the model's cutout),
-    so it is kept even if the user never touched it.
+    NOTHING: Brush and Object start with an empty stroke list, Color Range with no
+    samples, and the Lasso and Marquee with nothing drawn -- picking the tool alone paints
+    no pixels, and neither does dragging the brush-size slider around. Every other tool's
+    default IS a mask (a gradient or beam lands centred, the range tools open on a band,
+    the AI tools are the model's cutout), so it is kept even if the user never touched it.
 
     There used to be a second test, "never touched" (still byte-identical to what
     beginMaskTool built), that dropped a centred gradient as "not one the user made". It
@@ -2260,6 +2281,8 @@ bool DevelopProperties::pendingMaskCoversNothing(const MaskComponent &m) const
         return o.value("strokes").toArray().isEmpty();
     if (m.tool == int(MaskTool::ColorRange))
         return o.value("samples").toArray().isEmpty();
+    if (m.tool == int(MaskTool::Lasso)) return o.value("outlines").toArray().isEmpty();
+    if (m.tool == int(MaskTool::Marquee)) return !o.contains("rx");
     return false;
 }
 
@@ -3003,7 +3026,13 @@ void DevelopProperties::newScope()
        renamed in place by typing over it in the Edits bar combo. Taken now, while
        chosenEmbeddedMatte still holds the menu's pick. */
     const int tool = chooseMaskTool(true, /*newMask=*/true);
-    if (tool < 0) return;
+    if (tool >= 0) addMaskLayer(tool);
+}
+
+void DevelopProperties::addMaskLayer(int tool)
+{
+    if (currentImagePath.isEmpty()) return;
+    setLayerTool(0);                // a layer's Move or Eraser gives up the canvas
     QString autoName = maskToolName(tool);
     if (tool == int(MaskTool::Embedded) && !chosenEmbeddedMatte.isEmpty())
         autoName = "Embedded " + EmbeddedMask::label(chosenEmbeddedMatte);
@@ -3033,6 +3062,38 @@ void DevelopProperties::newScope()
     onMaskToolChosen(tool, int(MaskOp::Add));
     // a submask just created by request: show the overlay so the user sees it build
     emit maskOverlayShowRequested();
+}
+
+void DevelopProperties::toggleSelectionTool(int tool)
+{
+/*
+    L and Shift+L: a new mask with a Lasso or a Marquee in it, ready to draw, without the
+    tools menu. (Opt+M adds one to the mask that is open.)
+
+    While one is open with nothing drawn yet, the same key puts it away again and the
+    other key changes to the other tool, so trying the keys leaves no empty masks behind.
+*/
+    if (G::isLogger) G::log("DevelopProperties::toggleSelectionTool", QString::number(tool));
+    if (currentImagePath.isEmpty()) return;
+    const MaskComponent *blank = editingMaskComp();
+    if (blank && selectedMaskIndex == pendingIdx && isSelectionTool(blank->tool)
+        && pendingMaskCoversNothing(*blank)) {
+        const bool same = blank->tool == tool;
+        const int op = chosenMaskOp;
+        cancelMaskTool();
+        const EditScope *scope = activeScope();
+        /* The mask it was made in goes too, unless it already adjusts something. */
+        const bool gone = scope && scope->components.isEmpty()
+                          && scope->params.isIdentity();
+        if (gone) deleteScope();
+        if (same) return;
+        if (!gone) {
+            onMaskToolChosen(tool, op);
+            emit maskOverlayShowRequested();
+            return;
+        }
+    }
+    addMaskLayer(tool);
 }
 
 void DevelopProperties::deleteScope()
@@ -3139,6 +3200,8 @@ QString DevelopProperties::maskToolName(int tool)
     case MaskTool::Beam:            return "Beam Gradient Mask";
     case MaskTool::Embedded:        return "Embedded Mask";
     case MaskTool::Model:           return "Model Mask";
+    case MaskTool::Lasso:           return "Lasso Mask";
+    case MaskTool::Marquee:         return "Marquee Mask";
     }
     return "Mask";
 }
@@ -3222,9 +3285,9 @@ bool DevelopProperties::selfTestAddMaskScope(int submasks)
 /*
     TEST HOOK -- see the header. Mirrors newScope() without its modal name dialog, then
     beginMaskTool() without showMaskMenu()'s popup, so the scope ends up with `submasks`
-    brush submasks, the last one PENDING. That shape is the point: the render cost this
-    exercises is per-component, so a scope with one submask proves nothing about the
-    caches the drag path leans on.
+    submasks (brushes, a Lasso and a Marquee), the last one a PENDING brush. That shape is
+    the point: the render cost this exercises is per-component, so a scope with one submask
+    proves nothing about the caches the drag path leans on.
 
     The committed ones are appended, not built through beginMaskTool() and
     commitPendingMask(): each of those rebuilds the panel and the veil, which under
@@ -3269,6 +3332,19 @@ bool DevelopProperties::selfTestAddMaskScope(int submasks)
         MaskComponent m;
         m.tool = int(MaskTool::Brush);
         m.paramsJson = stroke(i);
+        /* A Lasso and a Marquee among them: the Lasso's feathered raster is made on the
+           render's threads and shares the brush cache. */
+        if (n >= 4 && i == 0) {
+            m.tool = int(MaskTool::Lasso);
+            m.paramsJson = R"({"outlines":[{"pts":[0.1,0.1,0.6,0.15,0.5,0.6,0.2,0.5]},)"
+                           R"({"pts":[0.25,0.2,0.4,0.2,0.3,0.4],"cut":true}]})";
+            m.feather = 30.0f;
+        }
+        else if (n >= 4 && i == 1) {
+            m.tool = int(MaskTool::Marquee);
+            m.paramsJson = R"({"cx":0.7,"cy":0.6,"rx":0.15,"ry":0.2,"angle":20})";
+            m.feather = 30.0f;
+        }
         l.components.append(m);
     }
     s.scopes.append(l);
@@ -4284,7 +4360,8 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     if (kOfferRefineBrush && !newMask) refineGroup << int(MaskTool::RefineBrush);
     const QVector<QVector<int>> groups = {
         {int(MaskTool::LinearGradient), int(MaskTool::RadialGradient),
-         int(MaskTool::Beam), int(MaskTool::Brush)},
+         int(MaskTool::Beam), int(MaskTool::Brush),
+         int(MaskTool::Lasso), int(MaskTool::Marquee)},
         {int(MaskTool::ColorRange), int(MaskTool::LuminanceRange), int(MaskTool::Depth)},
         {int(MaskTool::Subject), int(MaskTool::Background),
          int(MaskTool::Object), int(MaskTool::Segmenter)},
@@ -4368,6 +4445,16 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
             if (t == int(MaskTool::Segmenter))
                 a->setToolTip("Finds the objects in the photo. Move the pointer over the "
                               "image to see each one, and click to add or remove it.");
+            /* Their keys make a new mask, so they are shown where this menu does. */
+            if (isSelectionTool(t)) {
+                const bool lasso = t == int(MaskTool::Lasso);
+                if (newMask)
+                    a->setText(name + "\t" + QKeySequence(lasso ? "L" : "Shift+L")
+                                                 .toString(QKeySequence::NativeText));
+                a->setToolTip(lasso
+                    ? "Draw around an area: drag, or click from point to point."
+                    : "Drag a rectangle over an area. It can be moved, sized and turned.");
+            }
             /* The Refine Brush re-mattes the mask ABOVE it, so as the first submask it
                has nothing to work on. Greyed with the reason, not hidden: the user
                should learn the tool exists and what it needs. */
@@ -4641,6 +4728,9 @@ QString DevelopProperties::defaultMaskParams(int tool)
            click adds or removes one outline (Utilities/segmenter.h). */
         return Segmenter::paramsWith(QJsonArray());
     }
+    /* Nothing drawn yet. */
+    if (tool == int(MaskTool::Lasso)) return R"({"outlines":[]})";
+    if (tool == int(MaskTool::Marquee)) return "{}";
     return QString();
 }
 
@@ -4760,15 +4850,15 @@ void DevelopProperties::setActiveBrushSize(double size)
 void DevelopProperties::setActiveMaskFeather(double feather)
 {
     /* Shift + wheel on the canvas. Only the tools whose feather ImageView itself owns
-       (the two gradients + the brush) -- the content/AI masks feather at composite time
-       and are driven from their panel slider. */
+       (the gradients, Lasso, Marquee and the brush) -- the content/AI masks feather at
+       composite time and are driven from their panel slider. */
     EditScope *l = activeScope();
     if (!l || selectedMaskIndex < 0 || selectedMaskIndex >= l->components.size()) return;
     MaskComponent &m = l->components[selectedMaskIndex];
     if (m.tool != int(MaskTool::LinearGradient) &&
         m.tool != int(MaskTool::RadialGradient) &&
         m.tool != int(MaskTool::Beam) &&
-        !isBrushCanvasTool(m.tool)) return;
+        !isSelectionTool(m.tool) && !isBrushCanvasTool(m.tool)) return;
     const int f = qBound(0, int(feather + 0.5), 100);
     if (int(m.feather + 0.5f) == f) return;
     m.feather = f;
@@ -4953,7 +5043,8 @@ void DevelopProperties::updateMaskEdit()
             m.tool == int(MaskTool::Subject) || m.tool == int(MaskTool::Sky) ||
             m.tool == int(MaskTool::Background) || m.tool == int(MaskTool::Depth) ||
             m.tool == int(MaskTool::Object) || m.tool == int(MaskTool::Segmenter) ||
-            m.tool == int(MaskTool::Embedded) || m.tool == int(MaskTool::Model)) {
+            m.tool == int(MaskTool::Embedded) || m.tool == int(MaskTool::Model) ||
+            isSelectionTool(m.tool)) {
             emit maskEditBegin(m.tool, m.op, m.inverted, m.paramsJson, m.feather);
             return;
         }

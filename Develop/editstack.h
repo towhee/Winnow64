@@ -65,13 +65,17 @@ enum class MaskTool {
        water / foliage / ..., SAM 3's people parts (Develop/modelmask.h; ported from
        greycard). paramsJson {"model": id, "part": id}. Built by MW::ensureModelMask;
        renders blank (and says so) without the model. */
-    Model
+    Model,
+    /* Lasso and Marquee: areas drawn round by hand, as a selection is (Develop/
+       selectionmask.h). paramsJson {"outlines":[{"pts":[..],"cut":bool}]}, and the Radial
+       gradient's {cx,cy,rx,ry,angle}. A recipe holding one is stamped schema 4. */
+    Lasso, Marquee
 };
 /* The last MaskTool. A loaded mask whose tool is past it is dropped as "unknown tool"
    (sanitize). MOVE THIS when appending a tool: it was left at RefineBrush when Segmenter
    was added, so every Segmenter mask was dropped on load -- and a preview top-up then
    wrote the stripped stack back to the sidecar. */
-constexpr MaskTool kLastMaskTool = MaskTool::Model;
+constexpr MaskTool kLastMaskTool = MaskTool::Marquee;
 
 /*
     REFINE EDGE (mask level, 2026-12-22; EditScope::maskRefine / maskRefineStrokes,
@@ -420,6 +424,17 @@ struct EditStack {
         for (const EditScope &l : scopes)
             if (l.kind != int(LayerKind::Adjust)) return true;
         return false;
+    }
+
+    /* The oldest schema version whose build reads this recipe whole, by what is IN it
+       (DevelopSchema::stampFor); 1 when it holds nothing newer than the first. */
+    int formatNeeded() const {
+        int v = hasContentLayers() ? 3 : 1;
+        for (const EditScope &l : scopes)
+            for (const MaskComponent &m : l.components)
+                if (m.tool == int(MaskTool::Lasso) || m.tool == int(MaskTool::Marquee))
+                    return 4;
+        return v;
     }
 
     /* Every LayerAssets id this recipe draws from. What must stay in the .wlayers file. */
@@ -792,7 +807,7 @@ struct EditStack {
         /* Always the CURRENT schema: whatever version the stack was read as, fromJson
            has already migrated it, so it is current-shaped. The stamp is the oldest
            version that can read it whole (DevelopSchema::stampFor). */
-        o["version"] = DevelopSchema::stampFor(hasContentLayers());
+        o["version"] = DevelopSchema::stampFor(formatNeeded());
         o["scopes"]  = arr;      // wire key kept: sidecars written before the rename
         if (!geometry.isIdentity() || !geometry.show) o["geometry"] = geometryToJson(geometry);
         if (!spots.isEmpty()) {

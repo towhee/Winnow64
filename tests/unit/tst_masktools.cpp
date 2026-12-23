@@ -53,6 +53,7 @@ void TestMaskTools::everyToolSurvivesTheRoundTrip()
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Segmenter));
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Beam));
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Model));
+    QVERIFY(int(kLastMaskTool) >= int(MaskTool::Marquee));
 }
 
 void TestMaskTools::aToolPastTheLastIsDropped()

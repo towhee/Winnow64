@@ -115,6 +115,7 @@ inline QString maskParams(int tool, const QString &json, int degrees)
         o["x2"] = b.x(); o["y2"] = b.y();
         return toJson(o);
     }
+    case MaskTool::Marquee:
     case MaskTool::RadialGradient: {
         if (!o.contains("cx")) return json;
         const QPointF c = point(o.value("cx").toDouble(), o.value("cy").toDouble(), degrees);
@@ -133,6 +134,16 @@ inline QString maskParams(int tool, const QString &json, int degrees)
         if (!o.contains("strokes")) return json;
         o["strokes"] = strokes(o.value("strokes").toArray(), degrees);
         return toJson(o);
+    case MaskTool::Lasso: {
+        QJsonArray outlines;
+        for (const QJsonValue &v : o.value("outlines").toArray()) {
+            QJsonObject l = v.toObject();
+            l["pts"] = points(l.value("pts").toArray(), degrees);
+            outlines.append(l);
+        }
+        o["outlines"] = outlines;
+        return toJson(o);
+    }
     case MaskTool::Segmenter: {
         /* Each selected segment is a list of outline rings, each a flat point array. */
         if (!o.contains("segments")) return json;

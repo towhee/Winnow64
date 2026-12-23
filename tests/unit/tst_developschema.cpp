@@ -137,6 +137,23 @@ void TstDevelopSchema::pixelLayersOnlyRestamp()
     s.scopes[1].pixels.w = 10;
     s.scopes[1].pixels.h = 20;
     QCOMPARE(s.toJson().value("version").toInt(), 3);
+
+    /* Step 4 (Lasso and Marquee) likewise: by what the recipe holds, not by what this
+       build can write. */
+    for (MaskTool t : {MaskTool::Lasso, MaskTool::Marquee}) {
+        EditStack m;
+        m.scopes = {EditScope(), EditScope()};
+        MaskComponent c;
+        c.tool = int(MaskTool::Model);
+        m.scopes[1].components = {c};
+        QCOMPARE(m.toJson().value("version").toInt(), 2);
+        c.tool = int(t);
+        m.scopes[1].components << c;
+        QCOMPARE(m.toJson().value("version").toInt(), 4);
+    }
+    QJsonObject layered = stackJson(3, 0.5);
+    QCOMPARE(DevelopSchema::migrateStack(layered), 0);
+    QVERIFY(DevelopSchema::summariesSince(3).isEmpty());
 }
 
 void TstDevelopSchema::currentStackIsUntouched()

@@ -24,7 +24,8 @@
 # The driver is MW::runDevelopStressTest (--devtest). It simulates a brush drag on
 # a multi-submask scope, taking turns with a pixel layer being moved, erased,
 # adjusted and sampled, while switching images, toggling the veil, re-rendering
-# through the crop-style caller, and re-selecting the folder.
+# through the crop-style caller, and re-selecting the folder. Before that it draws a
+# Lasso and a Marquee by hand, with real key and mouse events.
 #
 # Race detection is by LOG SCAN, not exit code: --devtest ends with std::_Exit,
 # which bypasses TSan's atexit summary. Per-race WARNINGs still print live.
@@ -49,6 +50,7 @@
 #          WINNOW_DEVTEST_FOLDER=<dir>   COPIES=<n>   NOBUILD=1
 #          WINNOW_DEVTEST_SERIAL=0       (opt OUT of serial parallel-for)
 #          WINNOW_DEVTEST_LAYER=0        (leave the pixel layer out)
+#          WINNOW_DEVTEST_SHOT=<folder>  (save a picture of the Lasso and the Marquee)
 #          LONGEDGE=<px>                 (size of the copies; 0 = as they are)
 #          PRESET=<configure preset>     BUILD=<binary dir>
 #
@@ -162,7 +164,7 @@ fi
 # this test permanently red for something it is not testing, so they are counted
 # and printed as a warning instead.
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
-DEV_RE="$DEV_RE|PixelLayer|LayerAssets|LayerMatch|LayerTool|layersReady|placeLayer|bakeLayer|layerPhoto|layerThumbOf"
+DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerAssets|LayerMatch|LayerTool|layersReady|placeLayer|bakeLayer|layerPhoto|layerThumbOf"
 
 DEV_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
     /WARNING: ThreadSanitizer/ && $0 ~ re {n++} END{print n+0}' "$LOG")"
@@ -207,6 +209,12 @@ if [[ "$LAYER" == "1" ]]; then
     echo "    pixel layer: $(reached layer) ticks, on $(reached pasted) images," \
          "$(reached bakes) bakes"
 fi
+if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
+    echo "FAIL: the Lasso or the Marquee did not work by hand:" \
+         "$(sed -n 's/^DEVTEST: selections=//p' "$LOG" | tail -1) — see $LOG"
+    exit 1
+fi
+echo "    Lasso and Marquee: drawn by hand, ok"
 echo "    mask brush: $(reached brush) ticks; $RENDERS proxy renders"
 
 echo "PASS: no Develop-path data races over $TICKS drag ticks (${OTHER_RACES} unrelated)"

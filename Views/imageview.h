@@ -25,6 +25,8 @@
 
 namespace Segmenter { struct Segmentation; }
 
+class SelectionTool;             // Develop/selectiontool.h
+
 class ImageView : public QGraphicsView
 {
     Q_OBJECT
@@ -245,6 +247,12 @@ public slots:
     void setLayerTool(int mode, const PixelContent &content, const QSizeF &frame);
     void setLayerContent(const PixelContent &content);
     LayerTool *layerTool() const { return layerCanvas; }
+    /* The Lasso and the Marquee (Develop/selectiontool.h), on while such a submask is the
+       one being edited. */
+    SelectionTool *selectionTool() const { return selectCanvas; }
+    /* Is this key the Lasso's now? Not while a tool or picker taken up over it has the
+       canvas: its keys follow the mouse. */
+    bool selectionWants(const QKeyEvent *event) const;
     /* What the middle of the view shows, in normalized uncropped photo coordinates kept
        inside the photo: where a paste with nowhere better to go lands. */
     QPointF viewCenterNorm() const;
@@ -447,26 +455,17 @@ public slots:
        coverage to erase). Only then does Opt belong to the stroke, so only then must MW
        stop reading it as the Subtract op modifier -- an Opt stroke on an empty submask
        is a normal paint that still means "this submask subtracts". */
-    bool maskStrokeIsErase() const { return maskStrokeInFlight() && maskBrushErase; }
+    bool maskStrokeIsErase() const;
     /* Would Opt make the NEXT brush/object press an erase? (The press tests exactly
        this.) Between erase strokes, with Opt still held, MW must not read Opt as the
        Subtract op either, or the veil would flip the whole submask to Subtract every
        time the button comes up. */
-    bool maskOptWouldErase() const
-    {
-        return G::useBrushEraseStroke && maskEditMode
-            && (maskIsBrush() || maskIsObject())
-            && (!maskBrushStrokesJson.isEmpty() || isPaintingSky());
-    }
-    /* Edit > Undo (Cmd+Z) while a Brush or Object mask is painted takes back its last
-       stroke rather than a History step: MW::undoEdit tries this first and falls back
-       to History when it returns false (no tool armed, or no stroke left). Works
-       wherever the focus is, unlike the keyPressEvent path it supersedes. */
-    bool hasMaskStrokeToUndo() const
-    {
-        return maskEditMode && (maskIsBrush() || maskIsObject())
-            && !maskBrushStrokesJson.isEmpty();
-    }
+    bool maskOptWouldErase() const;
+    /* Edit > Undo (Cmd+Z) while a Brush, Object or Lasso mask is drawn takes back its
+       last stroke or outline rather than a History step: MW::undoEdit tries this first
+       and falls back to History when it returns false (no tool armed, or no stroke
+       left). Works wherever the focus is, unlike the keyPressEvent path it supersedes. */
+    bool hasMaskStrokeToUndo() const;
     bool undoMaskStroke();
     /* "M": hide/show the mask overlay tint (both the whole-mask composite and the per-tool preview)
        while editing a mask -- handles/cursor stay so editing continues. No-op outside mask editing. */
@@ -929,6 +928,8 @@ private:
        sampler is a toggle that may have been left on, so it must not swallow their
        clicks. */
     bool    curvePickOwnsMouse() const;
+    /* The Lasso or the Marquee owns this gesture. */
+    bool    selectionOwnsMouse() const;
     /* The viewport point as a fraction of the DISPLAYED pixmap (pmItem), false when it is
        off the image. This is the space MW samples developShownImage in, and it is NOT
        maskViewportToNorm's space: mask / spot coordinates are normalized in the develop
@@ -993,7 +994,7 @@ private:
     static constexpr int kMaskStrokeLiveMs = 100;
     /* Wheel = a wheel / two-finger resize of the Radial ellipse: there is no mouse
        button held, so it has no `live` flag of its own -- see maskEmitLiveGeometry. */
-    enum class LiveEmit { Brush, Handle, Wheel };       // which gesture is emitting
+    enum class LiveEmit { Brush, Handle, Wheel, Selection };    // the gesture emitting
     std::shared_ptr<const BrushStamp::Guide> maskGuide;   // auto-mask color guide (this image)
     /* Guide pixels the brush DIAMETER should span; ensureAutoGuide sizes the guide from it
        and the current brush, so a small brush gets a finer guide (see there). */
@@ -1075,8 +1076,10 @@ private:
 
     bool    maskHandlesEditable() const { return maskEditMode && maskHover && pmItem && pmItem->isVisible(); }
     bool    pinsHidden = false;         // H: see setToolPinsHidden
-    /* A Linear / Radial / Beam gradient: the tools whose handles H hides. */
-    bool    maskHasHandles() const { return maskTool == 0 || maskTool == 1 || maskIsBeam(); }
+    /* A Linear / Radial / Beam gradient, a Lasso or a Marquee: the tools whose handles
+       and outlines H hides. */
+    bool    maskHasHandles() const
+            { return maskTool == 0 || maskTool == 1 || maskIsBeam() || maskIsSelection(); }
     /* Show the image desaturated? Only while an overlay is actually being shown (a tool
        is expanded or a committed mask's veil is up, and "M"/"O" has not hidden it), so
        hiding the overlay brings the color back and nothing outside Develop is affected.
@@ -1098,6 +1101,8 @@ private:
     QPointF viewToPhotoNorm(QPointF vp) const;
     LayerTool *layerCanvas = nullptr;
     QSizeF     layerFrame;
+    SelectionTool *selectCanvas = nullptr;
+    QString        selectPath;                      // the image its submask is on
     QPointF maskViewportToImage(QPoint vp) const;   // viewport px -> image px (pmItem)
     /* ------- Mask space vs displayed space -------
        Mask / spot coordinates are normalized in the develop geometry stage's INPUT (the
@@ -1195,6 +1200,8 @@ private:
     bool    maskIsObject()     const { return maskTool == 9; }   // SAM 2 freehand-lasso object mask
     bool    maskIsSegmenter()  const { return maskTool == 11; }  // SAM 2: click objects
     bool    maskIsBeam()       const { return maskTool == 12; }  // two-sided tapered gradient
+    /* Lasso, Marquee: selectCanvas has their gestures. */
+    bool    maskIsSelection()  const { return maskTool == 15 || maskTool == 16; }
     bool    maskIsContent() const {
         return maskIsRange() || maskIsSubject() || maskIsSky() || maskIsBackground() || maskIsDepth();
     }
@@ -1212,6 +1219,7 @@ private:
         case 3:           // Color Range eyedropper
         case 9:           // Object perimeter-paint
         case 11:          // Segmenter: hover + click the objects
+        case 15: case 16: // Lasso / Marquee: drawn, moved, resized
             return true;
         default:          // 4 Luminance Range, 5-8 AI masks: no canvas interaction
             return false;

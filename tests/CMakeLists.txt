@@ -494,6 +494,12 @@ winnow_add_unit_test(tst_layertool unit/tst_layertool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.h)
 target_link_libraries(tst_layertool PRIVATE winnow_test_develop)
+# tst_selection covers the Lasso and Marquee: their coverage (Develop/selectionmask.h),
+# rotation, and the canvas tool that draws them (SelectionTool), as tst_layertool does.
+winnow_add_unit_test(tst_selection unit/tst_selection.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/selectiontool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/selectiontool.h)
+target_link_libraries(tst_selection PRIVATE winnow_test_develop)
 
 # tst_autotone drives the Basic panel's Auto through the real render closure (it
 # measures proxies rendered by WorkingImageCache::render), so it links like tst_renderstack.
