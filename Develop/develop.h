@@ -135,6 +135,8 @@ public:
        proxies and crops. Call it on the FULL image before cutting a crop, or the crop
        fills the shared slot from itself. Null for an invalid image or a sample. */
     static std::shared_ptr<const WorkingImage> StatSample(const WorkingImage &img);
+    static constexpr int kStatSampleLong = 128;         // their long edges
+    static constexpr int kLocalSampleLong = 1024;
 
     /* The frame's LOCAL sample: ~1024 px on the long edge, filled once into the same slot,
        for whole-frame spatial statistics too fine for the StatSample (Highlights -'s

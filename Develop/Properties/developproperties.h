@@ -23,6 +23,7 @@ class ToneRegionSlider;
 class ScopeHeader;
 class RawPanel;
 class MaskPanel;
+class LayerNotice;
 class LayerPanel;
 class TransformPanel;
 class HistoryView;
@@ -93,6 +94,21 @@ public:
         /* Lens > Lens Blur's "Show depth" (a view, so stackJob() only: never an
            export). The frame is drawn as the depth field with the focal range. */
         bool           lensVisualize = false;
+
+        /*
+            THE FLOOR (developbake.cpp). onFloor() is this job for a renderer: when a
+            baked layer hides everything under it, that layer becomes the picture the
+            render starts from and what is under it is left out -- the scopes, the heals
+            and Lens Blur, and with them their masks, models and raw denoise. The job
+            itself always lists every layer, for the panel and the overlays.
+
+            hasFloor(): scopes are those over floor, spots is empty, and of global only
+            what finishes the frame counts (tone mapping, profile, kaleidoscope).
+        */
+        PixelContent   floor;
+        QString        floorName;
+        bool hasFloor() const { return !floor.asset.isEmpty(); }
+        StackRenderJob onFloor() const;
     };
     StackRenderJob stackJob();
 
@@ -414,6 +430,7 @@ public:
     void bindLayerPanel(LayerPanel *panel);
     std::function<QSizeF()> layerFrame;
     bool activeIsPixelLayer() const;
+    QString activeLayerName() const;
     PixelContent activePixels() const;
     QVector<PixelContent> pixelLayers() const;            // the current image's, hidden too
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
@@ -438,8 +455,39 @@ public:
     bool eraserBaked(const QString &fPath, const PixelContent &was,
                      const QString &eraseAsset);
     void setLayerBaking(bool baking);
+
+    /* ---- Baked layers (developbake.cpp): the photo and the layers up to one of them
+       as a single full-frame pixel layer. ---- */
+    struct BakeJob {
+        StackRenderJob job;             // what is baked; no crop, no folds
+        QString key;                    // PixelContent::bakedFrom
+        QString under;                  // the layer it goes directly over
+        QString again;                  // the baked layer it replaces; empty = a new one
+        PixelContent was;               //   ...and that one's content
+        int     layers = 0;             // how many are in it, Base not counted
+        bool    stay = false;           // keep the active layer active
+        bool    beforeLook = false;     // PixelContent's: render it that way
+    };
+    /* index: the last layer to take in, -1 = all; again: the baked layer to make again.
+       False = *why for the user. */
+    bool bakeJob(int index, bool again, BakeJob &out, QString *why);
+    /* The picture is stored: put it in the stack. False when it has nowhere to go. */
+    bool addBaked(const QString &fPath, const BakeJob &q, const PixelContent &picture,
+                  QString *name);
+    void bindLayerNotice(LayerNotice *notice);
+    void setBakingLayers(bool baking);
+    /* TEST HOOKS (MW::runDevelopStressTest): what the line under the Layers bar says, its
+       buttons, and the History step a nudge leaves out. */
+    enum class NoticeKind { None, Offer, Lost, Stale, Covered };
+    NoticeKind selfTestNotice() const { return noticeKind; }
+    void selfTestAnswerNotice(bool primary) { onLayerNotice(primary); }
+    void selfTestNoteEdit() { noteEdit("Exposure"); }   // after selfTestNudgeAdjustment
+    /* A full-size render spent ms on what is under the layer called above (MW). Slow
+       enough, and the panel offers to bake it. */
+    void setCostUnder(const QString &fPath, const QString &above, qint64 ms);
     /* Why an asset cannot be drawn ("" = it can), shown in the panel. */
     void setLayerProblem(const QString &asset, const QString &problem);
+    bool hasLayerThumb(const QString &asset) const { return layerThumbs.contains(asset); }
     void setLayerThumb(const QString &asset, const QImage &thumb);
     /* Keyed by the mask's name, which is unique within an image. */
     void setMaskThumbs(const QString &fPath, const QHash<QString, QImage> &thumbs);
@@ -1064,6 +1112,8 @@ signals:
     void layerContentChanged(const PixelContent &content);
     void layerBrushChanged(double size, double feather, double flow);
     void layerBakeRequested(bool onlyIfSlow);
+    void bakeRequested(int index, bool again);              // see bakeJob
+    void bakeHidesEdit(const QString &name);                // an edit under it, not seen
     void layerFromFileRequested();
     void layerPasteRequested();
     /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard. */
@@ -1735,7 +1785,8 @@ private:
     /* The compositing rules shared by stackJob() and stackJobFor(): which scopes and mask
        components survive into a render job. The callers differ only in which EditStack
        they supply and whether the geometry / spots view toggles apply. */
-    StackRenderJob buildStackJob(const EditStack &s, bool useGeometry, bool useSpots) const;
+    StackRenderJob buildStackJob(const QString &fPath, const EditStack &s, bool useGeometry,
+                                 bool useSpots) const;
     /* One mask or pixel layer as buildStackJob hands it on. */
     StackRenderJob::Scope stackScope(const EditScope &l) const;
 
@@ -1996,6 +2047,24 @@ private:
     bool layerStrokeOpen = false;             // a stroke is, on top of these
     QJsonArray layerStrokesBefore;
     bool layerBaking = false;
+
+    /* Baked layers. */
+    static QByteArray bakeKeyOf(const StackRenderJob &job);
+    /* The first count scopes of s as the picture under what comes next. */
+    StackRenderJob jobUnder(const QString &fPath, EditStack s, int count) const;
+    QString bakeKey(const QString &fPath, const EditStack &s, int index) const;
+    /* Turn a recipe with its photo, keeping up-to-date bakes up to date. */
+    void turnStack(const QString &fPath, EditStack &s, int degrees) const;
+    void syncLayerNotice();
+    void onLayerNotice(bool primary);
+    LayerNotice *layerNotice = nullptr;
+    NoticeKind noticeKind = NoticeKind::None;
+    QString noticeLayer;                      // the baked layer it is about
+    QSet<QString> bakesSeen;                  // image + layer, seen up to date
+    QString costPath, costAbove;              // setCostUnder's last report
+    qint64  costMs = 0;
+    QSet<QString> offerDeclined;              // images "Not now" was said for
+
     QHash<QString, QString> layerProblems;    // asset -> why it cannot be drawn
     QHash<QString, QImage> layerThumbs;       // asset -> thumbnail
     QHash<QString, QImage> maskThumbs;        // name -> thumbnail, this image's masks

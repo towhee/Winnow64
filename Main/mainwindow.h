@@ -88,6 +88,7 @@ class TitleBarStrip;
 #include "Develop/Properties/rawpanel.h"          // lab UI raw-decode strip
 #include "Develop/Properties/maskpanel.h"         // lab UI mask-editing strip
 #include "Develop/Layers/layerpanel.h"            // the same for a pixel layer
+#include "Develop/Layers/layernotice.h"           // a line about a baked layer
 #include "Develop/Layers/pixellayer.h"
 #include "Embellish/embelexport.h"
 #include "Embellish/embelcompose.h"
@@ -1340,7 +1341,11 @@ private slots:
     void copyPixels();                  // Cmd+C with a Lasso or Marquee open: for other apps
     bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
-    void bakeLayer(bool onlyIfSlow);
+    void bakeLayer(bool onlyIfSlow);    // its ERASER strokes, to a bitmap
+    /* The layers up to index (-1 = all) to one picture over them; again: that baked
+       layer, made anew. DevelopProperties::bakeJob. */
+    void bakeLayers(int index = -1, bool again = false);
+    void onBakeHidesEdit(const QString &name);
     /* Later, once it has been left, if its stored pixels changed (or edits were cleared). */
     void tidyLayers(const QString &source, bool cleared = false);
     void onLayerToolChanged(int mode, const PixelContent &content);
@@ -2446,6 +2451,7 @@ private:
     QAction *developEraseLayerAction;   // Shift+E
     QAction *developCopyToLayerAction = nullptr;    // Cmd+J
     QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
+    QAction *developBakeLayersAction = nullptr;
     QAction *developAddToMaskAction;      // Opt+M
     QAction *developLassoAction = nullptr;      // L
     QAction *developMarqueeAction = nullptr;    // Shift+L
@@ -3753,9 +3759,15 @@ private:
     QSize layerPhotoSize(const QString &fPath) const;
     bool layersReady(const QString &fPath);         // false = reading them, then renders
     static QImage layerThumbOf(const PixelLayer::Source &pixels);
+    static QImage layerThumbOf(const QImage &pixels);
+    void readHiddenLayers(const QString &fPath, const QVector<PixelContent> &hidden);
+    /* A render came to nothing. If the baked picture it started from cannot be read, say
+       so and render the layers that was made of. */
+    void renderWithoutFloor(const QString &fPath, const PixelContent &floor);
     QThreadPool *layerPool = nullptr;               // one thread: jobs run in order
     bool layerPlacing = false, layerBaking = false;
     bool layerReading = false, layerReadingShown = false;
+    QString layerHiddenRead;                        // readHiddenLayers has run for it
     QString layerTriedFor;                          // assets asked for on this visit to
     QSet<QString> layerTried;                       //   this image
     QSet<QString> layersTouched;                    // images whose stored pixels changed

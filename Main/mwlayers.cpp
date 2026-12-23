@@ -454,15 +454,125 @@ QImage MW::layerThumbOf(const PixelLayer::Source &pixels)
     if (!level || !level->isValid()) return QImage();
     QImage t(level->w, level->h, QImage::Format_RGBA64_Premultiplied);
     if (t.isNull()) return QImage();
-    for (int y = 0; y < level->h; ++y)
-        std::memcpy(t.scanLine(y), level->px.data() + size_t(y) * level->w * 4,
-                    size_t(level->w) * 4 * sizeof(quint16));
+    const int nc = level->channels();
+    for (int y = 0; y < level->h; ++y) {
+        const quint16 *s = level->px.data() + size_t(y) * level->w * nc;
+        quint16 *o = reinterpret_cast<quint16 *>(t.scanLine(y));
+        for (int x = 0; x < level->w; ++x, s += nc, o += 4) {
+            for (int c = 0; c < 3; ++c) o[c] = s[c];
+            o[3] = nc == 4 ? s[3] : quint16(65535);
+        }
+    }
     t = t.convertToFormat(QImage::Format_RGBA64);
     t.setColorSpace(QColorSpace(QColorSpace::Primaries::Bt2020,
                                 QColorSpace::TransferFunction::Gamma, 2.2f));
     t.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
     return t.convertToFormat(QImage::Format_ARGB32_Premultiplied)
             .scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
+/* ---- Baking the layers below ---- */
+
+void MW::bakeLayers(int index, bool again)
+{
+/*
+    The photo and its layers, up to one of them, as a single full-frame layer above them
+    ("Baking the layers below" in notes/Documentation.md). Rendered as an export is, at
+    full size, uncropped, 16 bits, in the primaries a layer is held in. Only ever asked
+    for: with the command, or a button in the Layers panel.
+*/
+    if (G::isLogger) G::log("MW::bakeLayers", QString::number(index));
+    if (!canAddLayer()) return;
+    DevelopProperties::BakeJob q;
+    QString why;
+    if (!developProperties->bakeJob(index, again, q, &why)) {
+        G::popup->showPopup(why, 4000);
+        return;
+    }
+    const QString fPath = dm->currentKey;
+    layerPlacing = true;
+    developProperties->setBakingLayers(true);
+    G::popup->showPopupNow(
+        q.layers == 0   ? tr("Baking the photo to a layer…")
+        : q.layers == 1 ? tr("Baking the photo and 1 layer…")
+                        : tr("Baking the photo and %1 layers…").arg(q.layers), 0);
+
+    auto done = [this, fPath, q](const PixelContent &content, const QImage &thumb,
+                                 const QString &err) {
+        layerPlacing = false;
+        if (developProperties) developProperties->setBakingLayers(false);
+        G::popup->reset();
+        if (!err.isEmpty()) {
+            G::issue("Warning", "Layers not baked: " + err, "MW::bakeLayers", -1, fPath);
+            G::popup->showPopup(err, 5000);
+            return;
+        }
+        layersTouched.insert(VersionKey::sourceOf(fPath));
+        if (!dm || fPath != dm->currentKey || !developMode() || !developProperties) {
+            tidyLayers(VersionKey::sourceOf(fPath));
+            G::popup->showPopup(tr("The baked layer was not added: the photo it was for is "
+                                   "no longer open in Develop."), 4000);
+            return;
+        }
+        layerTried.insert(content.asset);
+        developProperties->setLayerThumb(content.asset, thumb);
+        QString name;
+        if (!developProperties->addBaked(fPath, q, content, &name)) return;
+        /* The photo looks the same, so say that something happened. */
+        G::popup->showPopup(q.again.isEmpty()
+            ? tr("Everything under \"%1\" is now also one picture, and Develop works from "
+                 "that. The layers are still there: hide or delete \"%1\" to have them back.")
+                  .arg(name)
+            : tr("\"%1\" is up to date again.").arg(name),
+            q.again.isEmpty() ? 6000 : 3000);
+    };
+    auto fail = [done](const QString &why) { done(PixelContent(), QImage(), why); };
+
+    developRecipePixels(fPath, q.job, nullptr, /*want16Bit*/true,
+                        q.beforeLook ? OutputTransform::Space::LayerBeforeLook
+                                     : OutputTransform::Space::Layer,
+                        [this, fPath, done, fail](bool ok, const QImage &image) {
+        if (!ok) {
+            fail(tr("Nothing was baked: the photo could not be developed at full size. The "
+                    "issue log has the details."));
+            return;
+        }
+        layerPool->start(guardedJob(this, "Baking layers", "MW::bakeLayers", fPath,
+                                    [this, fPath, image, done]() {
+            QString err;
+            PixelContent c;
+            c.asset = LayerAssets::AddBaked(fPath, image, &err);
+            c.w = image.width();
+            c.h = image.height();
+            c.source = VersionKey::displayName(fPath);
+            QImage thumb;
+            if (c.asset.isEmpty())
+                err = tr("The baked layer could not be saved beside the photo. %1").arg(err);
+            /* Decoded here, so the first render has it. */
+            else if (const auto pixels = LayerAssets::Pixels(fPath, c.asset, &err))
+                thumb = layerThumbOf(*pixels);
+            QMetaObject::invokeMethod(this, [=] { done(c, thumb, err); });
+        }, [fail]() {
+            fail(tr("Nothing was baked: something went wrong. The issue log has the "
+                    "details."));
+        }));
+    });
+}
+
+void MW::onBakeHidesEdit(const QString &name)
+{
+    if (G::popup)
+        G::popup->showPopup(tr("That edit is under \"%1\", so it does not show yet. Bake "
+                               "\"%1\" again, or hide it, under Layers.").arg(name), 5000);
+}
+
+void MW::renderWithoutFloor(const QString &fPath, const PixelContent &floor)
+{
+    if (floor.asset.isEmpty() || LayerAssets::IsUsable(fPath, floor.asset)) return;
+    if (!developProperties || !dm || fPath != dm->currentKey) return;
+    developProperties->setLayerProblem(floor.asset,
+        tr("Its picture could not be read, so the layers under it are shown."));
+    if (developMode()) developProxyRenderTimer->start(0);
 }
 
 /* ---- Reading ---- */
@@ -474,20 +584,36 @@ bool MW::layersReady(const QString &fPath)
     If not, read them on the worker, saying so if it takes a moment, and render when they
     are in: false tells the caller to leave the picture up as it is. Each is asked for once
     per visit: one that cannot be read, or that the cache had to let go, must not loop.
+
+    Under a baked layer that hides them they are not drawn, so nothing waits for those:
+    only their thumbnails are made (readHiddenLayers).
 */
     if (!developProperties) return true;
     if (layerTriedFor != fPath) {
+        LayerAssets::Trim();
         layerTriedFor = fPath;
         layerTried.clear();
+        layerHiddenRead.clear();
     }
-    QVector<PixelContent> need;
+    const DevelopProperties::StackRenderJob drawn = developProperties->stackJob().onFloor();
+    auto isDrawn = [&drawn](const PixelContent &c) {
+        if (!drawn.hasFloor() || c.asset == drawn.floor.asset) return true;
+        for (const DevelopProperties::StackRenderJob::Scope &L : drawn.scopes)
+            if (L.pixels.asset == c.asset) return true;
+        return false;
+    };
+    QVector<PixelContent> need, hidden;
     for (const PixelContent &c : developProperties->pixelLayers()) {
         if (layerTried.contains(c.asset) &&
             (c.eraseAsset.isEmpty() || layerTried.contains(c.eraseAsset)))
             continue;
-        need << c;
+        if (isDrawn(c)) need << c;
+        else if (!developProperties->hasLayerThumb(c.asset)) hidden << c;
     }
-    if (need.isEmpty()) return true;        // whatever another image's read is doing
+    if (need.isEmpty()) {                   // whatever another image's read is doing
+        if (!hidden.isEmpty()) readHiddenLayers(fPath, hidden);
+        return true;
+    }
     if (layerReading) return false;         // that one renders when it is done, and asks again
 
     layerReading = true;
@@ -525,6 +651,36 @@ bool MW::layersReady(const QString &fPath)
         QMetaObject::invokeMethod(this, [done, read] { done(read); });
     }, [done]() { done({}); }));
     return false;
+}
+
+void MW::readHiddenLayers(const QString &fPath, const QVector<PixelContent> &hidden)
+{
+/*
+    Thumbnails for the layers under a baked one. Their pixels are not kept: the decoded
+    cache is for what is drawn, and they would push the baked picture out of it.
+*/
+    if (layerHiddenRead == fPath) return;           // once a visit
+    layerHiddenRead = fPath;
+    layerPool->start(guardedJob(this, "Reading layers", "MW::readHiddenLayers", fPath,
+                                [this, fPath, hidden]() {
+        for (const PixelContent &c : hidden) {
+            QString problem;
+            const QImage thumb = layerThumbOf(LayerAssets::Image(fPath, c.asset, &problem));
+            QMetaObject::invokeMethod(this, [this, asset = c.asset, thumb, problem] {
+                if (!developProperties) return;
+                developProperties->setLayerProblem(asset, problem);
+                developProperties->setLayerThumb(asset, thumb);
+            });
+        }
+    }, [] {}));
+}
+
+QImage MW::layerThumbOf(const QImage &pixels)
+{
+    if (pixels.isNull()) return QImage();
+    QImage t = pixels.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (t.colorSpace().isValid()) t.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
+    return t.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 /* ---- The canvas tool ---- */

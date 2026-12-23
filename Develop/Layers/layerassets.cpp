@@ -1,9 +1,12 @@
 #include "Develop/Layers/layerassets.h"
 #include "Develop/inputtransform.h"
+#include "Develop/outputtransform.h"
+#include "ImageFormats/Jxl/jxlframe.h"
 #include "Utilities/versionkey.h"
 #include <QBuffer>
 #include <QColorSpace>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -16,6 +19,7 @@
 #include <QtConcurrent>
 #include <QtEndian>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace {
@@ -25,6 +29,7 @@ constexpr quint32 kFormat = 1;
 constexpr qint64 kFileHead = 12;
 constexpr qint64 kRecordHead = 4 + 8 + 20;
 constexpr char kPixels[] = "PNG ";
+constexpr char kBaked[] = "JXL ";
 constexpr char kErase[] = "ERA ";
 
 /* All reads and writes of .wlayers files. One lock for every file: they are few, small
@@ -95,9 +100,10 @@ bool ReadIndex(QFile &f, Index &index, QString *err)
     return true;
 }
 
-/* One asset's bytes, its hash checked. */
-QByteArray ReadBytes(const QString &fPath, const QString &id, const char *type,
-                     QString *err)
+/* One asset's bytes, its hash checked, when it is of one of the types. */
+QByteArray ReadBytes(const QString &fPath, const QString &id,
+                     const QVector<QByteArray> &types, QString *err,
+                     QByteArray *type = nullptr)
 {
     QMutexLocker lk(&FileLock());
     QFile f(LayerAssets::PathFor(fPath));
@@ -109,7 +115,7 @@ QByteArray ReadBytes(const QString &fPath, const QString &id, const char *type,
     Index index;
     if (!ReadIndex(f, index, err)) return QByteArray();
     const Record *r = index.find(id);
-    if (!r || r->type != QByteArray(type, 4)) {
+    if (!r || !types.contains(r->type)) {
         Say(err, QObject::tr("The layer's pixels are not in the layers file."));
         return QByteArray();
     }
@@ -121,6 +127,7 @@ QByteArray ReadBytes(const QString &fPath, const QString &id, const char *type,
         Say(err, QObject::tr("The layer's pixels are damaged."));
         return QByteArray();
     }
+    if (type) *type = r->type;
     return bytes;
 }
 
@@ -221,13 +228,27 @@ QString Add(const QString &fPath, const char *type, const QByteArray &bytes, QSt
         if (ReadIndex(f, index, nullptr) && index.find(n.id)) {
             /* There already -- if it reads back whole. A damaged copy is replaced. */
             f.close();
-            if (!ReadBytes(fPath, n.id, type, nullptr).isEmpty()) return n.id;
+            if (!ReadBytes(fPath, n.id, {n.type}, nullptr).isEmpty()) return n.id;
         }
     }
     const QString id = n.id;
     if (!Rewrite(path, [&id](const Record &r) { return r.id != id; }, {n}, err))
         return QString();
     return id;
+}
+
+/* fn(row) over the global pool; in line when that is held to one thread, as every other
+   layer loop is: the ThreadSanitizer run needs it (tests/tsan/run_tsan_develop.sh). */
+template <class Fn>
+void EachRow(int rows, Fn fn)
+{
+    if (QThreadPool::globalInstance()->maxThreadCount() <= 1) {
+        for (int y = 0; y < rows; ++y) fn(y);
+        return;
+    }
+    QVector<int> list(rows);
+    for (int y = 0; y < rows; ++y) list[y] = y;
+    QtConcurrent::blockingMap(list, [&fn](const int &y) { fn(y); });
 }
 
 /* PNG, lossless, at the fast end of zlib: an asset is written while the user waits. */
@@ -254,6 +275,76 @@ QImage FromPng(const QByteArray &bytes)
     return reader.read();
 }
 
+/* A baked picture's samples to the layers' gamma: the same primaries, another curve. */
+const std::vector<quint16> &BakedTable()
+{
+    static const std::vector<quint16> t = [] {
+        std::vector<quint16> v(JxlFrame::kTop + 1);
+        for (int i = 0; i <= JxlFrame::kTop; ++i) {
+            const float e = float(i) / JxlFrame::kTop;
+            const float linear = e <= 0.04045f ? e / 12.92f
+                                               : std::pow((e + 0.055f) / 1.055f, 2.4f);
+            v[size_t(i)] = quint16(qMin(1.0f, PixelLayer::encode(linear)) * 65535.0f + 0.5f);
+        }
+        return v;
+    }();
+    return t;
+}
+
+/* A baked picture's bytes, ready to draw. */
+PixelLayer::Bitmap FromBaked(const QByteArray &bytes, QString *err)
+{
+    PixelLayer::Bitmap out;
+    QString why;
+    if (!JxlFrame::Available())
+        Say(err, QObject::tr("This build of Winnow cannot read baked layers (it was made "
+                             "without JPEG XL)."));
+    else if (JxlFrame::Decode(bytes, out.px, out.w, out.h, &why)) {
+        out.opaque = true;
+        const std::vector<quint16> &table = BakedTable();
+        quint16 *px = out.px.data();
+        EachRow(out.h, [&](int y) {
+            quint16 *p = px + size_t(y) * out.w * 3;
+            for (int i = 0; i < out.w * 3; ++i) p[i] = table[qMin<quint16>(p[i], JxlFrame::kTop)];
+        });
+    }
+    else Say(err, QObject::tr("The baked picture could not be decoded (%1).").arg(why));
+    return out;
+}
+
+/* ---- What is in a file, and what of it will not decode ---- */
+
+struct Known {
+    qint64 size = -1;
+    QDateTime modified;
+    QSet<QString> ids, bad;
+};
+struct KnownFiles {
+    QMutex mutex;
+    QHash<QString, Known> files;        // by PathFor
+
+    /* fPath's, read again if the file has changed. mutex held. */
+    Known &of(const QString &fPath)
+    {
+        const QFileInfo info(LayerAssets::PathFor(fPath));
+        Known &k = files[info.filePath()];
+        const qint64 size = info.exists() ? info.size() : -1;
+        const QDateTime modified = size < 0 ? QDateTime() : info.lastModified();
+        if (k.size != size || k.modified != modified) {
+            k = Known();
+            k.size = size;
+            k.modified = modified;
+            if (size >= 0) k.ids = LayerAssets::Ids(fPath);
+        }
+        return k;
+    }
+};
+KnownFiles &Files()
+{
+    static KnownFiles k;
+    return k;
+}
+
 /* ---- The decoded cache ---- */
 
 struct Cached {
@@ -269,6 +360,10 @@ struct Cache {
     QStringList lru;                    // most recent last
     qint64 total = 0;
     static constexpr qint64 kMaxBytes = 512LL * 1024 * 1024;
+    /* What one photo may have by itself while it is open (see Trim). A baked 50 MP
+       picture is 400 MB of the 512, and with one large layer over it each render would
+       read both from the file again. */
+    static constexpr qint64 kMaxOnePhoto = 1024LL * 1024 * 1024;
 
     static QString Key(const QString &file, const QString &id) { return file + '\n' + id; }
 
@@ -288,8 +383,11 @@ struct Cache {
         items.insert(key, c);
         lru.append(key);
         total += c.bytes;
+        const QStringList oldest = lru;
+        for (const QString &k : oldest)                 // other photos' first
+            if (total > kMaxBytes && items.value(k).file != c.file) drop(k);
         /* The one just loaded always stays, whatever its size: it is about to draw. */
-        while (total > kMaxBytes && lru.size() > 1) drop(lru.first());
+        while (total > kMaxOnePhoto && lru.size() > 1) drop(lru.first());
     }
     void drop(const QString &key)       // mutex held
     {
@@ -308,6 +406,15 @@ Cache &Decoded()
 }
 
 } // namespace
+
+bool LayerAssets::IsUsable(const QString &fPath, const QString &id)
+{
+    if (id.isEmpty()) return false;
+    if (IsLoaded(fPath, id)) return true;
+    QMutexLocker lk(&Files().mutex);
+    const Known &k = Files().of(fPath);
+    return k.ids.contains(id) && !k.bad.contains(id);
+}
 
 QString LayerAssets::PathFor(const QString &fPath)
 {
@@ -334,7 +441,9 @@ PixelLayer::Bitmap LayerAssets::ToBitmap(const QImage &image)
                                ? cs.iccProfile() : QByteArray();
     out.w = src.width();
     out.h = src.height();
-    out.px.resize(size_t(out.w) * size_t(out.h) * 4);
+    out.opaque = !alpha;
+    const int nc = out.channels();
+    out.px.resize(size_t(out.w) * size_t(out.h) * size_t(nc));
 
     constexpr int kRows = 256;
     const int strips = (out.h + kRows - 1) / kRows;
@@ -346,29 +455,21 @@ PixelLayer::Bitmap LayerAssets::ToBitmap(const QImage &image)
                            deep ? QImage::Format_RGBX64 : QImage::Format_RGBX8888);
         WorkingImage lin;
         if (!InputTransform().FromImage(strip, lin, icc)) return PixelLayer::Bitmap();
-        QVector<int> list(rows);
-        for (int y = 0; y < rows; ++y) list[y] = y;
-        auto convert = [&](const int &y) {
+        EachRow(rows, [&](int y) {
             const float *s = lin.rgb.data() + size_t(y) * out.w * 3;
             const uchar *a8 = src.constScanLine(y0 + y);
             const quint16 *a16 = reinterpret_cast<const quint16 *>(a8);
-            quint16 *o = out.px.data() + size_t(y0 + y) * out.w * 4;
-            for (int x = 0; x < out.w; ++x, s += 3, o += 4) {
+            quint16 *o = out.px.data() + size_t(y0 + y) * out.w * nc;
+            for (int x = 0; x < out.w; ++x, s += 3, o += nc) {
                 const quint32 a = !alpha ? 65535u
                                   : deep ? a16[x * 4 + 3] : a8[x * 4 + 3] * 257u;
-                o[3] = quint16(a);
+                if (alpha) o[3] = quint16(a);
                 for (int c = 0; c < 3; ++c) {
                     const float v = qMin(1.0f, PixelLayer::encode(s[c]));
                     o[c] = quint16(v * float(a) + 0.5f);
                 }
             }
-        };
-        /* In line when the pool is capped at one, as every other layer loop is: the
-           ThreadSanitizer run depends on it (tests/tsan/run_tsan_develop.sh). */
-        if (QThreadPool::globalInstance()->maxThreadCount() > 1)
-            QtConcurrent::blockingMap(list, convert);
-        else
-            for (const int &y : std::as_const(list)) convert(y);
+        });
     }
     return out;
 }
@@ -410,12 +511,69 @@ QString LayerAssets::AddErase(const QString &fPath, const PixelLayer::EraseMap &
     return Add(fPath, kErase, bytes, err);
 }
 
+QString LayerAssets::AddBaked(const QString &fPath, const QImage &image, QString *err)
+{
+    const QImage img = image.format() == QImage::Format_RGBX64 ||
+                       image.format() == QImage::Format_RGBA64
+                           ? image : image.convertToFormat(QImage::Format_RGBX64);
+    if (fPath.isEmpty() || img.isNull()) {
+        Say(err, QObject::tr("There are no pixels to store."));
+        return QString();
+    }
+    if (JxlFrame::Available()) {
+        QString why;
+        const QByteArray bytes = JxlFrame::Encode(img, &why);
+        if (!bytes.isEmpty()) return Add(fPath, kBaked, bytes, err);
+        Say(err, QObject::tr("The baked picture could not be encoded (%1).").arg(why));
+        return QString();
+    }
+    /* Larger and slower to write, but every build reads it. */
+    QImage png(img.constBits(), img.width(), img.height(), img.bytesPerLine(),
+               QImage::Format_RGBX64);
+    png.setColorSpace(OutputTransform::ColorSpaceOf(OutputTransform::Space::Layer));
+    const QByteArray bytes = ToPng(png);
+    if (bytes.isEmpty()) {
+        Say(err, QObject::tr("The baked picture could not be encoded."));
+        return QString();
+    }
+    return Add(fPath, kPixels, bytes, err);
+}
+
+/* A layer's pixels, whichever way they are stored: as the image, or ready to draw. */
+static bool ReadPixels(const QString &fPath, const QString &id, QImage *image,
+                       PixelLayer::Bitmap *bitmap, QString *err)
+{
+    QByteArray type;
+    const QByteArray bytes = ReadBytes(fPath, id, {kPixels, kBaked}, err, &type);
+    if (bytes.isEmpty()) return false;
+    if (type == kBaked) {
+        *bitmap = FromBaked(bytes, err);
+        return bitmap->isValid();
+    }
+    *image = FromPng(bytes);
+    if (!image->isNull()) return true;
+    Say(err, QObject::tr("The layer's pixels could not be decoded."));
+    return false;
+}
+
 QImage LayerAssets::Image(const QString &fPath, const QString &id, QString *err)
 {
-    const QByteArray bytes = ReadBytes(fPath, id, kPixels, err);
-    if (bytes.isEmpty()) return QImage();
-    const QImage img = FromPng(bytes);
-    if (img.isNull()) Say(err, QObject::tr("The layer's pixels could not be decoded."));
+    QImage img;
+    PixelLayer::Bitmap b;
+    if (!ReadPixels(fPath, id, &img, &b, err) || !b.isValid()) return img;
+    img = QImage(b.w, b.h, QImage::Format_RGBX64);
+    if (img.isNull()) return img;
+    uchar *bits = img.bits();                   // detached here, not in the threads
+    const qsizetype stride = img.bytesPerLine();
+    EachRow(b.h, [&](int y) {
+        const quint16 *s = b.px.data() + size_t(y) * b.w * 3;
+        quint16 *o = reinterpret_cast<quint16 *>(bits + y * stride);
+        for (int x = 0; x < b.w; ++x, s += 3, o += 4) {
+            o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = 65535;
+        }
+    });
+    img.setColorSpace(QColorSpace(QColorSpace::Primaries::Bt2020,
+                                  QColorSpace::TransferFunction::Gamma, 2.2f));
     return img;
 }
 
@@ -426,11 +584,17 @@ LayerAssets::Pixels(const QString &fPath, const QString &id, QString *err)
     const QString file = PathFor(fPath);
     const QString key = Cache::Key(file, id);
     if (auto hit = Decoded().get(key).pixels) return hit;
-    const QImage img = Image(fPath, id, err);
-    if (img.isNull()) return nullptr;
-    PixelLayer::Bitmap bmp = ToBitmap(img);
+    QImage img;
+    PixelLayer::Bitmap bmp;
+    const bool read = ReadPixels(fPath, id, &img, &bmp, err);
+    if (read && !bmp.isValid()) {
+        bmp = ToBitmap(img);
+        if (!bmp.isValid())
+            Say(err, QObject::tr("The layer's pixels could not be decoded."));
+    }
     if (!bmp.isValid()) {
-        Say(err, QObject::tr("The layer's pixels could not be decoded."));
+        QMutexLocker lk(&Files().mutex);
+        Files().of(fPath).bad.insert(id);       // while the file stays as it is
         return nullptr;
     }
     Cached c;
@@ -448,7 +612,7 @@ LayerAssets::Erase(const QString &fPath, const QString &id, QString *err)
     const QString file = PathFor(fPath);
     const QString key = Cache::Key(file, id);
     if (auto hit = Decoded().get(key).erase) return hit;
-    const QByteArray bytes = ReadBytes(fPath, id, kErase, err);
+    const QByteArray bytes = ReadBytes(fPath, id, {kErase}, err);
     if (bytes.isEmpty()) return nullptr;
     const QImage img = FromPng(bytes).convertToFormat(QImage::Format_Grayscale8);
     if (img.isNull()) {
@@ -504,7 +668,7 @@ bool LayerAssets::CopyTo(const QString &fromPath, const QString &toPath,
     for (const QString &id : ids) {
         const Record *r = index.find(id);
         const QByteArray type = r ? r->type : QByteArray(kPixels, 4);
-        const QByteArray bytes = ReadBytes(fromPath, id, type.constData(), err);
+        const QByteArray bytes = ReadBytes(fromPath, id, {type}, err);
         if (bytes.isEmpty() || Add(toPath, type.constData(), bytes, err).isEmpty())
             return false;
     }
@@ -522,8 +686,7 @@ int LayerAssets::Prune(const QString &fPath, const QSet<QString> &keep, QString 
     f.close();
     /* A type this build does not know is not this build's to judge. */
     auto stays = [&keep](const Record &r) {
-        const bool known = r.type == QByteArray(kPixels, 4) ||
-                           r.type == QByteArray(kErase, 4);
+        const bool known = r.type == kPixels || r.type == kBaked || r.type == kErase;
         return !known || keep.contains(r.id);
     };
     int drop = 0, left = 0;
@@ -550,6 +713,13 @@ void LayerAssets::Forget(const QString &fPath)
     const QStringList keys = c.lru;
     for (const QString &k : keys)
         if (c.items.value(k).file == file) c.drop(k);
+}
+
+void LayerAssets::Trim()
+{
+    Cache &c = Decoded();
+    QMutexLocker lk(&c.mutex);
+    while (c.total > Cache::kMaxBytes && !c.lru.isEmpty()) c.drop(c.lru.first());
 }
 
 void LayerAssets::ClearCache()

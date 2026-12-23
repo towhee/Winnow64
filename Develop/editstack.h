@@ -151,12 +151,23 @@ struct PixelContent {
        with it (OutputTransform::Space::Layer), so the copy looks the same in every output
        space. A pasted picture has been through one of its own. */
     bool    fromPhoto = false;
+    /* A BAKED PICTURE (Bake Layers): the whole photo as it stood under this layer. A key
+       of everything it was made from (DevelopProperties::bakeKey), so the panel can say
+       when that has changed since; empty = not one. It can be made again, so a History
+       step does not keep its pixels (EditStack::assetIds). */
+    QString bakedFrom;
+    /* A baked picture without the camera profile's LookTable (Space::LayerBeforeLook): it
+       takes that in the output, with whatever is edited over it, as the photo would. Only
+       one that has no pasted or copied pixels in it, which must not take it. */
+    bool    beforeLook = false;
+    bool isBaked() const { return !bakedFrom.isEmpty(); }
 
     bool operator==(const PixelContent &o) const {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
                size == o.size && rotation == o.rotation &&
                eraseStrokes == o.eraseStrokes && eraseAsset == o.eraseAsset &&
-               source == o.source && fromPhoto == o.fromPhoto;
+               source == o.source && fromPhoto == o.fromPhoto &&
+               bakedFrom == o.bakedFrom && beforeLook == o.beforeLook;
     }
     bool operator!=(const PixelContent &o) const { return !(*this == o); }
 };
@@ -442,11 +453,14 @@ struct EditStack {
         return v;
     }
 
-    /* Every LayerAssets id this recipe draws from. What must stay in the .wlayers file. */
-    QSet<QString> assetIds() const {
+    /* Every LayerAssets id this recipe draws from. What must stay in the .wlayers file.
+       baked false leaves out the baked pictures, which can be made again: a History step
+       asks for the rest only. An eraser on one is the user's work, and stays. */
+    QSet<QString> assetIds(bool baked = true) const {
         QSet<QString> ids;
         for (const EditScope &l : scopes) {
-            if (!l.pixels.asset.isEmpty()) ids.insert(l.pixels.asset);
+            if (!l.pixels.asset.isEmpty() && (baked || !l.pixels.isBaked()))
+                ids.insert(l.pixels.asset);
             if (!l.pixels.eraseAsset.isEmpty()) ids.insert(l.pixels.eraseAsset);
         }
         return ids;
@@ -841,6 +855,8 @@ struct EditStack {
         if (!p.eraseAsset.isEmpty())   o["eraseAsset"]   = p.eraseAsset;
         if (!p.source.isEmpty())       o["source"]       = p.source;
         if (p.fromPhoto)               o["fromPhoto"]    = true;
+        if (p.isBaked())               o["bakedFrom"]    = p.bakedFrom;
+        if (p.beforeLook)              o["beforeLook"]   = true;
         return o;
     }
 
@@ -857,6 +873,8 @@ struct EditStack {
         p.eraseAsset   = o.value("eraseAsset").toString();
         p.source       = o.value("source").toString();
         p.fromPhoto    = o.value("fromPhoto").toBool(false);
+        p.bakedFrom    = o.value("bakedFrom").toString();
+        p.beforeLook   = o.value("beforeLook").toBool(false);
         return p;
     }
 

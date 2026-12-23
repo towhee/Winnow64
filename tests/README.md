@@ -100,7 +100,7 @@ proxy render moved to a worker (`MW::developProxyPool`) while the GUI thread
 keeps using the same caches, that needed its own layer:
 
 ```sh
-tests/tsan/run_tsan_develop.sh          # ~45 s drag under TSan
+tests/tsan/run_tsan_develop.sh          # 60 s under TSan, the drag about half
 WINNOW_DEVTEST_MS=180000 tests/tsan/run_tsan_develop.sh    # longer hunt
 ```
 
@@ -118,7 +118,12 @@ Before the drag it draws a **Lasso and a Marquee by hand**, with real key and mo
 It copies what each selects to a pasteboard of its own (Cmd+C, never the user's clipboard)
 and to a layer (Cmd+J), and fails if the photo looks different with the copy on it or if one
 undo does not take it back.
-`WINNOW_DEVTEST_SHOT=<folder>` saves a picture of each.
+`WINNOW_DEVTEST_SHOT=<folder>` saves a picture of each, and of the Develop dock while a
+baked layer is out of date.
+
+Then **Bake Layers**, once: the photo must look the same from the baked picture, an edit
+under it must not show until it is baked again, and with its picture gone the layers must be
+back. Two more bakes are made under the layer while it is dragged.
 
 The copies are shrunk to 400 px (`LONGEDGE`). At the fixture's full 1363 x 2048 one serial
 render took 9 s under TSan and a 45 s run got 25 ticks; overlap finds races, not pixels.

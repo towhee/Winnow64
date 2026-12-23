@@ -1434,6 +1434,12 @@ void MW::createUtilActions()
     addAction(developCopyPixelsAction);
     connect(developCopyPixelsAction, &QAction::triggered, this, &MW::copyPixels);
 
+    /* The photo and every layer as one picture. The Layers menu has it for a layer. */
+    developBakeLayersAction = new QAction(tr("Bake All Layers"), this);
+    developBakeLayersAction->setObjectName("developBakeLayers");
+    addAction(developBakeLayersAction);
+    connect(developBakeLayersAction, &QAction::triggered, this, [this] { bakeLayers(); });
+
     developAddToMaskAction = new QAction(tr("New Submask") + developKeyHint("Alt+M"), this);
     developAddToMaskAction->setObjectName("developAddToMask");
     developAddToMaskAction->setShortcutVisibleInContextMenu(true);
@@ -3501,6 +3507,7 @@ void MW::createDevelopMenu()
     developMenu->addSeparator();
     developMenu->addAction(developCopyToLayerAction);
     developMenu->addAction(developCopyPixelsAction);
+    developMenu->addAction(developBakeLayersAction);
     developMenu->addAction(developPasteLayerAction);
     developMenu->addAction(developLayerFileAction);
     developMenu->addAction(developMoveLayerAction);
@@ -5118,7 +5125,8 @@ void MW::syncDevelopMenuEnabled()
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
         developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
-        developEraseLayerAction, developCopyToLayerAction, developCopyPixelsAction
+        developEraseLayerAction, developCopyToLayerAction, developCopyPixelsAction,
+        developBakeLayersAction
     };
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
     if (developCopyPixelsAction)

@@ -21,6 +21,14 @@ QLabel *Caption(const QString &text, QWidget *parent)
 }
 }
 
+QString LayerPanel::buttonCss()
+{
+    return "QPushButton { background: transparent; min-width: 0; padding: 3px 14px; }"
+           "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }"
+           "QPushButton:checked { background: " + G::groupSeparatorColor.name() + ";"
+               " border: 1px solid " + G::appleBlue.name() + "; }";
+}
+
 LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
 {
     if (G::isLogger) G::log("LayerPanel::LayerPanel");
@@ -54,13 +62,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     src->addWidget(helpBtn);
     outer->addLayout(src);
 
-    /* ---- Tools. min-width 0: the application's 100 px minimum for a button would set
-       the dock's width (widgetcss.cpp). ---- */
-    const QString btnCss =
-        "QPushButton { background: transparent; min-width: 0; padding: 3px 14px; }"
-        "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }"
-        "QPushButton:checked { background: " + G::groupSeparatorColor.name() + ";"
-            " border: 1px solid " + G::appleBlue.name() + "; }";
+    /* ---- Tools ---- */
+    const QString btnCss = buttonCss();
     QHBoxLayout *tools = new QHBoxLayout;
     tools->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
     tools->setSpacing(8);
@@ -144,7 +147,13 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addLayout(rows);
     eraserRows->hide();
 
-    /* ---- What is wrong ---- */
+    /* ---- A baked layer says what it is, and any layer what is wrong ---- */
+    bakedLbl = new QLabel(this);
+    bakedLbl->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
+    bakedLbl->setWordWrap(true);
+    bakedLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
+    outer->addWidget(bakedLbl);
+    bakedLbl->hide();
     problemLbl = new QLabel(this);
     problemLbl->setStyleSheet(G::labelCss(QColor(255, 92, 92),
                                           qMax(7, G::strFontSize.toInt() - 1)));
@@ -216,6 +225,8 @@ void LayerPanel::setState(const State &st)
             : tr("Nothing to bake: there are no new eraser strokes on this layer."));
 
     eraserRows->setVisible(tool == LayerTool::Erase);
+    bakedLbl->setText(st.baked);
+    bakedLbl->setVisible(!st.baked.isEmpty());
     problemLbl->setText(st.problem);
     problemLbl->setVisible(!st.problem.isEmpty());
     populating = false;

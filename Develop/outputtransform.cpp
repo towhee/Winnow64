@@ -53,7 +53,8 @@ ColorSpaceMath::ColorSpace LinearOf(OutputTransform::Space space)
     case OutputTransform::Space::DisplayP3: return CS::LinearP3;
     case OutputTransform::Space::AdobeRGB:  return CS::LinearAdobeRGB;
     case OutputTransform::Space::Rec2020:
-    case OutputTransform::Space::Layer:     return CS::LinearRec2020;
+    case OutputTransform::Space::Layer:
+    case OutputTransform::Space::LayerBeforeLook: return CS::LinearRec2020;
     case OutputTransform::Space::sRGB:      break;
     }
     return CS::LinearSRGB;
@@ -1011,6 +1012,7 @@ QColorSpace OutputTransform::ColorSpaceOf(Space space)
     case Space::AdobeRGB:  return QColorSpace(QColorSpace::AdobeRgb);
     case Space::Rec2020:
     case Space::Layer:
+    case Space::LayerBeforeLook:
         return QColorSpace(QColorSpace::Primaries::Bt2020, QColorSpace::TransferFunction::SRgb);
     case Space::sRGB:      break;
     }
@@ -1320,11 +1322,13 @@ bool OutputTransform::ToImage16(const WorkingImage &img, QImage &out, Space spac
 
     /* The camera path (a profile look and/or a camera tone curve) shares this loop; only
        the look-and-tone step differs. */
-    const CameraPath cp = CameraPathFor(vt, img);
+    const bool beforeLook = space == Space::LayerBeforeLook;
+    const bool forLayer = space == Space::Layer || beforeLook;
+    CameraPath cp = CameraPathFor(vt, img);
+    if (beforeLook) cp.lookTable = false;       // its offset stays, as Inverse has it
     const bool camActive = CameraPathActive(cp);
     const ColorSpaceMath::Luma outLuma = ColorSpaceMath::lumaWeights(LinearOf(space));
     const bool displayClip = ClipsGamut(img);
-    const bool forLayer = space == Space::Layer;
     GamutOp::Op gop;
     const bool useGop = GamutOpFor(img, enc, vm, gop);
     const LayerPlanes layers(img);              // what a layer's pixels do not take

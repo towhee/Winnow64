@@ -41,6 +41,11 @@ bool sameSubmasks(const EditScope &a, const EditScope &b)
 
 } // namespace
 
+QString DevelopProperties::activeLayerName() const
+{
+    return currentScopeNames().value(activeScopeIndex);
+}
+
 bool DevelopProperties::activeIsPixelLayer() const
 {
     const auto it = stackCache.constFind(currentImagePath);
@@ -183,6 +188,7 @@ void DevelopProperties::syncLayerPanel()
             setLayerTool(LayerTool::Off);                   // comes back here
         else emit layerContentChanged(l->pixels);
     }
+    syncLayerNotice();
     if (!layerPanel) return;
     if (!l) { layerPanel->hide(); return; }
 
@@ -202,6 +208,17 @@ void DevelopProperties::syncLayerPanel()
     st.strokes = int(PixelLayer::strokesOf(l->pixels.eraseStrokes).size());
     st.baking = layerBaking;
     st.problem = layerProblems.value(l->pixels.asset);
+    if (l->pixels.isBaked()) {
+        const EditStack s = stackCache.value(currentImagePath);
+        if (st.problem.isEmpty() &&
+            !LayerAssets::IsUsable(currentImagePath, l->pixels.asset))
+            st.problem = tr("Its picture is no longer stored, so the layers under it are "
+                            "shown.");
+        else if (st.problem.isEmpty())
+            st.baked = bakeKey(currentImagePath, s, activeScopeIndex) == l->pixels.bakedFrom
+                           ? tr("A picture of everything under it, up to date.")
+                           : tr("A picture of everything under it, out of date.");
+    }
     layerPanel->setCaptionWidth(maskPanelCaptionWidth());
     layerPanel->setState(st);
     layerPanel->show();
@@ -238,6 +255,9 @@ void DevelopProperties::setLayerTool(int mode)
         endHistoryPreview();
     }
     if (mode == layerToolMode) return;
+    /* A drag the tool is taken away from (another image, another tool) is kept, and
+       recorded, or the sidecar would have it only if something else was changed too. */
+    if (layerMoveOpen && activeIsPixelLayer()) onLayerPlaced(activePixels(), true);
     layerToolMode = mode;
     layerToolPath = mode == LayerTool::Off ? QString() : currentImagePath;
     layerStrokeOpen = false;
@@ -417,11 +437,7 @@ bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why)
     if (!covers)
         return no(tr("\"%1\" covers nothing yet, so there is nothing to copy.").arg(l.name));
 
-    s.scopes.resize(at + 1);
-    s.scopes[0].maskedOnly = false;
-    out.job = buildStackJob(s, /*useGeometry*/false, /*useSpots*/true);
-    out.job.global.kaleidoSegments = 0;
-    for (StackRenderJob::Scope &scope : out.job.scopes) scope.params.kaleidoSegments = 0;
+    out.job = jobUnder(currentImagePath, s, at + 1);
     return true;
 }
 
@@ -584,6 +600,10 @@ QSet<QString> DevelopProperties::layerAssetsInUse(const QString &source, bool *c
     the answer is deleted (LayerAssets::Prune), and those pixels exist nowhere else, so
     *complete goes false on the slightest doubt -- a sidecar that does not open, a recipe
     that was repaired or comes from a newer Winnow -- and then nothing may be.
+
+    A HISTORY STEP DOES NOT KEEP A BAKED PICTURE: five bakes of a 50 MP photo would be
+    750 MB beside it, and one can be made again. Going back to such a step shows the
+    layers it was made from (buildStackJob), and the panel offers to bake them.
 */
     QSet<QString> ids;
     bool sure = true;
@@ -625,7 +645,8 @@ QSet<QString> DevelopProperties::layerAssetsInUse(const QString &source, bool *c
         bool unreadable = false;
         if (HistoryStore::load(key, saved, pos, stamp, &unreadable)) steps += saved;
         else if (unreadable) sure = false;
-        for (const HistoryEntry &e : std::as_const(steps)) ids.unite(e.stack.assetIds());
+        for (const HistoryEntry &e : std::as_const(steps))
+            ids.unite(e.stack.assetIds(/*baked*/false));
     }
     if (complete) *complete = sure;
     return ids;
@@ -637,8 +658,10 @@ EditStack DevelopProperties::withOwnPixelLayers(EditStack s, const EditStack &ow
 {
     /* "Last settings + masks" replaces the whole recipe with another image's. Pixel
        layers were placed on ONE photo and their pixels are stored beside it, so that
-       image's stay behind and this one's stay, on top. */
+       image's stay behind and this one's stay, on top. Not a baked one: it is a picture
+       of the recipe being replaced, and would hide the new one. */
     s.scopes.removeIf([](const EditScope &l) { return l.isPixelLayer(); });
-    for (const EditScope &l : own.scopes) if (l.isPixelLayer()) s.scopes.append(l);
+    for (const EditScope &l : own.scopes)
+        if (l.isPixelLayer() && !l.pixels.isBaked()) s.scopes.append(l);
     return s;
 }

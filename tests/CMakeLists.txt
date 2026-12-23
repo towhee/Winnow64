@@ -484,6 +484,7 @@ target_link_libraries(tst_renderstack PRIVATE winnow_test_develop)
 file(GLOB WINNOW_LCMS_SOURCES ${CMAKE_SOURCE_DIR}/Lcms2/*.c)
 winnow_add_unit_test(tst_layers unit/tst_layers.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layerassets.cpp
+    ${CMAKE_SOURCE_DIR}/ImageFormats/Jxl/jxlframe.cpp
     ${CMAKE_SOURCE_DIR}/Develop/inputtransform.cpp
     ${CMAKE_SOURCE_DIR}/Develop/workingimagecache.cpp
     ${WINNOW_LCMS_SOURCES})
@@ -731,9 +732,9 @@ winnow_add_unit_test(tst_jxl unit/tst_jxl.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/exif.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/gps.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/metareport.cpp)
-# libjxl, where the app has it: tst_jxl's standalone files and tst_hdrmerge's JPEG XL
-# DNG tiles (ImageFormats/Dng/dngjxl.cpp).
-foreach(_jt tst_jxl tst_hdrmerge)
+# libjxl, where the app has it: tst_jxl's standalone files, tst_hdrmerge's JPEG XL DNG
+# tiles (ImageFormats/Dng/dngjxl.cpp) and tst_layers' baked layers (jxlframe.cpp).
+foreach(_jt tst_jxl tst_hdrmerge tst_layers)
     if(APPLE AND JXL_INCLUDE_DIR AND JXL_LIB)
         target_link_libraries(${_jt} PRIVATE ${JXL_LIB} ${_jxl_extra_libs})
         target_include_directories(${_jt} PRIVATE ${JXL_INCLUDE_DIR})

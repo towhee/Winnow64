@@ -19,6 +19,7 @@
 #include "Develop/Properties/scopeheader.h"
 #include "Develop/Properties/rawpanel.h"
 #include "Develop/Properties/maskpanel.h"
+#include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Utilities/clipboardimage.h"
 #include "Develop/Properties/maskeditor.h"
@@ -607,6 +608,8 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
             this, &DevelopProperties::layerCopyRequested);
     connect(scopeHeader, &ScopeHeader::copyPixelsRequested,
             this, &DevelopProperties::pixelsCopyRequested);
+    connect(scopeHeader, &ScopeHeader::bakeRequested,
+            this, &DevelopProperties::bakeRequested);
     connect(scopeHeader, &ScopeHeader::resetScopeRequested, this, &DevelopProperties::resetActiveScope);
     connect(scopeHeader, &ScopeHeader::resetPlacementRequested,
             this, &DevelopProperties::resetPixelLayer);
@@ -2717,6 +2720,9 @@ void DevelopProperties::duplicateActiveScope()
     /* The multi-image link names ONE mask across the selection; a second scope carrying
        it would be found as that mask's counterpart too. */
     l.link.clear();
+    /* A second picture of the same layers would be out of date at once, with the first
+       one under it. The copy is a layer like any other, which nothing makes again. */
+    l.pixels.bakedFrom.clear();
     s.scopes.append(l);
     activeScopeIndex = s.scopes.size() - 1;
     noteScopeEdit(l.name, "Duplicate layer");
@@ -10549,7 +10555,7 @@ DevelopProperties::StackRenderJob DevelopProperties::stackJob()
        currentGeometry). */
     const bool useGeometry = s.geometry.show;
     /* Replace preview eye off -> render without the heals (spots stay in the cache). */
-    job = buildStackJob(s, useGeometry, spotsShown);
+    job = buildStackJob(currentImagePath, s, useGeometry, spotsShown);
     /* Lens Blur's Show depth: a view, so here and never in stackJobFor. */
     job.lensVisualize = !previewActive && lensDepthVisualize;
     return job;
@@ -10564,11 +10570,12 @@ DevelopProperties::StackRenderJob DevelopProperties::stackJobFor(const QString &
 */
     if (fPath.isEmpty()) return StackRenderJob();
     /* Always render the stored recipe in full: geometry on, spots on. */
-    return buildStackJob(stackFor(fPath), true, true);
+    return buildStackJob(fPath, stackFor(fPath), true, true);
 }
 
 DevelopProperties::StackRenderJob
-DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useSpots) const
+DevelopProperties::buildStackJob(const QString &fPath, const EditStack &s,
+                                 bool useGeometry, bool useSpots) const
 {
 /*
     The shared body behind stackJob() (preview) and stackJobFor() (export). The two
@@ -10588,6 +10595,9 @@ DevelopProperties::buildStackJob(const EditStack &s, bool useGeometry, bool useS
     for (int i = 1; i < s.scopes.size(); ++i) {
         const EditScope &l = s.scopes[i];
         if (!l.enabled) continue;
+        /* A baked picture that is not stored any more (undone to, or in another copy of
+           the sidecar): what it was made from is still here, so that is shown. */
+        if (l.pixels.isBaked() && !LayerAssets::IsUsable(fPath, l.pixels.asset)) continue;
         /* A pixel layer draws whatever its sliders say, so it is never skipped as having
            no adjustment. */
         const StackRenderJob::Scope lj = stackScope(l);
@@ -10714,9 +10724,11 @@ void DevelopProperties::refreshScopeList()
             r.enabled = (i < s.scopes.size()) ? s.scopes.at(i).enabled : true;
             if (i < s.scopes.size() && s.scopes.at(i).isPixelLayer()) {
                 r.isPixels = true;
+                r.isBaked = s.scopes.at(i).pixels.isBaked();
                 r.source = s.scopes.at(i).pixels.source;
             }
-            r.type = i == 0 ? tr("photo") : r.isPixels ? tr("pixels") : tr("mask");
+            r.type = i == 0 ? tr("photo") : r.isBaked ? tr("baked")
+                     : r.isPixels ? tr("pixels") : tr("mask");
             r.thumb = layerThumb(s, i);
             rows.append(r);
         }
@@ -10724,6 +10736,7 @@ void DevelopProperties::refreshScopeList()
     }
     updateMaskMenuBtn();        // hide [M] + disable rename/remove on the Global scope
     updateSectionHeaderCaptions();
+    syncLayerNotice();
 }
 
 void DevelopProperties::updateMaskMenuBtn()
@@ -10813,6 +10826,7 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
     emit lastEditSourceChanged();       // which of the two slots is "other" may flip
     if (fPath.isEmpty()) {
         if (historyView) historyView->setImage(QString());
+        syncLayerNotice();
         return;
     }
 
@@ -10911,6 +10925,7 @@ void DevelopProperties::noteScopeEdit(const QString &scope, const QString &actio
     queuePropagation(action, value, mergeKey, scopeChanges);
     if (G::isDevelopDebounceWrite && debounceWriteTimer)
         debounceWriteTimer->start(kDebounceWriteMs);
+    syncLayerNotice();                      // a bake may just have gone out of date
 }
 
 QString DevelopProperties::historyScopeLabel() const
@@ -12668,9 +12683,11 @@ void DevelopProperties::rotateImageEdits(const QString &fPath, int degrees)
     if (fPath.isEmpty() || !EditRotate::isRotation(degrees)) return;
 
     EditStack &s = stackFor(fPath);
-    EditRotate::stack(s, degrees);
+    turnStack(fPath, s, degrees);
     if (history)
-        history->transformAll(fPath, [degrees](EditStack &e) { EditRotate::stack(e, degrees); });
+        history->transformAll(fPath, [this, &fPath, degrees](EditStack &e) {
+            turnStack(fPath, e, degrees);
+        });
 
     if (!s.isIdentity()) {
         dirty.insert(fPath);

@@ -140,7 +140,7 @@ echo "==> Running --devtest under ThreadSanitizer (log: $LOG)…"
 TSAN_OPTIONS="suppressions=$ROOT/tsan.supp halt_on_error=0 history_size=7 report_thread_leaks=0" \
 WINNOW_DEVTEST_SERIAL="${WINNOW_DEVTEST_SERIAL:-1}" \
 WINNOW_DEVTEST_LAYER="$LAYER" \
-WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-45000}" \
+WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-60000}" \
 WINNOW_DEVTEST_SUBMASKS="${WINNOW_DEVTEST_SUBMASKS:-8}" \
 WINNOW_DEVTEST_TICK_MS="${WINNOW_DEVTEST_TICK_MS:-10}" \
 WINNOW_DEVTEST_LOAD_MS="${WINNOW_DEVTEST_LOAD_MS:-6000}" \
@@ -164,7 +164,7 @@ fi
 # this test permanently red for something it is not testing, so they are counted
 # and printed as a warning instead.
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
-DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|ClipboardImage|scopeCoverage|bakeLayer|layerPhoto|layerThumbOf"
+DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|JxlFrame|JxlRunner|bakeLayers|readHiddenLayers|floorOf|ClipboardImage|scopeCoverage|bakeLayer|layerPhoto|layerThumbOf"
 
 DEV_RACES="$(awk -v re="$DEV_RE" 'BEGIN{RS="=================="}
     /WARNING: ThreadSanitizer/ && $0 ~ re {n++} END{print n+0}' "$LOG")"
@@ -210,7 +210,7 @@ if [[ "$LAYER" == "1" ]]; then
          "$(reached bakes) bakes"
 fi
 if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
-    echo "FAIL: the Lasso or the Marquee did not work by hand:" \
+    echo "FAIL: the Lasso, the Marquee or Bake Layers did not work by hand:" \
          "$(sed -n 's/^DEVTEST: selections=//p' "$LOG" | tail -1) — see $LOG"
     exit 1
 fi
@@ -220,6 +220,17 @@ if ! grep -q "DEVTEST: copies=2" "$LOG"; then
 fi
 echo "    Lasso and Marquee: drawn by hand and copied to a layer and the clipboard, ok" \
      "($(sed -n 's/^DEVTEST: copies=2 worst=//p' "$LOG" | tail -1) of 255 off at worst)"
+if ! grep -q "DEVTEST: baked=8" "$LOG"; then
+    echo "FAIL: Bake Layers did not run to its end — see $LOG"
+    exit 1
+fi
+if grep -q "DEVTEST: baked=.*under=0" "$LOG"; then
+    echo "FAIL: nothing was baked under the layer while it was dragged — see $LOG"
+    exit 1
+fi
+echo "    Bake Layers: made, aged, made again and lost, ok" \
+     "($(sed -n 's/^DEVTEST: baked=8 worst=\([0-9]*\).*/\1/p' "$LOG" | tail -1) of 255 off at" \
+     "worst); $(sed -n 's/^DEVTEST: baked=8 .*under=//p' "$LOG" | tail -1) more during the drag"
 echo "    mask brush: $(reached brush) ticks; $RENDERS proxy renders"
 
 echo "PASS: no Develop-path data races over $TICKS drag ticks (${OTHER_RACES} unrelated)"

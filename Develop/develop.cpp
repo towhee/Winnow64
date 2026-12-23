@@ -222,7 +222,7 @@ constexpr float kHighsDownAmpMax = 0.60f;   // was 0.35; see THE STRENGTH below
 */
 constexpr float kHighsLocalSigma      = 0.07f;   // detail/edge split, display units of d0
 constexpr int   kHighsLocalLevels     = 12;      // reference levels (fast local LLF)
-constexpr int   kHighsLocalLong       = 1024;    // LocalSample long edge
+constexpr int   kHighsLocalLong       = Develop::kLocalSampleLong;
 constexpr int   kHighsLocalUpRadius   = 2;       // guided upsample radius, sample px
 constexpr float kHighsLocalUpEps      = 1e-4f;   // guided upsample regulariser
 constexpr float kHighsDownBudgetPerEV = 0.3f;    // budget x (1 + this x max(0, Exposure))
@@ -1283,14 +1283,13 @@ bool Develop::Apply(WorkingImage &img, const EditParams &p, StageTimings *t)
 std::shared_ptr<const WorkingImage> Develop::StatSample(const WorkingImage &img)
 {
     if (img.statSample || !img.statSlot || !img.isValid()) return nullptr;
-    constexpr int kLongEdge = 128;
     StatSampleSlot &slot = *img.statSlot;
     std::lock_guard<std::mutex> lock(slot.mutex);
     if (slot.sample) return slot.sample;
 
     auto s = std::make_shared<WorkingImage>();
     const int longEdge = std::max(img.width, img.height);
-    const double f = std::min(1.0, double(kLongEdge) / longEdge);
+    const double f = std::min(1.0, double(kStatSampleLong) / longEdge);
     s->width  = std::max(1, int(img.width  * f + 0.5));
     s->height = std::max(1, int(img.height * f + 0.5));
     s->rgb.resize(size_t(s->width) * size_t(s->height) * 3);

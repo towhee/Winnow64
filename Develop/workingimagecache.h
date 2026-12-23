@@ -143,6 +143,9 @@ public:
            per-scope cache survived reset(), and whether a prefix was actually offered. */
         int  resumeStart = -1; int stackScopes = 0;
         bool cacheSurvived = false; bool hadPrefix = false; bool hadLayer = false;
+        /* renderStack: ms from its start until each scope could be applied, the heals
+           under a pixel layer done. What a bake of the scopes below would save. */
+        std::vector<qint64> reachedMs;
     };
 
     /* Output bit depth of the final OutputTransform. Eight (Format_RGB888) is the
@@ -218,6 +221,19 @@ public:
        space): the Replace heals and Lens Blur, which would otherwise run on the finished
        frame and heal or blur the layers with it. */
     using UnderLayers = std::function<void(WorkingImage &)>;
+
+    /* THE FLOOR: a whole picture the stack starts from in place of the photo and its base
+       develop -- a baked layer that hides everything under it. fill puts a w x h frame,
+       or the window of one, in rgb as scene light through tone; false when it cannot.
+       beforeLook: PixelContent's. */
+    struct Floor {
+        std::function<bool(float *rgb, int w, int h, const QRect &window,
+                           const OutputTransform::Inverse &tone)> fill;
+        bool beforeLook;
+        /* Not a member initializer: Floor() is a default argument in this same class. */
+        Floor() : beforeLook(false) {}
+        explicit operator bool() const { return bool(fill); }
+    };
 
     /* Interactive resume point: lets a repeated render skip the scopes it already knows
        the answer for. Optional -- pass nullptr and renderStack computes everything from
@@ -311,7 +327,11 @@ public:
        A PIXEL LAYER's colors were made for a display. They are taken back to this photo's
        scene light (OutputTransform::Inverse), adjusted by the layer's own params and laid
        over the accumulator, so the one output transform at the end shows them as pasted
-       and every scope above adjusts photo and layer alike. */
+       and every scope above adjusts photo and layer alike.
+
+       With a FLOOR, work gives only its size, its place in the frame and how it is
+       finished (tone mapping, look), base only the view transform, and underLayers is not
+       run: the picture has had all that. scopes are the ones over it. */
     static bool renderStack(const WorkingImage &work, const EditParams &base,
                             const std::vector<StackScope> &scopes,
                             QImage &out, RenderTimings *timings = nullptr,
@@ -319,7 +339,8 @@ public:
                             Space space = Space::sRGB,
                             StackResume *resume = nullptr,
                             const OutputTransform::Proof *proof = nullptr,
-                            const UnderLayers &underLayers = UnderLayers());
+                            const UnderLayers &underLayers = UnderLayers(),
+                            const Floor &floor = Floor());
 
     /* Area-downsampled copy of src whose longest edge is <= targetLongEdge (white /
        sceneReferred carried through). Used to build the interactive develop PROXY so a slider

@@ -60,6 +60,37 @@ that was too bright to show.</p>
 <p>A copy does not follow later changes to the photo.  If you change Base afterward, copy
 again.</p>
 
+<h2>Baking the layers into one picture</h2>
+<p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
+a while to show.  <b>Bake All Layers</b> in the Develop menu makes one finished picture of the
+photo and all its layers, and puts it on top as a new layer named <b>Baked</b>.</p>
+
+<p>The photo looks the same.  Layers you add above the baked one are quicker to work on,
+because Develop starts from that picture instead of making it again each time.</p>
+
+<p>To bake only part of the stack, select the last layer to include and choose
+<b>Bake ... and everything under it</b> from its <b>[&#8942;]</b> menu.</p>
+
+<p>Your layers are still there under it.  Hide or delete the baked layer to go back to
+them.</p>
+
+<p><b>If you change something under it</b>, the change does not show, because the baked picture
+covers it.  A line under the Layers bar says that it is out of date.  Click
+<b>Bake again</b> to bring it up to date, or <b>Hide it</b> to see the layers themselves.
+Winnow never bakes again by itself.</p>
+
+<p>When what is under the selected layer takes more than two seconds each time, the same line
+offers to bake it.</p>
+
+<p>It is only quicker while the baked layer covers the whole photo.  If you erase part of it,
+fade it, move it or give it a mask, everything under it has to be made again.</p>
+
+<p>Highlights in a baked picture stop at white.  Bring back bright detail first, on Base or a
+mask below, and then bake.</p>
+
+<p>A baked picture is large: about 75 MB for a 24 megapixel photo.  History does not keep old
+ones.  If you go back to a step whose baked picture is gone, the layers are shown instead.</p>
+
 <h2>Moving, resizing and turning</h2>
 <p>The Move tool is ready as soon as a layer is pasted.  Otherwise click <b>Move</b> in the panel
 or press <b>Cmd/Ctrl + T</b>.</p>
@@ -89,9 +120,9 @@ feather.  <b>Flow</b> is how much each pass removes.</p>
 
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
-<h2>Bake</h2>
+<h2>Bake the eraser strokes</h2>
 <p>Eraser strokes are kept as strokes, and very many of them become slow to draw.
-<b>Bake</b> turns them into one bitmap.  The picture does not change, and you can still
+The panel's <b>Bake</b> button turns them into one bitmap.  The picture does not change, and you can still
 restore.  Winnow does this by itself when the strokes become slow.</p>
 
 <h2>Source</h2>

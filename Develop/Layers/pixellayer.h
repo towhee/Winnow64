@@ -29,6 +29,8 @@
       16 bits        8 bytes a pixel, not 16: a full-frame layer on a 50 MP photo is
                      400 MB as it is. An 8-bit sRGB value comes back as the same value.
 
+    A picture with no transparency (a baked layer) is held without the alpha: 300 MB.
+
     Colors outside Rec.2020 are clipped to it on the way in; no output Winnow writes can
     show them.
 
@@ -44,13 +46,15 @@
 */
 namespace PixelLayer {
 
-/* Premultiplied RGBA, 16 bits, row-major. */
+/* Premultiplied RGBA, 16 bits, row-major; or RGB when nothing in it is transparent. */
 struct Bitmap {
     int w = 0, h = 0;
+    bool opaque = false;
     std::vector<quint16> px;
+    int channels() const { return opaque ? 3 : 4; }
     bool isValid() const
     {
-        return w > 0 && h > 0 && px.size() == size_t(w) * size_t(h) * 4;
+        return w > 0 && h > 0 && px.size() == size_t(w) * size_t(h) * size_t(channels());
     }
     qint64 bytes() const { return qint64(px.size()) * qint64(sizeof(quint16)); }
 };
@@ -67,11 +71,13 @@ public:
     qint64 bytes() const;
 
     /* Level k: 1/2^k of the size, rounded UP. Each pixel is the mean of the block it
-       covers, the part of a block past the edge counting as transparent. */
+       covers, the part of a block past the edge counting as transparent -- or not at all,
+       in an opaque one. */
     std::shared_ptr<const Bitmap> level(int k) const;
 
 private:
     int w = 0, h = 0;
+    int channels = 4;
     mutable QMutex mutex;
     mutable std::vector<std::shared_ptr<const Bitmap>> levels;
 };
@@ -91,7 +97,7 @@ struct EraseMap {
 struct Raster {
     int x = 0, y = 0, w = 0, h = 0;
     std::vector<quint16> px;            // premultiplied RGBA, as Bitmap
-    bool fromPhoto = false;             // PixelContent's
+    bool fromPhoto = false, beforeLook = false;         // PixelContent's
     bool isEmpty() const { return w <= 0 || h <= 0; }
 };
 
@@ -160,6 +166,20 @@ EraseMap bakeErase(const PixelContent &c, const EraseMap *baked);
 */
 Raster draw(const Source &src, const PixelContent &c, const EraseMap *baked,
             int ww, int wh, int degrees, const QRect &window = QRect());
+
+/*
+    The layer as the WHOLE PICTURE, for a baked one that fills the frame: scene light, rgb
+    interleaved, for a ww x wh work frame or the window of it. Sampled as draw does,
+    except that past its edge the layer goes on as its last pixel, so the picture has no
+    hem where the two sizes differ by a fraction. Its transparency is ignored. False when
+    the content is not the source's.
+*/
+bool fill(float *rgb, const Source &src, const PixelContent &c, int ww, int wh, int degrees,
+          const QRect &window, const OutputTransform::Inverse &tone);
+
+/* Is the layer a whole opaque picture lying exactly on the frame, so that nothing under
+   it shows? Judged from the recipe alone. Its opacity and mask are the scope's. */
+bool fillsFrame(const PixelContent &c);
 
 /* The shares of the frame that take no LookTable (WorkingImage's planes, null = none), as
    they are before the layer is marked on them. */

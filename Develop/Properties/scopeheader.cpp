@@ -324,6 +324,7 @@ void ScopeHeader::setRowTips(int layer, const ScopeRowInfo &info)
 {
     QString tip = info.isGlobal
         ? tr("Base: the photo and the edits that cover all of it. It stays at the bottom.")
+        : info.isBaked ? tr("%1: a picture of everything under it.").arg(info.name)
         : info.isPixels ? tr("%1: a pixel layer.").arg(info.name)
                         : tr("%1: a mask. Its edits change everything below it, where the "
                              "mask covers.").arg(info.name);
@@ -674,10 +675,12 @@ void ScopeHeader::setScopeRows(const QVector<ScopeRowInfo> &rows, int active)
     names.clear();
     enabledStates.clear();
     pixelLayers.clear();
+    bakedLayers.clear();
     for (const ScopeRowInfo &r : rows) {
         names << r.name;
         enabledStates << r.enabled;
         pixelLayers << r.isPixels;
+        bakedLayers << r.isBaked;
     }
     /* The rows are updated in place, never cleared: a refresh must not throw away the
        list's scroll position or a name being typed. */
@@ -787,7 +790,7 @@ void ScopeHeader::showScopeMenu()
        while the menu is alive, then fire everything on the next tick (a select refills
        the combo this menu hangs off -- must not happen inside its own click handler). */
     enum { AddMask = 1, Reset, ResetPlacement, Remove, Rename, NewScope, Duplicate,
-           CopyToLayer, CopyPixels };
+           CopyToLayer, CopyPixels, Bake, BakeAgain };
     const int index = activeIndex;
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
@@ -831,6 +834,21 @@ void ScopeHeader::showScopeMenu()
         menu.addAction(tr("Delete %1").arg(name))->setData(Remove);
     }
 
+    /* Everything up to this layer as one picture. Base's takes in the whole stack: with
+       layers over it, a picture of the photo alone would have to be under them. */
+    menu.addSeparator();
+    const bool isTop = index == names.size() - 1;
+    if (bakedLayers.value(index))
+        menu.addAction(tr("Bake %1 again").arg(name))->setData(BakeAgain);
+    if (!isTop || !bakedLayers.value(index)) {
+        QAction *a = menu.addAction(names.size() < 2 ? tr("Bake the photo to a layer")
+            : isGlobal || isTop ? tr("Bake all layers")
+                                : tr("Bake %1 and everything under it").arg(name));
+        a->setData(Bake);
+        a->setToolTip(tr("Make one picture of them, as a layer of its own above them. "
+                         "Editing over it is faster, and they all stay as they are."));
+    }
+
     /* Global's "Show masked areas only", offered from every scope's menu: it is most use
        while a MASK scope is being worked, and it changes no selection. Its own connect,
        like "Reset all edits" below, so the per-scope dispatch ignores it. */
@@ -872,7 +890,8 @@ void ScopeHeader::showScopeMenu()
     const int code = chosen ? chosen->data().toInt() : 0;
     if (code == 0) return;
 
-    QTimer::singleShot(0, this, [this, name, code]{
+    const int bakeTo = isGlobal ? -1 : index;
+    QTimer::singleShot(0, this, [this, name, code, bakeTo]{
         emit scopeSelected(name);            // make this the active scope first
         /* The select can be REFUSED -- a submask still pending on the scope being left
            prompts, and "Cancel" keeps the old scope active (DevelopProperties re-asserts
@@ -888,6 +907,8 @@ void ScopeHeader::showScopeMenu()
             case Duplicate: emit duplicateRequested();  break;
             case CopyToLayer: emit copyToLayerRequested(); break;
             case CopyPixels:  emit copyPixelsRequested();  break;
+            case Bake:        emit bakeRequested(bakeTo, false); break;
+            case BakeAgain:   emit bakeRequested(bakeTo, true);  break;
             case NewScope: emit addScopeRequested();    break;
         }
     });

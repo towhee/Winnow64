@@ -364,18 +364,75 @@ inline float maskEnc(float x) { return x <= 0.0f ? 0.0f : std::pow(x, 1.0f / 2.2
 inline float maskDec(float y) { return y <= 0.0f ? 0.0f : std::pow(y, 2.2f); }         // perc->linear
 }
 
-OutputTransform::Inverse WorkingImageCache::LayerTone(const WorkingImage &work,
-                                                      const EditParams &base)
+/* One pixel with the metadata work has once it is developed: the input stage puts a
+   profile's look on the image. Base's adjustments change none of it. */
+static WorkingImage developedDot(const WorkingImage &work, const EditParams &base)
 {
-    /* The input stage puts a profile's look on the image, so one pixel goes through it.
-       Base's adjustments do not change the output transform. */
     WorkingImage dot;
     copyMetadata(dot, work);
     dot.width = dot.height = 1;
     dot.rgb.assign(3, 0.18f);
+    dot.statSlot.reset();
     attachProfile(dot, base);
     Develop().Apply(dot, EditParams());
-    return OutputTransform::Inverse(dot, OutputTransform::ViewFromInt(base.viewTransform));
+    /* A look that came on the image itself outlives a develop only if that edits
+       something, which this one did not. */
+    if (!dot.look && !base.isIdentity()) dot.look = work.look;
+    return dot;
+}
+
+OutputTransform::Inverse WorkingImageCache::LayerTone(const WorkingImage &work,
+                                                      const EditParams &base)
+{
+    return OutputTransform::Inverse(developedDot(work, base),
+                                    OutputTransform::ViewFromInt(base.viewTransform));
+}
+
+/* acc as the floor's picture, as large as work and placed as it is. */
+static bool startFromFloor(WorkingImage &acc, const WorkingImage &work,
+                           const EditParams &base, const WorkingImageCache::Floor &floor)
+{
+    const WorkingImage dot = developedDot(work, base);
+    const OutputTransform::Inverse tone(dot, OutputTransform::ViewFromInt(base.viewTransform));
+    copyMetadata(acc, dot);
+    acc.width = work.width;
+    acc.height = work.height;
+    acc.rgb.resize(size_t(acc.width) * size_t(acc.height) * 3);
+    acc.display.reset();
+    acc.looked.reset();
+    acc.retouched = true;
+    const bool patch = work.frameW > 0 && work.frameH > 0;
+    const int fw = patch ? work.frameW : work.width, fh = patch ? work.frameH : work.height;
+    const QRect window = patch ? QRect(work.frameX, work.frameY, work.width, work.height)
+                               : QRect();
+    if (!floor.fill(acc.rgb.data(), fw, fh, window, tone)) return false;
+
+    /* Do its pixels have the profile's LookTable in them (WorkingImage::looked)? */
+    if (!floor.beforeLook && acc.look && acc.look->hasLookTable()) {
+        std::vector<unsigned char> &looked = WritableLooked(acc);
+        std::fill(looked.begin(), looked.end(), uchar(255));
+    }
+
+    /* The frame's statistics are the picture's, not the photo's: the proxy, the settle
+       render and a patch of it must all measure the same. A patch cannot make the larger
+       one from its own pixels. */
+    auto sampleOf = [&](int longEdge) {
+        const double f = std::min(1.0, double(longEdge) / std::max(fw, fh));
+        auto s = std::make_shared<WorkingImage>();
+        copyMetadata(*s, dot);
+        s->width = std::max(1, int(fw * f + 0.5));
+        s->height = std::max(1, int(fh * f + 0.5));
+        s->rgb.resize(size_t(s->width) * size_t(s->height) * 3);
+        s->statSlot.reset();
+        s->statSample = true;
+        s->frameX = s->frameY = s->frameW = s->frameH = 0;
+        return floor.fill(s->rgb.data(), s->width, s->height, QRect(), tone)
+                   ? std::shared_ptr<const WorkingImage>(s) : nullptr;
+    };
+    acc.statSlot = std::make_shared<StatSampleSlot>();
+    acc.statSlot->sample = sampleOf(Develop::kStatSampleLong);
+    if (patch) acc.statSlot->local = sampleOf(Develop::kLocalSampleLong);
+    return true;
 }
 
 /* What of acc takes no LookTable, for a layer about to be laid on it. */
@@ -389,7 +446,8 @@ static PixelLayer::LookShares lookShares(const WorkingImage &acc)
 }
 
 /* Which output steps the pixels of a layer just laid on acc still have to take: none of
-   the photo's for a pasted one, all but its LookTable for a copy of the photo. */
+   the photo's for a pasted one, all but its LookTable for a copy of the photo, and all of
+   them for a baked picture made before the LookTable. */
 static void markLayer(WorkingImage &acc, const WorkingImageCache::StackScope &L,
                       const float *mask)
 {
@@ -399,8 +457,9 @@ static void markLayer(WorkingImage &acc, const WorkingImageCache::StackScope &L,
     };
     const bool copied = L.pixels->fromPhoto;
     if (!copied || acc.display) mark(WritableDisplay(acc), copied ? 0 : 255);
-    if (acc.looked || (copied && acc.look && acc.look->hasLookTable()))
-        mark(WritableLooked(acc), copied ? 255 : 0);
+    const bool looked = copied && !L.pixels->beforeLook;
+    if (acc.looked || (looked && acc.look && acc.look->hasLookTable()))
+        mark(WritableLooked(acc), looked ? 255 : 0);
 }
 
 bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &base,
@@ -408,7 +467,7 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
                                     QImage &out, RenderTimings *timings, OutDepth depth,
                                     Space space, StackResume *resume,
                                     const OutputTransform::Proof *proof,
-                                    const UnderLayers &underLayers)
+                                    const UnderLayers &underLayers, const Floor &floor)
 {
     if (!work.isValid()) return false;
     const size_t n = size_t(work.width) * size_t(work.height);
@@ -444,8 +503,9 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
        there (or below) is no use now that none does. */
     const bool resumed = resume && resume->prefix && resume->prefix->isValid()
                          && resume->start <= scopes.size()
-                         && (!resume->prefix->retouched || lowest <= resume->start)
-                         && (resume->prefix->retouched || lowest >= resume->start)
+                         && (floor ? resume->prefix->retouched
+                             : (!resume->prefix->retouched || lowest <= resume->start)
+                               && (resume->prefix->retouched || lowest >= resume->start))
                          && size_t(resume->prefix->width) * size_t(resume->prefix->height) == n;
     if (resumed) {
         assignReusing(acc, *resume->prefix);
@@ -455,6 +515,10 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
            below, which re-apply it. See the note at the end of Develop::Apply. */
         if (timings) timings->stackCopyMs += sub.restart();
         first = resume->start;
+    }
+    else if (floor) {
+        if (!startFromFloor(acc, work, base, floor)) return false;
+        if (timings) timings->stackCopyMs += sub.restart();
     }
     else {
         assignReusing(acc, work);
@@ -511,6 +575,10 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
             acc.retouched = true;
             if (timings) timings->stackBlendMs += sub.restart();
         }
+        if (timings) {
+            timings->reachedMs.resize(i + 1, 0);
+            timings->reachedMs[i] = t.elapsed();
+        }
 
         /* Hand back the accumulator as it stands BEFORE this scope blends into it -- that
            is precisely what a later re-render of this scope alone needs to resume from.
@@ -563,7 +631,7 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
         if (L.pixels && L.params.isIdentity()) {
             const PixelLayer::LookShares look = lookShares(acc);
             PixelLayer::blendOver(acc.rgb.data(), acc.width, acc.height, *L.pixels,
-                                  maskAt, L.opacity, tone, &look);
+                                  maskAt, L.opacity, tone, L.pixels->beforeLook ? nullptr : &look);
             markLayer(acc, L, maskAt);
             acc.statSlot = layered;
             if (capture) resume->outLayer.reset();
@@ -629,7 +697,7 @@ bool WorkingImageCache::renderStack(const WorkingImage &work, const EditParams &
         if (L.pixels) {
             const PixelLayer::LookShares look = lookShares(acc);
             PixelLayer::blendEdited(dst, hi, acc.width, acc.height, *L.pixels, maskAt,
-                                    L.opacity, tone, &look);
+                                    L.opacity, tone, L.pixels->beforeLook ? nullptr : &look);
             markLayer(acc, L, maskAt);
             acc.statSlot = layered;
         }

@@ -54,8 +54,10 @@ public:
     /* Layer is Rec2020 for a copy that goes back on the photo (PixelContent::fromPhoto),
        not for a file: the gamut op is left off, but for what Rec.2020 itself cannot hold.
        It rolls off from inside the gamut, so a copy that had been through it once would
-       come out changed by the second. ToImage16 only. */
-    enum class Space { sRGB, DisplayP3, AdobeRGB, Rec2020, Layer };
+       come out changed by the second. ToImage16 only.
+       LayerBeforeLook leaves off the profile's LookTable too: for a baked picture, which
+       takes that with the layers over it, in the output (PixelContent::beforeLook). */
+    enum class Space { sRGB, DisplayP3, AdobeRGB, Rec2020, Layer, LayerBeforeLook };
 
     /*
         THE VIEW TRANSFORM -- how scene-linear data is mapped to a displayable range.

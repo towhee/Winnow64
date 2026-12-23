@@ -1,7 +1,7 @@
 /*
     PIXEL LAYERS (Develop/Layers, "Layers in Develop" in notes/Documentation.md).
 
-    Four things have to hold, and each fails in a way that is easy to miss by eye:
+    Five things have to hold, and each fails in a way that is easy to miss by eye:
 
       THE COLOR     Pasted pixels were made for a display and enter the stack as scene
                     light, through the photo's own output transform reversed. Unedited
@@ -10,6 +10,8 @@
       PLACEMENT     A layer pasted at 1:1 must come out pixel for pixel, whichever way up
                     the photo is stored.
       THE ERASER    Baking the strokes must not move a pixel.
+      THE BAKE      A render that starts from a baked picture of the layers below must be
+                    the render that starts from the photo.
       THE FILE      These pixels exist nowhere else. A damaged file must be told apart
                     from a missing one, and never overwritten with less than it held.
 */
@@ -26,6 +28,7 @@
 #include "Develop/outputlook.h"
 #include "Develop/outputtransform.h"
 #include "Develop/workingimagecache.h"
+#include "ImageFormats/Jxl/jxlframe.h"
 
 using Space = OutputTransform::Space;
 using View = OutputTransform::ViewTransform;
@@ -233,6 +236,16 @@ private slots:
     void pruneKeepsWhatIsAskedFor();
     void unwritableFolderIsRefused();
     void versionsShareTheirImagesFile();
+
+    void bakedPictureComesBackAsStored();
+    void damagedBakeIsNotUsable();
+    void historyDoesNotKeepABake();
+    void onlyAWholeBakeFillsTheFrame();
+    void bakedStartIsTheWholeStack_data();
+    void bakedStartIsTheWholeStack();
+    void bakedStartTurnsWithThePhoto_data();
+    void bakedStartTurnsWithThePhoto();
+    void bakedStartResumes();
 };
 
 /* ---- The color ---- */
@@ -1253,6 +1266,466 @@ void TstLayers::versionsShareTheirImagesFile()
 {
     QCOMPARE(LayerAssets::PathFor("/p/IMG_1.NEF/#v2"), QString("/p/IMG_1.NEF.wlayers"));
     QCOMPARE(LayerAssets::PathFor("/p/IMG_1.NEF"), QString("/p/IMG_1.NEF.wlayers"));
+}
+
+/* ---- Baked layers ---- */
+
+namespace {
+
+/* The recipe of a bake of w x h, as DevelopProperties::addBaked leaves it. */
+PixelContent bakedContent(const QString &asset, int w, int h)
+{
+    PixelContent c;
+    c.asset = asset;
+    c.w = w;
+    c.h = h;
+    c.cx = c.cy = 0.5;
+    c.size = double(w) / qMax(w, h);
+    c.fromPhoto = true;
+    c.bakedFrom = "key";
+    c.beforeLook = true;
+    return c;
+}
+
+/* renderStack's floor, from the stored picture. */
+WorkingImageCache::Floor floorFrom(const QString &photo, const PixelContent &c,
+                                   int degrees = 0)
+{
+    const auto src = LayerAssets::Pixels(photo, c.asset);
+    WorkingImageCache::Floor f;
+    if (!src) return f;
+    f.beforeLook = c.beforeLook;
+    f.fill = [src, c, degrees](float *rgb, int w, int h, const QRect &window,
+                               const OutputTransform::Inverse &tone) {
+        return PixelLayer::fill(rgb, *src, c, w, h, degrees, window, tone);
+    };
+    return f;
+}
+
+/* A photo with sRGB's colors only, under white. */
+WorkingImage tamePhoto(int w, int h, bool scene)
+{
+    WorkingImage photo = makePhoto(w, h, scene);
+    float m[3][3];
+    ColorSpaceMath::matrixF(ColorSpaceMath::ColorSpace::LinearSRGB, photo.space, m);
+    for (size_t i = 0; i < photo.rgb.size(); i += 3) {
+        float *p = photo.rgb.data() + i;
+        for (int c = 0; c < 3; ++c) p[c] = 0.002f + p[c] * (scene ? 0.26f : 0.8f);
+        ColorSpaceMath::apply(m, p[0], p[1], p[2]);
+    }
+    return photo;
+}
+
+WorkingImageCache::StackScope rampMask(int w, int h, float exposure, float contrast)
+{
+    WorkingImageCache::StackScope s;
+    std::vector<float> m(size_t(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) m[size_t(y) * w + x] = float(x) / (w - 1);
+    s.mask = std::make_shared<const std::vector<float>>(std::move(m));
+    s.params.exposure = exposure;
+    s.params.contrast = contrast;
+    return s;
+}
+
+/* The worst difference in 8-bit levels; *clipped has it for the colors the output cannot
+   hold, which have a channel cut off at (or next to) 0 in b. */
+int worstOf(const QImage &a, const QImage &b, int *clipped)
+{
+    if (a.size() != b.size()) return 999;
+    int worst = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x) {
+            const uchar *p = a.constScanLine(y) + x * 3, *q = b.constScanLine(y) + x * 3;
+            int d = 0;
+            for (int c = 0; c < 3; ++c) d = qMax(d, std::abs(int(p[c]) - q[c]));
+            int &w = std::min({q[0], q[1], q[2]}) < 16 ? *clipped : worst;
+            w = qMax(w, d);
+        }
+    return worst;
+}
+
+/* What Bake Layers stores: the stack so far, 16 bits, in the layers' own space. */
+QString bake(const QString &photo, const WorkingImage &work, const EditParams &base,
+             const std::vector<WorkingImageCache::StackScope> &below, int degrees = 0,
+             Space space = Space::LayerBeforeLook)
+{
+    QImage picture;
+    if (!WorkingImageCache::renderStack(work, base, below, picture, nullptr,
+                                        WorkingImageCache::OutDepth::Sixteen, space))
+        return QString();
+    if (degrees) picture = picture.transformed(QTransform().rotate(degrees));
+    return LayerAssets::AddBaked(photo, picture);
+}
+
+} // namespace
+
+void TstLayers::bakedPictureComesBackAsStored()
+{
+    QTemporaryDir dir;
+    const QString photo = dir.filePath("a.nef");
+    const int W = 61, H = 47;
+    QImage img(W, H, QImage::Format_RGBX64);
+    for (int y = 0; y < H; ++y) {
+        quint16 *o = reinterpret_cast<quint16 *>(img.scanLine(y));
+        for (int x = 0; x < W; ++x, o += 4) {
+            o[0] = quint16((x * 65535) / (W - 1));
+            o[1] = quint16((y * 65535) / (H - 1));
+            o[2] = quint16((x * 977 + y * 3911) & 65535);
+            o[3] = 65535;
+        }
+    }
+    QString err;
+    const QString id = LayerAssets::AddBaked(photo, img, &err);
+    QVERIFY2(!id.isEmpty(), qPrintable(err));
+    QVERIFY(LayerAssets::IsUsable(photo, id));
+    QCOMPARE(LayerAssets::Ids(photo), QSet<QString>{id});
+    LayerAssets::ClearCache();
+    const auto src = LayerAssets::Pixels(photo, id, &err);
+    QVERIFY2(src, qPrintable(err));
+    const auto whole = src->level(0);
+    QVERIFY(whole->opaque && whole->isValid());
+    QCOMPARE(whole->channels(), 3);
+
+    /* The same samples, to 12 bits, in the layers' own curve. */
+    QImage tagged = img;
+    tagged.setColorSpace(OutputTransform::ColorSpaceOf(Space::Layer));
+    const PixelLayer::Bitmap want = LayerAssets::ToBitmap(tagged);
+    QVERIFY(want.opaque);
+    /* Near black, where gamma 2.2 is far steeper than sRGB's curve, one step of the 12
+       bits is several of the 16, so there they are compared as light. */
+    double worst = 0, light = 0;
+    for (size_t i = 0; i < want.px.size(); ++i) {
+        const double p = want.px[i] / 65535.0, q = whole->px[i] / 65535.0;
+        if (p > 0.05) worst = qMax(worst, std::abs(p - q) * 255.0);
+        else light = qMax(light, std::abs(std::pow(p, 2.2) - std::pow(q, 2.2)));
+    }
+    qInfo("worst %f of 255, near black %g of white", worst, light);
+    QVERIFY2(worst < 0.1, qPrintable(QString::number(worst)));
+    QVERIFY2(light < 2e-5, qPrintable(QString::number(light)));
+
+    /* An opaque picture stays opaque when halved, to its very edge. */
+    const auto half = src->level(1);
+    QCOMPARE(half->w, (W + 1) / 2);
+    QVERIFY(half->opaque && half->isValid());
+
+    /* As a picture, for a thumbnail; and as another photo's. */
+    const QImage back = LayerAssets::Image(photo, id, &err);
+    QCOMPARE(back.size(), img.size());
+    QVERIFY(back.colorSpace().isValid());
+    const QString other = dir.filePath("b.nef");
+    QVERIFY2(LayerAssets::CopyTo(photo, other, {id}, &err), qPrintable(err));
+    QVERIFY(LayerAssets::Pixels(other, id, &err));
+    if (JxlFrame::Available()) {
+        QFile f(LayerAssets::PathFor(other));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("JXL "));
+    }
+}
+
+void TstLayers::damagedBakeIsNotUsable()
+{
+/*
+    What a render asks before it starts from a baked picture. It has to go false when that
+    is damaged, pruned or missing, or the render has nothing to show, and true again when
+    it has been baked again.
+*/
+    QTemporaryDir dir;
+    const QString photo = dir.filePath("a.nef");
+    const WorkingImage work = tamePhoto(80, 50, true);
+    const QString id = bake(photo, work, EditParams(), {});
+    const QString second = bake(photo, work, EditParams(), {rampMask(80, 50, 1.0f, 0.0f)});
+    QVERIFY(!id.isEmpty() && !second.isEmpty() && id != second);
+    LayerAssets::ClearCache();
+    QVERIFY(LayerAssets::IsUsable(photo, id));
+    QVERIFY(!LayerAssets::IsUsable(photo, "0123"));
+    QVERIFY(!LayerAssets::IsUsable(photo, QString()));
+
+    QCOMPARE(LayerAssets::Prune(photo, {id}), 1);
+    LayerAssets::ClearCache();
+    QVERIFY(LayerAssets::IsUsable(photo, id));
+    QVERIFY(!LayerAssets::IsUsable(photo, second));
+
+    QFile f(LayerAssets::PathFor(photo));
+    QVERIFY(f.open(QIODevice::ReadWrite));
+    f.seek(f.size() / 2);
+    char c = 0;
+    f.peek(&c, 1);
+    f.putChar(char(c ^ 0x55));
+    f.close();
+    QString err;
+    QVERIFY(!LayerAssets::Pixels(photo, id, &err));
+    QVERIFY(!err.isEmpty());
+    QVERIFY(!LayerAssets::IsUsable(photo, id));
+    QCOMPARE(bake(photo, work, EditParams(), {}), id);
+    QVERIFY(LayerAssets::IsUsable(photo, id));
+    QVERIFY(LayerAssets::Pixels(photo, id, &err));
+
+    LayerAssets::ClearCache();
+    QFile::remove(LayerAssets::PathFor(photo));
+    QVERIFY(!LayerAssets::IsUsable(photo, id));
+}
+
+void TstLayers::historyDoesNotKeepABake()
+{
+    EditStack s = stackWithLayer();
+    EditScope b;
+    b.name = "Baked";
+    b.kind = int(LayerKind::Pixel);
+    b.pixels = bakedContent("bakedpicture", 100, 80);
+    b.pixels.eraseAsset = "erasedpart";
+    s.scopes.append(b);
+    const QSet<QString> all = s.assetIds(), history = s.assetIds(/*baked*/false);
+    QVERIFY(all.contains("bakedpicture"));
+    QCOMPARE(all - history, QSet<QString>{"bakedpicture"});
+    QVERIFY(history.contains("erasedpart"));        // the user's own work
+
+    const EditStack t = EditStack::fromBase64(s.toBase64());
+    QCOMPARE(t.scopes.last().pixels, b.pixels);
+    QVERIFY(t.scopes.last().pixels.isBaked());
+    QVERIFY(!t.scopes.at(1).pixels.isBaked());
+}
+
+void TstLayers::onlyAWholeBakeFillsTheFrame()
+{
+    const PixelContent c = bakedContent("a", 120, 80);
+    QVERIFY(PixelLayer::fillsFrame(c));
+    PixelContent t = c;
+    t.rotation = 270.0;                             // turned with the photo
+    QVERIFY(PixelLayer::fillsFrame(t));
+    auto no = [&c](const std::function<void(PixelContent &)> &f) {
+        PixelContent x = c;
+        f(x);
+        return !PixelLayer::fillsFrame(x);
+    };
+    QVERIFY(no([](PixelContent &x) { x.cx += 0.001; }));
+    QVERIFY(no([](PixelContent &x) { x.size *= 0.99; }));
+    QVERIFY(no([](PixelContent &x) { x.rotation = 1.0; }));
+    QVERIFY(no([](PixelContent &x) { x.eraseAsset = "e"; }));
+    QVERIFY(no([](PixelContent &x) { x.eraseStrokes = "[{}]"; }));
+    QVERIFY(no([](PixelContent &x) { x.bakedFrom.clear(); }));     // a paste may be clear
+    QVERIFY(no([](PixelContent &x) { x.asset.clear(); }));
+}
+
+void TstLayers::bakedStartIsTheWholeStack_data()
+{
+    QTest::addColumn<int>("view");
+    QTest::addColumn<bool>("scene");
+    QTest::addColumn<bool>("look");
+    QTest::addColumn<int>("space");
+    const QList<QPair<const char *, View>> views = {
+        {"none", View::None}, {"filmic", View::Filmic}, {"agx", View::AgX},
+        {"camera", View::CameraContrast}, {"profile", View::ProfileCurve},
+        {"auto", View::Auto}};
+    for (const auto &v : views)
+        for (bool look : {false, true})
+            QTest::addRow("raw %s%s", v.first, look ? " with a look" : "")
+                << int(v.second) << true << look << int(Space::sRGB);
+    QTest::addRow("raw, P3") << int(View::Auto) << true << false << int(Space::DisplayP3);
+    QTest::addRow("jpeg") << int(View::Auto) << false << false << int(Space::sRGB);
+}
+
+void TstLayers::bakedStartIsTheWholeStack()
+{
+    QFETCH(int, view);
+    QFETCH(bool, scene);
+    QFETCH(bool, look);
+    QFETCH(int, space);
+    QTemporaryDir dir;
+    const QString file = dir.filePath("a.nef");
+    const int W = 180, H = 120;
+    WorkingImage photo = tamePhoto(W, H, scene);
+    if (look) {
+        auto mild = std::make_shared<OutputLook>(*monochromeLook());
+        for (size_t i = 0; i < mild->lookTable.v.size(); i += 3) {
+            mild->lookTable.v[i] = (i / 6) % 2 ? 9.0f : -7.0f;
+            mild->lookTable.v[i + 1] = 1.12f;
+            mild->lookTable.v[i + 2] = 0.94f;
+        }
+        photo.look = mild;
+    }
+    EditParams base;
+    base.viewTransform = view;
+    base.exposure = -0.3f;
+    base.saturation = 10.0f;
+    const auto below = rampMask(W, H, 0.4f, 15.0f);
+    const QString id = bake(file, photo, base, {below});
+    QVERIFY(!id.isEmpty());
+    const PixelContent c = bakedContent(id, W, H);
+    const auto floor = floorFrom(file, c);
+    QVERIFY(floor);
+
+    auto render = [&](const WorkingImage &work,
+                      const std::vector<WorkingImageCache::StackScope> &scopes,
+                      const WorkingImageCache::Floor &from) {
+        QImage out;
+        WorkingImageCache::renderStack(work, base, scopes, out, nullptr,
+                                       WorkingImageCache::OutDepth::Eight, Space(space),
+                                       nullptr, nullptr, WorkingImageCache::UnderLayers(),
+                                       from);
+        return out;
+    };
+    int clipped = 0;
+    const QImage live = render(photo, {below}, {});
+    const int same = worstOf(render(photo, {}, floor), live, &clipped);
+
+    /* With a layer over it that edits the picture, and measures it to do so. */
+    WorkingImageCache::StackScope above = rampMask(W, H, -0.5f, 25.0f);
+    above.params.highlights = -40.0f;
+    above.params.shadows = 30.0f;
+    const QImage edited = render(photo, {above}, floor);
+    const int over = worstOf(edited, render(photo, {below, above}, {}), &clipped);
+
+    /* At another size, as the screen's render is; and a patch, as the 1:1 preview is. */
+    const WorkingImage half = WorkingImageCache::downscaled(photo, W / 2);
+    const auto halfAbove = [&] {
+        auto a = rampMask(half.width, half.height, -0.5f, 25.0f);
+        a.params = above.params;
+        return a;
+    }();
+    const auto halfBelow = rampMask(half.width, half.height, 0.4f, 15.0f);
+    const int halved = worstOf(render(half, {halfAbove}, floor),
+                               render(half, {halfBelow, halfAbove}, {}), &clipped);
+    const QRect r(40, 30, 60, 50);
+    WorkingImage patch = photo;
+    patch.width = r.width();
+    patch.height = r.height();
+    patch.frameX = r.x();
+    patch.frameY = r.y();
+    patch.frameW = W;
+    patch.frameH = H;
+    patch.rgb.assign(size_t(r.width()) * r.height() * 3, 0.0f);    // must not be read
+    WorkingImageCache::StackScope patchAbove = above;
+    std::vector<float> m;
+    for (int y = 0; y < r.height(); ++y)
+        for (int x = 0; x < r.width(); ++x)
+            m.push_back((*above.mask)[size_t(y + r.y()) * W + x + r.x()]);
+    patchAbove.mask = std::make_shared<const std::vector<float>>(m);
+    const int patched = worst8(render(patch, {patchAbove}, floor), edited.copy(r));
+
+    /* The other kind, with the look in it: for a stack with a pasted layer. Alone, it is
+       the same picture; what edits it meets the finished colors. And either kind drawn as
+       a layer, which is what it is once it has been faded, moved or erased. */
+    const QString finished = bake(file, photo, base, {below}, 0, Space::Layer);
+    PixelContent d = bakedContent(finished, W, H);
+    d.beforeLook = false;
+    const int looked = worstOf(render(photo, {}, floorFrom(file, d)), live, &clipped);
+    int drawn = 0;
+    for (const PixelContent &k : {c, d}) {
+        WorkingImageCache::StackScope l;
+        l.pixels = rasterOf(*LayerAssets::Pixels(file, k.asset), k, W, H);
+        for (float opacity : {1.0f, 0.4f}) {
+            l.opacity = opacity;
+            drawn = qMax(drawn, worstOf(render(photo, {below, l}, {}), live, &clipped));
+        }
+    }
+    qInfo("same %d over %d half %d patch %d looked %d drawn %d clipped %d", same, over,
+          halved, patched, looked, drawn, clipped);
+    QVERIFY2(looked <= 2, qPrintable(QString::number(looked)));
+    QVERIFY2(drawn <= 2, qPrintable(QString::number(drawn)));
+    QVERIFY2(clipped <= (look ? 14 : 3), qPrintable(QString::number(clipped)));
+    QVERIFY2(same <= 1, qPrintable(QString::number(same)));
+    /* The edit and the look both enlarge the last rounding. */
+    QVERIFY2(over <= (look ? 4 : 2), qPrintable(QString::number(over)));
+    QVERIFY2(halved <= 3, qPrintable(QString::number(halved)));
+    QVERIFY2(patched <= 1, qPrintable(QString::number(patched)));
+}
+
+void TstLayers::bakedStartTurnsWithThePhoto_data()
+{
+    QTest::addColumn<int>("degrees");
+    for (int d : {0, 90, 180, 270}) QTest::addRow("%d", d) << d;
+}
+
+void TstLayers::bakedStartTurnsWithThePhoto()
+{
+/*
+    A photo stored on its side is baked the way up it is shown, and rendered on its side.
+    Turned after it was baked, the picture is turned with it (EditRotate).
+*/
+    QFETCH(int, degrees);
+    QTemporaryDir dir;
+    const QString file = dir.filePath("a.nef");
+    const int W = 90, H = 60;
+    const WorkingImage photo = tamePhoto(W, H, true);
+    QImage plain, out;
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {}, plain));
+    const bool side = degrees % 180 != 0;
+    const QString id = bake(file, photo, EditParams(), {}, degrees);
+    PixelContent c = bakedContent(id, side ? H : W, side ? W : H);
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {}, out, nullptr,
+                                           WorkingImageCache::OutDepth::Eight, Space::sRGB,
+                                           nullptr, nullptr, {}, floorFrom(file, c, degrees)));
+    QVERIFY2(worst8(out, plain) <= 1, qPrintable(QString::number(worst8(out, plain))));
+
+    const QString upright = bake(file, photo, EditParams(), {});
+    c = bakedContent(upright, W, H);
+    c.rotation = degrees;
+    QVERIFY(PixelLayer::fillsFrame(c));
+    QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {}, out, nullptr,
+                                           WorkingImageCache::OutDepth::Eight, Space::sRGB,
+                                           nullptr, nullptr, {},
+                                           floorFrom(file, c, degrees)));
+    QVERIFY2(worst8(out, plain) <= 1, qPrintable(QString::number(worst8(out, plain))));
+}
+
+void TstLayers::bakedStartResumes()
+{
+/*
+    A drag over a baked start resumes from what was there the tick before, like any other;
+    and never from a prefix that has the photo under it.
+*/
+    QTemporaryDir dir;
+    const QString file = dir.filePath("a.nef");
+    const int W = 100, H = 60;
+    const WorkingImage photo = tamePhoto(W, H, true);
+    const QString id = bake(file, photo, EditParams(), {rampMask(W, H, 1.0f, 0.0f)});
+    const auto floor = floorFrom(file, bakedContent(id, W, H));
+    WorkingImageCache::StackScope a = rampMask(W, H, -0.4f, 10.0f);
+    WorkingImageCache::StackScope b = rampMask(W, H, 0.3f, 0.0f);
+    int filled = 0;
+    WorkingImageCache::Floor counted = floor;
+    counted.fill = [&](float *rgb, int w, int h, const QRect &window,
+                       const OutputTransform::Inverse &tone) {
+        if (w == W) ++filled;
+        return floor.fill(rgb, w, h, window, tone);
+    };
+    auto render = [&](WorkingImageCache::StackResume *r, const WorkingImageCache::Floor &f) {
+        QImage out;
+        WorkingImageCache::renderStack(photo, EditParams(), {a, b}, out, nullptr,
+                                       WorkingImageCache::OutDepth::Eight, Space::sRGB, r,
+                                       nullptr, WorkingImageCache::UnderLayers(), f);
+        return out;
+    };
+    WorkingImageCache::StackResume r;
+    r.capture = 1;
+    render(&r, counted);
+    const int once = filled;
+    QVERIFY(r.outPrefix && r.outPrefix->retouched);
+    b.params.exposure = 0.9f;
+    r.start = 1;
+    r.prefix = r.outPrefix;
+    const QImage resumed = render(&r, counted);
+    QCOMPARE(filled, once);
+    QCOMPARE(resumed, render(nullptr, floor));
+
+    /* From the photo: refused by a baked start. */
+    WorkingImageCache::StackResume live;
+    live.capture = 1;
+    render(&live, {});
+    live.start = 1;
+    live.prefix = live.outPrefix;
+    QCOMPARE(render(&live, floor), render(nullptr, floor));
+
+    /* A picture that cannot be read makes no render, rather than a black one. */
+    QImage out;
+    WorkingImageCache::Floor broken;
+    broken.fill = [](float *, int, int, const QRect &, const OutputTransform::Inverse &) {
+        return false;
+    };
+    QVERIFY(!WorkingImageCache::renderStack(photo, EditParams(), {}, out, nullptr,
+                                            WorkingImageCache::OutDepth::Eight, Space::sRGB,
+                                            nullptr, nullptr, {}, broken));
 }
 
 QTEST_MAIN(TstLayers)

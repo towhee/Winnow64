@@ -1429,6 +1429,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             int phase = 0, copies = 0, mask = 0, worst = 0;
             bool rendering = false;
             QImage before, after;
+            /* The bake (bakeTurn), and how many were made during the drag. */
+            int bakePhase = 0, bakeWorst = 0, underBake = 0;
+            bool baked = false;
         };
         Reached *reached = new Reached;
 
@@ -1554,8 +1557,112 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
         };
 
+        /* Bake Layers, once, before the drag: a mask over the photo, baked with the menu
+           command. A render from the baked picture must be the render without it; an edit
+           under it must not show, and be said; baked again it must show; and a picture
+           that is gone must leave the layers. Meanwhile the loupe goes on rendering, on
+           its own worker. False = not finished. */
+        auto bakeTurn = [this, reached, submasks]() -> bool {
+            if (reached->rendering || layerPlacing) {
+                if (++reached->wait % 5 == 0) renderDevelopPreview(false);
+                return false;
+            }
+            using Notice = DevelopProperties::NoticeKind;
+            DevelopProperties *dev = developProperties;
+            const QString path = dm->currentKey;
+            auto render = [this, reached](QImage Reached::*into) {
+                reached->rendering = true;
+                developPixelSource(dm->currentKey, false, OutputTransform::Space::sRGB,
+                                   [reached, into](bool, const QImage &image) {
+                    reached->*into = image;
+                    reached->rendering = false;
+                });
+                return false;
+            };
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = "bake: " + what;
+                return true;
+            };
+            auto differs = [reached] {
+                const int d = devTestWorst(reached->before, reached->after);
+                if (d <= 4) reached->bakeWorst = qMax(reached->bakeWorst, d);
+                return d > 4;
+            };
+            auto floor = [dev] { return dev->stackJob().onFloor().hasFloor(); };
+            switch (reached->bakePhase++) {
+            case 0:
+                if (!dev->selfTestAddMaskScope(submasks)) return wrong("no mask");
+                dev->selfTestNudgeAdjustment(false, 0.5f);
+                return render(&Reached::before);
+            case 1:
+                developBakeLayersAction->trigger();
+                return layerPlacing ? false : wrong("the command did not start");
+            case 2:
+                if (dev->pixelLayers().isEmpty() || !floor())
+                    return wrong("renders do not start from it");
+                if (dev->selfTestNotice() != Notice::None) return wrong("said something");
+                return render(&Reached::after);
+            case 3:
+                if (differs()) return wrong("it changed the photo");
+                dev->stepHistory(-1);
+                if (!dev->pixelLayers().isEmpty()) return wrong("undo did not remove it");
+                dev->stepHistory(1);
+                if (!floor()) return wrong("redo did not bring it back");
+                /* Turned with the photo, it is still the picture of what is under it. */
+                dev->rotateImageEdits(path, 90);
+                if (dev->selfTestNotice() == Notice::Stale) return wrong("a turn aged it");
+                dev->rotateImageEdits(path, 270);
+                if (!dev->selfTestActivateLayer(/*pixelLayer=*/false))
+                    return wrong("the mask is gone");
+                if (dev->selfTestNotice() != Notice::Covered)
+                    return wrong("did not say that it covers the mask");
+                dev->selfTestNudgeAdjustment(false, -0.7f);
+                dev->selfTestNoteEdit();
+                if (dev->selfTestNotice() != Notice::Stale)
+                    return wrong("did not say that it is out of date");
+                if (qEnvironmentVariableIsSet("WINNOW_DEVTEST_SHOT") && developDock) {
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+                    developDock->grab().save(qEnvironmentVariable("WINNOW_DEVTEST_SHOT") +
+                                             "/bake-stale.png");
+                }
+                return render(&Reached::after);
+            case 4:
+                if (differs()) return wrong("an edit under it showed");
+                dev->selfTestAnswerNotice(/*primary=*/true);        // Bake again
+                return layerPlacing ? false : wrong("Bake again did not start");
+            case 5:
+                if (dev->pixelLayers().size() != 1) return wrong("there are two now");
+                if (dev->selfTestNotice() != Notice::Covered || !floor())
+                    return wrong("it is not up to date after Bake again");
+                return render(&Reached::after);
+            case 6: {
+                if (!differs()) return wrong("Bake again did not take the edit in");
+                /* Its picture gone from the file: the layers it was made from. */
+                QString err;
+                if (LayerAssets::Prune(path, {}, &err) < 1)
+                    return wrong("the file was not pruned: " + err);
+                LayerAssets::ClearCache();
+                renderDevelopPreview(false);
+                return render(&Reached::before);
+            }
+            case 7:
+                if (floor()) return wrong("renders start from a picture that is gone");
+                if (differs()) return wrong("without its picture the photo changed");
+                dev->selfTestNoteEdit();
+                if (dev->selfTestNotice() != Notice::Lost)
+                    return wrong("did not say that the picture is gone");
+                dev->selfTestActivateLayer(/*pixelLayer=*/true);
+                dev->deleteScope();
+                dev->selfTestActivateLayer(/*pixelLayer=*/false);
+                dev->deleteScope();
+                return true;
+            default: return true;
+            }
+        };
+
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
-                                               reached, dragLayer, copySelection]() {
+                                               reached, dragLayer, copySelection,
+                                               bakeTurn]() {
             /* First the Lasso and the Marquee, once each, as soon as there is a photo to
                draw on, and a copy of what they select. WINNOW_DEVTEST_SHOT=<folder> also
                saves a picture of each, a few seconds later when it has been rendered. */
@@ -1578,6 +1685,11 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 developProperties->deleteScope();       // the mask it made
                 return;
             }
+            if (!reached->baked) {
+                if (reached->wrong.isEmpty() && !bakeTurn()) return;
+                reached->baked = true;
+                reached->wait = 0;
+            }
             ++(*tick);
             /* Re-arm after a churn: re-selecting the folder resets the datamodel, which
                reloads each image's stack from its sidecar -- and the scope built above was
@@ -1589,6 +1701,12 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                Mask and layer take turns of 60 ticks, which the 120-tick hold below meets
                with both a Global nudge and one of their own. */
             const bool layerTurn = withLayer && (*tick / 60) % 2 == 1 && dragLayer(*tick);
+            /* Twice, bake what is under the layer being dragged: the drag then goes on
+               over a baked start, beside the worker that makes it. */
+            if (layerTurn && *tick % 5 == 0 && !layerPlacing && reached->underBake < 2) {
+                bakeLayers(developProperties->activeScopeNumber() - 1, false);
+                if (layerPlacing) ++reached->underBake;
+            }
             if (!layerTurn) {
                 if (developProperties->activeScopeComponents().size() < submasks ||
                     developProperties->activeMaskIndex() < 0) {
@@ -1660,6 +1778,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             ClipboardImage::UseTestBoard(QString());
             fprintf(stderr, "DEVTEST: copies=%d worst=%d\n", reached->copies,
                     reached->worst);
+            fprintf(stderr, "DEVTEST: baked=%d worst=%d under=%d\n", reached->bakePhase,
+                    reached->bakeWorst, reached->underBake);
             fprintf(stderr, "DEVTEST: selections=%d %s\n", reached->step,
                     reached->wrong.isEmpty() ? "ok" : qPrintable(reached->wrong));
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d bakes=%d\n",
@@ -8059,7 +8179,8 @@ void MW::fileSelectionChange(QModelIndex current, QModelIndex previous, bool cle
                    the image being left. */
                 if (developProperties) {
                     const auto mj = developProperties->stackJobFor(fPath);
-                    if (mj.global.wantsDenoiseRaw(G::autoRunDenoise))
+                    if (mj.global.wantsDenoiseRaw(G::autoRunDenoise) &&
+                        !mj.onFloor().hasFloor())       // a baked picture has it in it
                         ensureRawDenoise(fPath, mj.global,
                                          WorkingImageCache::instance().get(
                                              fPath, RawRender::resolve(mj.global).tag()),
@@ -14121,7 +14242,9 @@ static int jobBlurReach(const DevelopProperties::StackRenderJob &job, int fw, in
 static QImage renderDetailRoiImage(const DetailRoiJob &job,
                                    const DevelopProperties::StackRenderJob &stackJob,
                                    const std::vector<WorkingImageCache::StackScope> &scopes,
-                                   int maskW, int maskH, int degrees)
+                                   int maskW, int maskH, int degrees,
+                                   const WorkingImageCache::Floor &floor =
+                                       WorkingImageCache::Floor())
 {
     const WorkingImage &full = *job.fullSrc;
     const DetailRoi::Rect r =
@@ -14159,7 +14282,8 @@ static QImage renderDetailRoiImage(const DetailRoiJob &job,
     QImage out;
     if (!WorkingImageCache::renderStack(roi, stackJob.global, roiScopes, out, nullptr,
                                         WorkingImageCache::OutDepth::Eight, job.space,
-                                        nullptr, job.proof.any() ? &job.proof : nullptr))
+                                        nullptr, job.proof.any() ? &job.proof : nullptr,
+                                        WorkingImageCache::UnderLayers(), floor))
         return QImage();
     if (!(rp == r) && !out.isNull())                // the window, out of the padding
         out = out.copy(r.x - rp.x, r.y - rp.y, r.w, r.h);
@@ -14538,7 +14662,9 @@ static void retouchUnderLayers(WorkingImage &img,
     const CS primaries = space == WorkingImageCache::Space::DisplayP3 ? CS::LinearP3
                          : adobe                                      ? CS::LinearAdobeRGB
                          : space == WorkingImageCache::Space::Rec2020 ||
-                           space == WorkingImageCache::Space::Layer   ? CS::LinearRec2020
+                           space == WorkingImageCache::Space::Layer ||
+                           space == WorkingImageCache::Space::LayerBeforeLook
+                                                                      ? CS::LinearRec2020
                                                                       : CS::LinearSRGB;
     float m[3][3];
     ColorSpaceMath::matrixF(primaries, img.space, m);
@@ -14695,6 +14821,65 @@ static void noteLayerMissing(const QString &fPath, const QString &layer, const Q
         QMetaObject::invokeMethod(G::popup, [msg] { G::popup->showPopup(msg, 6000); });
 }
 
+/* The baked picture a job starts from (StackRenderJob::onFloor), for renderStack. Empty
+   when it cannot be read, which marks it unusable: the next job made has the layers under
+   it instead. */
+static WorkingImageCache::Floor floorOf(const DevelopProperties::StackRenderJob &job,
+                                        int degrees, const QString &fPath)
+{
+    QString why;
+    const PixelContent c = job.floor;
+    const auto pixels = LayerAssets::Pixels(fPath, c.asset, &why);
+    if (!pixels) {
+        noteLayerMissing(fPath, job.floorName, why, false);
+        return WorkingImageCache::Floor();
+    }
+    WorkingImageCache::Floor floor;
+    floor.fill = [pixels, c, degrees](float *rgb, int w, int h, const QRect &window,
+                                      const OutputTransform::Inverse &tone) {
+        return PixelLayer::fill(rgb, *pixels, c, w, h, degrees, window, tone);
+    };
+    floor.beforeLook = c.beforeLook;
+    return floor;
+}
+
+/* Does this mask look at the photo itself (its Halo and Refine Brush guides)? */
+static bool maskReadsPhoto(const DevelopProperties::StackRenderJob::Scope &L)
+{
+    return L.maskHalo >= MaskHalo::kMinAmount || componentsHaveRefine(L.components);
+}
+
+/* The photo as a render of job starts from it: lens-corrected, unless a baked picture is
+   shown in its place and no mask looks at it. cut: developRecipePixels'. */
+static std::shared_ptr<const WorkingImage> renderSource(
+    const QString &fPath, const std::shared_ptr<const WorkingImage> &src,
+    const DevelopProperties::StackRenderJob &job, const WorkingImage *fullForEstimate,
+    const LensDb::Shot &shot,
+    const DevelopProperties::StackRenderJob::Scope *cut = nullptr)
+{
+    if (job.hasFloor() && !(cut && maskReadsPhoto(*cut)) &&
+        std::none_of(job.scopes.cbegin(), job.scopes.cend(), maskReadsPhoto))
+        return src;
+    return lensCorrectedSource(fPath, src, job.global, fullForEstimate, shot);
+}
+
+/* The masks to have ready for a render of drawn: its own and, under a baked start, the
+   active layer's, whose overlay is still shown. */
+static DevelopProperties::StackRenderJob masksToReady(
+    const DevelopProperties::StackRenderJob &drawn,
+    const DevelopProperties::StackRenderJob &live, const QString &activeLayer)
+{
+    DevelopProperties::StackRenderJob j = drawn;
+    if (!drawn.hasFloor()) return j;
+    auto active = [&activeLayer](const DevelopProperties::StackRenderJob::Scope &L) {
+        return L.name == activeLayer;
+    };
+    if (std::any_of(j.scopes.cbegin(), j.scopes.cend(), active)) return j;
+    for (const DevelopProperties::StackRenderJob::Scope &L : live.scopes)
+        if (active(L)) j.scopes.append(L);
+    return j;
+}
+
 /* What a mask covers of src, as developCompositeStack builds it but without the mask's
    Opacity: what a copy of its pixels takes. */
 static std::vector<float> scopeCoverage(const DevelopProperties::StackRenderJob::Scope &L,
@@ -14758,9 +14943,16 @@ QImage developCompositeStack(const WorkingImage &src,
        one neither step needs). */
     std::vector<std::shared_ptr<const std::vector<float>>> foldMasks(
         size_t(jobIn.scopes.size()));
+    /* A baked layer that hides everything under it is what the stack starts from. */
+    WorkingImageCache::Floor floor;
+    if (job.hasFloor()) {
+        floor = floorOf(job, degrees, fPath);
+        if (!floor) return QImage();
+    }
     /* Whether a pixel layer is drawn: the heals and Lens Blur then run underneath them
-       (retouchUnderLayers), not at the bottom of this function. */
-    bool layered = false;
+       (retouchUnderLayers), not at the bottom of this function. A baked start has them in
+       it. */
+    bool layered = job.hasFloor();
 
     /* An interactive (proxy) render is normally left at PROXY resolution -- the loupe
        stretches it (ScaledPixmapItem) instead of this function allocating and filling a
@@ -14776,7 +14968,7 @@ QImage developCompositeStack(const WorkingImage &src,
     if (displaySize && !upscale) *displaySize = QSize(fullW, fullH);
 
     QImage out;
-    if (job.scopes.isEmpty()) {             // just Global -> the fast single-pass path
+    if (job.scopes.isEmpty() && !floor) {   // just Global -> the fast single-pass path
         /* An unmasked image still lands here on EVERY interactive tick, and render()'s
            working copy is proxy-sized: allocating and releasing it measured 62 ms per
            tick on a 6.7 MP proxy, against 1 ms to fill it. Lend it the same scratch the
@@ -14965,6 +15157,7 @@ QImage developCompositeStack(const WorkingImage &src,
            output's space: it is a function of those as well as of the base. */
         QByteArray prefixKey = baseKey;
         WorkingImageCache::UnderLayers underLayers;
+        if (floor) prefixKey += "#floor" + PixelLayer::keyOf(job.floor);
         if (layered) {
             prefixKey += "#layers" + QByteArray::number(int(space));
             for (const FillSpot &sp : jobIn.spots)
@@ -15010,14 +15203,19 @@ QImage developCompositeStack(const WorkingImage &src,
             resume.preScratch = cache->prefixScratch();
             resumeP = &resume;
         }
+        else if (cache) {               // a baked start alone: only the buffer is reused
+            resume.accScratch = cache->accScratch();
+            resume.capture = size_t(-1);
+            resumeP = &resume;
+        }
         if (!WorkingImageCache::renderStack(src, job.global, sl, out, timings, depth,
-                                           space, resumeP, proof, underLayers))
+                                           space, resumeP, proof, underLayers, floor))
             return QImage();
         /* setHot REPLACES the previous tick's prefix/layer, so the shared_ptrs it drops
            free two proxy-resolution WorkingImages here. That is not bookkeeping -- it is
            a large free landing between two timed stages -- so it gets its own number
            rather than hiding in the compositor's unattributed remainder. */
-        if (cache && resumeP) {
+        if (cache && nScopes) {
             if (timings) probe.restart();
             cache->setHot(resume.capture, prefixKey, resume.outPrefix, resume.outLayer);
             resume.prefix.reset();
@@ -15028,7 +15226,7 @@ QImage developCompositeStack(const WorkingImage &src,
            it reads the same state the composite did. */
         if (roiJob && roiJob->wanted && roiJob->fullSrc)
             roiJob->out = renderDetailRoiImage(*roiJob, job, sl, src.width, src.height,
-                                               degrees);
+                                               degrees, floor);
         if (timings) probe.restart();           // renderStack timed its own stages
         if (degrees != 0) {
             QTransform trans;
@@ -15098,6 +15296,8 @@ QImage developCompositeStack(const WorkingImage &src,
             if (!fold && !maskedOnly) continue;
             const std::shared_ptr<const std::vector<float>> &m = foldMasks[size_t(i)];
             if (jobIn.scopes.at(i).isPixels && !m) continue;    // a layer not drawn
+            /* A baked layer is the photo, everywhere: it says nothing about the masks. */
+            if (!fold && jobIn.scopes.at(i).pixels.isBaked()) continue;
             /* No mask: the scope covers the whole frame. */
             const QImage cov = m ? kaleidoMaskInFrame(*m, src.width, src.height, degrees,
                                                       job.geometry, frame.size(), fullRes)
@@ -17875,6 +18075,9 @@ void MW::renderDevelopPreview(bool fullRes)
     const bool kaleidoSuppressed = jobHasKaleido(mj) && developKaleidoSuppressed();
     if (kaleidoSuppressed) stripKaleidos(mj);
     mj.geometry.renderFolds = jobHasKaleido(mj);     // see Geometry::renderFolds
+    const auto live = mj;                       // every layer
+    mj = mj.onFloor();                          // those that show over a baked one
+    const auto ready = masksToReady(mj, live, developProperties->activeLayerName());
 
     /* Reuse the cached pre-develop (full-res) WorkingImage. RAW always caches it at decode;
        non-raw caches it the first time it is developed. */
@@ -17919,7 +18122,8 @@ void MW::renderDevelopPreview(bool fullRes)
     /* Global image for the render: the raw-DENOISED WorkingImage when the Global scope's "Denoise raw"
        is set and ready, else the clean cached image. The heavy denoise runs on settle (see
        renderDevelopFullResAsync -> ensureRawDenoise), so a slider tick never blocks on it. */
-    const std::shared_ptr<const WorkingImage> base = developRawDenoisedBase(fPath, mj.global, work);
+    const std::shared_ptr<const WorkingImage> base =
+        mj.hasFloor() ? work : developRawDenoisedBase(fPath, mj.global, work);
     ensureDecodeCompare(fPath);                 // Assess; a no-op unless it is on
 
     QElapsedTimer probe;
@@ -17961,23 +18165,23 @@ void MW::renderDevelopPreview(bool fullRes)
     /* Content-range masks need the display-referred base reference in place before the composite
        (built from the FULL-res work so it is proxy-independent; cached, so this is a no-op unless
        the base params or image changed). */
-    if (stackHasRangeMask(mj)) ensureRangeRef(fPath, *work, mj.global, degrees);
-    if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, mj.global, degrees);
-    if (stackHasSkyMask(mj)) ensureSkyMask(fPath, *work, mj.global, degrees);
-    for (const QString &json : paintedSkyParams(mj))
-        ensureSkyFill(fPath, *work, mj.global, degrees, json);
-    if (stackHasDepthMask(mj)) ensureDepthMask(fPath, *work, mj.global, degrees);
-    if (stackHasObjectMask(mj))
-        for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
+    if (stackHasRangeMask(ready)) ensureRangeRef(fPath, *work, live.global, degrees);
+    if (stackHasSubjectMask(ready)) ensureSubjectMask(fPath, *work, live.global, degrees);
+    if (stackHasSkyMask(ready)) ensureSkyMask(fPath, *work, live.global, degrees);
+    for (const QString &json : paintedSkyParams(ready))
+        ensureSkyFill(fPath, *work, live.global, degrees, json);
+    if (stackHasDepthMask(ready)) ensureDepthMask(fPath, *work, live.global, degrees);
+    if (stackHasObjectMask(ready))
+        for (const DevelopProperties::StackRenderJob::Scope &L : ready.scopes)
             for (const MaskComponent &m : L.components) {
                 if (m.tool == int(MaskTool::Object))
-                    ensureObjectMask(fPath, *work, mj.global, degrees, m.paramsJson);
+                    ensureObjectMask(fPath, *work, live.global, degrees, m.paramsJson);
                 else if (m.tool == int(MaskTool::Segmenter))
-                    ensureSegmenterMask(fPath, *work, mj.global, degrees, m.paramsJson);
+                    ensureSegmenterMask(fPath, *work, live.global, degrees, m.paramsJson);
                 else if (m.tool == int(MaskTool::Embedded))
                     ensureEmbeddedMask(fPath, m.paramsJson);
                 else if (m.tool == int(MaskTool::Model))
-                    ensureModelMask(fPath, *work, mj.global, degrees, m.paramsJson);
+                    ensureModelMask(fPath, *work, live.global, degrees, m.paramsJson);
             }
     /* Brush luminance auto-mask: guarantee the guide is registered (built from the loupe,
        the same one the overlay samples) so proxy and settle confine identically -- else a
@@ -18139,7 +18343,7 @@ void MW::renderDevelopPreview(bool fullRes)
         QSize displaySize;
         QHash<QString, QImage> maskThumbs;
         const std::shared_ptr<const WorkingImage> lensSrc =
-            lensCorrectedSource(fPath, proxySrc, mj.global, lensFull.get(), lensShot);
+            renderSource(fPath, proxySrc, mj, lensFull.get(), lensShot);
         AnnounceReplaceScope announceReplace;    // a slow heal gets its popup
         QImage out = developCompositeStack(*lensSrc, mj, degrees, fullRes, fw, fh, fPath,
                                            wantTime ? &rt : nullptr,
@@ -18159,12 +18363,14 @@ void MW::renderDevelopPreview(bool fullRes)
         const qint64 tRender = wt.restart();
         const Geometry appliedGeom = mj.geometry;
         const QSize orientedSize(fw, fh);
+        const PixelContent floor = mj.floor;
         QMetaObject::invokeMethod(this, [this, out, shown, displaySize, fPath, fullRes, reqGen,
                                          geomGen, rt, ms, tProxyCap, tRender, wantTime,
                                          proxySrc, appliedGeom, orientedSize,
                                          faithful, recipe,
-                                         roiOut, variant, maskThumbs] {
+                                         roiOut, variant, maskThumbs, floor] {
             developProxyInFlight = false;
+            if (out.isNull()) renderWithoutFloor(fPath, floor);
             /* Show it if we are still on this image AND its geometry still applies.
                Being SUPERSEDED is no longer a reason to drop it: a drag delivers events
                far faster than a render completes, so all but the last frame is
@@ -19261,6 +19467,10 @@ void MW::renderDevelopFullResAsync()
     const bool kaleidoSuppressed = jobHasKaleido(mj) && developKaleidoSuppressed();
     if (kaleidoSuppressed) stripKaleidos(mj);
     mj.geometry.renderFolds = jobHasKaleido(mj);     // see Geometry::renderFolds
+    const auto live = mj;                       // as in renderDevelopPreview
+    mj = mj.onFloor();
+    const QString activeLayer = developProperties->activeLayerName();
+    const auto ready = masksToReady(mj, live, activeLayer);
     /* Pair the frame with whether it actually depicts the STORED recipe, captured here on
        the GUI thread with the job because the view overrides it reflects can change while
        the render is in flight (same reason as the proxy path). Suppressing the crop for an
@@ -19280,8 +19490,9 @@ void MW::renderDevelopFullResAsync()
     /* Ensure the raw-DENOISED base is ready before the crisp full-res render. If "Denoise raw" is
        set but the denoised image for the current amounts isn't cached yet, compute it off-thread
        and bail -- ensureRawDenoise() repaints and re-arms this render when it lands. */
-    const std::shared_ptr<const WorkingImage> base = developRawDenoisedBase(fPath, mj.global, work);
-    if (base == work &&
+    const std::shared_ptr<const WorkingImage> base =
+        mj.hasFloor() ? work : developRawDenoisedBase(fPath, mj.global, work);
+    if (base == work && !mj.hasFloor() &&
         (mj.global.denoiseLumaOr(G::denoiseLumaDefault) > 0.0f ||
          mj.global.denoiseChromaOr(G::denoiseChromaDefault) > 0.0f) &&
         !rawRenderFor(fPath).apple) {
@@ -19303,23 +19514,23 @@ void MW::renderDevelopFullResAsync()
 
     /* Ensure the content-range reference is registered before the background render samples it
        (GUI thread; cached, so normally a no-op after the proxy render already built it). */
-    if (stackHasRangeMask(mj)) ensureRangeRef(fPath, *work, mj.global, degrees);
-    if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, mj.global, degrees);
-    if (stackHasSkyMask(mj)) ensureSkyMask(fPath, *work, mj.global, degrees);
-    for (const QString &json : paintedSkyParams(mj))
-        ensureSkyFill(fPath, *work, mj.global, degrees, json);
-    if (stackHasDepthMask(mj)) ensureDepthMask(fPath, *work, mj.global, degrees);
-    if (stackHasObjectMask(mj))
-        for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
+    if (stackHasRangeMask(ready)) ensureRangeRef(fPath, *work, live.global, degrees);
+    if (stackHasSubjectMask(ready)) ensureSubjectMask(fPath, *work, live.global, degrees);
+    if (stackHasSkyMask(ready)) ensureSkyMask(fPath, *work, live.global, degrees);
+    for (const QString &json : paintedSkyParams(ready))
+        ensureSkyFill(fPath, *work, live.global, degrees, json);
+    if (stackHasDepthMask(ready)) ensureDepthMask(fPath, *work, live.global, degrees);
+    if (stackHasObjectMask(ready))
+        for (const DevelopProperties::StackRenderJob::Scope &L : ready.scopes)
             for (const MaskComponent &m : L.components) {
                 if (m.tool == int(MaskTool::Object))
-                    ensureObjectMask(fPath, *work, mj.global, degrees, m.paramsJson);
+                    ensureObjectMask(fPath, *work, live.global, degrees, m.paramsJson);
                 else if (m.tool == int(MaskTool::Segmenter))
-                    ensureSegmenterMask(fPath, *work, mj.global, degrees, m.paramsJson);
+                    ensureSegmenterMask(fPath, *work, live.global, degrees, m.paramsJson);
                 else if (m.tool == int(MaskTool::Embedded))
                     ensureEmbeddedMask(fPath, m.paramsJson);
                 else if (m.tool == int(MaskTool::Model))
-                    ensureModelMask(fPath, *work, mj.global, degrees, m.paramsJson);
+                    ensureModelMask(fPath, *work, live.global, degrees, m.paramsJson);
             }
     /* Register the brush luminance auto-mask guide (GUI thread) before dispatching the
        worker, so the off-thread render confines the stroke the same as the proxy did. */
@@ -19339,16 +19550,16 @@ void MW::renderDevelopFullResAsync()
     developRenderPool->start(guardedJob(this, "Develop render",
                                         "MW::renderDevelopFullResAsync", fPath,
                              [this, src, clean, mj, degrees, fPath, gen, faithful,
-                              recipe, lensShot, proof, proofStep]() {
+                              recipe, lensShot, proof, proofStep, activeLayer]() {
         QElapsedTimer t;
         WorkingImageCache::RenderTimings rt;
         const bool probe = G::isReportDevelopTime;
         if (probe) t.start();
         const std::shared_ptr<const WorkingImage> lensSrc =
-            lensCorrectedSource(fPath, src, mj.global, src.get(), lensShot);
+            renderSource(fPath, src, mj, src.get(), lensShot);
         AnnounceReplaceScope announceReplace;    // a slow heal gets its popup
         const QImage out = developCompositeStack(*lensSrc, mj, degrees, /*fullRes*/true, 0, 0,
-                                                 fPath, probe ? &rt : nullptr,
+                                                 fPath, &rt,
                                                  WorkingImageCache::OutDepth::Eight,
                                                  proof.renderSpace(), nullptr, nullptr,
                                                  nullptr, QByteArray(), nullptr,
@@ -19400,15 +19611,25 @@ void MW::renderDevelopFullResAsync()
                 vMeanAbs = n ? double(acc) / double(n) : -1.0;
             }
         }
-        const bool vRecipeIdentity = mj.global.isIdentity() && mj.scopes.isEmpty();
+        const bool vRecipeIdentity = mj.global.isIdentity() && mj.scopes.isEmpty() &&
+                                     !mj.hasFloor();
         const bool vGeometryActive = !mj.geometry.isIdentity();
+
+        /* What baking the layers under the one being worked on would save. */
+        qint64 under = 0;
+        for (int i = 0; i < mj.scopes.size() && i < int(rt.reachedMs.size()); ++i)
+            if (mj.scopes.at(i).name == activeLayer) under = rt.reachedMs[size_t(i)];
+        const PixelContent floor = mj.floor;
 
         const Geometry appliedGeom = mj.geometry;
         QMetaObject::invokeMethod(this, [this, out, shown, fPath, gen, ms, rt,
                                          faithful, recipe,
                                          vMaxAbs, vMeanAbs, vRecipeIdentity,
-                                         vGeometryActive,
+                                         vGeometryActive, activeLayer, under, floor,
                                          appliedGeom]() {
+            if (out.isNull()) renderWithoutFloor(fPath, floor);
+            else if (developProperties)
+                developProperties->setCostUnder(fPath, activeLayer, under);
             if (G::isReportDevelopTime)
                 qDebug().noquote() << "[DevTime] full(async)" << out.width() << "x" << out.height()
                                    << " total" << ms
@@ -21847,11 +22068,11 @@ void MW::developPixelSource(const QString &fPath, bool want16Bit,
 }
 
 void MW::developRecipePixels(const QString &fPath,
-                             const DevelopProperties::StackRenderJob &mj,
+                             const DevelopProperties::StackRenderJob &recipe,
                              std::shared_ptr<const DevelopProperties::StackRenderJob::Scope>
                                  cut,
                              bool want16Bit, OutputTransform::Space space,
-                             std::function<void(bool, const QImage &)> done,
+                             std::function<void(bool, const QImage &)> finished,
                              const ImageMetadata *mSnap, int degreesSnap,
                              bool requireSensor, int maxEdge, bool reportTime,
                              std::shared_ptr<std::atomic<bool>> cancel)
@@ -21863,8 +22084,29 @@ void MW::developRecipePixels(const QString &fPath,
     becomes the picture's transparency, so mj must have no crop and maxEdge be 0. It needs
     the same preparation as the recipe's own masks, and may not be one of them: a mask that
     adjusts nothing is not in a render job.
+
+    A baked layer that hides what is under it is where the render starts, as in the loupe.
+    One that turns out not to be readable is left out and the render made again, from the
+    layers it was made of.
 */
     if (G::isLogger) G::log("MW::developRecipePixels");
+    const DevelopProperties::StackRenderJob mj = recipe.onFloor();
+    std::function<void(bool, const QImage &)> done = finished;
+    if (mj.hasFloor()) {
+        const auto snap = mSnap ? std::make_shared<const ImageMetadata>(*mSnap) : nullptr;
+        done = [=, this](bool ok, const QImage &image) {
+            if (ok || LayerAssets::IsUsable(fPath, mj.floor.asset)) {
+                finished(ok, image);
+                return;
+            }
+            DevelopProperties::StackRenderJob live = recipe;
+            live.scopes.removeIf([&](const DevelopProperties::StackRenderJob::Scope &L) {
+                return L.pixels.asset == mj.floor.asset;
+            });
+            developRecipePixels(fPath, live, cut, want16Bit, space, finished, snap.get(),
+                                degreesSnap, requireSensor, maxEdge, reportTime, cancel);
+        };
+    }
 
     /* [ExportTime]: the steps hop threads, so the timings travel with them. */
     struct StepTimes { QElapsedTimer t; qint64 decode = 0, denoise = 0, masks = 0; };
@@ -21904,6 +22146,7 @@ void MW::developRecipePixels(const QString &fPath,
        intent (falling back to the Auto run preference when the image says nothing), so
        this reads the same answer the interactive render does. */
     const bool askDenoise =
+        !mj.hasFloor() &&                       // a baked picture has been through it
         mj.global.wantsDenoiseRaw(G::autoRunDenoise) &&
         (mj.global.denoiseLumaOr(G::denoiseLumaDefault) > 0.0f ||
          mj.global.denoiseChromaOr(G::denoiseChromaDefault) > 0.0f) &&
@@ -21929,7 +22172,8 @@ void MW::developRecipePixels(const QString &fPath,
        cache hit. */
     developRenderPool->start(guardedJob(this, "Develop decode for export",
                                         "MW::developPixelSource", fPath,
-                             [this, fPath, m, mj, cut, depth, space, outSpace, wantDenoise,
+                             [this, fPath, m, mj, asked = recipe.global, cut, depth, space,
+                              outSpace, wantDenoise,
                               pmridCached, degreesSnap, sensorRaw, requireSensor,
                               lensShot, render, maxEdge, done, times,
                               reportTime, cancel]() mutable {
@@ -22000,7 +22244,8 @@ void MW::developRecipePixels(const QString &fPath,
 
         /* Step 2 (GUI thread): orientation + the mask prerequisites, which must not run
            concurrently with the live session's use of the same path-keyed caches. */
-        QMetaObject::invokeMethod(this, [this, fPath, work, src, recipe = mj, cut, depth,
+        QMetaObject::invokeMethod(this, [this, fPath, work, src, recipe = mj, asked, cut,
+                                         depth,
                                          space, outSpace,
                                          decodedHere, degreesSnap, lensShot, maxEdge,
                                          done, times, reportTime, wantDenoise,
@@ -22014,24 +22259,24 @@ void MW::developRecipePixels(const QString &fPath,
                               : degreesSnap >= 0     ? degreesSnap
                                                      : developOrientationDegrees(*work, fPath);
 
-            if (stackHasRangeMask(mj))   ensureRangeRef(fPath, *work, mj.global, degrees);
-            if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, mj.global, degrees);
-            if (stackHasSkyMask(mj))     ensureSkyMask(fPath, *work, mj.global, degrees);
+            if (stackHasRangeMask(mj))   ensureRangeRef(fPath, *work, asked, degrees);
+            if (stackHasSubjectMask(mj)) ensureSubjectMask(fPath, *work, asked, degrees);
+            if (stackHasSkyMask(mj))     ensureSkyMask(fPath, *work, asked, degrees);
             for (const QString &json : paintedSkyParams(mj))
-                ensureSkyFill(fPath, *work, mj.global, degrees, json);
-            if (stackHasDepthMask(mj))   ensureDepthMask(fPath, *work, mj.global, degrees);
+                ensureSkyFill(fPath, *work, asked, degrees, json);
+            if (stackHasDepthMask(mj))   ensureDepthMask(fPath, *work, asked, degrees);
             if (stackHasObjectMask(mj))
                 for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
                     for (const MaskComponent &c : L.components) {
                         if (c.tool == int(MaskTool::Object))
-                            ensureObjectMask(fPath, *work, mj.global, degrees, c.paramsJson);
+                            ensureObjectMask(fPath, *work, asked, degrees, c.paramsJson);
                         else if (c.tool == int(MaskTool::Segmenter))
-                            ensureSegmenterMask(fPath, *work, mj.global, degrees,
+                            ensureSegmenterMask(fPath, *work, asked, degrees,
                                                 c.paramsJson);
                         else if (c.tool == int(MaskTool::Embedded))
                             ensureEmbeddedMask(fPath, c.paramsJson);
                         else if (c.tool == int(MaskTool::Model))
-                            ensureModelMask(fPath, *work, mj.global, degrees, c.paramsJson);
+                            ensureModelMask(fPath, *work, asked, degrees, c.paramsJson);
                     }
 
             /* A mask whose model failed renders as no mask (0 coverage), and lens blur
@@ -22093,7 +22338,7 @@ void MW::developRecipePixels(const QString &fPath,
                 }
                 times->masks += times->t.restart();
                 std::shared_ptr<const WorkingImage> lensSrc =
-                    lensCorrectedSource(fPath, src, mj.global, src.get(), lensShot);
+                    renderSource(fPath, src, mj, src.get(), lensShot, cut.get());
                 if (maxEdge > 0 && std::max(lensSrc->width, lensSrc->height) > maxEdge)
                     lensSrc = std::make_shared<const WorkingImage>(
                         WorkingImageCache::downscaled(*lensSrc, maxEdge));

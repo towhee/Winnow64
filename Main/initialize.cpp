@@ -3,6 +3,7 @@
 #include "Utilities/resizegrip.h"
 #include "Utilities/startupwindow.h"
 #include "Develop/bodybaselinelearner.h"
+#include "Develop/Layers/layerassets.h"     // Trim, on leaving Develop
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
@@ -3822,6 +3823,9 @@ void MW::createDevelopDock()
 
     ScopeHeader *developScopeHeader = new ScopeHeader(developScrollBody);
     developProperties->bindScopeHeader(developScopeHeader);
+    LayerNotice *layerNotice = new LayerNotice(developContainer);
+    developScopeHeader->setRowDetail(layerNotice, ScopeHeader::NoticeDetail);
+    developProperties->bindLayerNotice(layerNotice);
     /* The mask editor and the adjustment tree sit BELOW the scope bar as its details
        (setRowDetail): a mask's submasks and the Basic/Color/... sections belong to the
        scope the bar names. Both are created here and owned by the panel hierarchy;
@@ -3880,6 +3884,9 @@ void MW::createDevelopDock()
             this, &MW::copyPixels);
     connect(developProperties, &DevelopProperties::layersUnwatched,
             this, &MW::tidyLayers);
+    connect(developProperties, &DevelopProperties::bakeRequested, this, &MW::bakeLayers);
+    connect(developProperties, &DevelopProperties::bakeHidesEdit,
+            this, &MW::onBakeHidesEdit);
 
     developProperties->setFitToContentHeight(true);
     developScopeHeader->setRowDetail(developProperties, ScopeHeader::EditsDetail);
@@ -5151,6 +5158,8 @@ void MW::setOperationMode(G::OperationMode mode)
            should open on. Returns at once when nothing is rendering. */
         if (dm) waitForDevelopFrame(dm->currentKey, 1500);
         developEntryDecodePath.clear();
+        LayerAssets::Trim();
+        layerTriedFor.clear();                  // what that dropped may be read again
         if (developProperties) developProperties->cancelCanvasTools();
         if (imageView) imageView->endKaleido();      // the Effects > Kaleidoscope handles
         if (imageView) imageView->resetToolCursor();
@@ -5394,7 +5403,8 @@ void MW::setOperationMode(G::OperationMode mode)
                 /* Gated on the RECIPE (EditParams::denoiseRaw), which falls back to the
                    Auto run preference when the image says nothing. */
                 const auto mj = developProperties->stackJob();
-                if (mj.global.wantsDenoiseRaw(G::autoRunDenoise))
+                if (mj.global.wantsDenoiseRaw(G::autoRunDenoise) &&
+                    !mj.onFloor().hasFloor())           // a baked picture has it in it
                     ensureRawDenoise(dm->currentKey, mj.global,
                                      WorkingImageCache::instance().get(
                                          dm->currentKey, rawRenderFor(dm->currentKey).tag()),

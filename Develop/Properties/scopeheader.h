@@ -49,11 +49,12 @@ class BarBtn;
     this dock uses -- acts on whichever layer is selected. There is NO containment rail:
     the bar and the editor below it are adjacent and alone.
 
-    The detail widgets (setRowDetail), drawn top to bottom in slot order: the MaskPanel,
-    the LayerPanel, then the adjustment tree (DevelopProperties). They belong to the CALLER -- this widget
-    only positions them -- and they are NOT indented, so the tree's left edge (and any
-    rule it paints) coincides with this widget's. There is only ever ONE editor:
-    DevelopProperties::buildTree repopulates it on every scope switch.
+    The detail widgets (setRowDetail), drawn top to bottom in slot order: the LayerNotice,
+    the MaskPanel, the LayerPanel, then the adjustment tree (DevelopProperties). They
+    belong to the CALLER -- this widget only positions them -- and they are NOT indented,
+    so the tree's left edge (and any rule it paints) coincides with this widget's. There
+    is only ever ONE editor: DevelopProperties::buildTree repopulates it on every scope
+    switch.
 
     Interaction (emissions that loop back into setScopeRows are DEFERRED a tick, so a
     widget is never deleted inside its own signal handler):
@@ -81,12 +82,13 @@ public:
 
     /* One layer's display state. isGlobal marks index 0, which applies to the whole
        image and so cannot be renamed or deleted; it is shown as "Base" whatever name it
-       carries. type: "photo", "mask" or "pixels". */
+       carries. type: "photo", "mask", "pixels" or "baked". */
     struct ScopeRowInfo {
         QString name;
         bool    enabled  = true;    // EditScope::enabled -> the eye
         bool    isGlobal = false;   // index 0: applies globally
         bool    isPixels = false;   // a pixel layer (EditScope::isPixelLayer)
+        bool    isBaked  = false;   // ...that is a picture of the layers under it
         QString type;
         QString source;             // a pixel layer's note of where it came from
         QImage  thumb;
@@ -106,10 +108,12 @@ public:
     bool isSingleLine() const { return singleLine; }
     static QString compactLayersName() { return tr("Compact layers"); }
 
-    /* The editor widgets, drawn top to bottom in slot order: MaskDetail is the MaskPanel,
-       LayerDetail the LayerPanel, EditsDetail the adjustment tree. Each is owned by the
-       CALLER and survives every refresh. Pass nullptr to detach a slot. */
-    enum RowDetailSlot { MaskDetail, LayerDetail, EditsDetail, RowDetailSlotCount };
+    /* The editor widgets, drawn top to bottom in slot order: NoticeDetail is the
+       LayerNotice (a line about a baked layer), MaskDetail the MaskPanel, LayerDetail
+       the LayerPanel, EditsDetail the adjustment tree. Each is owned by the CALLER and
+       survives every refresh. Pass nullptr to detach a slot. */
+    enum RowDetailSlot { NoticeDetail, MaskDetail, LayerDetail, EditsDetail,
+                         RowDetailSlotCount };
     void setRowDetail(QWidget *detail, int slot);
 
     /* Inert state-holders: this header has no preview eye, no per-scope group and no
@@ -145,6 +149,8 @@ signals:
     void duplicateRequested();                   // menu: copy of the scope
     void copyToLayerRequested();                 // menu, mask: its pixels as a new layer
     void copyPixelsRequested();                  // menu, mask: its pixels, to the clipboard
+    /* menu: the layers up to index (-1 = all) as one picture, or that baked one again. */
+    void bakeRequested(int index, bool again);
     void resetScopeRequested();                  // menu: reset the scope to identity
     void resetPlacementRequested();              // menu, pixel layer: size, eraser, ...
     void removeScopeRequested();                 // [-] / menu: remove the selected scope
@@ -245,6 +251,7 @@ private:
        the ACTIVE scope without asking the owner. */
     QVector<bool> enabledStates;
     QVector<bool> pixelLayers;             // which are pixel layers (the menu differs)
+    QVector<bool> bakedLayers;             // ...and which of those are baked ones
     int  activeIndex  = 0;
     bool previewShown = true;
     bool maskedOnly = false;

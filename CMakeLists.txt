@@ -186,7 +186,9 @@ set(WINNOW_SOURCES
     Develop/Transform/transformpanel.cpp
     Develop/Transform/croptransform.cpp
     Develop/Layers/developlayers.cpp
+    Develop/Layers/developbake.cpp
     Develop/Layers/layerassets.cpp
+    Develop/Layers/layernotice.cpp
     Develop/Layers/layermatch.cpp
     Develop/Layers/layerpanel.cpp
     Develop/Layers/layerrowdelegate.cpp
@@ -303,6 +305,7 @@ set(WINNOW_SOURCES
     ImageFormats/Heic/heic.cpp
     ImageFormats/Jpeg/jpeg.cpp
     ImageFormats/Jxl/jxl.cpp
+    ImageFormats/Jxl/jxlframe.cpp
     ImageFormats/Jxl/jxlmetadata.cpp
     ImageFormats/Nikon/nikon.cpp
     ImageFormats/Olympus/olympus.cpp
@@ -706,6 +709,7 @@ set(WINNOW_HEADERS
     Develop/Transform/transformpanel.h
     Develop/Transform/croptransform.h
     Develop/Layers/layerassets.h
+    Develop/Layers/layernotice.h
     Develop/Layers/layermatch.h
     Develop/Layers/layerpanel.h
     Develop/Layers/layerrowdelegate.h
@@ -829,6 +833,8 @@ set(WINNOW_HEADERS
     ImageFormats/Jpeg/jpeg.h
     ImageFormats/Jxl/jxl.h
     ImageFormats/Jxl/jxlboxes.h
+    ImageFormats/Jxl/jxlframe.h
+    ImageFormats/Jxl/jxlrunner.h
     ImageFormats/Nikon/nikon.h
     ImageFormats/Olympus/olympus.h
     ImageFormats/Panasonic/panasonic.h

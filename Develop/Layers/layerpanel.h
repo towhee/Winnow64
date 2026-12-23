@@ -21,6 +21,7 @@ class QPushButton;
         Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]
         Opacity   ------------------o  100
         Size / Feather / Flow            (while the eraser is on)
+        a picture of everything under it (a baked layer)
         why its pixels cannot be drawn   (when they cannot)
 
     The adjustment sections below it are the layer's own, as they are a mask's.
@@ -46,6 +47,7 @@ public:
         int     strokes = 0;            // eraser strokes not baked yet
         bool    baking = false;
         QString problem;                // why its pixels cannot be drawn; empty = fine
+        QString baked;                  // a baked layer: whether it is up to date
     };
 
     explicit LayerPanel(QWidget *parent = nullptr);
@@ -54,6 +56,10 @@ public:
     /* The eraser's settings; size is a percentage of the photo's long edge. Silent. */
     void setBrush(double size, double feather, double flow);
     void setCaptionWidth(int w);        // line the sliders up with the tree below
+
+    /* A text button on this dock's panels. min-width 0: the application's 100 px minimum
+       would set the dock's width (widgetcss.cpp). */
+    static QString buttonCss();
 
 signals:
     void sourceEdited(const QString &source);
@@ -78,6 +84,7 @@ private:
     QDoubleSpinBox *fields[4]   = {};
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *eraserRows  = nullptr;
+    QLabel         *bakedLbl    = nullptr;
     QLabel         *problemLbl  = nullptr;
     int             tool        = 0;
     bool            populating  = false;
