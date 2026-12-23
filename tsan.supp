@@ -28,4 +28,9 @@
                                          
   # Deadlock false positives during shutdown                                                                                                                                                   
   deadlock:^QThread::wait
-  deadlock:^QCoreApplication::exit 
+  deadlock:^QCoreApplication::exit
+
+# lcms2's cmsD50_xyY() works its static white point out again on every call, writing the
+# same constants over themselves. Each caller writes all of it before it reads any, so two
+# of them at once (two renders reading a pasted layer's profile) both get the right one.
+race:^cmsD50_xyY$

@@ -1,8 +1,10 @@
 #ifndef LAYERPANEL_H
 #define LAYERPANEL_H
 
+#include "Develop/Layers/drawingpanel.h"
+#include "Develop/Layers/shadowedit.h"
+#include "Develop/Layers/shapepanel.h"
 #include <QColor>
-#include <QPointer>
 #include <QString>
 #include <QVector>
 #include <QWidget>
@@ -10,8 +12,8 @@
 class BarBtn;
 class ColorSwatch;
 class PanelEditor;
-class QColorDialog;
 class QDoubleSpinBox;
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -23,44 +25,58 @@ class QPushButton;
         Source    [ heron_0412.NEF             ] [?]
         [ Move ] [ Eraser ] [ Paint ] [ Blur ]
         The first stroke makes a new layer above "Base".     (when it will)
+        Text, Font, Style, Size ...      (of text: DrawingPanel)
+        Shape, Fill, Outline ...         (of a shape: ShapePanel)
+        Shadow    [x]                    (of either)
+        Strength / Softness / Distance   (while it is ticked)
         Color     [ color ]              (while Paint is on)
         Recent    [][][][][][][][]
         Amount                           (while Blur is on)
         Size / Feather / Flow            (while the eraser, Paint or Blur is on)
         X      [ 1840 px ]    Y         [ 960 px ]
-        Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]
+        Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]     (a shape: W and H, or Length)
         Opacity   ------------------o  100
         a picture of everything under it (a baked layer)
         why its pixels cannot be drawn   (when they cannot)
 
-    A paint layer has no Source, and the [?] is then beside the tools. The adjustment
-    sections below the panel are the layer's own, as they are a mask's.
+    Paint, text and shapes have no Source, and the [?] is then beside the tools. Text has
+    no Scale either: its Size says it. The adjustment sections below the panel are the
+    layer's own, as they are a mask's.
 
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as MaskPanel and ReplacePanel work.
 
-    WITH PAINT IN HAND it is up whatever layer is selected, because the first stroke makes
-    a layer where there is none to paint on. Of a photo or a mask it then has nothing to
-    show but the tools (State::isLayer false), above the mask's own panel. X and Y are the
-    top left corner of the upright box around the layer, in photo pixels
+    WITH PAINT, TEXT OR A SHAPE IN HAND it is up whatever layer is selected, because the
+    first stroke or letter makes a layer where there is none for it. Of a photo or a mask
+    it then has nothing to show but the tools (State::isLayer false) and what the new one
+    will look like, above the mask's own panel.
+
+    X and Y are the top left corner of the upright box around the layer, in photo pixels
     (LayerTransform::bounds).
 */
 class LayerPanel : public QWidget
 {
     Q_OBJECT
 public:
-    enum Field { X, Y, Scale, Rotation };
+    enum Field { X, Y, Scale, Width, Height, Length, Rotation, FieldCount };
 
     struct State {
         bool    isLayer = true;         // a pixel layer is selected
-        bool    isPaint = false;        // ...with nothing but paint on it
+        bool    hasSource = true;       // ...of pixels from somewhere: not paint or text
         bool    paintsHere = true;      // paint goes on it, not on a new one above
         bool    blursHere = true;       // Blur softens it, not the photo with a mask
         bool    blursMore = false;      // ...a mask that is there: the selected one
+        bool    isText = false;         // text is selected, or being started
+        bool    isShape = false;        // ...or a shape
+        bool    drawsAbove = false;     // ...a new one, above what is selected
+        DrawingPanel::State text;       // when isText
+        ShapePanel::State   shape;      // when isShape
+        ShadowEdit::State   shadow;     // when either
         QString name;                   // of what is selected
         QString source;
         double  x = 0, y = 0;           // photo px
         double  scale = 100.0;          // % of the photo's pixels
+        double  width = 0, height = 0;  // a shape's, photo px; a line's length
         double  rotation = 0.0;         // degrees clockwise
         int     opacity = 100;
         bool    shown = true;           // the layer's eye
@@ -79,6 +95,9 @@ public:
     void setPaint(const QColor &color, const QVector<QColor> &recent);
     static constexpr int kRecentColors = 8;
     void setCaptionWidth(int w);        // line the sliders up with the tree below
+    DrawingPanel *textRows() const { return drawing; }
+    ShapePanel *shapeRows() const { return shape; }
+    bool showsText() const { return ofText; }   // or a shape: whose shadow it is
 
     /* A text button on this dock's panels. min-width 0: the application's 100 px minimum
        would set the dock's width (widgetcss.cpp). */
@@ -88,6 +107,7 @@ signals:
     void sourceEdited(const QString &source);
     void fieldEdited(int field, double value);
     void opacityEdited(int percent);
+    void shadowEdited(int field, const QVariant &value);        // ShadowEdit::Field
     void toolRequested(int mode);       // LayerTool::Mode; Off = put it down
     void brushEdited(double size, double feather, double flow);
     void colorEdited(const QColor &color);
@@ -100,7 +120,7 @@ protected:
 private:
     QDoubleSpinBox *makeField(Field field, double min, double max, int decimals,
                               const QString &suffix, const QString &tip);
-    void chooseColor();
+    void placeFields(const QVector<Field> &wanted);
 
     QWidget        *sourceRow   = nullptr;
     QLineEdit      *sourceEdit  = nullptr;
@@ -110,19 +130,26 @@ private:
     QPushButton    *paintBtn    = nullptr;
     QPushButton    *blurBtn     = nullptr;
     QLabel         *newLayerLbl = nullptr;
-    QWidget        *place       = nullptr;      // X, Y, Scale, Rotation
+    DrawingPanel   *drawing     = nullptr;
+    ShapePanel     *shape       = nullptr;
+    PanelEditor    *shadowOn    = nullptr;
+    PanelEditor    *shadowRows  = nullptr;
+    QWidget        *place       = nullptr;      // the fields
+    QGridLayout    *placeGrid   = nullptr;
+    QLabel         *captions[FieldCount] = {};  // not of X and Y, always there
+    QVector<Field>  placed;                     // below X and Y
     QWidget        *paintRows   = nullptr;
     ColorSwatch    *colorBtn    = nullptr;
     QLabel         *recentLbl   = nullptr;
     ColorSwatch    *recentBtns[kRecentColors] = {};
-    QPointer<QColorDialog> colorDlg;
-    QDoubleSpinBox *fields[4]   = {};
+    QDoubleSpinBox *fields[FieldCount] = {};
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *blurRows    = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *bakedLbl    = nullptr;
     QLabel         *problemLbl  = nullptr;
     int             tool        = 0;
+    bool            ofText      = false;
     bool            populating  = false;
 };
 

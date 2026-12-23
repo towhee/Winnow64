@@ -1433,6 +1433,23 @@ void MW::createUtilActions()
     addAction(developBlurLayerAction);
     connect(developBlurLayerAction, &QAction::triggered, this, &MW::toggleBlur);
 
+    /* Shift+T, because T is Table view. */
+    developTextLayerAction = new QAction(tr("Layer Text") + developKeyHint("Shift+T"), this);
+    developTextLayerAction->setObjectName("developTextLayer");
+    developTextLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developTextLayerAction);
+    connect(developTextLayerAction, &QAction::triggered, this,
+            [this] { toggleLayerTool(LayerTool::Text); });
+
+    /* Shift+U, as U is the shape tools' key in Photoshop. The last shape used. */
+    developShapeLayerAction = new QAction(tr("Layer Shape") + developKeyHint("Shift+U"),
+                                          this);
+    developShapeLayerAction->setObjectName("developShapeLayer");
+    developShapeLayerAction->setShortcutVisibleInContextMenu(true);
+    addAction(developShapeLayerAction);
+    connect(developShapeLayerAction, &QAction::triggered, this,
+            [this] { toggleLayerTool(LayerTool::Shape); });
+
     /* What the active mask covers. Cmd+C copies files, as everywhere, unless a Lasso or
        Marquee is open (developShortcutIntercept); syncDevelopMenuEnabled shows the key
        only then. */
@@ -3529,6 +3546,8 @@ void MW::createDevelopMenu()
     developMenu->addAction(developEraseLayerAction);
     developMenu->addAction(developPaintLayerAction);
     developMenu->addAction(developBlurLayerAction);
+    developMenu->addAction(developTextLayerAction);
+    developMenu->addAction(developShapeLayerAction);
     developMenu->addSeparator();
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
@@ -5103,6 +5122,8 @@ void MW::loadDevelopShortcuts()
     bind(developEraseLayerAction,    Qt::Key_E, Qt::ShiftModifier);         // unbound
     bind(developPaintLayerAction,    Qt::Key_B, Qt::ShiftModifier);         // unbound
     bind(developBlurLayerAction,     Qt::Key_B, Qt::AltModifier);           // unbound
+    bind(developTextLayerAction,     Qt::Key_T, Qt::ShiftModifier);         // unbound
+    bind(developShapeLayerAction,    Qt::Key_U, Qt::ShiftModifier);         // unbound
 
     /* No Develop-local G: the scopes strip is chosen from its right-click menu and the
        Develop menu's Scopes submenu, so G keeps its global meaning -- and in Develop that
@@ -5145,6 +5166,7 @@ void MW::syncDevelopMenuEnabled()
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
         developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
         developEraseLayerAction, developPaintLayerAction, developBlurLayerAction,
+        developTextLayerAction, developShapeLayerAction,
         developCopyToLayerAction,
         developCopyPixelsAction, developBakeLayersAction
     };

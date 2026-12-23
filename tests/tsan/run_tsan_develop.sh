@@ -26,7 +26,8 @@
 # a multi-submask scope, taking turns with a pixel layer being moved, erased, painted,
 # blurred, adjusted and sampled, while switching images, toggling the veil, re-rendering
 # through the crop-style caller, and re-selecting the folder. Before that it draws a
-# Lasso and a Marquee by hand, with real key and mouse events, and works Paint and Blur.
+# Lasso and a Marquee by hand, with real key and mouse events, and works Paint, Blur, Text
+# and Shapes.
 #
 # Race detection is by LOG SCAN, not exit code: --devtest ends with std::_Exit,
 # which bypasses TSan's atexit summary. Per-race WARNINGs still print live.
@@ -165,7 +166,7 @@ fi
 # this test permanently red for something it is not testing, so they are counted
 # and printed as a warning instead.
 DEV_RE='Develop|buildMaskBuffer|BrushStamp|WorkingImageCache|renderDevelopPreview|updateMaskOverlayTint|brushCache|maskFold|applySpots|ScaledPixmapItem'
-DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerStrokes|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|JxlFrame|JxlRunner|bakeLayers|readHiddenLayers|floorOf|ClipboardImage|scopeCoverage|packStrokes|usePackedStrokes|layerPhoto|layerThumbOf"
+DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerStrokes|LayerAssets|LayerMatch|LayerTool|LayerPlanes|layersReady|placeLayer|copyToLayer|copyPixels|cutOut|JxlFrame|JxlRunner|bakeLayers|readHiddenLayers|floorOf|ClipboardImage|scopeCoverage|packStrokes|usePackedStrokes|layerPhoto|layerThumbOf|LayerDrawing|TextTool|TextBox|DrawingPanel|ShapeTool|ShapeEdit|ShapePanel"
 
 # Where a THREAD WAS CREATED does not count, only what raced and where its memory came
 # from: the first thread of the global pool is started from MW::createDevelopDock, so
@@ -173,9 +174,20 @@ DEV_RE="$DEV_RE|SelectionMask|SelectionTool|lassoRaster|PixelLayer|LayerStrokes|
 # which is the grid's, and only a lambda being handed to the pool: a false alarm when the
 # thread was still busy, since the pool's lock is inside Qt, which is not instrumented. A
 # ten-line program that does nothing else gives the same report). It is still printed below.
+#
+# The same false alarm can carry a name of ours: MW::layersReady's job (2026-12-23). So a
+# report is that hand-over, and not a race, when BOTH hold: the pool's thread was in the
+# runnable itself, directly under QThreadPoolThread::run, and the other side was still
+# making it, inside QRunnable::create. A job that shares something it should not is caught
+# in its own code, or was written to by something else, and still fails.
 RACE_AWK='BEGIN{RS="=================="}
+    function handover(r) {
+        return r ~ /of size [0-9]+ at [^\n]* by thread [^\n]*:\n    #0 [^\n]*QGenericRunnable[^\n]*impl[^\n]*\n    #1 QThreadPoolThread::run/ &&
+               r ~ /Previous write of size [^\n]*\n(    #[^\n]*\n)*    #[0-9]+ [^\n]*QRunnable(::create|6create)/
+    }
     /WARNING: ThreadSanitizer/ {
         r = $0
+        if (handover(r)) { if (want == 2) { ++n; if (show) print } next }
         gsub(/\n  Thread T[0-9]+ [^\n]*created by[^\n]*(\n    #[^\n]*)*/, "", r)
         if ((r ~ re) == want) { ++n; if (show) print }
     }
@@ -183,6 +195,7 @@ RACE_AWK='BEGIN{RS="=================="}
 races() { awk -v re="$DEV_RE" -v want="$1" -v show="$2" "$RACE_AWK" "$LOG"; }
 DEV_RACES="$(races 1 0)"
 OTHER_RACES="$(races 0 0)"
+HANDOVERS="$(races 2 0)"
 
 if [[ "$DEV_RACES" -gt 0 ]]; then
     echo "FAIL: $DEV_RACES data race(s) in the Develop render path — see $LOG"
@@ -194,6 +207,10 @@ if [[ "$OTHER_RACES" -gt 0 ]]; then
     echo "      metadata reader — a separate, known concern; not this test's subject):"
     races 0 1 | grep "^SUMMARY" \
         | sed 's/(Winnow.*//' | sort | uniq -c | head -10
+fi
+
+if [[ "$HANDOVERS" -gt 0 ]]; then
+    echo "    $HANDOVERS job hand-over(s) to Qt's thread pool reported, a known false alarm"
 fi
 
 # A run that never reached the drag proves nothing, and would otherwise "pass".
@@ -234,7 +251,7 @@ if [[ "$LAYER" == "1" ]]; then
          "$PAINT_LAYERS paint layers, $BLURRED ticks of blur"
 fi
 if ! grep -q "DEVTEST: selections=2 ok" "$LOG"; then
-    echo "FAIL: the Lasso, the Marquee, Paint, Blur or Bake Layers did not work by hand:" \
+    echo "FAIL: the Lasso, the Marquee, Paint, Blur, Text, Shape or Bake Layers did not work by hand:" \
          "$(sed -n 's/^DEVTEST: selections=//p' "$LOG" | tail -1) — see $LOG"
     exit 1
 fi
@@ -256,6 +273,18 @@ if ! grep -q "DEVTEST: blur=5" "$LOG"; then
 fi
 echo "    Blur: a mask on the photo and a stroke on a layer, made and undone by hand, ok" \
      "($(sed -n 's/^DEVTEST: blur=5 changed=\([0-9]*\) past=\([0-9]*\).*/\1 of 255 under the stroke, \2 far from it/p' "$LOG" | tail -1))"
+if ! grep -q "DEVTEST: text=5" "$LOG"; then
+    echo "FAIL: Text was not worked by hand to its end — see $LOG"
+    exit 1
+fi
+echo "    Text: typed, undone, picked up again and taken to another photo by hand, ok" \
+     "($(sed -n 's/^DEVTEST: text=5 changed=\([0-9]*\) past=\([0-9]*\).*/\1 of 255 where it is, \2 far from it/p' "$LOG" | tail -1))"
+if ! grep -q "DEVTEST: shape=3" "$LOG"; then
+    echo "FAIL: Shapes were not worked by hand to their end — see $LOG"
+    exit 1
+fi
+echo "    Shapes: drawn, sized, deleted, picked up again and undone by hand, ok" \
+     "($(sed -n 's/^DEVTEST: shape=3 changed=\([0-9]*\) past=\([0-9]*\) shadow=\([0-9]*\).*/\1 of 255 where they are, \2 far from them, \3 darker in the shadow/p' "$LOG" | tail -1))"
 if ! grep -q "DEVTEST: baked=8" "$LOG"; then
     echo "FAIL: Bake Layers did not run to its end — see $LOG"
     exit 1

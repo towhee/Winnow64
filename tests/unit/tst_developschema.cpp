@@ -151,6 +151,12 @@ void TstDevelopSchema::pixelLayersOnlyRestamp()
         m.scopes[1].components << c;
         QCOMPARE(m.toJson().value("version").toInt(), 4);
     }
+    /* Step 5 is brush strokes on a layer, step 6 text and shapes. */
+    s.scopes[1].pixels.strokes = R"({"strokes":[{"do":"erase","pts":[0.1,0.2]}]})";
+    QCOMPARE(s.toJson().value("version").toInt(), 5);
+    s.scopes[1].pixels.asset.clear();
+    s.scopes[1].pixels.drawing = R"({"type":"ellipse","box":[0,0,1,1]})";
+    QCOMPARE(s.toJson().value("version").toInt(), 6);
     QJsonObject layered = stackJson(3, 0.5);
     QCOMPARE(DevelopSchema::migrateStack(layered), 0);
     QVERIFY(DevelopSchema::summariesSince(3).isEmpty());

@@ -1341,6 +1341,8 @@ private slots:
     void copyPixels();                  // Cmd+C with a Lasso or Marquee open: for other apps
     bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
+    bool readyToDraw();                 // can text or a shape go on the photo now?
+    void showDevelopDrawMenu();         // the action row's: Text, Rectangle, Arrow ...
     void toggleBlur();                  // Blur, on a layer or the photo; again: away
     void packStrokes();                 // the active layer's, to the .wlayers file
     void usePackedStrokes(const QString &fPath, const PixelContent &was,
@@ -1355,6 +1357,7 @@ private slots:
     void onPaintColorWanted(double xFraction, double yFraction);
     bool shownColorAt(double xFraction, double yFraction, double rgb[3]) const;
     QSizeF layerFrameSize();            // the photo, oriented and uncropped; empty = not yet
+    QSizeF photoFrameOf(const QString &fPath);      // any photo's: good for its shape
     /* Launch the full-resolution settle render on developRenderPool (off the GUI thread) so a
        large RAW does not freeze the drag. At most one runs at a time; the result is applied via
        onDevelopFullResReady only if still current. */
@@ -2455,6 +2458,8 @@ private:
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
     QAction *developPaintLayerAction;   // Shift+B
+    QAction *developTextLayerAction;    // Shift+T
+    QAction *developShapeLayerAction;   // Shift+U
     QAction *developBlurLayerAction;    // Opt+B
     QAction *developCopyToLayerAction = nullptr;    // Cmd+J
     QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
@@ -2479,6 +2484,7 @@ private:
     BarBtn *developReplaceBtn = nullptr;
     BarBtn *developPaintBtn = nullptr;
     BarBtn *developBlurBtn = nullptr;
+    BarBtn *developDrawBtn = nullptr;       // Text and shapes, a menu
     BarBtn *developSamplerBtn = nullptr;   // Screen Sampler (pipette)
     BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), action row left
     BarBtn *developPeakBtn = nullptr;      // Focus peaking (Shift+J)

@@ -1,13 +1,12 @@
 #include "Develop/Layers/layerpanel.h"
+#include "Develop/Layers/colorswatch.h"
+#include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layertool.h"           // LayerTool::Mode
+#include "Develop/Layers/panelparts.h"
+#include "Develop/Layers/shapeedit.h"
 #include "Develop/Properties/paneleditor.h"
 #include "Main/dockwidget.h"                    // BarBtn
 #include "Main/global.h"
-#ifdef Q_OS_WIN
-#include "Utilities/win.h"
-#endif
-#include <QAbstractButton>
-#include <QColorDialog>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -17,38 +16,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
-namespace {
-QLabel *Caption(const QString &text, QWidget *parent)
-{
-    QLabel *l = new QLabel(text, parent);
-    l->setStyleSheet(G::labelCss(G::textColor));
-    return l;
-}
-}
-
-/* A color to click. */
-class ColorSwatch : public QAbstractButton
-{
-public:
-    ColorSwatch(QSize size, QWidget *parent) : QAbstractButton(parent)
-    {
-        setFixedSize(size);
-        setFocusPolicy(Qt::NoFocus);            // Return and Esc stay the tool's
-        setAttribute(Qt::WA_Hover);
-    }
-    void setColor(const QColor &c) { color = c; update(); }
-    QColor color;
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(QPen(underMouse() ? G::appleBlue : QColor(128, 128, 128), 1.0));
-        p.setBrush(color);
-        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
-    }
-};
+using PanelParts::Caption;
 
 QString LayerPanel::buttonCss()
 {
@@ -157,7 +125,10 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     colorBtn = new ColorSwatch(QSize(52, 22), paintRows);
     colorBtn->setToolTip(tr("The color to paint with. Click to choose another, or hold "
                             "Opt/Alt and click the photo to take one from it."));
-    connect(colorBtn, &QAbstractButton::clicked, this, &LayerPanel::chooseColor);
+    connect(colorBtn, &QAbstractButton::clicked, this, [this] {
+        colorBtn->edit(tr("Paint Color"));
+    });
+    connect(colorBtn, &ColorSwatch::edited, this, &LayerPanel::colorEdited);
     pg->addWidget(Caption(tr("Color"), paintRows), 0, 0);
     pg->addWidget(colorBtn, 0, 1, Qt::AlignLeft);
     recentLbl = Caption(tr("Recent"), paintRows);
@@ -166,7 +137,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     recent->setSpacing(6);
     for (ColorSwatch *&b : recentBtns) {
         b = new ColorSwatch(QSize(18, 18), paintRows);
-        connect(b, &QAbstractButton::clicked, this, [this, b] { emit colorEdited(b->color); });
+        connect(b, &QAbstractButton::clicked, this, [this, b] { emit colorEdited(b->color()); });
         recent->addWidget(b);
         b->hide();
     }
@@ -222,10 +193,50 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     blurRows->hide();
     brushRows->hide();
 
-    /* ---- Where it sits ---- */
+    drawing = new DrawingPanel(this);
+    outer->addWidget(drawing);
+    drawing->hide();
+    shape = new ShapePanel(this);
+    outer->addWidget(shape);
+    shape->hide();
+
+    /* ---- The shadow of either ---- */
+    shadowOn = new PanelEditor(this);
+    shadowOn->addCheckbox("shadow", tr("Shadow"),
+                          tr("A soft black shadow, down and to the right. It keeps text and "
+                             "lines readable over a busy photo."));
+    shadowOn->fitHeight(0);
+    connect(shadowOn, &PanelEditor::settingChanged, this,
+            [this](const QString &, const QVariant &v) {
+        emit shadowEdited(ShadowEdit::On, v.toBool());
+    });
+    addRows(shadowOn);
+    shadowRows = new PanelEditor(this);
+    shadowRows->addSlider("shadowStrength", tr("Strength"),
+                          tr("How dark the shadow is. At 100 it is black where it is not "
+                             "softened."), 0, 100);
+    shadowRows->addSlider("shadowSoftness", tr("Softness"),
+                          tr("How soft its edge is. At 0 it is as sharp as what casts it."),
+                          0, 100);
+    shadowRows->addSlider("shadowDistance", tr("Distance"),
+                          tr("How far down and to the right it falls. At 0 it is a dark "
+                             "glow all round, if it is soft."), 0, 100);
+    shadowRows->fitHeight(0);
+    connect(shadowRows, &PanelEditor::settingChanged, this,
+            [this](const QString &key, const QVariant &v) {
+        emit shadowEdited(key == QLatin1String("shadowStrength") ? ShadowEdit::Strength
+                          : key == QLatin1String("shadowSoftness") ? ShadowEdit::Softness
+                                                                   : ShadowEdit::Distance,
+                          v.toDouble());
+    });
+    addRows(shadowRows);
+    shadowOn->hide();
+    shadowRows->hide();
+
+    /* ---- Where it sits, and how large it is: which of those placeFields shows ---- */
     place = new QWidget(this);
     place->setAttribute(Qt::WA_TranslucentBackground);
-    QGridLayout *g = new QGridLayout(place);
+    QGridLayout *g = placeGrid = new QGridLayout(place);
     g->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 2, 10, 0);
     g->setHorizontalSpacing(10);
     g->setVerticalSpacing(8);
@@ -235,13 +246,23 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     g->addWidget(Caption(tr("Y"), this), 0, 2);
     g->addWidget(makeField(Y, -99999, 99999, 0, tr(" px"),
                            tr("Top edge of the layer, in photo pixels.")), 0, 3);
-    g->addWidget(Caption(tr("Scale"), this), 1, 0);
-    g->addWidget(makeField(Scale, 0.1, 6400, 1, tr(" %"),
-                           tr("At 100 % one pixel of the layer covers one pixel of the "
-                              "photo and is shown exactly as it was pasted.")), 1, 1);
-    g->addWidget(Caption(tr("Rotation"), this), 1, 2);
-    g->addWidget(makeField(Rotation, -180, 180, 1, QString(QChar(0x00B0)),
-                           tr("Turned clockwise about the layer's center.")), 1, 3);
+    const QString px = tr(" px");
+    makeField(Scale, 0.1, 6400, 1, tr(" %"),
+              tr("At 100 % one pixel of the layer covers one pixel of the photo and is "
+                 "shown exactly as it was pasted."));
+    captions[Scale] = Caption(tr("Scale"), this);
+    makeField(Width, 1, 99999, 0, px,
+              tr("How wide the shape is with its outline, in photo pixels."));
+    captions[Width] = Caption(tr("W"), this);
+    makeField(Height, 1, 99999, 0, px,
+              tr("How high the shape is with its outline, in photo pixels."));
+    captions[Height] = Caption(tr("H"), this);
+    makeField(Length, 1, 99999, 0, px, tr("From end to end, in photo pixels."));
+    captions[Length] = Caption(tr("Length"), this);
+    makeField(Rotation, -180, 180, 1, QString(QChar(0x00B0)),
+              tr("Turned clockwise about the layer's center."));
+    captions[Rotation] = Caption(tr("Rotation"), this);
+    placeFields({Scale, Rotation});
     g->setColumnStretch(1, 1);
     g->setColumnStretch(3, 1);
     outer->addWidget(place);
@@ -273,19 +294,34 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
 QDoubleSpinBox *LayerPanel::makeField(Field field, double min, double max, int decimals,
                                       const QString &suffix, const QString &tip)
 {
-    QDoubleSpinBox *s = new QDoubleSpinBox(this);
-    s->setRange(min, max);
-    s->setDecimals(decimals);
-    s->setSuffix(suffix);
-    s->setToolTip(tip);
-    s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    s->setKeyboardTracking(false);          // a number is used once it is whole
-    s->setMinimumWidth(s->fontMetrics().horizontalAdvance("-10000 px") + 16);
+    QDoubleSpinBox *s = PanelParts::Number(this, min, max, decimals, suffix, tip,
+                                           "-10000 px");
     connect(s, &QDoubleSpinBox::valueChanged, this, [this, field](double v) {
         if (!populating) emit fieldEdited(field, v);
     });
     fields[field] = s;
     return s;
+}
+
+void LayerPanel::placeFields(const QVector<Field> &wanted)
+{
+    /* Two to a row, below X and Y. */
+    if (placed == wanted) return;
+    placed = wanted;
+    for (Field f : {Scale, Width, Height, Length, Rotation}) {
+        placeGrid->removeWidget(captions[f]);
+        placeGrid->removeWidget(fields[f]);
+        captions[f]->hide();
+        fields[f]->hide();
+    }
+    for (int i = 0; i < wanted.size(); ++i) {
+        QWidget *caption = captions[wanted.at(i)], *field = fields[wanted.at(i)];
+        placeGrid->addWidget(caption, 1 + i / 2, i % 2 * 2);
+        placeGrid->addWidget(field, 1 + i / 2, i % 2 * 2 + 1);
+        /* After the grid has them: it may take them in only when events next run. */
+        caption->show();
+        field->show();
+    }
 }
 
 void LayerPanel::setState(const State &st)
@@ -299,6 +335,9 @@ void LayerPanel::setState(const State &st)
     fields[X]->setValue(st.x);
     fields[Y]->setValue(st.y);
     fields[Scale]->setValue(st.scale);
+    fields[Width]->setValue(st.width);
+    fields[Height]->setValue(st.height);
+    fields[Length]->setValue(st.width);
     fields[Rotation]->setValue(st.rotation);
     opacityRow->setSliderReal("layerOpacity", st.opacity);
 
@@ -307,10 +346,32 @@ void LayerPanel::setState(const State &st)
     eraserBtn->setChecked(tool == LayerTool::Erase);
     paintBtn->setChecked(tool == LayerTool::Paint);
     blurBtn->setChecked(tool == LayerTool::Blur);
-    sourceRow->setVisible(st.isLayer && !st.isPaint);
-    toolsHelp->setVisible(!st.isLayer || st.isPaint);
-    place->setVisible(st.isLayer);
-    opacityRow->setVisible(st.isLayer);
+    /* With a new text or shape starting, what is selected is not what the rows are
+       about. */
+    const bool own = st.isLayer && !st.drawsAbove;
+    const bool sourced = own && st.hasSource;
+    sourceRow->setVisible(sourced);
+    toolsHelp->setVisible(!sourced);
+    if (st.isText) drawing->setState(st.text);
+    drawing->setTyping(tool == LayerTool::Text);
+    drawing->setVisible(st.isText);
+    if (st.isShape) shape->setState(st.shape, tool == LayerTool::Shape);
+    shape->setVisible(st.isShape);
+    ofText = st.isText;
+    const bool casts = st.isText || st.isShape;
+    shadowOn->setCheckboxValue("shadow", st.shadow.on);
+    shadowRows->setSliderReal("shadowStrength", st.shadow.strength);
+    shadowRows->setSliderReal("shadowSoftness", st.shadow.softness);
+    shadowRows->setSliderReal("shadowDistance", st.shadow.distance);
+    shadowOn->setVisible(casts);
+    shadowRows->setVisible(casts && st.shadow.on);
+    using T = ShapeEdit::Type;
+    placeFields(st.isText ? QVector<Field>{Rotation}
+              : !st.isShape ? QVector<Field>{Scale, Rotation}
+              : st.shape.type == T::Line || st.shape.type == T::Arrow
+              ? QVector<Field>{Length, Rotation} : QVector<Field>{Width, Height, Rotation});
+    place->setVisible(own);
+    opacityRow->setVisible(own);
     const bool drawn = st.isLayer && st.shown && st.problem.isEmpty();
     const QString why = !st.isLayer
         ? tr("This works on a pixel layer. Select one under Layers first.")
@@ -348,8 +409,11 @@ void LayerPanel::setState(const State &st)
                             "(%2)").arg(st.name, blurKey)
                        : tr("Paint on the photo to blur it. This makes a new mask above "
                             "\"%1\".  (%2)").arg(st.name, blurKey));
-    newLayerLbl->setText(tr("The first stroke makes a new layer above \"%1\".").arg(st.name));
-    newLayerLbl->setVisible(tool == LayerTool::Paint && !st.paintsHere);
+    newLayerLbl->setText((!st.drawsAbove
+        ? tr("The first stroke makes a new layer above \"%1\".")
+        : st.isText ? tr("What you type makes a new layer above \"%1\".")
+                    : tr("What you draw makes a new layer above \"%1\".")).arg(st.name));
+    newLayerLbl->setVisible(st.drawsAbove || (tool == LayerTool::Paint && !st.paintsHere));
     paintRows->setVisible(tool == LayerTool::Paint);
     blurRows->setVisible(tool == LayerTool::Blur);
     brushRows->setVisible(tool == LayerTool::Erase || tool == LayerTool::Paint ||
@@ -387,31 +451,13 @@ void LayerPanel::setPaint(const QColor &color, const QVector<QColor> &recent)
     }
 }
 
-void LayerPanel::chooseColor()
-{
-/*
-    The color follows the dialog while it is open, so the brush on the photo shows it;
-    Cancel puts the one before back.
-*/
-    if (G::isLogger) G::log("LayerPanel::chooseColor");
-    if (colorDlg) { colorDlg->raise(); colorDlg->activateWindow(); return; }
-    const QColor was = colorBtn->color;
-    colorDlg = new QColorDialog(was, window());
-    colorDlg->setAttribute(Qt::WA_DeleteOnClose);
-    colorDlg->setWindowTitle(tr("Paint Color"));
-    connect(colorDlg, &QColorDialog::currentColorChanged, this, [this](const QColor &c) {
-        if (c.isValid()) emit colorEdited(c);
-    });
-    connect(colorDlg, &QDialog::rejected, this, [this, was] { emit colorEdited(was); });
-#ifdef Q_OS_WIN
-    Win::setTitleBarColor(colorDlg->winId(), G::backgroundColor);
-#endif
-    colorDlg->open();
-}
-
 void LayerPanel::setCaptionWidth(int w)
 {
     opacityRow->setCaptionWidth(w);
+    drawing->setCaptionWidth(w);
+    shape->setCaptionWidth(w);
+    shadowOn->setCaptionWidth(w);
+    shadowRows->setCaptionWidth(w);
     brushRows->setCaptionWidth(w);
     blurRows->setCaptionWidth(w);
 }

@@ -241,6 +241,10 @@ ImageView::ImageView(QWidget *parent,
     canvas.toNorm = [this](QPointF v) { return viewToPhotoNorm(v); };
     canvas.frame  = [this] { return layerFrame; };
     canvas.update = [this] { viewport()->update(); };
+    canvas.onPicture = [this](QPointF v) {
+        QPointF n;
+        return displayedNormAt(v.toPoint(), n);
+    };
     layerCanvas = new LayerTool(canvas, this);
     connect(layerCanvas, &LayerTool::colorWanted, this, [this](QPointF at) {
         QPointF n;                          // of the picture shown, so with its crop
@@ -7543,7 +7547,11 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
     }
     /* A Develop tool owns the canvas: swallow the double-click so it can't zoom/pan.
        (Skipped while Space is held so the override's zoom/pan runs.) */
-    if (!spacePanOverride && developToolActive()) { event->accept(); return; }
+    if (!spacePanOverride && developToolActive()) {
+        if (event->button() == Qt::LeftButton) layerCanvas->doubleClick(event->position());
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         isLeftMouseBtnPressed = true;
         mousePressPt.setX(event->position().toPoint().x());

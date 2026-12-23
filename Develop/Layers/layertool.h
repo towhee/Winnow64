@@ -11,10 +11,12 @@
 
 class QKeyEvent;
 class QPainter;
+class ShapeTool;
+class TextTool;
 
 /*
     THE LAYER TOOLS ON THE CANVAS: Move (place, scale and turn a pixel layer by handles),
-    Eraser, Paint and Blur. "Layers in Develop" in notes/Documentation.md.
+    Eraser, Paint, Blur, Text and Shape. "Layers in Develop" in notes/Documentation.md.
 
     A class of its own rather than more branches in ImageView. The view owns one, hands it
     the mouse, keys and wheel while it is on, and lets it paint last. It knows the canvas
@@ -35,12 +37,15 @@ class QPainter;
           (LayerTransform::freshPaint): DevelopProperties makes it at the first stroke.
     BLUR  drag = soften the layer's own pixels and edge. The keys and the wheel are the
           eraser's; Opt means nothing. The photo is blurred by a mask, not by this.
+    TEXT  is a class of its own (texttool.h), handed everything from here, so that the
+          view has one tool to ask. Return and Esc put it down.
+    SHAPE is another (shapetool.h). Return and Esc put it down too.
 */
 class LayerTool : public QObject
 {
     Q_OBJECT
 public:
-    enum Mode { Off, Move, Erase, Paint, Blur };
+    enum Mode { Off, Move, Erase, Paint, Blur, Text, Shape };
 
     using Canvas = ToolCanvas;
 
@@ -54,10 +59,9 @@ public:
     Mode mode() const { return on; }
     bool isActive() const { return on != Off; }
     bool isBrush() const { return on == Erase || on == Paint || on == Blur; }
-    bool isDragging() const
-    {
-        return drag != LayerTransform::None || stroking || picking;
-    }
+    bool isDragging() const;
+    TextTool *textTool() const { return text; }
+    ShapeTool *shapeTool() const { return shape; }
 
     /* The brush in hand: diameter as a percentage of the photo's long edge, feather and
        flow 0 to 100. Silent; the canvas's own changes go out as brushChanged. */
@@ -72,6 +76,7 @@ public:
     void move(QPointF at, Qt::KeyboardModifiers mods);      // hover, or the drag
     void release();
     void leave();                                           // the pointer left the view
+    void doubleClick(QPointF at);
     bool wheel(double delta, Qt::KeyboardModifiers mods);   // true = used
     QCursor cursor() const;
 
@@ -101,6 +106,8 @@ private:
 
     Canvas canvas;
     Mode on = Off;
+    TextTool *text = nullptr;
+    ShapeTool *shape = nullptr;
     PixelContent content;           // where the layer is now
     PixelContent start;             // where it was when the tool was picked up
 

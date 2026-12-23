@@ -1,4 +1,6 @@
 #include "Main/mainwindow.h"
+#include "Develop/Layers/shapetool.h"
+#include "Develop/Layers/texttool.h"
 #include "Utilities/startuptrace.h"
 #include "Utilities/resizegrip.h"
 #include "Utilities/startupwindow.h"
@@ -3871,6 +3873,21 @@ void MW::createDevelopDock()
     developProperties->sendLayerBrush();
     connect(layerTool, &LayerTool::brushChanged,
             developProperties, &DevelopProperties::setLayerBrush);
+    /* Text: the photo says where, the panel's box has the words and the caret. */
+    developProperties->photoFrame = [this](const QString &path) { return photoFrameOf(path); };
+    TextTool *textTool = layerTool->textTool();
+    connect(developProperties, &DevelopProperties::textCaretChanged,
+            textTool, &TextTool::setCaret);
+    connect(textTool, &TextTool::caretWanted, developProperties, &DevelopProperties::onTextCaret);
+    connect(textTool, &TextTool::wordWanted, developProperties, &DevelopProperties::onTextWord);
+    connect(textTool, &TextTool::pressedAway,
+            developProperties, &DevelopProperties::onTextPressedAway);
+    ShapeTool *shapeTool = layerTool->shapeTool();
+    connect(shapeTool, &ShapeTool::shaped, developProperties, &DevelopProperties::onShaped);
+    connect(shapeTool, &ShapeTool::clicked,
+            developProperties, &DevelopProperties::onShapeClicked);
+    connect(shapeTool, &ShapeTool::deleteWanted,
+            developProperties, &DevelopProperties::onShapeDelete);
     connect(layerTool, &LayerTool::placed,
             developProperties, &DevelopProperties::onLayerPlaced);
     connect(layerTool, &LayerTool::stroked,
@@ -4029,6 +4046,20 @@ void MW::createDevelopDock()
     connect(developBlurBtn, &BarBtn::clicked, this, &MW::toggleBlur);
     connect(developProperties, &DevelopProperties::blurInHandChanged, developBlurBtn,
             [this, lit](bool on) { lit(developBlurBtn, "blur.png", on); });
+
+    /* Text and shapes: one button and a menu, as Replace, or the row would take two more
+       buttons' width from the dock. */
+    brushBtn(developDrawBtn, "textshape.png",
+             tr("Put text, a rectangle, an ellipse, a line or an arrow on the photo  "
+                "(%1, %2)")
+                 .arg(QKeySequence("Shift+T").toString(QKeySequence::NativeText),
+                      QKeySequence("Shift+U").toString(QKeySequence::NativeText)));
+    connect(developDrawBtn, &BarBtn::clicked, this, &MW::showDevelopDrawMenu);
+    connect(developProperties, &DevelopProperties::layerToolChanged, developDrawBtn,
+            [this, lit](int mode, const PixelContent &) {
+        lit(developDrawBtn, "textshape.png",
+            mode == LayerTool::Text || mode == LayerTool::Shape);
+    });
 
     /* Screen Sampler: a 5x5 color average from ANYWHERE on screen -- another app's
        window included -- into a readout with a recent list, for comparing renders across

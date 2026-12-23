@@ -344,6 +344,14 @@ void tst_editrotate::pixelLayerTurnsWithThePhoto()
     QVERIFY(near(l.pixels.cx, before.cx));
     QVERIFY(near(l.pixels.cy, before.cy));
     QVERIFY(near(l.pixels.rotation, before.rotation));
+
+    /* Text and shapes are placed on the layer, so they turn with it. */
+    l.pixels.asset.clear();
+    l.pixels.drawing = R"({"type":"line","from":[0.1,0.2],"to":[0.5,0.4]})";
+    const QString drawing = l.pixels.drawing;
+    QVERIFY(EditRotate::stack(s, 90));
+    QVERIFY(near(l.pixels.rotation, -100.0));
+    QCOMPARE(l.pixels.drawing, drawing);
 }
 
 QTEST_MAIN(tst_editrotate)

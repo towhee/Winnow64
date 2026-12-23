@@ -1455,6 +1455,28 @@
        </item>
        <item>
         <property name="text">
+         <string>Layer Text</string>
+        </property>
+        <property name="text">
+         <string>Shift + T</string>
+        </property>
+        <property name="text">
+         <string>Click the photo and type, or click a text to change it. Esc or Cmd/Ctrl + Return when done</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Layer Shape</string>
+        </property>
+        <property name="text">
+         <string>Shift + U</string>
+        </property>
+        <property name="text">
+         <string>Drag to draw the last shape used, or click a shape to change it. Shift = square or 45 degrees, Opt/Alt = from the middle</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>New Submask</string>
         </property>
         <property name="text">

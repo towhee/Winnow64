@@ -1,6 +1,7 @@
 #ifndef LAYERTRANSFORM_H
 #define LAYERTRANSFORM_H
 
+#include "Develop/Layers/layerdrawing.h"
 #include "Develop/Layers/pixellayer.h"
 #include <QPointF>
 #include <QRectF>
@@ -22,9 +23,10 @@
     render draws its own pixels untouched (PixelLayer::draw). Half a pixel off, the same
     layer would be resampled and go slightly soft for no reason anyone asked for.
 
-    A PAINT LAYER is as large as the photo and mostly empty, so what has handles, a size
-    and a position is the box round its paint (PixelContent::paintBox), and it is scaled
-    and turned about the middle of that. It has no pixels of its own to keep whole.
+    A PAINT LAYER, TEXT OR A SHAPE is as large as the photo and mostly empty, so what has
+    handles, a size and a position is the box round its paint (PixelContent::paintBox) or
+    round what is drawn (LayerDrawing::Bounds), and it is scaled and turned about the
+    middle of that. It has no pixels of its own to keep whole.
 */
 namespace LayerTransform {
 
@@ -40,32 +42,42 @@ inline double scaleOf(const PixelContent &c, const QSizeF &frame)
     return PixelLayer::scaleIn(c, std::max(frame.width(), frame.height()));
 }
 
-inline bool hasPaintBox(const PixelContent &c)
-{
-    return c.asset.isEmpty() && !c.paintBox.isEmpty();
-}
-
-/* The part of the layer that is taken hold of, in its own pixels. */
+/* The part of the layer that is taken hold of, in its own pixels: all of it, or of one
+   without pixels what is on it. As on a pasted layer, paint past a drawing's edge does
+   not count. */
 inline QRectF boxOf(const PixelContent &c)
 {
-    if (!hasPaintBox(c)) return QRectF(0, 0, c.w, c.h);
+    const QRectF all(0, 0, c.w, c.h);
+    if (c.isDrawing()) {
+        const auto d = LayerDrawing::Read(c.drawing);
+        const QRectF b = d ? LayerDrawing::Bounds(*d) : QRectF();
+        const double unit = std::max(c.w, c.h);
+        return b.isEmpty() ? all : QRectF(b.topLeft() * unit, b.size() * unit);
+    }
+    if (!c.asset.isEmpty() || c.paintBox.isEmpty()) return all;
     return QRectF(c.paintBox.x() * c.w, c.paintBox.y() * c.h, c.paintBox.width() * c.w,
                   c.paintBox.height() * c.h);
+}
+
+/* Is the middle of that the middle of the layer? It is, of one with pixels. */
+inline bool isAllOfIt(const PixelContent &c)
+{
+    return !c.asset.isEmpty() || (c.drawing.isEmpty() && c.paintBox.isEmpty());
 }
 
 /* The middle of that, on the photo. */
 inline QPointF centerOf(const PixelContent &c, const QSizeF &frame)
 {
-    if (!hasPaintBox(c)) return QPointF(c.cx * frame.width(), c.cy * frame.height());
+    if (isAllOfIt(c)) return QPointF(c.cx * frame.width(), c.cy * frame.height());
     return PixelLayer::toOriented(c, frame.width(), frame.height()).map(boxOf(c).center());
 }
 
 /* The layer with that middle put at `to`. */
 inline void centerAt(PixelContent &c, QPointF to, const QSizeF &frame)
 {
-    const QPointF off = hasPaintBox(c)
-        ? centerOf(c, frame) - QPointF(c.cx * frame.width(), c.cy * frame.height())
-        : QPointF();
+    const QPointF off = isAllOfIt(c)
+        ? QPointF()
+        : centerOf(c, frame) - QPointF(c.cx * frame.width(), c.cy * frame.height());
     c.cx = (to.x() - off.x()) / frame.width();
     c.cy = (to.y() - off.y()) / frame.height();
 }
@@ -191,6 +203,60 @@ inline PixelContent rotated(PixelContent c, QPointF from, QPointF to, bool snap,
     return turnedTo(c, r, frame);
 }
 
+/* Is a point of the photo on the layer's box, or within a hundredth of the photo's long
+   edge of it? A small text is hard to hit. */
+inline bool holds(const PixelContent &c, QPointF photo, const QSizeF &frame)
+{
+    const double s = scaleOf(c, frame);
+    bool ok = false;
+    const QTransform inv =
+        PixelLayer::toOriented(c, frame.width(), frame.height()).inverted(&ok);
+    if (!ok || !(s > 0.0)) return false;
+    const double r = 0.01 * std::max(frame.width(), frame.height()) / s;
+    return boxOf(c).adjusted(-r, -r, r, r).contains(inv.map(photo));
+}
+
+/*
+    The layer on another photo, `now`, where it was on `was`: as large, measured on the
+    long edge, and with the same share of the room left over on each side of it. So a
+    caption in a corner is in that corner of a photo of any shape, and one in the middle
+    stays there.
+    One that would not fit is made smaller; one that hung over an edge is put on it.
+*/
+inline PixelContent onto(PixelContent c, const QSizeF &was, const QSizeF &now)
+{
+    if (was.isEmpty() || now.isEmpty()) return c;
+    if (std::abs(was.width() * now.height() - was.height() * now.width()) <
+        0.002 * was.width() * now.height())
+        return c;                                       // the same shape: the same place
+    const double from = std::max(was.width(), was.height());
+    const double to = std::max(now.width(), now.height());
+    const QRectF b = bounds(c, was);
+    if (b.isEmpty()) return c;
+    const QSizeF box(b.width() / from * to, b.height() / from * to);
+    /* It may fill as much of a side as it did, and nine tenths in any case. */
+    auto fits = [](double size, double side, double wasSize, double wasSide) {
+        return side * std::clamp(wasSize / wasSide, 0.9, 1.0) / size;
+    };
+    const double f = std::min({1.0, fits(box.width(), now.width(), b.width(), was.width()),
+                               fits(box.height(), now.height(), b.height(), was.height())});
+    auto start = [](double before, double after, double side, double size) {
+        const double room = before + after;
+        const double share = room > 1e-9 ? std::clamp(before / room, 0.0, 1.0) : 0.5;
+        return share * std::max(0.0, side - size);
+    };
+    const QRectF put(start(b.left(), was.width() - b.right(), now.width(), box.width() * f),
+                     start(b.top(), was.height() - b.bottom(), now.height(),
+                           box.height() * f),
+                     box.width() * f, box.height() * f);
+    c.size *= f;
+    c.size = std::clamp(c.size, kMinSize, kMaxSize);
+    const QRectF there = bounds(c, now);
+    c.cx += (put.center().x() - there.center().x()) / now.width();
+    c.cy += (put.center().y() - there.center().y()) / now.height();
+    return settled(c, now);
+}
+
 /* A point of the photo in the layer's own normalized coordinates (the brushes'). */
 inline QPointF toLayer(const PixelContent &c, QPointF photo, const QSizeF &frame)
 {
@@ -238,7 +304,7 @@ inline bool touches(const PixelContent &c, const LayerStrokes::List &before,
 {
     if (c.w <= 0 || c.h <= 0) return false;
     const LayerStrokes::Place at = onItself(c);
-    QRectF box = c.asset.isEmpty() ? QRectF() : QRectF(0, 0, c.w, c.h);
+    QRectF box = c.asset.isEmpty() && c.drawing.isEmpty() ? QRectF() : boxOf(c);
     for (const LayerStrokes::Stroke &s : before) box = LayerStrokes::Filled(box, s, at);
     return !box.isEmpty() && LayerStrokes::Touches(stroke, box, at);
 }

@@ -21,6 +21,8 @@ struct ToolCanvas {
     std::function<QPointF(QPointF)> toNorm;
     std::function<QSizeF()>         frame;      // the oriented, uncropped photo, px
     std::function<void()>           update;     // repaint the overlay
+    /* Is that viewport pixel on the picture, inside its crop? Not set = always. */
+    std::function<bool(QPointF)>    onPicture;
 };
 
 namespace ToolBox {

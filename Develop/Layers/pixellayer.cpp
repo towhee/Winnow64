@@ -1,4 +1,6 @@
 #include "Develop/Layers/pixellayer.h"
+#include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/layersoft.h"
 #include <QColorSpace>
 #include <QCryptographicHash>
 #include <QFuture>
@@ -50,10 +52,11 @@ int LevelSize(int full, int k)
     return qMax(1, (full + block - 1) / block);
 }
 
-/* Drawn layers with strokes on them (see drawShared), the most recently used last, within
-   a byte budget. A full-frame layer at full size is left out: it would push out the small
-   ones a drag lives on, and is drawn once, when the drag is over. So is a scrap, such as
-   the 5 x 5 pixels the white balance dropper asks for at every move. */
+/* Drawn layers with strokes on them, and text and shapes (see drawShared), the most
+   recently used last, within a byte budget. A full-frame layer at full size is left out:
+   it would push out the small ones a drag lives on, and is drawn once, when the drag is
+   over. So is a scrap, such as the 5 x 5 pixels the white balance dropper asks for at
+   every move. */
 struct DrawnCache {
     struct Entry {
         QByteArray key;
@@ -490,6 +493,131 @@ static Raster DrawPlain(const Source &src, const PixelContent &c, int ww, int wh
     return out;
 }
 
+/* The shadow of a drawing, in the pixels of the render. */
+struct Shadow {
+    double strength = 0.0;                      // 0..1
+    double sigma = 0.0;
+    QPointF way;                                // from the drawing to its shadow
+    double reach() const { return sigma < LayerSoft::kFaintest ? 0.0 : 5.0 * sigma + 1.0; }
+};
+
+static Shadow ShadowOf(const LayerDrawing::Drawing &d, const PixelContent &c, int ww,
+                       int wh, int degrees)
+{
+    Shadow s;
+    const double unit = std::max(c.w, c.h) * scaleIn(c, std::max(ww, wh));
+    if (!d.shaded || !(d.strength > 0.0) || !(unit > 0.0) || !std::isfinite(unit)) return s;
+    s.strength = d.strength / 100.0;
+    s.sigma = d.softness * unit;
+    /* Down and to the right on the upright photo, and from there to how it is stored, as
+       toWork goes. */
+    const double k = d.distance * unit * 0.70710678118654752;
+    s.way = degrees == 90 ? QPointF(k, -k) : degrees == 180 ? QPointF(-k, -k)
+          : degrees == 270 ? QPointF(-k, k) : QPointF(k, k);
+    return s;
+}
+
+/*
+    Put its shadow under a drawing. It is black, so nothing of it shows but where the
+    drawing lets the photo through: only the coverage changes, by what is left of it.
+
+    THE SHADOW IS DRAWN, as the drawing is, where it falls: moving the picture of the
+    drawing would round the way to whole pixels, and the preview would not be the export
+    made smaller. A soft one is drawn smaller, in blocks of a sixteenth of its sigma, so
+    that a wide blur of something scaled far past the photo is no more work than another.
+
+    toFrame takes the drawing to the whole frame, and corner is where the raster lies in
+    it: the blocks lie where the photo has them, whichever part of it is drawn.
+*/
+static void Shade(Raster &out, const Shadow &s, const LayerDrawing::Drawing &d,
+                  const QTransform &toFrame, const QPoint &corner)
+{
+    const bool soft = s.sigma >= LayerSoft::kFaintest;
+    const int block = soft ? std::max(1, int(s.sigma / 16.0)) : 1;
+    const double reach = s.reach() + 2.0 * block + 1.0;
+    const QTransform at = toFrame * QTransform::fromTranslate(s.way.x(), s.way.y());
+    const QRectF need = at.mapRect(LayerDrawing::Bounds(d)).adjusted(-1, -1, 1, 1) &
+                        QRectF(corner, QSizeF(out.w, out.h))
+                            .adjusted(-reach, -reach, reach, reach);
+    if (need.isEmpty()) return;
+    const QPoint first(int(std::floor(need.left() / block)),
+                       int(std::floor(need.top() / block)));
+    const int w = int(std::ceil(need.right() / block)) - first.x();
+    const int h = int(std::ceil(need.bottom() / block)) - first.y();
+    std::vector<quint16> plane(size_t(w) * size_t(h), 0);
+    LayerDrawing::Cover(plane.data(), w, h, d,
+                        at * QTransform::fromScale(1.0 / block, 1.0 / block)
+                           * QTransform::fromTranslate(-first.x(), -first.y()));
+    LayerSoft::Soft softened;
+    if (soft) {
+        auto down = [block](int v) { return int(std::floor(double(v) / block)); };
+        const QPoint from(down(corner.x()), down(corner.y()));
+        const QPoint to(down(corner.x() + out.w - 1), down(corner.y() + out.h - 1));
+        /* Drawing it in blocks softens it a little by itself (Softened has the rest). */
+        const double own = (double(block) * block - 1.0) / 4.0;
+        softened = LayerSoft::Softened(plane.data(), 1, w, h,
+                                       QRect(from - first, to - first),
+                                       std::sqrt(s.sigma * s.sigma - own) / block, first);
+        /* Its rows are asked for in the raster's own pixels from here. */
+        softened.x0 = (softened.x0 + first.x()) * block - corner.x();
+        softened.y0 = (softened.y0 + first.y()) * block - corner.y();
+        softened.k *= block;
+    }
+    const quint32 strength = quint32(std::lround(std::min(1.0, s.strength) * 65535.0));
+    ParallelRows(out.h, qint64(out.w) * out.h, [&](int y0, int y1) {
+        std::vector<quint16> row(size_t(out.w), 0);
+        for (int y = y0; y < y1; ++y) {
+            int x0 = 0, x1 = out.w;
+            if (soft) softened.row(0, y, out.w, row.data());
+            else {
+                const int sy = y + corner.y() - first.y(), off = corner.x() - first.x();
+                if (sy < 0 || sy >= h) continue;
+                x0 = std::max(0, -off);
+                x1 = std::min(out.w, w - off);
+                if (x1 <= x0) continue;
+                std::copy_n(plane.data() + size_t(sy) * size_t(w) + size_t(x0 + off),
+                            size_t(x1 - x0), row.data() + x0);
+            }
+            quint16 *a = out.px.data() + (size_t(y) * size_t(out.w) + size_t(x0)) * 4 + 3;
+            for (int x = x0; x < x1; ++x, a += 4) {
+                const quint32 v = (row[size_t(x)] * strength + 32767u) / 65535u;
+                *a = quint16(*a + ((65535u - *a) * v + 32767u) / 65535u);
+            }
+        }
+    });
+}
+
+/* Text or a shape as it lands, before any stroke. */
+static Raster DrawDrawing(const LayerDrawing::Drawing &d, const PixelContent &c, int ww,
+                          int wh, int degrees, const QRect &window)
+{
+    Raster out;
+    const double unit = std::max(c.w, c.h);
+    const QTransform t = QTransform::fromScale(unit, unit) * toWork(c, ww, wh, degrees);
+    /* In doubles until it is cut to the window: it may be placed far off the photo, or
+       scaled past what an int can hold. */
+    const QRectF bounds = LayerDrawing::Bounds(d);
+    if (bounds.isEmpty()) return out;
+    const QRectF body = t.mapRect(bounds).adjusted(-1, -1, 1, 1), part(window);
+    QRectF box = body & part;
+    const Shadow shadow = ShadowOf(d, c, ww, wh, degrees);
+    if (shadow.strength > 0.0) {
+        const double r = shadow.reach();
+        box |= body.translated(shadow.way).adjusted(-r, -r, r, r) & part;
+    }
+    if (box.isEmpty()) return out;
+    const QRect r = box.toAlignedRect();
+    out.x = r.x() - window.x();
+    out.y = r.y() - window.y();
+    out.w = r.width();
+    out.h = r.height();
+    out.px.assign(size_t(out.w) * size_t(out.h) * 4, 0);
+    LayerDrawing::Draw(out.px.data(), out.w, out.h, d,
+                       t * QTransform::fromTranslate(-r.x(), -r.y()));
+    if (shadow.strength > 0.0) Shade(out, shadow, d, t, r.topLeft());
+    return out;
+}
+
 std::shared_ptr<const Raster>
 drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *packed,
            int ww, int wh, int degrees, const QRect &windowIn)
@@ -504,12 +632,14 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
     if (src ? c.w != src->width() || c.h != src->height() : !c.asset.isEmpty())
         return none();                          // not its pixels, or they are missing
     const QRect window = windowIn.isNull() ? QRect(0, 0, ww, wh) : windowIn;
+    std::shared_ptr<const LayerDrawing::Drawing> drawing;
+    if (c.isDrawing()) drawing = LayerDrawing::Read(c.drawing);
     LayerStrokes::List strokes;
     if (packed) strokes = *packed;
     const LayerStrokes::List last = LayerStrokes::FromJson(c.strokes);
     strokes.insert(strokes.end(), last.begin(), last.end());
     const size_t n = strokes.size();
-    if (n == 0)
+    if (n == 0 && !drawing)
         return std::make_shared<Raster>(src ? DrawPlain(*src, c, ww, wh, degrees, window)
                                             : Raster(*none()));
 
@@ -524,6 +654,16 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
     where += packed ? "|k" : "|-";              // its strokes could be read
     where += c.fromPhoto ? 'p' : '-';
     where += c.beforeLook ? "b|" : "-|";
+    if (drawing) where += HashOf(c.drawing.toUtf8()) + '|';
+    if (n == 0) {
+        /* Drawing it costs more than laying it down, and it is laid down at every tick
+           of whatever is being dragged under or over it. */
+        if (auto hit = Drawn().get(where + "bare")) return hit;
+        auto out = std::make_shared<Raster>(
+            DrawDrawing(*drawing, c, ww, wh, degrees, window));
+        Drawn().put(where + "bare", out);
+        return out;
+    }
 
     LayerStrokes::Place onWindow;
     onWindow.toRaster = StrokesTo(c, ww, wh, degrees, window, &onWindow.longEdge);
@@ -542,8 +682,10 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
     const QRect about = QRect(QPoint(0, 0), window.size())
                             .adjusted(-margin, -margin, margin, margin);
     auto plain = [&] {
-        if (!src) return Raster(*none());
-        Raster r = DrawPlain(*src, c, ww, wh, degrees, about.translated(window.topLeft()));
+        if (!src && !drawing) return Raster(*none());
+        const QRect part = about.translated(window.topLeft());
+        Raster r = src ? DrawPlain(*src, c, ww, wh, degrees, part)
+                       : DrawDrawing(*drawing, c, ww, wh, degrees, part);
         if (!r.isEmpty()) { r.x -= margin; r.y -= margin; }
         return r;
     };
@@ -605,7 +747,7 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
         bare = Drawn().get(where + "bare");
         if (!bare) {
             bare = std::make_shared<Raster>(plain());
-            if (src) Drawn().put(where + "bare", bare);
+            if (src || drawing) Drawn().put(where + "bare", bare);
         }
         const QRect box = filled(boxOf(*bare), 0, n);
         if (box.isEmpty()) return bare;
@@ -809,6 +951,7 @@ QByteArray keyOf(const PixelContent &c)
     if (!c.strokes.isEmpty()) k += ':' + HashOf(c.strokes.toUtf8());
     if (c.asset.isEmpty())
         k += ':' + QByteArray::number(c.w) + 'x' + QByteArray::number(c.h);
+    if (!c.drawing.isEmpty()) k += ":d" + HashOf(c.drawing.toUtf8());
     if (c.fromPhoto) k += ":p";
     if (!c.bakedFrom.isEmpty()) k += c.beforeLook ? ":r" : ":b";
     return k;

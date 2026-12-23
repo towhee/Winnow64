@@ -1,7 +1,7 @@
 /*
     PIXEL LAYERS (Develop/Layers, "Layers in Develop" in notes/Documentation.md).
 
-    Five things have to hold, and each fails in a way that is easy to miss by eye:
+    Six things have to hold, and each fails in a way that is easy to miss by eye:
 
       THE COLOR     Pasted pixels were made for a display and enter the stack as scene
                     light, through the photo's own output transform reversed. Unedited
@@ -11,6 +11,8 @@
                     the photo is stored.
       THE STROKES   What is seen follows from their order alone, at any size and from any
                     cache, and packing them into the file must not move a pixel.
+      THE DRAWINGS  Text and shapes are the same picture at any size, in any part of the
+                    frame, on any number of threads, and without the font.
       THE BAKE      A render that starts from a baked picture of the layers below must be
                     the render that starts from the photo.
       THE FILE      These pixels exist nowhere else. A damaged file must be told apart
@@ -19,12 +21,16 @@
 
 #include <QtTest>
 #include <QColorSpace>
+#include <QFontDatabase>
 #include <QImage>
 #include <QTemporaryDir>
 #include <array>
 #include <cmath>
+#include <opencv2/imgproc.hpp>
 
 #include "Develop/Layers/layerassets.h"
+#include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/layertransform.h"
 #include "Develop/Layers/pixellayer.h"
 #include "Develop/brushstamp.h"
 #include "Develop/editstack.h"
@@ -243,6 +249,98 @@ QJsonObject someStroke(int k)
     return stroke(6 + 5 * (k % 4), 25 * (k % 5), 100 - 20 * (k % 3), k % 4 == 3, pts);
 }
 
+/* ---- Text and shapes ---- */
+
+/* A family with letters in it that this computer has; empty = none. */
+QString someFont()
+{
+    for (const char *f : {"Helvetica", "Arial", "DejaVu Sans", "Liberation Sans",
+                          "Noto Sans"})
+        if (QFontDatabase::hasFamily(QLatin1String(f))) return QLatin1String(f);
+    return QFontDatabase::families(QFontDatabase::Latin).value(0);
+}
+
+LayerDrawing::Drawing textOf(const QString &text, double size = 0.12)
+{
+    LayerDrawing::Drawing d;
+    d.kind = LayerDrawing::Kind::Text;
+    d.text = text;
+    d.font = someFont();
+    d.size = size;
+    d.at = QPointF(0.15, 0.3);
+    d.fill = qRgb(240, 200, 40);
+    LayerDrawing::MakeLetters(d);
+    return d;
+}
+
+LayerDrawing::Drawing shapeOf(LayerDrawing::Kind kind)
+{
+    LayerDrawing::Drawing d;
+    d.kind = kind;
+    d.box = QRectF(0.2, 0.15, 0.5, 0.3);
+    d.from = QPointF(0.2, 0.55);
+    d.to = QPointF(0.75, 0.2);
+    d.fill = qRgb(200, 40, 30);
+    d.outline = qRgb(20, 60, 220);
+    d.outlined = true;
+    d.width = 0.02;
+    return d;
+}
+
+/* One of each, by name. */
+LayerDrawing::Drawing shaded(LayerDrawing::Drawing d, double softness, double distance)
+{
+    d.shaded = true;
+    d.strength = 70.0;
+    d.softness = softness;
+    d.distance = distance;
+    return d;
+}
+
+QList<QPair<QString, LayerDrawing::Drawing>> someDrawings()
+{
+    using LayerDrawing::Kind;
+    LayerDrawing::Drawing text = textOf("Heron, fig\nat dawn");
+    LayerDrawing::Drawing ringed = text;
+    ringed.outlined = true;
+    ringed.outline = qRgb(10, 10, 10);
+    ringed.width = 0.008;
+    LayerDrawing::Drawing round = shapeOf(Kind::Rect), arrow = shapeOf(Kind::Line);
+    round.corner = 40.0;
+    arrow.heads = 2;
+    /* One shadow so wide that it is worked out in blocks at every size drawn here, one a
+       few pixels soft, and one with a hard edge. */
+    LayerDrawing::Drawing wide = shaded(ringed, 0.05, 0.03), close = shaded(round, 0.004, 0.01);
+    LayerDrawing::Drawing hard = shaded(arrow, 0.0, 0.0125);
+    return {{"text", text}, {"outlined text", ringed}, {"box", shapeOf(Kind::Rect)},
+            {"round box", round}, {"ellipse", shapeOf(Kind::Ellipse)},
+            {"line", shapeOf(Kind::Line)}, {"arrow", arrow},
+            {"text with a wide shadow", wide}, {"box with a shadow", close},
+            {"arrow with a hard shadow", hard}};
+}
+
+/* A layer that is only this, over a photo w x h. */
+PixelContent drawingLayer(const LayerDrawing::Drawing &d, int w, int h)
+{
+    PixelContent c = paintLayer(w, h);
+    c.drawing = LayerDrawing::ToJson(d);
+    return c;
+}
+
+/* The worst difference between a raster of a part of the frame and one of it all. */
+int worstInWindow(const PixelLayer::Raster &part, const PixelLayer::Raster &whole,
+                  const QRect &window)
+{
+    int worst = 0;
+    for (int y = 0; y < window.height(); ++y)
+        for (int x = 0; x < window.width(); ++x) {
+            const std::array<int, 4> a = pixelAt(part, x, y);
+            const std::array<int, 4> b = pixelAt(whole, x + window.x(), y + window.y());
+            for (size_t k = 0; k < 4; ++k) worst = qMax(worst, std::abs(a[k] - b[k]));
+        }
+    return worst;
+}
+
 } // namespace
 
 class TstLayers : public QObject
@@ -294,6 +392,24 @@ private slots:
     void packedStrokesLeaveTheRecipe();
     void restoreBringsPixelsBack();
     void eraserMovesWithTheLayer();
+
+    void drawingComesOutAsPicked_data();
+    void drawingComesOutAsPicked();
+    void drawingLooksTheSameAtAnySize();
+    void drawingInAWindowMatchesTheWhole();
+    void drawingIsTheSameOnAnyThreads();
+    void nothingIsDrawnPastItsBounds();
+    void outlineIsAsWideAsAsked();
+    void textIsSetAsAsked();
+    void textNeedsNoFontToBeDrawn();
+    void strokesStayWhenTheWordsChange();
+    void drawingTurnsWithThePhoto();
+    void drawingRoundTrip();
+    void damagedDrawingsAreRefused();
+    void drawingFarOffTheFrame();
+    void shadowIsAsSoftAndFarAsAsked();
+    void shadowFallsDownToTheRight();
+    void shadowLeavesTheDrawingAlone();
 
     void stackRoundTrip();
     void stackRepairsLayers();
@@ -1621,6 +1737,512 @@ void TstLayers::paintLayerRoundTrip()
     c.strokeAsset.clear();
     QCOMPARE(EditStack::fromBase64(s.toBase64()).scopes.size(), 1);
 }
+
+/* ---- Text and shapes ---- */
+
+void TstLayers::drawingComesOutAsPicked_data()
+{
+    opaqueLayerComesOutAsPasted_data();
+}
+
+/* Like paint, the color picked is the color on the photo. */
+void TstLayers::drawingComesOutAsPicked()
+{
+    QFETCH(int, view);
+    QFETCH(bool, scene);
+    using LayerDrawing::Kind;
+    const WorkingImage photo = makePhoto(40, 40, scene);
+    EditParams base;
+    base.exposure = 1.0f;                       // must not reach it
+    base.viewTransform = view;
+    for (QRgb color : {qRgb(0, 0, 0), qRgb(255, 255, 255), qRgb(255, 0, 0),
+                       qRgb(17, 34, 51), qRgb(230, 180, 150), qRgb(250, 251, 252)})
+        for (Kind kind : {Kind::Rect, Kind::Line}) {
+            LayerDrawing::Drawing d = shapeOf(kind);
+            d.box = QRectF(-0.5, -0.5, 2, 2);
+            d.from = QPointF(-0.5, 0.5);
+            d.to = QPointF(1.5, 0.5);
+            d.width = kind == Kind::Line ? 3.0 : 0.01;
+            (kind == Kind::Line ? d.outline : d.fill) = color;
+            WorkingImageCache::StackScope layer;
+            layer.pixels = PixelLayer::drawShared(nullptr, drawingLayer(d, 40, 40),
+                                                  nullptr, 40, 40, 0);
+            for (Space space : {Space::sRGB, Space::DisplayP3, Space::AdobeRGB,
+                                Space::Rec2020}) {
+                QImage out;
+                QVERIFY(WorkingImageCache::renderStack(photo, base, {layer}, out, nullptr,
+                                                       WorkingImageCache::OutDepth::Eight,
+                                                       space));
+                QImage want(40, 40, QImage::Format_RGB888);
+                want.fill(QColor(color));
+                want.setColorSpace(QColorSpace(QColorSpace::SRgb));
+                want = want.convertedToColorSpace(OutputTransform::ColorSpaceOf(space),
+                                                  QImage::Format_RGB888);
+                const double w =
+                    worstShown(out.convertToFormat(QImage::Format_RGB888), want);
+                QVERIFY2(w <= 1.0, qPrintable(QString("%1 in space %2: %3")
+                                                  .arg(QColor(color).name())
+                                                  .arg(int(space)).arg(w)));
+            }
+        }
+}
+
+/* The preview while editing is the export, made smaller. */
+void TstLayers::drawingLooksTheSameAtAnySize()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        QVERIFY2(!LayerDrawing::Bounds(d).isEmpty(), qPrintable(name));
+        PixelContent c = drawingLayer(d, 6000, 4000);
+        c.rotation = 7.0;
+        const PixelLayer::Raster big = PixelLayer::draw(nullptr, c, nullptr, 1200, 800, 0);
+        const PixelLayer::Raster less = PixelLayer::draw(nullptr, c, nullptr, 300, 200, 0);
+        int worst = 0, covered = 0;
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 300; ++x)
+                for (size_t k = 0; k < 4; ++k) {
+                    qint64 sum = 0;
+                    for (int j = 0; j < 16; ++j)
+                        sum += pixelAt(big, x * 4 + j % 4, y * 4 + j / 4)[k];
+                    const int v = pixelAt(less, x, y)[k];
+                    worst = qMax(worst, std::abs(int(sum / 16) - v));
+                    covered += k == 3 && v == 65535;
+                }
+        QVERIFY2(covered > 50, qPrintable(name));
+        /* Two colors that share a pixel's edge are laid one over the other, so a fine
+           outline differs most: a tenth. */
+        QVERIFY2(worst < 6600, qPrintable(QString("%1: %2").arg(name).arg(worst)));
+    }
+}
+
+/* The Detail patch, exactly: nothing may shift by a hair as the view is panned. */
+void TstLayers::drawingInAWindowMatchesTheWhole()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        PixelContent c = drawingLayer(d, 900, 600);
+        c.rotation = -21.0;
+        for (int degrees : {0, 90, 180, 270}) {
+            const QRect window(137, 91, 230, 301);
+            c.strokes.clear();
+            PixelLayer::Raster whole = PixelLayer::draw(nullptr, c, nullptr, 900, 600,
+                                                        degrees);
+            PixelLayer::Raster part = PixelLayer::draw(nullptr, c, nullptr, 900, 600,
+                                                       degrees, window);
+            QVERIFY2(!part.isEmpty(), qPrintable(name));
+            const int bare = worstInWindow(part, whole, window);
+            QVERIFY2(bare <= (d.shaded ? 1 : 0), qPrintable(QString("%1: %2").arg(name).arg(bare)));
+            c.strokes = recipe({someStroke(0), painted(someStroke(1), qRgb(9, 90, 200)),
+                                blurred(someStroke(2), 0.5), someStroke(3)});
+            whole = PixelLayer::draw(nullptr, c, nullptr, 900, 600, degrees);
+            part = PixelLayer::draw(nullptr, c, nullptr, 900, 600, degrees, window);
+            const int brushed = worstInWindow(part, whole, window);
+            QVERIFY2(brushed <= 32, qPrintable(QString("%1: %2").arg(name).arg(brushed)));
+        }
+    }
+}
+
+void TstLayers::drawingIsTheSameOnAnyThreads()
+{
+    QThreadPool *pool = QThreadPool::globalInstance();
+    const int threads = pool->maxThreadCount();
+    for (const auto &[name, d] : someDrawings()) {
+        QTransform t = QTransform::fromScale(700, 700);
+        t.rotate(11);
+        const size_t n = size_t(700) * 500 * 4;
+        std::vector<quint16> many(n, 0), one(n, 0);
+        LayerDrawing::Draw(many.data(), 700, 500, d, t);
+        pool->setMaxThreadCount(1);
+        LayerDrawing::Draw(one.data(), 700, 500, d, t);
+        pool->setMaxThreadCount(threads);
+        QVERIFY2(many == one, qPrintable(name));
+    }
+}
+
+/* The handles, and the part of the raster that is drawn at all, go by Bounds. */
+void TstLayers::nothingIsDrawnPastItsBounds()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        const int w = 1000, h = 800;
+        std::vector<quint16> px(size_t(w) * h * 4, 0);
+        LayerDrawing::Draw(px.data(), w, h, d, QTransform::fromScale(1000, 1000));
+        QRect drawn;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (px[(size_t(y) * w + x) * 4 + 3] > 0) drawn |= QRect(x, y, 1, 1);
+        const QRectF b = LayerDrawing::Bounds(d);
+        const QRectF box(b.topLeft() * 1000, b.size() * 1000);
+        QVERIFY2(box.adjusted(-1, -1, 1, 1).contains(QRectF(drawn)), qPrintable(name));
+        QVERIFY2(QRectF(drawn).adjusted(-3, -3, 3, 3).contains(box), qPrintable(name));
+    }
+}
+
+/* Checked against the plain meaning of it: what lies within the width of a letter's edge,
+   counted at eight times the size. Qt's own way of drawing one (QPainterPathStroker) is
+   more than half a pixel's color wrong where a letter is thinner than its outline. */
+void TstLayers::outlineIsAsWideAsAsked()
+{
+    if (someFont().isEmpty()) QSKIP("no fonts here");
+    const int w = 400, h = 260, k = 8;
+    LayerDrawing::Drawing d = textOf("Heron, fig\nat dawn", 0.12);
+    d.outline = qRgb(0, 0, 0);
+    auto coverage = [&d](int w, int h, double scale) {
+        std::vector<quint16> px(size_t(w) * h * 4, 0);
+        LayerDrawing::Draw(px.data(), w, h, d, QTransform::fromScale(scale, scale));
+        std::vector<float> a(size_t(w) * h);
+        for (size_t i = 0; i < a.size(); ++i) a[i] = px[i * 4 + 3] / 65535.0f;
+        return a;
+    };
+    const std::vector<float> letters = coverage(w * k, h * k, 400.0 * k);
+    cv::Mat outside(h * k, w * k, CV_8U), away;
+    for (size_t i = 0; i < letters.size(); ++i) outside.data[i] = letters[i] > 0.5f ? 0 : 1;
+    cv::distanceTransform(outside, away, cv::DIST_L2, cv::DIST_MASK_PRECISE);
+    d.outlined = true;
+    for (double width : {0.0005, 0.002, 0.008, 0.02, 0.06}) {
+        d.width = width;
+        const std::vector<float> got = coverage(w, h, 400.0);
+        double worst = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                int within = 0;
+                for (int j = 0; j < k * k; ++j)
+                    within += away.at<float>(y * k + j / k, x * k + j % k) <=
+                              width * 400 * k + 0.5;
+                worst = qMax(worst, std::abs(double(within) / (k * k) -
+                                             got[size_t(y) * w + x]));
+            }
+        /* One thinner than a pixel is a guess in the gaps between letters. */
+        const double most = width * 400 < 1.0 ? 0.3 : 0.2;
+        QVERIFY2(worst < most, qPrintable(QString("%1: %2").arg(width).arg(worst)));
+    }
+}
+
+void TstLayers::textIsSetAsAsked()
+{
+    using LayerDrawing::Align;
+    if (someFont().isEmpty()) QSKIP("no fonts here");
+    LayerDrawing::Drawing d = textOf("HHHH\nH");
+    int leftOut = -1;
+    QVERIFY(LayerDrawing::MakeLetters(d, &leftOut));
+    QCOMPARE(leftOut, 0);
+    QCOMPARE(int(d.letters.shapes.size()), 1);              // kept once, placed five times
+    QCOMPARE(int(d.letters.places.size()), 5);
+    const auto place = [&d](int i) { return d.letters.places[size_t(i)].pos; };
+    /* The first line stands on the anchor, and the next is the leading below. */
+    QCOMPARE(place(0), QPointF(0, 0));
+    QVERIFY(std::abs(place(4).y() - 1.2) < 1e-3);
+    QVERIFY(std::abs(place(4).x()) < 1e-3);
+    const double step = place(1).x(), wide = step * 4;
+    QVERIFY(step > 0.3 && step < 1.5);
+    d.leading = 200.0;
+    d.align = Align::Right;
+    QVERIFY(LayerDrawing::MakeLetters(d));
+    QVERIFY(std::abs(place(4).y() - 2.0) < 1e-3);
+    QVERIFY(std::abs(place(0).x() + wide) < 2e-3);
+    QVERIFY(std::abs(place(4).x() + step) < 2e-3);
+    d.align = Align::Center;
+    d.spacing = 50.0;
+    QVERIFY(LayerDrawing::MakeLetters(d));
+    QVERIFY(std::abs(place(1).x() - place(0).x() - step - 0.5) < 2e-3);
+    /* Centered as seen: what follows the last letter does not count. */
+    QVERIFY(std::abs(place(0).x() + (wide + 1.5) / 2) < 2e-3);
+    QVERIFY(std::abs(place(4).x() + step / 2) < 2e-3);
+    /* Its outline is outside the letters: as much wider on every side. */
+    const QRectF bare = LayerDrawing::Bounds(d);
+    d.outlined = true;
+    d.width = 0.01;
+    QCOMPARE(LayerDrawing::Bounds(d), bare.adjusted(-0.01, -0.01, 0.01, 0.01));
+
+    d.text = "  \n ";                                       // nothing to see, no failure
+    QVERIFY(LayerDrawing::MakeLetters(d));
+    QVERIFY(LayerDrawing::Bounds(d).isEmpty());
+    QVERIFY(PixelLayer::draw(nullptr, drawingLayer(d, 90, 60), nullptr, 90, 60, 0)
+                .isEmpty());
+#ifdef Q_OS_MAC
+    d.text = QString::fromUtf8("a\xF0\x9F\x90\xA6");        // a letter and a bird
+    QVERIFY(LayerDrawing::MakeLetters(d, &leftOut));
+    QCOMPARE(leftOut, 1);
+    QCOMPARE(int(d.letters.places.size()), 1);
+#endif
+}
+
+/* The letters are in the recipe: without the font it is the same picture, and the words
+   cannot be set wrongly in another. */
+void TstLayers::textNeedsNoFontToBeDrawn()
+{
+    if (someFont().isEmpty()) QSKIP("no fonts here");
+    LayerDrawing::Drawing d = textOf("Heron");
+    const PixelLayer::Raster was =
+        PixelLayer::draw(nullptr, drawingLayer(d, 600, 400), nullptr, 600, 400, 0);
+    d.font = "No Such Font 0412";
+    const PixelContent c = drawingLayer(d, 600, 400);
+    const PixelLayer::Raster now = PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0);
+    QVERIFY(!was.isEmpty());
+    QCOMPARE(now.px, was.px);
+    QVERIFY(!LayerDrawing::HasFont(d));
+    const size_t letters = d.letters.places.size();
+    d.text = "Egret at dusk";
+    QVERIFY(!LayerDrawing::MakeLetters(d));
+    QCOMPARE(d.letters.places.size(), letters);
+}
+
+/* What is brushed on a text is on the layer, not on the letters. */
+void TstLayers::strokesStayWhenTheWordsChange()
+{
+    if (someFont().isEmpty()) QSKIP("no fonts here");
+    PixelContent c = drawingLayer(textOf("HHHHHH", 0.3), 600, 400);
+    const QJsonObject hole = stroke(20, 0, 100, false, {0.4, 0.3});
+    const QJsonObject dab = painted(stroke(10, 0, 100, false, {0.8, 0.9}), qRgb(1, 2, 3));
+    c.strokes = recipe({hole, dab});
+    for (const char *words : {"HHHHHH", "MMMMMM", "MM"}) {
+        c.drawing = LayerDrawing::ToJson(textOf(words, 0.3));
+        const PixelLayer::Raster r = PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0);
+        QCOMPARE(pixelAt(r, 480, 360)[3], 65535);
+        int inside = 0;
+        for (int y = 80; y < 160; ++y)
+            for (int x = 200; x < 280; ++x)
+                inside += std::hypot(x + 0.5 - 240, y + 0.5 - 120) < 55 &&
+                          pixelAt(r, x, y)[3] > 0;
+        QCOMPARE(inside, 0);
+        /* ...and Restore gives back the words as they are now. */
+        PixelContent back = c;
+        back.strokes = recipe({hole, stroke(40, 0, 100, true, {0.4, 0.3})});
+        PixelContent plain = c;
+        plain.strokes.clear();
+        const PixelLayer::Raster a = PixelLayer::draw(nullptr, back, nullptr, 600, 400, 0);
+        const PixelLayer::Raster b = PixelLayer::draw(nullptr, plain, nullptr, 600, 400, 0);
+        QCOMPARE(worstInWindow(a, b, QRect(0, 0, 600, 400)), 0);
+    }
+}
+
+/* A photo stored on its side: the frame the pixels are in is turned, the recipe is not. */
+void TstLayers::drawingTurnsWithThePhoto()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        const PixelContent c = drawingLayer(d, 600, 400);
+        const PixelLayer::Raster up = PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0);
+        for (int degrees : {90, 180, 270}) {
+            const bool side = degrees != 180;
+            const PixelLayer::Raster turned = PixelLayer::draw(
+                nullptr, c, nullptr, side ? 400 : 600, side ? 600 : 400, degrees);
+            int worst = 0;
+            for (int y = 0; y < 400; ++y)
+                for (int x = 0; x < 600; ++x) {
+                    /* Turned clockwise by that, the stored frame is upright. */
+                    const QPoint p = degrees == 90 ? QPoint(y, 599 - x)
+                                   : degrees == 180 ? QPoint(599 - x, 399 - y)
+                                                    : QPoint(399 - y, x);
+                    worst = qMax(worst, std::abs(pixelAt(up, x, y)[3] -
+                                                 pixelAt(turned, p.x(), p.y())[3]));
+                }
+            QVERIFY2(worst <= 257 * 10, qPrintable(QString("%1 at %2: %3").arg(name)
+                                                       .arg(degrees).arg(worst)));
+        }
+    }
+}
+
+void TstLayers::drawingRoundTrip()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        const QString json = LayerDrawing::ToJson(d);
+        LayerDrawing::Drawing back;
+        QString err;
+        QVERIFY2(LayerDrawing::FromJson(json, back, &err), qPrintable(name + err));
+        QCOMPARE(LayerDrawing::ToJson(back), json);         // no drift, save after save
+        QCOMPARE(LayerDrawing::Bounds(back).toRect(), LayerDrawing::Bounds(d).toRect());
+
+        EditStack s = stackWithLayer();
+        PixelContent &c = s.scopes[1].pixels;
+        c = drawingLayer(d, 6000, 4000);
+        QVERIFY(c.isDrawing() && !c.isPaint());
+        QCOMPARE(s.toJson().value("version").toInt(), 6);
+        c.strokes = recipe({someStroke(1)});
+        QVERIFY(c.isDrawing() && !c.isPaint());
+        QStringList issues;
+        const EditStack t = EditStack::fromBase64(s.toBase64(), nullptr, &issues);
+        QVERIFY2(issues.isEmpty(), qPrintable(issues.join('\n')));
+        QCOMPARE(t.scopes.size(), 2);
+        QVERIFY(t.scopes[1].pixels == c);
+    }
+}
+
+/* A sidecar can come from anywhere. What cannot be drawn is refused with a reason, and
+   what a newer Winnow wrote stays in the recipe as it is. */
+void TstLayers::damagedDrawingsAreRefused()
+{
+    LayerDrawing::Drawing out;
+    auto refused = [&out](const QString &json) {
+        QString why;
+        return !LayerDrawing::FromJson(json, out, &why) && !why.isEmpty();
+    };
+    for (const char *bad : {"", "{", "[]", "{}", R"({"type":"rect"})",
+                            R"({"type":"rect","box":[0,0,1]})",
+                            R"({"type":"rect","box":[0,0,1,1e99]})",
+                            R"({"type":"line","from":[0,0],"to":["a",1]})",
+                            R"({"type":"text","text":"a"})",
+                            R"({"type":"text","text":"a","at":[0,0],"letters":"?!"})"})
+        QVERIFY2(refused(bad), bad);
+    auto letters = [&refused](const QByteArray &bytes) {
+        return refused(QString(R"({"type":"text","text":"a","at":[0,0],"letters":"%1"})")
+                           .arg(QString::fromLatin1(bytes.toBase64())));
+    };
+    QVERIFY(letters(QByteArray("\x09\x00\x00", 3)));                 // a later packing
+    QVERIFY(letters(QByteArray("\x01\xfe\xff\xff\xff\x0f", 6)));     // two billion letters
+    QVERIFY(letters(QByteArray("\x01\x02\x02\x07\x00\x00\x00", 7))); // no such step
+    QVERIFY(letters(QByteArray("\x01\x00\x02\x00\x00\x00", 6)));     // a letter not there
+    if (!someFont().isEmpty()) {
+        const QJsonObject o = QJsonDocument::fromJson(
+            LayerDrawing::ToJson(textOf("Heron")).toUtf8()).object();
+        const QByteArray good =
+            QByteArray::fromBase64(o.value("letters").toString().toLatin1());
+        QVERIFY(!letters(good));
+        for (int cut = 1; cut < good.size(); cut += 7) QVERIFY(letters(good.left(cut)));
+        /* Any one byte wrong: refused or drawn, but never a crash or a hang. */
+        std::vector<quint16> px(size_t(60) * 40 * 4);
+        for (int i = 1; i < good.size(); ++i) {
+            QByteArray other = good;
+            other[i] = char(other.at(i) ^ 0x55);
+            if (!letters(other))
+                LayerDrawing::Draw(px.data(), 60, 40, out, QTransform::fromScale(60, 60));
+        }
+    }
+
+    EditStack s = stackWithLayer();
+    s.scopes[1].pixels = paintLayer(600, 400);
+    s.scopes[1].pixels.drawing = R"({"type":"star","points":5})";
+    const EditStack t = EditStack::fromBase64(s.toBase64());
+    QCOMPARE(t.scopes.size(), 2);
+    QCOMPARE(t.scopes[1].pixels.drawing, s.scopes[1].pixels.drawing);
+    QString why;
+    QVERIFY(!LayerDrawing::Read(t.scopes[1].pixels.drawing, &why) && !why.isEmpty());
+    QVERIFY(PixelLayer::draw(nullptr, t.scopes[1].pixels, nullptr, 60, 40, 0).isEmpty());
+}
+
+/* Dragged off the photo, or scaled until it is mostly outside it. */
+void TstLayers::drawingFarOffTheFrame()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        PixelContent c = drawingLayer(d, 600, 400);
+        c.cx = 5.0;
+        QVERIFY2(PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0).isEmpty(),
+                 qPrintable(name));
+        c.cx = 0.5;
+        c.size = 60.0;
+        const PixelLayer::Raster r = PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0);
+        QVERIFY(r.w <= 600 && r.h <= 400);
+    }
+}
+
+/* Against the formula: a box blurred by a Gaussian, moved, and as strong as asked. */
+void TstLayers::shadowIsAsSoftAndFarAsAsked()
+{
+    LayerDrawing::Drawing d = shapeOf(LayerDrawing::Kind::Rect);
+    d.outlined = false;
+    d.fill = qRgb(255, 255, 255);
+    d.box = QRectF(QPointF(0.4, 0.4), QPointF(0.6, 0.6));
+    for (int frame : {1600, 400})
+        for (double sigma : {0.0, 0.002, 0.01, 0.022, 0.05}) {
+            d = shaded(d, sigma, 0.04);
+            const PixelLayer::Raster r = PixelLayer::draw(
+                nullptr, drawingLayer(d, 6000, 6000), nullptr, frame, frame, 0);
+            const double way = 0.04 / std::sqrt(2.0);
+            auto along = [&](double at) {           // how much of it is there, one way
+                const double a = at - 0.4 - way, b = at - 0.6 - way;
+                if (sigma == 0.0)
+                    return std::clamp(a * frame + 0.5, 0.0, 1.0) -
+                           std::clamp(b * frame + 0.5, 0.0, 1.0);
+                /* A pixel is the mean over its own width. */
+                const double wide = std::sqrt(2.0) * sigma;
+                double sum = 0.0;
+                for (int i = 0; i < 16; ++i) {
+                    const double off = ((i + 0.5) / 16.0 - 0.5) / frame;
+                    sum += 0.5 * (std::erf((a + off) / wide) - std::erf((b + off) / wide));
+                }
+                return sum / 16.0;
+            };
+            double worst = 0.0;
+            for (int y = 0; y < frame; ++y)
+                for (int x = 0; x < frame; ++x) {
+                    const double u = (x + 0.5) / frame, v = (y + 0.5) / frame;
+                    if (u > 0.399 && u < 0.601 && v > 0.399 && v < 0.601) continue;
+                    const std::array<int, 4> p = pixelAt(r, x, y);
+                    QVERIFY(p[0] == 0 && p[1] == 0 && p[2] == 0);           // black
+                    worst = qMax(worst, std::abs(p[3] / 65535.0 -
+                                                 0.7 * along(u) * along(v)));
+                }
+            /* The kernel is the curve taken once a pixel. Where it is narrower than one,
+               that alone is off by this much. */
+            const double most = sigma > 0.0 && sigma * frame < 1.0 ? 0.015 : 0.012;
+            QVERIFY2(worst < most, qPrintable(QString("sigma %1 at %2: %3").arg(sigma)
+                                                   .arg(frame).arg(worst)));
+        }
+}
+
+/* ...as the photo is shown: whichever way it is stored, and however it is turned. */
+void TstLayers::shadowFallsDownToTheRight()
+{
+    LayerDrawing::Drawing d = shapeOf(LayerDrawing::Kind::Ellipse);
+    d.box = QRectF(QPointF(0.45, 0.28), QPointF(0.55, 0.38));
+    d = shaded(d, 0.004, 0.06);
+    for (double rotation : {0.0, 90.0, -135.0, 180.0})
+        for (int degrees : {0, 90, 180, 270}) {
+            PixelContent c = drawingLayer(d, 600, 400);
+            c.rotation = rotation;
+            const bool side = degrees == 90 || degrees == 270;
+            const int w = side ? 400 : 600, h = side ? 600 : 400;
+            const PixelLayer::Raster r = PixelLayer::draw(nullptr, c, nullptr, w, h, degrees);
+            LayerDrawing::Drawing plain = d;
+            plain.shaded = false;
+            PixelContent p = c;
+            p.drawing = LayerDrawing::ToJson(plain);
+            const PixelLayer::Raster bare = PixelLayer::draw(nullptr, p, nullptr, w, h,
+                                                             degrees);
+            QPointF whole, shadow;
+            double n = 0.0, m = 0.0;
+            for (int y = 0; y < 400; ++y)
+                for (int x = 0; x < 600; ++x) {
+                    const QPoint at = degrees == 90 ? QPoint(y, 599 - x)
+                                    : degrees == 180 ? QPoint(599 - x, 399 - y)
+                                    : degrees == 270 ? QPoint(399 - y, x) : QPoint(x, y);
+                    const int was = pixelAt(bare, at.x(), at.y())[3];
+                    const int more = pixelAt(r, at.x(), at.y())[3] - was;
+                    whole += QPointF(x, y) * was;
+                    n += was;
+                    shadow += QPointF(x, y) * more;
+                    m += more;
+                }
+            QVERIFY(n > 0.0 && m > 0.0);
+            const QPointF way = shadow / m - whole / n;
+            QVERIFY2(way.x() > 20.0 && std::abs(way.x() - way.y()) < 1.0,
+                     qPrintable(QString("turned %1, stored at %2: %3, %4").arg(rotation)
+                                    .arg(degrees).arg(way.x()).arg(way.y())));
+        }
+}
+
+/* It is under it, and only that: the colors, the handles and what is not there stay. */
+void TstLayers::shadowLeavesTheDrawingAlone()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        if (d.shaded) continue;
+        const PixelContent c = drawingLayer(d, 600, 400);
+        const PixelLayer::Raster bare = PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0);
+        PixelContent s = drawingLayer(shaded(d, 0.01, 0.02), 600, 400);
+        QCOMPARE(LayerTransform::boxOf(s), LayerTransform::boxOf(c));
+        const PixelLayer::Raster with = PixelLayer::draw(nullptr, s, nullptr, 600, 400, 0);
+        int more = 0;
+        for (int y = 0; y < 400; ++y)
+            for (int x = 0; x < 600; ++x) {
+                const std::array<int, 4> a = pixelAt(bare, x, y), b = pixelAt(with, x, y);
+                QVERIFY(a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] <= b[3]);
+                more += b[3] > a[3] + 9000;
+            }
+        QVERIFY2(more > 100, qPrintable(name));
+        LayerDrawing::Drawing none = shaded(d, 0.01, 0.02);
+        none.strength = 0.0;
+        s.drawing = LayerDrawing::ToJson(none);
+        QCOMPARE(PixelLayer::draw(nullptr, s, nullptr, 600, 400, 0).px, bare.px);
+    }
+}
+
+/* ---- The recipe, continued ---- */
 
 void TstLayers::stackRoundTrip()
 {

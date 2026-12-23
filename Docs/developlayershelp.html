@@ -9,8 +9,8 @@
 
 <h2>What it does</h2>
 <p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, a
-picture file, a part of the photo itself, or something you paint.  You can move it, resize
-it, turn it, fade it, and erase or blur parts of it, and the photo underneath is never
+picture file, a part of the photo itself, something you paint, text, or a shape such as an
+arrow.  You can move it, resize it, turn it, fade it, and erase or blur parts of it, and the photo underneath is never
 changed.</p>
 
 <p>The usual job is a round trip.  Copy a selection in Photoshop, paste it here, and clean
@@ -29,6 +29,11 @@ or any other mask tool, and press <b>Cmd/Ctrl + J</b>.  See <b>Copying part of t
 below.</p>
 
 <p><b>By painting.</b>  Press <b>Shift + B</b> and paint.  See <b>Painting</b> below.</p>
+
+<p><b>By typing.</b>  Press <b>Shift + T</b>, click the photo and type.  See <b>Text</b>
+below.</p>
+
+<p><b>By drawing a shape.</b>  Press <b>Shift + U</b> and drag.  See <b>Shapes</b> below.</p>
 
 <p>If you copied files rather than a picture, <b>Cmd/Ctrl + V</b> pastes the files into the
 folder, as it does everywhere else.</p>
@@ -170,6 +175,91 @@ change it at any time.</p>
 <p>On a layer, use <b>Undo</b> to take a blur stroke back.  The eraser removes the layer, not
 the blur.</p>
 
+<h2>Text</h2>
+<p>Press <b>Shift + T</b>, or choose <b>Text</b> from the <b>Text and shapes</b> button above
+the Layers bar or from the <b>[+]</b> menu on it.  Click the photo where the text should start, and type.  <b>Return</b> starts a new line.</p>
+
+<p>Press <b>Esc</b> when you are done, or <b>Cmd/Ctrl + Return</b>, or click beside the
+photo.  What you typed is kept.</p>
+
+<p>The same words are in the <b>Text</b> box in the panel, and you can type in either place.
+While you type, letters are only letters: they do not start Winnow's tools.</p>
+
+<p><b>To change the words later</b>, press <b>Shift + T</b> and click them, or select the layer
+and click in the Text box.  Double-click selects a word, and a drag selects more.</p>
+
+<p><b>For another text</b>, click somewhere else on the photo with the Text tool.  Each text is
+a layer of its own, named after its first words.  A text with no words is not kept.</p>
+
+<p><b>Font</b>, <b>Style</b>, <b>Size</b>, <b>Color</b> and <b>Align</b> apply to the whole
+text.  <b>Outline</b> puts a line around each letter, which helps on a busy photo.
+<b>Lines</b> is the space between the lines, and <b>Letters</b> the space between the
+letters.  The next text you start looks the same.</p>
+
+<p>Size and outline width are in photo pixels.</p>
+
+<p><b>Edit &gt; Undo</b> in the Text box takes back what you typed.  After you finish, one Undo
+takes back everything since you started.</p>
+
+<p>The shapes of the letters are saved with the photo's edits, so the text looks the same on a
+computer that does not have the font.  To change the words there, choose another font
+first.</p>
+
+<p>Pictures such as emoji cannot be drawn.  The panel says how many were left out.</p>
+
+<p>Text is as sharp in a full-size export as on the screen.  You can move, turn, fade, erase and
+adjust it like any other layer.</p>
+
+<h2>Shapes</h2>
+<p>You can draw a rectangle, an ellipse, a line or an arrow.  Choose one from the <b>Text and
+shapes</b> button above the Layers bar, or from <b>Shape</b> in the <b>[+]</b> menu on it, and
+drag on the photo.  <b>Shift + U</b> takes the shape you used last.</p>
+
+<table>
+<tr><td><b>Drag</b></td><td>Draw a shape.  An arrow points to where you let go.</td></tr>
+<tr><td><b>Shift</b></td><td>Draw a square or a circle.  A line is level, upright or at 45 degrees.</td></tr>
+<tr><td><b>Opt/Alt</b></td><td>Draw from the middle outward.</td></tr>
+<tr><td><b>Drag a handle</b></td><td>Change the size.  A line has a handle at each end.  <b>Shift</b> keeps the proportions, and <b>Opt/Alt</b> keeps the middle in place.</td></tr>
+<tr><td><b>Drag the round handle</b></td><td>Turn it.  Hold <b>Shift</b> to turn in steps of 15 degrees.</td></tr>
+<tr><td><b>Drag the shape</b></td><td>Move it.  If it is not filled, drag its outline.</td></tr>
+<tr><td><b>Click a shape</b></td><td>Select it.  A click beside every shape selects none.</td></tr>
+<tr><td><b>Arrow keys</b></td><td>Nudge one pixel, or ten with <b>Shift</b>.</td></tr>
+<tr><td><b>Delete</b></td><td>Delete the selected shape.  The photo is never deleted while you have this tool.</td></tr>
+<tr><td><b>Return</b> or <b>Esc</b></td><td>Put the tool away.  The shapes stay.</td></tr>
+</table>
+
+<p>Each shape is a layer of its own, so you can move, fade, erase and adjust it like any other
+layer.  To draw another, drag again.</p>
+
+<p><b>Fill</b> and <b>Outline</b> in the panel each have a color, and you can turn either one
+off.  <b>Width</b> is the width of the line in photo pixels.  <b>Corners</b> rounds the corners
+of a rectangle.  An arrow can have a head at one end or at both.  The next shape you draw looks
+the same.</p>
+
+<p>The <b>Shape</b> menu in the panel turns the selected shape into another one.</p>
+
+<p><b>W</b> and <b>H</b> are the size with the outline, in photo pixels.  A line has a
+<b>Length</b> instead.</p>
+
+<p>The handles of the Shape tool change the size and leave the outline as wide as it was.  The
+<b>Move</b> tool makes everything larger, the outline and the shadow too.</p>
+
+<h2>Shadow</h2>
+<p>Tick <b>Shadow</b> in the panel to put a soft black shadow under a text or a shape.  It
+helps on a photo that is light in some places and dark in others.</p>
+
+<p><b>Strength</b> is how dark it is, <b>Softness</b> how soft its edge is, and <b>Distance</b>
+how far it falls.</p>
+
+<p>The shadow always falls down and to the right on the photo, also when you turn the text or
+the shape.  With <b>Distance</b> at 0 and some <b>Softness</b> it is a dark glow all round.</p>
+
+<p>It belongs to the layer: erasing and <b>Opacity</b> work on the shadow as well.  What you
+paint on the layer has no shadow.</p>
+
+<p>The next text or shape starts with the same shadow as the last one.  Untick <b>Shadow</b>
+to stop that.</p>
+
 <h2>Source</h2>
 <p><b>Source</b> is a note of where the pixels came from.  Winnow fills it in when it knows;
 otherwise type the name of the image yourself.  It is shown in the Layers list.</p>
@@ -181,7 +271,8 @@ and it keeps its look when you change Base's tone mapping or camera profile.</p>
 <p><b>To adjust the layer itself</b>, select it and use the panels below: Basic, Curves, color,
 Detail and Effects all work on it, as they do on a mask.  Only the layer changes.</p>
 
-<p>White balance starts at <b>As pasted</b>, or <b>As painted</b> on a paint layer.  The dropper reads the layer, so click something in
+<p>White balance starts at <b>As pasted</b>, <b>As painted</b> on a paint layer, or
+<b>As drawn</b> on text and shapes.  The dropper reads the layer, so click something in
 it that should be gray.  <b>Auto</b> tone is for Base only, and Lens Blur does not reach a
 layer.</p>
 
@@ -196,14 +287,20 @@ order.</p>
 layer.  The crop applies to everything.</p>
 
 <p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity,
-eraser and blur</b> brings the pixels back as they were pasted.  Paint stays.</p>
+eraser and blur</b> brings the pixels back as they were pasted.  Paint stays, and a line keeps
+its direction.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
 layer.</p>
 
-<h2>One photo only</h2>
-<p>A pixel layer belongs to the photo it was placed on.  It does not travel with Last + masks or
-with edits to several images, and neither do the adjustments you make to it.</p>
+<h2>Other photos</h2>
+<p>A pasted, copied, painted or baked layer belongs to the photo it was placed on.  It does not
+travel with Last + masks or with edits to several images, and neither do the adjustments you
+make to it.</p>
+
+<p><b>Text and shapes travel with Last + masks</b>, as masks do, to every photo you have
+selected.  On a photo of another shape they keep their place: a caption in a corner stays in
+that corner.</p>
 
 <p>You can copy a layer's adjustments, save them as a preset, and apply a preset to a layer.
 With several images selected, a preset applied to a layer stays on that layer.</p>
@@ -214,8 +311,8 @@ name, such as <b>IMG_1.NEF.wlayers</b>.  Winnow copies, moves, renames and delet
 photo.  If you move photos in another app, take that file along: without it the layer cannot
 be shown.</p>
 
-<p>Its position, size, erasing, paint, blur and source are part of the image's recipe.  The original photo
-is never modified.</p>
+<p>Its position, size, erasing, paint, blur, text, shape and source are part of the image's
+recipe.  The original photo is never modified.</p>
 
 <p>Pixels that no version and no History step uses any more are removed from the file after you
 leave the image.</p>

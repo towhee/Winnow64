@@ -20,6 +20,7 @@
 #include "Develop/Properties/rawpanel.h"
 #include "Develop/Properties/maskpanel.h"
 #include "Develop/Layers/layerassets.h"
+#include "Develop/Layers/layerdrawing.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/layertool.h"
 #include "Utilities/clipboardimage.h"
@@ -42,6 +43,7 @@
 #include "Develop/outputtransform.h"
 #include "Develop/rangemask.h"
 #include "Develop/workingimagecache.h"
+#include "Develop/Layers/shapeedit.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Utilities/versionkey.h"
 #include "ImageFormats/Raw/rawformat.h"   // HasSensorDecoder (defaultRenderKeyFor)
@@ -166,10 +168,10 @@ DevelopProperties::DevelopProperties(QWidget *parent, QSettings *setting) : Prop
        pre-op flushes always run regardless. */
     debounceWriteTimer = new QTimer(this);
     debounceWriteTimer->setSingleShot(true);
-    /* flushAll, not just the current image: with a multi-image selection the propagated
+    /* flushDirty, not just the current image: with a multi-image selection the propagated
        edits made on the OTHER selected images are dirty too, and a crash should lose no
        more of them than it loses of the image being edited. */
-    connect(debounceWriteTimer, &QTimer::timeout, this, [this]{ flushAll(); });
+    connect(debounceWriteTimer, &QTimer::timeout, this, [this]{ flushDirty(); });
 
     devPreviewWriter.setMaxThreadCount(1);   // ordered writes; see putDevPreviewAsync
 
@@ -2412,9 +2414,12 @@ void DevelopProperties::onScopeSelected(const QString &name)
        the switch, so the timer cannot fire into a scope the user has moved on from. */
     flushMaskAutoCommit();
     /* Move, Eraser or Blur in hand carries on to another pixel layer, picked up afresh
-       there, and Paint to any layer: it makes one where there is none to paint on. */
+       there, and Paint or Shape to any layer: it makes one where there is none. Text
+       does not: the next keys would be typed into the layer that was only looked at. */
     const int canvasTool = layerToolMode;
     setLayerTool(0);
+    idx = currentScopeNames().indexOf(name);    // a text left with no words went with it
+    if (idx < 0) return;
     activeScopeIndex = idx;
 
     EditScope *l = activeScope();
@@ -2427,8 +2432,9 @@ void DevelopProperties::onScopeSelected(const QString &name)
 
     refreshScopeList();          // move checkmark + re-caption actions to new scope
     buildTree();                  // swap top items (Core/masks) + repopulate sections
-    if (canvasTool && l && (l->isPixelLayer() ? l->enabled
-                                              : canvasTool == LayerTool::Paint)
+    if (canvasTool && canvasTool != LayerTool::Text && l
+        && (l->isPixelLayer() ? l->enabled : canvasTool == LayerTool::Paint ||
+                                             canvasTool == LayerTool::Shape)
         && (canvasTool != LayerTool::Blur || blursOnActive()))
         setLayerTool(canvasTool);
 
@@ -2702,6 +2708,7 @@ void DevelopProperties::renameActiveScopeTo(const QString &name)
     /* uniqueScopeName still sees this scope's own OLD name, so it only suffixes on a clash with a
        DIFFERENT scope. */
     s.scopes[activeScopeIndex].name = uniqueScopeName(entered);
+    textNamesLayer = false;                  // no longer called after its words
     if (maskThumbs.contains(oldName))
         maskThumbs.insert(s.scopes[activeScopeIndex].name, maskThumbs.take(oldName));
     noteEdit("Rename layer", s.scopes[activeScopeIndex].name);
@@ -2731,7 +2738,7 @@ void DevelopProperties::duplicateActiveScope()
     flushMaskAutoCommit();
 
     EditStack &s = stackCache[currentImagePath];
-    if (activeScopeIndex >= s.scopes.size()) return;
+    if (activeScopeIndex <= 0 || activeScopeIndex >= s.scopes.size()) return;
 
     EditScope l = s.scopes.at(activeScopeIndex);
     l.name = uniqueScopeName(l.name + " duplicate");
@@ -2921,6 +2928,7 @@ void DevelopProperties::onScopeEnabledToggled(int index, bool on)
        stored, which this slot drops as a no-op -- the eye appeared dead after one
        toggle. */
     refreshScopeList();
+    if (index == activeScopeIndex) syncLayerPanel();    // no tool works on a hidden layer
     emit paramsChanged();                          // re-composite with the scope on/off
 }
 
@@ -3135,7 +3143,9 @@ void DevelopProperties::deleteScope()
         if (G::popup) G::popup->showPopup("Base cannot be deleted.");
         return;
     }
+    const auto had = s.scopes.size();
     setLayerTool(0);
+    if (s.scopes.size() < had) return;          // a text with no words: gone already
     if (activeScopeIndex >= s.scopes.size()) activeScopeIndex = s.scopes.size() - 1;
     /* No prompt here: the scope holding the pending submask is being removed, so there is
        nothing to commit it INTO. Just close the panel, or it keeps editing indices into a
@@ -4500,7 +4510,9 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 
     /* New layer (the bar's [+], M) offers the other kind of layer too: pixels, painted
        or pasted. */
-    QAction *aPaint = nullptr, *aBlur = nullptr, *aPaste = nullptr, *aFromFile = nullptr;
+    QAction *aPaint = nullptr, *aBlur = nullptr, *aText = nullptr, *aPaste = nullptr,
+            *aFromFile = nullptr;
+    QVector<QAction *> aShapes;                         // by ShapeEdit::Type
     if (newMask) {
         menu.addSeparator();
         aPaint = menu.addAction(tr("Paint") + "\t" +
@@ -4511,6 +4523,20 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
             QKeySequence("Alt+B").toString(QKeySequence::NativeText));
         aBlur->setToolTip(tr("Paint on the photo to blur it. This is a brush mask with "
                              "Effects > Blur, so you can change how soft it is later."));
+        aText = menu.addAction(tr("Text") + "\t" +
+            QKeySequence("Shift+T").toString(QKeySequence::NativeText));
+        aText->setToolTip(tr("Click the photo and type. You can change the words, the font "
+                             "and the color at any time."));
+        QMenu *shapes = menu.addMenu(tr("Shape"));
+        shapes->setToolTipsVisible(true);
+        for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
+            QAction *a = shapes->addAction(ShapeEdit::nameOf(t) + (t == nextShapeType()
+                ? "\t" + QKeySequence("Shift+U").toString(QKeySequence::NativeText)
+                : QString()));
+            a->setToolTip(tr("Drag on the photo to draw it. You can change its size and "
+                             "colors at any time."));
+            aShapes << a;
+        }
         aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
             QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
         const bool canPaste = ClipboardImage::Available();
@@ -4532,6 +4558,14 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     }
     if (chosen == aBlur) {
         QTimer::singleShot(0, this, &DevelopProperties::addBlurMask);
+        return -1;
+    }
+    if (chosen == aText) {
+        QTimer::singleShot(0, this, &DevelopProperties::newText);
+        return -1;
+    }
+    if (const int t = int(aShapes.indexOf(chosen)); t >= 0) {
+        QTimer::singleShot(0, this, [this, t] { newShape(t); });
         return -1;
     }
     if (chosen == aPaste || chosen == aFromFile) {
@@ -5977,7 +6011,8 @@ void DevelopProperties::addWhiteBalanceRow(QModelIndex parIdx)
         for (WB w : items)
             combo->addItem(pasted && w == WB::AsShot
                                ? (activePixels().isPaint() ? tr("As painted")
-                                                           : tr("As pasted"))
+                                  : activePixels().isDrawing() ? tr("As drawn")
+                                                               : tr("As pasted"))
                                                      : WhiteBalance::presetName(w), int(w));
         connect(combo, QOverload<int>::of(&QComboBox::activated), this, [this, combo](int ix){
             setWbPreset(combo->itemData(ix).toInt());
@@ -10782,10 +10817,16 @@ void DevelopProperties::refreshScopeList()
                 r.isPixels = true;
                 r.isBaked = s.scopes.at(i).pixels.isBaked();
                 r.isPaint = s.scopes.at(i).pixels.isPaint();
+                if (s.scopes.at(i).pixels.isDrawing()) {
+                    const auto d = LayerDrawing::Read(s.scopes.at(i).pixels.drawing);
+                    r.isText = d && d->kind == LayerDrawing::Kind::Text;
+                    r.isShape = !r.isText;
+                }
                 r.source = s.scopes.at(i).pixels.source;
             }
             r.type = i == 0 ? tr("photo") : r.isBaked ? tr("baked")
-                     : r.isPaint ? tr("paint") : r.isPixels ? tr("pixels") : tr("mask");
+                     : r.isPaint ? tr("paint") : r.isText ? tr("text")
+                     : r.isShape ? tr("shape") : r.isPixels ? tr("pixels") : tr("mask");
             r.thumb = layerThumb(s, i);
             rows.append(r);
         }
@@ -10955,6 +10996,7 @@ void DevelopProperties::noteScopeEdit(const QString &scope, const QString &actio
        the override down so the edit they just made is the thing on screen. Guarded on the
        latch so a History HOVER (which also runs through no edit path) is untouched. */
     if (beforeAfterActive) endHistoryPreview();
+    absorbText();
     dirty.insert(currentImagePath);
     /* The AI mask scopes this commit changed -- BEFORE the step is recorded, because
        this is where an AI scope first gets its link, and the step must hold it: a
@@ -11128,13 +11170,16 @@ void DevelopProperties::applyHistoryEntry(int index)
 {
     if (G::isLogger) G::log("DevelopProperties::applyHistoryEntry");
     if (!history || currentImagePath.isEmpty()) return;
+    /* What is being typed becomes a step first, or it would be lost without one. That
+       drops the steps after this one, which may have been the one asked for. */
+    if (layerToolMode == LayerTool::Text) setLayerTool(LayerTool::Off);
     const HistoryEntry *e = history->at(currentImagePath, index);
     if (!e) return;
     /* A batch queued BEFORE the revert was a real edit and must land first -- both so it
        is not lost and so its linked steps exist for revertSelectionToMatch below. */
     flushPropagation();
     /* The state they began from is going. */
-    layerMoveOpen = layerStrokeOpen = paintInserted = false;
+    layerMoveOpen = layerStrokeOpen = paintInserted = shapeOpen = shapeMade = false;
 
     /* A half-built mask tool indexes into the scope we are about to replace, so retire it
        first (same teardown setCurrentImage does when leaving an image). */
@@ -11181,6 +11226,7 @@ void DevelopProperties::applyHistoryEntry(int index)
 bool DevelopProperties::canStepHistory(int delta) const
 {
     if (!history || currentImagePath.isEmpty() || delta == 0) return false;
+    if (textOpen && delta == -1) return true;       // what is typed: see stepHistory
     const int p = history->pos(currentImagePath);
     if (p < 0) return false;
     const int target = p + delta;
@@ -11190,6 +11236,7 @@ bool DevelopProperties::canStepHistory(int delta) const
 QString DevelopProperties::historyStepText(int delta) const
 {
     if (!canStepHistory(delta)) return QString();
+    if (textOpen && delta < 0) return tr("Text");
     const int p = history->pos(currentImagePath);
     /* Undo names the step being taken back (the current one); redo the one re-applied. */
     const HistoryEntry *e = history->at(currentImagePath, delta < 0 ? p : p + delta);
@@ -11199,6 +11246,8 @@ QString DevelopProperties::historyStepText(int delta) const
 bool DevelopProperties::stepHistory(int delta)
 {
     if (G::isLogger) G::log("DevelopProperties::stepHistory", QString::number(delta));
+    /* Text being typed, with the keys elsewhere: all of it is the step to take back. */
+    if (layerToolMode == LayerTool::Text) setLayerTool(LayerTool::Off);
     if (!canStepHistory(delta)) return false;
     /* applyHistoryEntry also ends a hover preview and the Before / After latch. */
     applyHistoryEntry(history->pos(currentImagePath) + delta);
@@ -12013,6 +12062,8 @@ void DevelopProperties::applyPreset(const QString &name)
 
 void DevelopProperties::retireForStackReplace()
 {
+    endText();                          // a step of its own, before the one coming
+    endShape();
     /* Whatever the sliders had queued for the selection belongs BEFORE the new state. */
     flushPropagation();
     /* A half-built mask tool indexes into the scope we are about to rewrite, so retire it
@@ -12284,8 +12335,8 @@ void DevelopProperties::applyLastWhole()
     scope, its masks, the geometry and spots -- on the current image and every other
     selected one. The same shape as applyPresetObject, with a replace where it merges.
     Linked AI scopes keep their link, so they remain one scope across the images, and
-    each image's model redraws Subject / Sky / Background from its own pixels. Pixel
-    layers do not travel: see withOwnPixelLayers.
+    each image's model redraws Subject / Sky / Background from its own pixels. Text and
+    shapes travel, layers of pixels do not: see recipeFor.
 */
     if (G::isLogger) G::log("DevelopProperties::applyLastWhole");
     const QString src = lastEditSource();
@@ -12300,7 +12351,8 @@ void DevelopProperties::applyLastWhole()
         ? RawRender::defaultChoice() : RawRender::resolve(before.scopes.first().params);
 
     isRestoringHistory = true;          // suppress recording while the panel repopulates
-    stackCache[currentImagePath] = withOwnPixelLayers(srcStack, before);
+    int lost = 0;                       // layers whose strokes could not be read
+    stackCache[currentImagePath] = recipeFor(srcStack, src, before, currentImagePath, &lost);
     // The recipe travels; the baseline pin stays this file's (EditParams::baselinePin).
     keepBaselinePin(stackCache[currentImagePath], before);
     activeScopeIndex = 0;
@@ -12328,7 +12380,7 @@ void DevelopProperties::applyLastWhole()
             EditStack &t = stackFor(p);
             if (history) history->seed(p, t);
             const EditStack own = t;
-            t = withOwnPixelLayers(srcStack, own);
+            t = recipeFor(srcStack, src, own, p, nullptr);
             keepBaselinePin(t, own);
             dirty.insert(p);
             if (history) history->record(p, QString(), label, QString(), QString(), t, syncId);
@@ -12352,7 +12404,11 @@ void DevelopProperties::applyLastWhole()
     emit paramsChanged();               // full render + settled full-res
     if (G::popup) {
         const QString onto = n > 1 ? " onto " + QString::number(n) + " images" : QString();
-        G::popup->showPopup("Applied all settings and masks from " + srcName + onto + ".");
+        QString say = "Applied all settings and masks from " + srcName + onto + ".";
+        if (lost)
+            say += "\n\n" + tr("What was erased or painted on its text did not come along: "
+                               "it could not be read.");
+        G::popup->showPopup(say, lost ? 5000 : 1500);
     }
 }
 
@@ -12839,6 +12895,12 @@ void DevelopProperties::flushImage(const QString &fPath)
 }
 
 void DevelopProperties::flushAll()
+{
+    endText();               // what has been typed is a step, wherever this leads
+    flushDirty();
+}
+
+void DevelopProperties::flushDirty()
 {
     flushPropagation();      // a queued batch is an edit; it must reach the sidecars too
     const QList<QString> paths = dirty.values();

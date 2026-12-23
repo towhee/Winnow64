@@ -115,13 +115,13 @@ struct MaskComponent {
       Adjust  adjustments applied to everything below it: Base (index 0, "Global" in the
               code and the sidecar) and every mask. All there was before 2026-12-23.
       Pixel   its own pixels laid over everything below: a pasted Photoshop selection, a
-              file. EditScope::pixels says which, where, and what has been erased.
-      Vector  reserved for text and shapes.
+              file, paint, a baked picture, text or a shape. EditScope::pixels says which,
+              where, and what has been brushed on it.
 
     APPEND ONLY (serialized as int). A kind this build does not know is dropped on load.
 */
-enum class LayerKind { Adjust, Pixel, Vector };
-constexpr LayerKind kLastLayerKind = LayerKind::Pixel;     // MOVE when Vector is built
+enum class LayerKind { Adjust, Pixel };
+constexpr LayerKind kLastLayerKind = LayerKind::Pixel;      // MOVE when one is added
 
 /*
     A pixel layer's content. The pixels themselves are NOT here: asset names them by the
@@ -135,7 +135,7 @@ constexpr LayerKind kLastLayerKind = LayerKind::Pixel;     // MOVE when Vector i
     (the proxy, an embedded preview, another raw engine's crop).
 */
 struct PixelContent {
-    QString asset;              // the pixels (LayerAssets id); empty = a paint layer
+    QString asset;              // the pixels (LayerAssets id); empty = paint or a drawing
     int     w = 0, h = 0;       // the asset's own pixel dimensions
     double  cx = 0.5, cy = 0.5; // centre, normalized in the oriented frame
     double  size = 0.25;        // drawn width / the photo's long edge
@@ -152,7 +152,12 @@ struct PixelContent {
        That follows from the strokes, but some of those may be in the file, and Move and
        the panel need the box at once. */
     QRectF paintBox;
-    bool isPaint() const { return asset.isEmpty() && hasStrokes(); }
+    bool isPaint() const { return asset.isEmpty() && drawing.isEmpty() && hasStrokes(); }
+    /* TEXT OR A SHAPE (Develop/Layers/layerdrawing.h has the format), drawn afresh for
+       each render. Like a paint layer it has no pixels, and w x h is the size of the
+       photo it was made on, so what is brushed on it stays put when the words change. */
+    QString drawing;
+    bool isDrawing() const { return asset.isEmpty() && !drawing.isEmpty(); }
     /* What it has in the file that it cannot do without; empty = nothing. */
     QString storedAs() const { return asset.isEmpty() ? strokeAsset : asset; }
     QString source;             // where the pixels came from, as the user typed it
@@ -176,7 +181,7 @@ struct PixelContent {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
                size == o.size && rotation == o.rotation &&
                strokes == o.strokes && strokeAsset == o.strokeAsset &&
-               paintBox == o.paintBox &&
+               paintBox == o.paintBox && drawing == o.drawing &&
                source == o.source && fromPhoto == o.fromPhoto &&
                bakedFrom == o.bakedFrom && beforeLook == o.beforeLook;
     }
@@ -457,6 +462,8 @@ struct EditStack {
        (DevelopSchema::stampFor); 1 when it holds nothing newer than the first. */
     int formatNeeded() const {
         int v = hasContentLayers() ? 3 : 1;
+        for (const EditScope &l : scopes)
+            if (l.isPixelLayer() && !l.pixels.drawing.isEmpty()) return 6;
         for (const EditScope &l : scopes)
             if (l.isPixelLayer() && l.pixels.hasStrokes()) return 5;
         for (const EditScope &l : scopes)
@@ -869,6 +876,7 @@ struct EditStack {
         if (!p.paintBox.isNull())
             o["paintBox"] = QJsonArray{p.paintBox.left(), p.paintBox.top(),
                                        p.paintBox.right(), p.paintBox.bottom()};
+        if (!p.drawing.isEmpty())      o["drawing"]      = p.drawing;
         if (!p.source.isEmpty())       o["source"]       = p.source;
         if (p.fromPhoto)               o["fromPhoto"]    = true;
         if (p.isBaked())               o["bakedFrom"]    = p.bakedFrom;
@@ -891,6 +899,7 @@ struct EditStack {
         if (box.size() == 4)
             p.paintBox = QRectF(QPointF(box[0].toDouble(), box[1].toDouble()),
                                 QPointF(box[2].toDouble(), box[3].toDouble()));
+        p.drawing      = o.value("drawing").toString();
         p.source       = o.value("source").toString();
         p.fromPhoto    = o.value("fromPhoto").toBool(false);
         p.bakedFrom    = o.value("bakedFrom").toString();
@@ -1323,15 +1332,17 @@ struct EditStack {
             issues->append(QStringLiteral("Crop / perspective was out of range"));
 
         /* Layers. One this build cannot draw -- a kind from a newer Winnow, or a pixel
-           layer with neither pixels nor strokes -- is dropped. Never index 0: Global is
-           always an adjustment, whatever the file says. */
+           layer with neither pixels, strokes nor a drawing -- is dropped. Never index 0:
+           Global is always an adjustment, whatever the file says. A drawing that cannot
+           be read is kept: it is a user's words, and the panel says what is wrong. */
         int droppedLayers = 0;
         for (int i = s.scopes.size() - 1; i >= 0; --i) {
             EditScope &l = s.scopes[i];
             if (i == 0) { l.kind = int(LayerKind::Adjust); l.pixels = PixelContent(); }
             const bool unknown = l.kind < 0 || l.kind > int(kLastLayerKind);
             const bool empty = l.isPixelLayer() &&
-                               ((l.pixels.asset.isEmpty() && !l.pixels.hasStrokes()) ||
+                               ((l.pixels.asset.isEmpty() && !l.pixels.hasStrokes() &&
+                                 l.pixels.drawing.isEmpty()) ||
                                 l.pixels.w <= 0 || l.pixels.h <= 0);
             if (!unknown && !empty) {
                 if (l.isPixelLayer() && sanitizePixels(l.pixels) && issues)

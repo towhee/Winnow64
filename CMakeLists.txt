@@ -186,14 +186,23 @@ set(WINNOW_SOURCES
     Develop/Transform/transformpanel.cpp
     Develop/Transform/croptransform.cpp
     Develop/Layers/developlayers.cpp
+    Develop/Layers/colorswatch.cpp
     Develop/Layers/developbake.cpp
+    Develop/Layers/developshapes.cpp
+    Develop/Layers/developtext.cpp
+    Develop/Layers/drawingpanel.cpp
     Develop/Layers/layerassets.cpp
     Develop/Layers/layernotice.cpp
     Develop/Layers/layermatch.cpp
     Develop/Layers/layerpanel.cpp
     Develop/Layers/layerrowdelegate.cpp
     Develop/Layers/layertool.cpp
+    Develop/Layers/textbox.cpp
+    Develop/Layers/shapepanel.cpp
+    Develop/Layers/shapetool.cpp
+    Develop/Layers/texttool.cpp
     Develop/selectiontool.cpp
+    Develop/Layers/layerdrawing.cpp
     Develop/Layers/layerstrokes.cpp
     Develop/Layers/pixellayer.cpp
     Develop/Replace/replacepanel.cpp
@@ -715,8 +724,20 @@ set(WINNOW_HEADERS
     Develop/Layers/layerpanel.h
     Develop/Layers/layerrowdelegate.h
     Develop/Layers/layertool.h
+    Develop/Layers/colorswatch.h
+    Develop/Layers/drawingpanel.h
+    Develop/Layers/textbox.h
+    Develop/Layers/panelparts.h
+    Develop/Layers/shapeedit.h
+    Develop/Layers/shapepanel.h
+    Develop/Layers/shapetool.h
+    Develop/Layers/texttool.h
     Develop/Layers/layertransform.h
+    Develop/Layers/layerdrawing.h
+    Develop/Layers/layersoft.h
+    Develop/Layers/shadowedit.h
     Develop/Layers/layerstrokes.h
+    Develop/Layers/layerutil.h
     Develop/Layers/pixellayer.h
     Develop/Replace/replacepanel.h
     Develop/History/develophistory.h
@@ -951,6 +972,7 @@ set(WINNOW_HEADERS
     Utilities/displaycolor.h
     Utilities/helpassembler.h
     Utilities/findbar.h
+    Utilities/textentry.h
     Utilities/htmlwindow.h
     Utilities/icc.h
     Utilities/ingestprobe.h

@@ -149,6 +149,9 @@ int levelFor(double scale);
     strokes in the content come after those. Paint may go past the edge of the layer's own
     pixels, and a paint layer has none (src null): the raster is as large as it takes.
 
+    TEXT AND SHAPES have none either (PixelContent::drawing, src null). They are drawn at
+    the frame's resolution as the strokes are, and the strokes go on them.
+
     WHAT A DRAG REPEATS IS REMEMBERED: the layer before its last stroke, and with none.
     While a brush is dragged only the last stroke changes, so a tick costs one stroke
     and a copy, not the whole list.

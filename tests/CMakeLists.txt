@@ -158,6 +158,7 @@ target_link_libraries(winnow_test_color PUBLIC winnow_test_core)
 add_library(winnow_test_develop STATIC
     ${CMAKE_SOURCE_DIR}/Develop/develop.cpp
     # workingimagecache.cpp lays pixel layers over the stack (Qt only)
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layerdrawing.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layerstrokes.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/pixellayer.cpp)
 winnow_test_common(winnow_test_develop)
@@ -480,7 +481,8 @@ winnow_add_unit_test(tst_renderstack unit/tst_renderstack.cpp
 target_link_libraries(tst_renderstack PRIVATE winnow_test_develop)
 
 # tst_layers tests pixel layers (Develop/Layers, "Layers in Develop"): placement and
-# resampling, the brush strokes and their packing, the .wlayers file (damage, pruning), and the color:
+# resampling, the brush strokes and their packing, text and shapes, the .wlayers file
+# (damage, pruning), and the color:
 # pasted pixels taken back to scene light must come out as they went in.
 file(GLOB WINNOW_LCMS_SOURCES ${CMAKE_SOURCE_DIR}/Lcms2/*.c)
 winnow_add_unit_test(tst_layers unit/tst_layers.cpp
@@ -490,12 +492,49 @@ winnow_add_unit_test(tst_layers unit/tst_layers.cpp
     ${CMAKE_SOURCE_DIR}/Develop/workingimagecache.cpp
     ${WINNOW_LCMS_SOURCES})
 target_link_libraries(tst_layers PRIVATE winnow_test_develop)
+# Its text needs a font, as tst_tipwrap does.
+if(WIN32)
+    set_property(TEST tst_layers APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${WINNOW_WIN_FONTDIR}")
+endif()
 # tst_layertool drives the Move and Eraser tools (LayerTool) and their geometry
 # (LayerTransform) as ImageView does, through a made-up canvas.
 winnow_add_unit_test(tst_layertool unit/tst_layertool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.cpp
-    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.h)
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/shapetool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/shapetool.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.h)
 target_link_libraries(tst_layertool PRIVATE winnow_test_develop)
+# tst_shapetool draws, sizes and turns shapes through LayerTool, and covers the arithmetic
+# the panel shares with it (Develop/Layers/shapeedit.h).
+winnow_add_unit_test(tst_shapetool unit/tst_shapetool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/shapetool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/shapetool.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.h)
+target_link_libraries(tst_shapetool PRIVATE winnow_test_develop)
+# tst_texttool covers typing on the photo: whose key it is (Utilities/textentry.h), the box
+# that takes the words, and the caret on the canvas. It reads Develop's keys from the
+# source, so a new one is covered as soon as it is bound.
+winnow_add_unit_test(tst_texttool unit/tst_texttool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layertool.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/textbox.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/textbox.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/shapetool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/shapetool.h
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.h)
+target_link_libraries(tst_texttool PRIVATE winnow_test_develop)
+target_compile_definitions(tst_texttool PRIVATE WINNOW_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+if(WIN32)
+    set_property(TEST tst_texttool APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${WINNOW_WIN_FONTDIR}")
+endif()
 # tst_selection covers the Lasso and Marquee: their coverage (Develop/selectionmask.h),
 # rotation, and the canvas tool that draws them (SelectionTool), as tst_layertool does.
 winnow_add_unit_test(tst_selection unit/tst_selection.cpp

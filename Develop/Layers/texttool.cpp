@@ -1,0 +1,207 @@
+#include "Develop/Layers/texttool.h"
+#include "Main/global.h"
+#include <QGuiApplication>
+#include <QPainter>
+#include <QPolygonF>
+#include <QStyleHints>
+#include <algorithm>
+
+namespace {
+constexpr double kReach = 10.0;             // viewport px round a text that still are it
+}
+
+TextTool::TextTool(const ToolCanvas &canvas, QObject *parent)
+    : QObject(parent), canvas(canvas)
+{
+    connect(&blinker, &QTimer::timeout, this, [this] {
+        lit = !lit;
+        this->canvas.update();
+    });
+}
+
+void TextTool::begin(const PixelContent &c)
+{
+    if (G::isLogger) G::log("TextTool::begin");
+    on = true;
+    selecting = typing = false;
+    anchor = position = 0;
+    setContent(c);
+}
+
+void TextTool::end()
+{
+    if (!on) return;
+    if (G::isLogger) G::log("TextTool::end");
+    on = selecting = typing = false;
+    blinker.stop();
+    canvas.update();
+}
+
+void TextTool::setContent(const PixelContent &c)
+{
+    content = c;
+    if (shown != c.drawing) {
+        shown = c.drawing;
+        text = shown.isEmpty() ? nullptr : LayerDrawing::Read(shown);
+        if (text && text->kind != LayerDrawing::Kind::Text) text = nullptr;
+        carets = text ? LayerDrawing::CaretsOf(*text) : LayerDrawing::Carets();
+    }
+    if (on) canvas.update();
+}
+
+void TextTool::setCaret(int newAnchor, int newPosition, bool takesKeys)
+{
+    anchor = newAnchor;
+    position = newPosition;
+    typing = takesKeys;
+    if (on) blink();
+}
+
+void TextTool::blink()
+{
+    /* Lit from now: a caret that moves is always seen. 0 = the system's does not blink. */
+    lit = true;
+    const int time = QGuiApplication::styleHints()->cursorFlashTime() / 2;
+    if (typing && time > 0) blinker.start(time);
+    else blinker.stop();
+    canvas.update();
+}
+
+/* ---- Coordinates ---- */
+
+QPointF TextTool::photoAt(QPointF view) const
+{
+    const QPointF n = canvas.toNorm(view);
+    const QSizeF f = canvas.frame();
+    return QPointF(n.x() * f.width(), n.y() * f.height());
+}
+
+QPointF TextTool::viewAt(QPointF em) const
+{
+    const QSizeF f = canvas.frame();
+    if (!text || f.isEmpty()) return QPointF();
+    const QPointF p = PixelLayer::toOriented(content, f.width(), f.height())
+        .map((text->at + em * text->size) * double(std::max(content.w, content.h)));
+    return canvas.toView(QPointF(p.x() / f.width(), p.y() / f.height()));
+}
+
+QPointF TextTool::emAt(QPointF view) const
+{
+    const QSizeF f = canvas.frame();
+    const double unit = std::max(content.w, content.h);
+    if (!text || f.isEmpty() || !(unit > 0.0) || !(text->size > 0.0)) return QPointF();
+    bool ok = false;
+    const QPointF p = PixelLayer::toOriented(content, f.width(), f.height()).inverted(&ok)
+                          .map(photoAt(view));
+    return ok ? (p / unit - text->at) / text->size : QPointF();
+}
+
+bool TextTool::isOver(QPointF view) const
+{
+    if (!text || carets.isEmpty() || text->text.isEmpty()) return false;
+    const double em = QLineF(viewAt(QPointF(0, 0)), viewAt(QPointF(0, 1))).length();
+    if (!(em > 0.0)) return false;
+    const double r = kReach / em;
+    return carets.box().adjusted(-r, -r, r, r).contains(emAt(view));
+}
+
+int TextTool::placeAt(QPointF view) const
+{
+    return text ? carets.nearest(emAt(view)) : -1;
+}
+
+/* ---- Mouse ---- */
+
+void TextTool::press(QPointF at, Qt::KeyboardModifiers mods)
+{
+    if (!on) return;
+    const bool here = isOver(at);
+    if (!here)                                      // comes back with what is there now
+        emit pressedAway(photoAt(at), !canvas.onPicture || canvas.onPicture(at));
+    if (!on || !isOver(at)) return;
+    const int place = placeAt(at);
+    if (place < 0) return;
+    grabbed = here && (mods & Qt::ShiftModifier) ? anchor : place;
+    selecting = true;
+    emit caretWanted(grabbed, place);
+}
+
+void TextTool::move(QPointF at)
+{
+    if (!selecting) return;
+    const int place = placeAt(at);
+    if (place >= 0 && place != position) emit caretWanted(grabbed, place);
+}
+
+void TextTool::release()
+{
+    selecting = false;
+}
+
+void TextTool::doubleClick(QPointF at)
+{
+    if (on && isOver(at)) emit wordWanted(placeAt(at));
+}
+
+/* ---- Drawing ---- */
+
+void TextTool::paint(QPainter *p)
+{
+    if (!on || !text || carets.isEmpty() || canvas.frame().isEmpty()) return;
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing, true);
+
+    /* Which text it is: a faint box, as the brushes show a layer's. */
+    auto quad = [this](const QRectF &r) {
+        return QPolygonF(QList<QPointF>{viewAt(r.topLeft()), viewAt(r.topRight()),
+                                        viewAt(r.bottomRight()), viewAt(r.bottomLeft())});
+    };
+    if (!text->text.isEmpty()) {
+        const QPolygonF box = quad(carets.box().adjusted(-0.08, 0.0, 0.08, 0.0));
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(QColor(0, 0, 0, 80), 3.0));
+        p->drawPolygon(box);
+        p->setPen(QPen(QColor(255, 255, 255, 130), 1.2));
+        p->drawPolygon(box);
+    }
+
+    const int from = std::min(anchor, position), to = std::max(anchor, position);
+    if (from < to) {
+        QColor blue = G::appleBlue;
+        blue.setAlpha(typing ? 110 : 60);
+        p->setPen(Qt::NoPen);
+        p->setBrush(blue);
+        for (const LayerDrawing::Carets::Row &r : carets.rows) {
+            /* Pieces side by side are one, or a line would show between them. Where a line
+               runs both ways a selection can be in several. */
+            std::vector<std::pair<double, double>> parts;
+            for (int i = std::max(from, r.first); i < std::min(to, r.last()); ++i)
+                parts.push_back(r.cell[size_t(i - r.first)]);
+            /* The line's end is selected too: that much more. */
+            if (from <= r.last() && to > r.last())
+                parts.push_back({r.x.back(), r.x.back() + 0.2});
+            std::sort(parts.begin(), parts.end());
+            for (size_t i = 0; i < parts.size();) {
+                auto run = parts[i++];
+                while (i < parts.size() && parts[i].first <= run.second + 1e-3)
+                    run.second = std::max(run.second, parts[i++].second);
+                p->drawPolygon(quad(QRectF(QPointF(run.first, r.y - carets.up),
+                                           QPointF(run.second, r.y + carets.down))));
+            }
+        }
+    }
+
+    /* Where typing goes on, or a new text will start. */
+    if ((typing && lit) || (!typing && text->text.isEmpty())) {
+        if (const auto *r = carets.rowOf(position)) {
+            const double x = carets.xOf(position);
+            const QPointF top = viewAt(QPointF(x, r->y - carets.up));
+            const QPointF foot = viewAt(QPointF(x, r->y + carets.down));
+            p->setPen(QPen(QColor(0, 0, 0, 170), 3.6));
+            p->drawLine(top, foot);
+            p->setPen(QPen(QColor(255, 255, 255, 245), 1.6));
+            p->drawLine(top, foot);
+        }
+    }
+    p->restore();
+}

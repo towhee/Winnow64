@@ -88,6 +88,7 @@ private slots:
     void paintMarksUnderThePointer();
     void altTakesAColor();
     void aPaintLayerIsHeldByItsPaint();
+    void aDrawingIsHeldByItsBox();
     void blurIsMeasuredOnThePhoto();
     void aBlurStrokeCanMissTheLayer();
     void keysAreClaimedOnlyWhileActive();
@@ -494,6 +495,42 @@ void TstLayerTool::aPaintLayerIsHeldByItsPaint()
     /* A stroke lands where it was before the layer was moved, moved with it. */
     const PixelContent away = moved(c, QPointF(300, -200), false, kFrame);
     QVERIFY(near(toLayer(away, QPointF(1300, 1300), kFrame), QPointF(0.25, 0.5), 1e-9));
+}
+
+/* ...and round a drawing, wherever on the layer it is. */
+void TstLayerTool::aDrawingIsHeldByItsBox()
+{
+    PixelContent c = freshPaint(kFrame);
+    c.drawing = R"({"type":"rect","box":[0.25,0.25,0.5,0.375],"fill":"#ff0000"})";
+    const QRectF box(1000, 1000, 1000, 500);                // of a long edge of 4000
+    const QRectF b = bounds(c, kFrame);
+    QVERIFY(near(b.topLeft(), box.topLeft()) && near(b.bottomRight(), box.bottomRight()));
+    const PixelContent turned = turnedTo(c, 90.0, kFrame);
+    QVERIFY(near(centerOf(turned, kFrame), box.center()));
+    QVERIFY(near(bounds(turned, kFrame).topLeft(), QPointF(1250, 750)));
+    const PixelContent dragged =
+        scaled(c, BottomRight, QPointF(3000, 2000), false, kFrame);
+    QVERIFY(near(corners(dragged, kFrame)[TopLeft], box.topLeft()));
+    QVERIFY(near(corners(dragged, kFrame)[BottomRight], QPointF(3000, 2000)));
+
+    LayerTool tool(makeCanvas());
+    tool.begin(LayerTool::Move, c);
+    QCOMPARE(tool.handleAt(viewOf(box.center())), int(Inside));
+    QCOMPARE(tool.handleAt(viewOf(QPointF(3500, 600))), int(None));
+
+    /* A Blur stroke beside it does nothing, and is not kept. */
+    LayerStrokes::Stroke s;
+    s.what = LayerStrokes::Do::Blur;
+    s.size = 2.0;
+    s.blur = 1.0;
+    s.pts = {{0.3, 0.4}};
+    QVERIFY(touches(c, {}, s));
+    s.pts = {{0.9, 0.9}};
+    QVERIFY(!touches(c, {}, s));
+
+    /* One that cannot be read is held by the whole layer, so it can still be deleted. */
+    c.drawing = R"({"type":"star"})";
+    QVERIFY(near(bounds(c, kFrame).bottomRight(), QPointF(4000, 3000)));
 }
 
 void TstLayerTool::keysAreClaimedOnlyWhileActive()

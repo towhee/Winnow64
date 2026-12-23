@@ -17,6 +17,10 @@
 #include "Develop/Properties/colorrangewheel.h"
 #include "Develop/Properties/curveeditor.h"
 #include "Develop/Properties/detailpreview.h"
+#include "Develop/Layers/drawingpanel.h"
+#include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/shadowedit.h"
+#include "Develop/Layers/shapepanel.h"
 
 class MW;
 class ToneRegionSlider;
@@ -429,6 +433,8 @@ public:
        holds positions as fractions of it. */
     void bindLayerPanel(LayerPanel *panel);
     std::function<QSizeF()> layerFrame;
+    /* Any photo's, loaded or not. Good for its shape; its size may be off by a few px. */
+    std::function<QSizeF(const QString &)> photoFrame;
     bool activeIsPixelLayer() const;
     QString activeLayerName() const;
     PixelContent activePixels() const;
@@ -436,6 +442,9 @@ public:
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
     void sendLayerBrush();                        // the brush in hand, to panel, canvas
     void paintNewLayer();                         // Paint, on a layer still to be made
+    void newText();                               // Text, likewise
+    void newShape(int type);                      // a ShapeEdit::Type, likewise
+    int  nextShapeType();                         // what Shift+U draws: the last one
     bool blurInHand() const;                      // on a layer, or in a mask on the photo
     QColor layerPaintColor() const { return paintColor; }
     void showPaintThumbs();                       // their strokes have been read
@@ -840,6 +849,18 @@ public slots:
     void onLayerField(int field, double value);
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
+    /* developtext.cpp */
+    void onTextPressedAway(QPointF photo, bool onPicture);
+    void onTextCaret(int anchor, int position);
+    void onTextWord(int position);
+    void onTextBoxEntered();
+    void onTextEdited(const QString &words);
+    void onTextStyle(int field, const QVariant &value);     // DrawingPanel::Field
+    /* developshapes.cpp */
+    void onShaped(const PixelContent &content, bool fresh, bool done);
+    void onShapeClicked(QPointF photo, double reach);
+    void onShapeDelete();
+    void onShapeStyle(int field, const QVariant &value);    // ShapePanel::Field
     void setPaintColor(const QColor &color);
     void setBlurAmount(double amount);            // the Blur brush's, 0 to 100
     /* Section help: every band [:] menu ends with "<section> help", opening that
@@ -1118,6 +1139,7 @@ signals:
        layerContentChanged moves the handles when the recipe changed some other way. */
     void layerToolChanged(int mode, const PixelContent &content);
     void layerContentChanged(const PixelContent &content);
+    void textCaretChanged(int anchor, int position, bool typing);
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
     void layerBlurChanged(double sigma);        // a percentage of the photo's long edge
@@ -2051,11 +2073,68 @@ private:
     QString layerBrushKey() const;
     PixelContent toolContent() const;
     bool insertPaintLayer();
+    void insertAboveActive(const EditScope &l);             // and make it the active one
+    void dropActiveLayer(int select);                       // unasked, and unrecorded
+    /* Is that own, or own with the number that keeps it apart from another? */
+    static bool isNamedAs(const QString &name, const QString &own);
     void endLayerStroke();
     void notePaintUsed(const QColor &color);
     QImage paintThumb(const PixelContent &content) const;
     QImage layerThumb(const EditStack &s, int index) const;
-    static EditStack withOwnPixelLayers(EditStack s, const EditStack &own);
+
+    /* Text (developtext.cpp). */
+    std::shared_ptr<const LayerDrawing::Drawing> activeText() const;
+    std::shared_ptr<const LayerDrawing::Drawing> textInPanel() const;
+    bool typesOnActive() const;
+    LayerDrawing::Drawing &nextText();
+    void rememberTextStyle(const LayerDrawing::Drawing &d, double longEdges);
+    PixelContent freshText() const;
+    void fillTextState(DrawingPanel::State &st);
+    void beginText();
+    void takeKeys();
+    void touchLayer();
+    void openText();
+    void endText();
+    void absorbText();
+    bool nameText();
+    void flushDirty();
+    LayerDrawing::Drawing textStyle;          // the next text's; see nextText
+    bool textNew = false;                     // New layer > Text: not the selected one
+    bool textFresh = false;                   // the Text tool is on one not made yet...
+    bool textPlaced = false;                  // ...which will start
+    QPointF textAt;                           // ...here, in photo pixels
+    bool textOpen = false;                    // changed since the last History step
+    bool textMade = false;                    // ...which does not have its layer either
+    int  textFrom = 0;                        // the layer that was active before it
+    bool textNamesLayer = false;              // it is called after its words
+    QString textBefore;                       // the drawing at that step
+    QString textCounted;                      // the drawing textLeftOut is about
+    int  textLeftOut = 0;                     // its characters that cannot be drawn
+
+    /* Shapes (developshapes.cpp). */
+    std::shared_ptr<const LayerDrawing::Drawing> activeShape() const;
+    std::shared_ptr<const LayerDrawing::Drawing> shapeInHand() const;
+    LayerDrawing::Drawing &nextShape();
+    void setShapeType(LayerDrawing::Drawing &d, int type) const;
+    void rememberShape(const LayerDrawing::Drawing &d, double longEdges);
+    void rememberActiveShape();
+    PixelContent freshShape() const;
+    void fillShapeState(ShapePanel::State &st);
+    ShadowEdit::State shadowState(bool ofText);  // of what the panel shows
+    void beginShape();
+    void endShape();
+    QString shapeChangeName(const PixelContent &was, const PixelContent &is,
+                            QString &value) const;
+    LayerDrawing::Drawing shapeStyle;         // the next shape's; see nextShape
+    int  shapeHeads = 1;                      // the next arrow's
+    bool shapeFresh = false;                  // a new one, though one is selected
+    bool shapeOpen = false;                   // a drag is under way...
+    bool shapeMade = false;                   // ...that made its layer
+    int  shapeFromIndex = 0;                  // the layer that was active before it
+    bool shapeFromFresh = false;
+    PixelContent shapeBefore;                 // or what it began from
+    EditStack recipeFor(EditStack s, const QString &from, const EditStack &own,
+                        const QString &to, int *lost) const;
     struct SettingsScopes {                               // for the presets checklist
         QStringList names;
         QVector<QSet<QString>> changed;
@@ -2104,6 +2183,7 @@ private:
     QSet<QString> offerDeclined;              // images "Not now" was said for
 
     QHash<QString, QString> layerProblems;    // storedAs() -> why it cannot be drawn
+    QString layerProblem(const PixelContent &c) const;
     QHash<QString, QImage> layerThumbs;       // asset -> thumbnail
     QHash<QString, QImage> maskThumbs;        // name -> thumbnail, this image's masks
 

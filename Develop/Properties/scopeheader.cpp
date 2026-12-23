@@ -326,6 +326,8 @@ void ScopeHeader::setRowTips(int layer, const ScopeRowInfo &info)
         ? tr("Base: the photo and the edits that cover all of it. It stays at the bottom.")
         : info.isBaked ? tr("%1: a picture of everything under it.").arg(info.name)
         : info.isPaint ? tr("%1: a pixel layer, painted here.").arg(info.name)
+        : info.isText ? tr("%1: text on the photo.").arg(info.name)
+        : info.isShape ? tr("%1: a shape on the photo.").arg(info.name)
         : info.isPixels ? tr("%1: a pixel layer.").arg(info.name)
                         : tr("%1: a mask. Its edits change everything below it, where the "
                              "mask covers.").arg(info.name);

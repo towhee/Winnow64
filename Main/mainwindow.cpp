@@ -10,6 +10,7 @@
 #include "Main/thumbsizecontrol.h"
 #include "Utilities/waitcursor.h"
 #include "Utilities/findbar.h"
+#include "Utilities/textentry.h"
 #include "Utilities/backgroundpriority.h"
 #include "Datamodel/savedpicks.h"
 #include "File/clouddownload.h"
@@ -77,6 +78,9 @@
 #include "Develop/depthmask.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
 #include "Develop/Layers/layerassets.h"     // pixel layers: their pixels
+#include "Develop/Layers/layerdrawing.h"    // ...their text and shapes
+#include "Develop/Layers/shapeedit.h"       // ...drawn by the stress test
+#include "Develop/Layers/textbox.h"         // ...typed by the stress test
 #include "Develop/objectmask.h"
 #include "Develop/objecttrace.h"
 #include "Develop/embeddedmask.h"
@@ -1208,12 +1212,12 @@ static QImage devTestCutout(const QString &file)
 
 /* A key as the window system would send it, for runDevelopStressTest. True when it was
    claimed before the global shortcuts could have it. */
-static bool devTestKey(ImageView *view, int key, Qt::KeyboardModifiers mods = {})
+static bool devTestKey(QWidget *to, int key, Qt::KeyboardModifiers mods = {})
 {
     QKeyEvent over(QEvent::ShortcutOverride, key, mods), press(QEvent::KeyPress, key, mods);
     over.ignore();
-    QApplication::sendEvent(view, &over);
-    QApplication::sendEvent(view, &press);
+    QApplication::sendEvent(to, &over);
+    QApplication::sendEvent(to, &press);
     return over.isAccepted();
 }
 
@@ -1432,6 +1436,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             int painted = 0, blurred = 0;
             int paintPhase = 0, paintWorst = 0;         // paintTurn
             int blurPhase = 0, blurMost = 0, blurPast = 0;      // blurTurn
+            int textPhase = 0, textMost = 0, textPast = 0;      // textTurn
+            QString textPath;
+            int shapePhase = 0, shapeMost = 0, shapePast = 0;   // shapeTurn
+            int shapeDark = 0;
             QImage screen;
             int step = 0, wait = 0;                     // devTestSelection
             QString wrong;
@@ -1900,9 +1908,360 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             return reached->blurPhase > 4;
         };
 
+        /* For the two turns below: a picture of the panel and the photo, a render of the
+           photo, and how far two of those are apart in the middle and near its edges. */
+        auto shot = [this](const QString &name) {
+            const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
+            if (shots.isEmpty()) return;
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+            developDock->grab().save(shots + "/" + name + "-dock.png");
+            if (auto *panel = developDock->findChild<LayerPanel *>())
+                panel->grab().save(shots + "/" + name + "-panel.png");
+            imageView->viewport()->grab().save(shots + "/" + name + ".png");
+        };
+        auto render = [this, reached](QImage Reached::*into) {
+            reached->rendering = true;
+            developPixelSource(dm->currentKey, false, OutputTransform::Space::sRGB,
+                               [reached, into](bool, const QImage &image) {
+                reached->*into = image;
+                reached->rendering = false;
+            });
+        };
+        auto changes = [reached](int &most, int &past) {
+            const QImage a = reached->before.convertToFormat(QImage::Format_RGB888);
+            const QImage b = reached->after.convertToFormat(QImage::Format_RGB888);
+            if (a.isNull() || a.size() != b.size()) return false;
+            for (int y = 0; y < a.height(); ++y)
+                for (int i = 0; i < a.width() * 3; ++i) {
+                    const int d = std::abs(a.constScanLine(y)[i] - b.constScanLine(y)[i]);
+                    int &m = y < a.height() / 5 || y >= a.height() * 4 / 5 ? past : most;
+                    m = qMax(m, d);
+                }
+            return true;
+        };
+
+        /* A shadow under the drawing in hand, from the panel's rows. */
+        auto castShadow = [this]() -> bool {
+            auto *panel = developDock->findChild<LayerPanel *>();
+            if (!panel) return false;
+            emit panel->shadowEdited(ShadowEdit::On, true);
+            emit panel->shadowEdited(ShadowEdit::Strength, 90.0);
+            emit panel->shadowEdited(ShadowEdit::Softness, 40.0);
+            emit panel->shadowEdited(ShadowEdit::Distance, 60.0);
+            const auto d = LayerDrawing::Read(developProperties->activePixels().drawing);
+            return d && d->shaded && d->strength == 90.0 && d->distance > d->softness;
+        };
+
+        /* Text by hand: Shift+T, a click, and letters that are Develop's keys sent to
+           whatever has the focus. They must all be typed and none of them do anything
+           else, be one History step, show on the photo, and still be there after going to
+           another photo in the middle of a word. */
+        auto textTurn = [this, reached, rows, shot, render, changes,
+                         castShadow]() -> bool {
+            if (reached->rendering) return false;
+            DevelopProperties *dev = developProperties;
+            TextBox *box = developDock ? developDock->findChild<TextBox *>() : nullptr;
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = "text: " + what;
+                return true;
+            };
+            if (!box) return wrong("no box");
+            auto press = [box](int key, const QString &text, Qt::KeyboardModifiers mods) {
+                QKeyEvent over(QEvent::ShortcutOverride, key, mods, text);
+                QKeyEvent down(QEvent::KeyPress, key, mods, text);
+                QKeyEvent up(QEvent::KeyRelease, key, mods, text);
+                over.ignore();
+                QApplication::sendEvent(box, &over);
+                QApplication::sendEvent(box, &down);
+                QApplication::sendEvent(box, &up);
+            };
+            auto type = [press](const QString &words) {
+                for (const QChar c : words)
+                    press(c.toUpper().unicode(), c,
+                          c.isUpper() ? Qt::ShiftModifier : Qt::NoModifier);
+            };
+            auto textTool = [this] {
+                return devTestKey(imageView, Qt::Key_T, Qt::ShiftModifier);
+            };
+            auto drawn = [dev]() -> QString {
+                const auto d = LayerDrawing::Read(dev->activePixels().drawing);
+                return d ? d->text : QString();
+            };
+            const bool settled = !layerPlacing && !developProxyInFlight &&
+                                 !developProxyPending && !developProxyRenderTimer->isActive();
+            const int layers = int(dev->pixelLayers().size());
+            const QString words = "Old Quail, JCBWSMRHLOQ e";       // what the keys do
+            switch (reached->textPhase) {
+            case 0:
+                dev->cancelCanvasTools();
+                dev->onScopeSelected("Global");
+                render(&Reached::before);
+                break;
+            case 1: {
+                if (!settled) return false;
+                reached->screen = developFrame;
+                reached->wait = 0;
+                if (!textTool() || dev->layerTool() != LayerTool::Text)
+                    return wrong("Shift+T did not");
+                if (dev->pixelLayers().size() != layers) return wrong("a layer, no text");
+                shot("text-ready");
+                /* Beside the photo is no place for one. */
+                devTestDrag(imageView, {{8 - imageView->viewport()->width() / 2.0, 0}});
+                if (box->window()->focusWidget() == box) return wrong("it is off the photo");
+                devTestDrag(imageView, {{-60, 0}});
+                if (dev->pixelLayers().size() != layers) return wrong("a click made a layer");
+                if (box->window()->focusWidget() != box) return wrong("the box has no focus");
+                shot("text-placed");
+                type(words);
+                if (box->toPlainText() != words)
+                    return wrong("typed: " + box->toPlainText());
+                if (dev->pixelLayers().size() != layers + 1 || drawn() != words)
+                    return wrong("the layer says: " + drawn());
+                if (dev->layerTool() != LayerTool::Text || !developDock->isVisible() ||
+                    G::operationMode != G::OperationMode::Develop)
+                    return wrong("a letter was taken as a shortcut");
+                press(Qt::Key_Backspace, "\b", Qt::NoModifier);
+                press(Qt::Key_Left, QString(), Qt::NoModifier);
+                press(Qt::Key_Space, " ", Qt::NoModifier);
+                const QString now = words.chopped(2) + "  ";
+                if (drawn() != now) return wrong("then it says: " + drawn());
+                render(&Reached::after);
+                break;
+            }
+            case 2: {
+                /* On screen, and in a render only where the text is. */
+                if (!settled || devTestWorst(reached->screen, developFrame) < 8) {
+                    if (++reached->wait % 40 == 0) renderDevelopPreview(false);
+                    return reached->wait < 1500 ? false : wrong("it is not on screen");
+                }
+                if (!changes(reached->textMost, reached->textPast)) return wrong("no render");
+                if (reached->textMost < 8) return wrong("the photo does not show it");
+                if (reached->textPast > 1) return wrong("it changed the photo elsewhere");
+                shot("text-typed");
+                press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                if (dev->layerTool() != LayerTool::Off) return wrong("Esc did not end it");
+                if (box->window()->focusWidget() == box) return wrong("the box kept the keys");
+                if (!dev->activeLayerName().startsWith("Old Quail"))
+                    return wrong("the layer is called " + dev->activeLayerName());
+                shot("text-done");
+                dev->stepHistory(-1);
+                if (dev->pixelLayers().size() != layers - 1)
+                    return wrong("one Undo did not take it all back");
+                dev->stepHistory(1);
+                if (dev->pixelLayers().size() != layers || drawn().isEmpty())
+                    return wrong("Redo did not bring it back");
+                /* A new one left empty leaves nothing, and its words are its own. */
+                dev->newText();
+                devTestDrag(imageView, {{-60, 90}});
+                if (!box->toPlainText().isEmpty()) return wrong("the new one has words");
+                type("ab");
+                if (dev->pixelLayers().size() != layers + 1) return wrong("no second layer");
+                press(Qt::Key_Backspace, "\b", Qt::NoModifier);
+                press(Qt::Key_Backspace, "\b", Qt::NoModifier);
+                press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                if (dev->pixelLayers().size() != layers) return wrong("an empty one stayed");
+                /* A click on the first with nothing of it selected picks it up. */
+                dev->onScopeSelected("Global");
+                textTool();
+                devTestDrag(imageView, {{-50, -4}});
+                if (!drawn().startsWith("Old Quail") || !box->toPlainText().startsWith("Old"))
+                    return wrong("a click on it did not pick it up");
+                press(Qt::Key_End, QString(), Qt::NoModifier);
+                type("xO");
+                if (!castShadow()) return wrong("no shadow under it");
+                if (box->window()->focusWidget() != box) return wrong("which took the keys");
+                shot("text-shadow");
+                reached->textPath = dm->currentKey;
+                if (rows < 2) break;
+                sel->setCurrentRow((dm->currentSfRow + 1) % rows);
+                reached->wait = 0;
+                break;
+            }
+            case 3:
+                if (rows > 1) {
+                    if (dm->currentKey == reached->textPath || layerFrameSize().isEmpty())
+                        return ++reached->wait < 1500 ? false : wrong("no other photo");
+                    if (dev->layerTool() != LayerTool::Off)
+                        return wrong("the tool followed to another photo");
+                    if (!dev->pixelLayers().isEmpty()) return wrong("so did the text");
+                    /* "Last settings + masks": it goes along when it is asked to. */
+                    dev->applyLastWhole();
+                    if (dev->pixelLayers().size() != 1) return wrong("it did not go along");
+                    if (!dev->pixelLayers().first().drawing.contains("shadow"))
+                        return wrong("nor did its shadow");
+                    dev->stepHistory(-1);
+                    if (!dev->pixelLayers().isEmpty()) return wrong("Undo left it there");
+                    sel->setCurrentRow(dm->proxyRowFromKey(reached->textPath));
+                }
+                reached->wait = 0;
+                break;
+            case 4:
+                if (dm->currentKey != reached->textPath || layerFrameSize().isEmpty())
+                    return ++reached->wait < 1500 ? false : wrong("not back at the photo");
+                if (!dev->selfTestActivateLayer(/*pixelLayer=*/true) ||
+                    !drawn().endsWith("xO"))
+                    return wrong("after another photo it says: " + drawn());
+                dev->onTextStyle(ShadowEdit::On, false);
+                if (dev->activePixels().drawing.contains("shadow"))
+                    return wrong("its shadow did not go");
+                dev->deleteScope();             // the turns after this start without it
+                if (!dev->pixelLayers().isEmpty()) return wrong("the layer is still there");
+                break;
+            default: return true;
+            }
+            ++reached->textPhase;
+            return reached->textPhase > 4;
+        };
+
+        /* Shapes by hand: Shift+U and drags, over the photo while it renders. Each is one
+           layer and one step, the handles size it, one can be drawn inside another, a
+           click picks one up, and Delete takes the shape and never the photo. */
+        auto shapeTurn = [this, reached, shot, render, changes, castShadow]() -> bool {
+            if (reached->rendering) return false;
+            DevelopProperties *dev = developProperties;
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = "shape: " + what;
+                return true;
+            };
+            auto shape = [dev] {
+                const auto d = LayerDrawing::Read(dev->activePixels().drawing);
+                return d ? *d : LayerDrawing::Drawing();
+            };
+            const bool settled = !layerPlacing && !developProxyInFlight &&
+                                 !developProxyPending && !developProxyRenderTimer->isActive();
+            const int layers = int(dev->pixelLayers().size());
+            const int photos = dm->sf->rowCount();
+            switch (reached->shapePhase) {
+            case 0:
+                dev->cancelCanvasTools();
+                dev->onScopeSelected("Global");
+                render(&Reached::before);
+                break;
+            case 1: {
+                if (!settled) return false;
+                reached->screen = developFrame;
+                reached->wait = 0;
+                if (!devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier) ||
+                    dev->layerTool() != LayerTool::Shape)
+                    return wrong("Shift+U did not");
+                dev->newShape(ShapeEdit::Rectangle);
+                /* Whatever the last run left in the settings: an outline, no shadow. */
+                dev->onShapeStyle(ShapePanel::Outlined, true);
+                dev->onShapeStyle(ShapePanel::Filled, false);
+                dev->onShapeStyle(ShadowEdit::On, false);
+                if (dev->pixelLayers().size() != layers) return wrong("a layer, no shape");
+                shot("shape-ready");
+                devTestDrag(imageView, {{-90, -50}, {60, 40}});
+                if (dev->pixelLayers().size() != layers + 1 ||
+                    shape().kind != LayerDrawing::Kind::Rect || shape().filled ||
+                    shape().shaded)
+                    return wrong("a drag did not draw a rectangle");
+                if (dev->activeLayerName() != ShapeEdit::nameOf(ShapeEdit::Rectangle))
+                    return wrong("it is called " + dev->activeLayerName());
+                const LayerDrawing::Drawing was = shape();
+                devTestDrag(imageView, {{60, 40}, {90, 60}});
+                if (dev->pixelLayers().size() != layers + 1 ||
+                    shape().box.width() < was.box.width() * 1.1)
+                    return wrong("its corner did not size it");
+                if (shape().width != was.width) return wrong("that changed its outline");
+                shot("shape-rectangle");
+                dev->newShape(ShapeEdit::Arrow);
+                devTestDrag(imageView, {{-50, -20}, {40, 30}});
+                if (dev->pixelLayers().size() != layers + 2 || shape().heads != 1)
+                    return wrong("no arrow inside it");
+                const double x = dev->activePixels().cx;
+                devTestKey(imageView, Qt::Key_Right);
+                if (dev->activePixels().cx <= x) return wrong("an arrow key did not nudge it");
+                shot("shape-arrow");
+                if (!castShadow()) return wrong("no shadow under it");
+                shot("shape-shadow");
+                render(&Reached::after);
+                break;
+            }
+            case 2: {
+                if (!settled || devTestWorst(reached->screen, developFrame) < 8) {
+                    if (++reached->wait % 40 == 0) renderDevelopPreview(false);
+                    return reached->wait < 1500 ? false : wrong("it is not on screen");
+                }
+                if (!changes(reached->shapeMost, reached->shapePast)) return wrong("no render");
+                if (reached->shapeMost < 8) return wrong("the photo does not show it");
+                if (reached->shapePast > 1) return wrong("it changed the photo elsewhere");
+                /* The shapes are white: what is darker is the arrow's shadow. */
+                const QImage a = reached->before.convertToFormat(QImage::Format_RGB888);
+                const QImage b = reached->after.convertToFormat(QImage::Format_RGB888);
+                reached->shapeDark = 0;
+                for (int y = 0; y < a.height(); ++y)
+                    for (int i = 0; i < a.width() * 3; ++i)
+                        reached->shapeDark = qMax(reached->shapeDark,
+                            int(a.constScanLine(y)[i]) - int(b.constScanLine(y)[i]));
+                if (reached->shapeDark < 20) return wrong("the photo does not show its shadow");
+                /* The menu, and out of it again. */
+                reached->rendering = true;
+                QTimer::singleShot(500, this, [] {
+                    QWidget *menu = QApplication::activePopupWidget();
+                    if (!menu) return;
+                    const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
+                    if (!shots.isEmpty()) menu->grab().save(shots + "/shape-menu.png");
+                    menu->close();
+                });
+                showDevelopDrawMenu();
+                reached->rendering = false;
+                if (dev->layerTool() != LayerTool::Shape) return wrong("the menu took the tool");
+                if (!devTestKey(imageView, Qt::Key_Delete) ||
+                    dev->pixelLayers().size() != layers - 1)
+                    return wrong("Delete did not delete it");
+                if (!devTestKey(imageView, Qt::Key_Delete) ||
+                    dev->pixelLayers().size() != layers - 1 || dm->sf->rowCount() != photos)
+                    return wrong("DELETE GOT PAST THE SHAPE TOOL");
+                dev->stepHistory(-1);
+                if (dev->pixelLayers().size() != layers) return wrong("Undo did not restore it");
+                dev->stepHistory(1);
+                if (dev->pixelLayers().size() != layers - 1) return wrong("nor Redo delete it");
+                /* On its outline, half way down its left side. */
+                dev->onScopeSelected("Global");
+                devTestDrag(imageView, {{-90, 5}});
+                if (shape().kind != LayerDrawing::Kind::Rect)
+                    return wrong("a click on it did not pick it up");
+                const QSizeF frame = layerFrameSize();
+                dev->onLayerField(LayerPanel::Width, frame.width() / 4.0);
+                const double w = ShapeEdit::sizeOf(dev->activePixels(), shape(), frame).width();
+                if (std::abs(w - frame.width() / 4.0) > 0.5) return wrong("W did not size it");
+                dev->onShapeStyle(ShapePanel::Type, int(ShapeEdit::Ellipse));
+                if (shape().kind != LayerDrawing::Kind::Ellipse ||
+                    dev->activeLayerName() != ShapeEdit::nameOf(ShapeEdit::Ellipse))
+                    return wrong("it did not become an ellipse");
+                dev->onShapeStyle(ShapePanel::Filled, true);
+                /* Its shadow is off, and comes on as the arrow had it. */
+                shot("shape-ellipse");
+                dev->onShapeStyle(ShadowEdit::On, true);
+                if (shape().strength != 90.0) return wrong("its shadow is not the last one");
+                shot("shape-ellipse-shadow");
+                for (int i = 0; i < 2; ++i) dev->stepHistory(-1);
+                if (shape().shaded || shape().filled ||
+                    shape().kind != LayerDrawing::Kind::Ellipse)
+                    return wrong("two Undos did not take the shadow and the fill");
+                dev->stepHistory(-1);
+                if (shape().kind != LayerDrawing::Kind::Rect)
+                    return wrong("Undo did not make it a rectangle again");
+                if (!devTestKey(imageView, Qt::Key_Escape) ||
+                    dev->layerTool() != LayerTool::Off)
+                    return wrong("Esc did not put the tool away");
+                dev->onShapeStyle(ShadowEdit::On, true);        // the next ones have none
+                dev->onShapeStyle(ShadowEdit::On, false);
+                dev->deleteScope();             // the turns after this start without it
+                if (!dev->pixelLayers().isEmpty()) return wrong("the layer is still there");
+                break;
+            }
+            default: return true;
+            }
+            ++reached->shapePhase;
+            return reached->shapePhase > 2;
+        };
+
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
                                                reached, dragLayer, copySelection,
-                                               bakeTurn, paintTurn, blurTurn]() {
+                                               bakeTurn, paintTurn, blurTurn,
+                                               textTurn, shapeTurn]() {
             /* First the Lasso and the Marquee, once each, as soon as there is a photo to
                draw on, and a copy of what they select. WINNOW_DEVTEST_SHOT=<folder> also
                saves a picture of each, a few seconds later when it has been rendered. */
@@ -1931,6 +2290,14 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
             if (reached->blurPhase < 5 && reached->wrong.isEmpty()) {
                 if (!blurTurn()) return;
+                reached->wait = 0;
+            }
+            if (reached->textPhase < 5 && reached->wrong.isEmpty()) {
+                if (!textTurn()) return;
+                reached->wait = 0;
+            }
+            if (reached->shapePhase < 3 && reached->wrong.isEmpty()) {
+                if (!shapeTurn()) return;
                 reached->wait = 0;
             }
             if (!reached->baked) {
@@ -2037,6 +2404,11 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             fprintf(stderr, "DEVTEST: blur=%d changed=%d past=%d ticks=%d\n",
                     reached->blurPhase, reached->blurMost, reached->blurPast,
                     reached->blurred);
+            fprintf(stderr, "DEVTEST: text=%d changed=%d past=%d\n", reached->textPhase,
+                    reached->textMost, reached->textPast);
+            fprintf(stderr, "DEVTEST: shape=%d changed=%d past=%d shadow=%d\n",
+                    reached->shapePhase, reached->shapeMost, reached->shapePast,
+                    reached->shapeDark);
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d packs=%d\n",
                     *tick, reached->brush, reached->layer, int(reached->pasted.size()),
                     int(reached->packs.size()));
@@ -2983,23 +3355,10 @@ static bool isSelectionKey(const QKeyEvent *e)
     return true;
 }
 
-/* Is the focus widget a place where a typed LETTER is text rather than a shortcut? Only
-   the search field and an editable combo qualify. A spin box's internal QLineEdit does
-   NOT: it takes numbers, so a letter typed there is a Develop shortcut.
-
-   A READ-ONLY combo does not qualify either, and the distinction is not academic: the
-   Develop dock's rows are combos (View transform is the very first row, WB preset the
-   next), a combo keeps the focus after a pick, and treating it as text entry bailed out
-   of the whole arbiter -- so the next R/S/O/N/M/W/X/H/P went to the global action bound
-   to that key (usually nothing) instead of the Develop one. All a read-only combo loses
-   is its type-to-select-an-item search, which the mode-local keys outrank. */
+/* Is the focus widget a place where a typed LETTER is text rather than a shortcut? */
 static bool isTextEntryWidget(const QWidget *fw)
 {
-    if (!fw) return false;
-    if (const QLineEdit *le = qobject_cast<const QLineEdit *>(fw))
-        return !qobject_cast<QAbstractSpinBox *>(le->parentWidget());
-    const QComboBox *cb = qobject_cast<const QComboBox *>(fw);
-    return cb && cb->isEditable();
+    return TextEntry::takesLetters(fw);
 }
 
 /* The developShortcuts key for an event: its key plus the modifiers that distinguish a
@@ -3070,11 +3429,10 @@ bool MW::developShortcutIntercept(QEvent *event)
         return true;
     }
 
-    /* A pixel layer's Move or Eraser, likewise: arrows, [ ], Return and Esc. A slider or
-       number field keeps its own arrows and Return. */
-    if (imageView && imageView->layerTool()->wants(e) && !isTextEntryWidget(fw)
-        && !qobject_cast<QAbstractSlider *>(fw) && !qobject_cast<QAbstractSpinBox *>(fw)
-        && !qobject_cast<QLineEdit *>(fw)) {
+    /* A layer tool, likewise: Move's arrows, a brush's [ ], a shape's Delete, and Return
+       and Esc. A slider or number field keeps what it has a use for. */
+    if (imageView && imageView->layerTool()->wants(e)
+        && !TextEntry::keepsFromTool(fw, e->key())) {
         event->accept();
         if (!isOverride) imageView->layerTool()->key(e);
         return true;
@@ -3572,10 +3930,7 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
             QKeyEvent *e = static_cast<QKeyEvent *>(event);
             if (e->key() == Qt::Key_Space) {
                 QWidget *fw = QApplication::focusWidget();
-                const bool editor =
-                    qobject_cast<QAbstractSlider *>(fw)  || qobject_cast<QAbstractSpinBox *>(fw) ||
-                    qobject_cast<QLineEdit *>(fw)        || qobject_cast<QComboBox *>(fw);
-                if (!editor) {
+                if (!TextEntry::takesArrows(fw)) {
                     /* Accept frees the key from the global shortcut on the override
                        pass (so zoomToggleAction can't fire); KeyPress/Release acts. */
                     event->accept();
@@ -3743,11 +4098,7 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
                    accepts the key so it should not reach here -- against the app event filter
                    seeing the key at MWWindow as it propagates up an unconsumed key. */
                 QWidget *fw = QApplication::focusWidget();
-                bool editorHasFocus =
-                    qobject_cast<QAbstractSlider*>(fw)  ||
-                    qobject_cast<QAbstractSpinBox*>(fw) ||
-                    qobject_cast<QLineEdit*>(fw)        ||
-                    qobject_cast<QComboBox*>(fw);
+                bool editorHasFocus = TextEntry::takesArrows(fw);
 
                 /* In Develop mode an arrow only reaches here when the thumbnails have the
                    focus -- developShortcutIntercept (above) consumes the others. */
@@ -15334,10 +15685,13 @@ QImage developCompositeStack(const WorkingImage &src,
             if (!L.isPixels) s.params = L.params;       // a layer's only with its pixels
             if (L.isPixels) {
                 QString why;
-                const bool paint = L.pixels.isPaint();
-                const auto pixels = paint
-                    ? nullptr : LayerAssets::Pixels(fPath, L.pixels.asset, &why);
-                const bool drawn = paint || pixels;
+                /* Paint, text and shapes have no stored picture to wait for. */
+                const bool stored = !L.pixels.asset.isEmpty();
+                const auto pixels = stored
+                    ? LayerAssets::Pixels(fPath, L.pixels.asset, &why) : nullptr;
+                const bool drawn = stored ? bool(pixels)
+                    : !L.pixels.isDrawing() ||
+                      bool(LayerDrawing::Read(L.pixels.drawing, &why));
                 std::shared_ptr<const LayerStrokes::List> packed;
                 if (drawn) packed = LayerAssets::Strokes(fPath, L.pixels.strokeAsset, &why);
                 if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, drawn);

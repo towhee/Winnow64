@@ -3,6 +3,7 @@
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layermatch.h"
 #include "Develop/Layers/layertool.h"
+#include "Develop/Layers/shapeedit.h"
 #include "Develop/softproof.h"
 #include "Develop/selectiontool.h"
 #include "Utilities/clipboardimage.h"
@@ -48,6 +49,23 @@ QSizeF MW::layerFrameSize()
         layerFrame = now;
     }
     return layerFrameOf == fPath ? QSizeF(layerFrame) : QSizeF();
+}
+
+QSizeF MW::photoFrameOf(const QString &fPath)
+{
+/*
+    Any photo's size, the way up it is shown: the one open in Develop's, or what its
+    metadata says, which is a few pixels off for some raw files but the same shape.
+*/
+    if (dm && fPath == dm->currentKey) {
+        const QSizeF now = layerFrameSize();
+        if (!now.isEmpty()) return now;
+    }
+    const int row = dm ? dm->rowForKey(-1, fPath) : -1;
+    if (row < 0) return QSizeF();
+    const QSizeF size(dm->index(row, G::WidthColumn).data().toInt(),
+                      dm->index(row, G::HeightColumn).data().toInt());
+    return developOrientationDegrees(WorkingImage(), fPath) % 180 ? size.transposed() : size;
 }
 
 bool MW::canAddLayer()
@@ -593,8 +611,8 @@ bool MW::layersReady(const QString &fPath)
     for (const PixelContent &c : developProperties->pixelLayers()) {
         if (tried(c.asset) && tried(c.strokeAsset)) continue;
         if (isDrawn(c)) need << c;
-        else if (c.isPaint() ? !LayerAssets::IsLoaded(fPath, c.strokeAsset)
-                             : !developProperties->hasLayerThumb(c.asset))
+        else if (c.asset.isEmpty() ? !LayerAssets::IsLoaded(fPath, c.strokeAsset)
+                                   : !developProperties->hasLayerThumb(c.asset))
             hidden << c;
     }
     if (need.isEmpty()) {                   // whatever another image's read is doing
@@ -628,10 +646,10 @@ bool MW::layersReady(const QString &fPath)
         for (const PixelContent &c : need) {
             Read r;
             r.asset = c.storedAs();
-            const auto pixels = c.isPaint()
+            const auto pixels = c.asset.isEmpty()
                 ? nullptr : LayerAssets::Pixels(fPath, c.asset, &r.problem);
             if (pixels) r.thumb = layerThumbOf(*pixels);
-            if (pixels || c.isPaint())
+            if (pixels || c.asset.isEmpty())
                 LayerAssets::Strokes(fPath, c.strokeAsset, &r.problem);
             read << r;
         }
@@ -653,7 +671,7 @@ void MW::readHiddenLayers(const QString &fPath, const QVector<PixelContent> &hid
         for (const PixelContent &c : hidden) {
             QString problem;
             QImage thumb;
-            if (c.isPaint()) LayerAssets::Strokes(fPath, c.strokeAsset, &problem);
+            if (c.asset.isEmpty()) LayerAssets::Strokes(fPath, c.strokeAsset, &problem);
             else thumb = layerThumbOf(LayerAssets::Image(fPath, c.asset, &problem));
             QMetaObject::invokeMethod(this, [this, asset = c.storedAs(), thumb, problem] {
                 if (!developProperties) return;
@@ -693,9 +711,75 @@ void MW::toggleLayerTool(int mode)
     }
     if (!developProperties) return;
     const bool off = developProperties->layerTool() == mode;
-    /* Paint may make a layer; the others work on one that is there. */
-    if (mode == LayerTool::Paint && !off && !canAddLayer()) return;
+    /* Paint, Text and Shape may make a layer; the others work on one that is there. */
+    const bool draws = mode == LayerTool::Text || mode == LayerTool::Shape;
+    if (!off && (draws ? !readyToDraw() : mode == LayerTool::Paint && !canAddLayer()))
+        return;
     developProperties->setLayerTool(off ? int(LayerTool::Off) : mode);
+}
+
+bool MW::readyToDraw()
+{
+    if (!canAddLayer()) return false;
+    if (developTransformVisible) toggleDevelopTransform();
+    /* The words are typed in the panel's box, which has to be there to take the keys, and
+       a shape's colors are beside it. */
+    if (developDock) { developDock->setVisible(true); developDock->raise(); }
+    return true;
+}
+
+void MW::showDevelopDrawMenu()
+{
+/*
+    The action row's Text and shapes button pops what there is to draw, as Replace pops
+    its tools. The one in use carries the check, and choosing it again puts it away. A
+    shape is always a new one, even with another selected: that one is turned into another
+    in the Layer panel. Text picks up the selected text, as Shift+T does.
+*/
+    if (G::isLogger) G::log("MW::showDevelopDrawMenu");
+    if (!developMode()) { toggleLayerTool(LayerTool::Text); return; }       // says why
+    if (!developProperties) return;
+    const int tool = developProperties->layerTool();
+    const int last = developProperties->nextShapeType();
+    const bool drawing = tool == LayerTool::Text || tool == LayerTool::Shape;
+    const QString again = tr("In use. Choose it again to put it away.");
+    auto key = [](const char *k) {
+        return "\t" + QKeySequence(k).toString(QKeySequence::NativeText);
+    };
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    QAction *aText = menu.addAction(tr("Text") + key("Shift+T"));
+    aText->setCheckable(true);
+    aText->setChecked(tool == LayerTool::Text);
+    aText->setToolTip(aText->isChecked() ? again
+        : tr("Click the photo and type. You can change the words, the font and the color at "
+             "any time."));
+    menu.addSeparator();
+    QVector<QAction *> shapes;                          // by ShapeEdit::Type
+    for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
+        /* Shift+U is the last one used. */
+        QAction *a = menu.addAction(ShapeEdit::nameOf(t) +
+                                    (t == last ? key("Shift+U") : QString()));
+        a->setCheckable(true);
+        a->setChecked(tool == LayerTool::Shape && t == last);
+        a->setToolTip(a->isChecked() ? again
+            : tr("Drag on the photo to draw it. You can change its size and colors at any "
+                 "time."));
+        shapes << a;
+    }
+    menu.addSeparator();
+    QAction *aOff = drawing ? menu.addAction(tr("Put the tool away\tEsc")) : nullptr;
+    QAction *aHelp = menu.addAction(tr("Help"));
+    QAction *chosen = menu.exec(QCursor::pos());
+    if (!chosen) return;
+    if (chosen == aHelp) { developProperties->layersHelp(); return; }
+    const int type = int(shapes.indexOf(chosen));
+    if (chosen == aOff || (type >= 0 && tool == LayerTool::Shape && type == last)) {
+        developProperties->setLayerTool(LayerTool::Off);
+        return;
+    }
+    if (chosen == aText) toggleLayerTool(LayerTool::Text);
+    else if (readyToDraw()) developProperties->newShape(type);
 }
 
 void MW::toggleBlur()

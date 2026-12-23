@@ -162,6 +162,7 @@
         <file>images/icon16/newmask.png</file>
         <file>images/icon16/brush.png</file>
         <file>images/icon16/blur.png</file>
+        <file>images/icon16/textshape.png</file>
         <file>images/icon16/newmask_yellow.png</file>
         <file>images/icon16/colorwheel.png</file>
         <file>images/icon16/morevertthin.png</file>
@@ -202,6 +203,7 @@
         <file>images/icon24/newmask.png</file>
         <file>images/icon24/brush.png</file>
         <file>images/icon24/blur.png</file>
+        <file>images/icon24/textshape.png</file>
         <file>images/icon24/newmask_yellow.png</file>
         <file>images/icon16/tile.png</file>
         <file>images/video.png</file>

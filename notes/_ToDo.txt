@@ -1,8 +1,12 @@
 WHAT'S NEW
+- Keyword groups.
 - Improved subject(detailed) mask.
 - Improved sky mask with touchup brush.
 - Refine edges and refine edges brush.
-- Keyword groups.
+- Layers (pixels, text, shapes).
+- Tools: move, resize, rotate, lasso, marquee, eraser, paint, blur. text, shapes.
+- Bake parametric edits.
+- Copy and paste image selections.
 
 BUGS / TO DO
 - Include 'Open export folder' in export presets

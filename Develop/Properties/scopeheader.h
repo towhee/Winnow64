@@ -91,6 +91,8 @@ public:
         bool    isPixels = false;   // a pixel layer (EditScope::isPixelLayer)
         bool    isBaked  = false;   // ...that is a picture of the layers under it
         bool    isPaint  = false;   // ...that is only what was painted
+        bool    isText   = false;   // ...that is words, drawn from the recipe
+        bool    isShape  = false;   // ...or a shape
         QString type;
         QString source;             // a pixel layer's note of where it came from
         QImage  thumb;

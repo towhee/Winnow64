@@ -1,4 +1,6 @@
 #include "Develop/Layers/layertool.h"
+#include "Develop/Layers/shapetool.h"
+#include "Develop/Layers/texttool.h"
 #include "Main/global.h"
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -24,8 +26,16 @@ bool isPlain(Qt::KeyboardModifiers m)
 
 } // namespace
 
-LayerTool::LayerTool(const Canvas &canvas, QObject *parent) : QObject(parent), canvas(canvas)
+LayerTool::LayerTool(const Canvas &canvas, QObject *parent)
+    : QObject(parent), canvas(canvas), text(new TextTool(canvas, this)),
+      shape(new ShapeTool(canvas, this))
 {
+}
+
+bool LayerTool::isDragging() const
+{
+    return drag != None || stroking || picking || text->isDragging() ||
+           shape->isDragging();
 }
 
 void LayerTool::begin(int mode, const PixelContent &c)
@@ -33,11 +43,15 @@ void LayerTool::begin(int mode, const PixelContent &c)
     if (G::isLogger) G::log("LayerTool::begin", QString::number(mode));
     /* Changing tools on the same layer is a new session: Esc in Move goes back to where
        the layer was when MOVE was picked up. */
-    on = Mode(qBound(int(Off), mode, int(Blur)));
+    on = Mode(qBound(int(Off), mode, int(Shape)));
     content = start = c;
     drag = hover = None;
     stroking = picking = false;
     strokePts = QJsonArray();
+    if (on == Text) text->begin(c);
+    else text->end();
+    if (on == Shape) shape->begin(c);
+    else shape->end();
     canvas.update();
 }
 
@@ -46,6 +60,8 @@ void LayerTool::end()
     if (on == Off) return;
     if (G::isLogger) G::log("LayerTool::end");
     on = Off;
+    text->end();
+    shape->end();
     drag = hover = None;
     stroking = picking = false;
     strokePts = QJsonArray();
@@ -56,7 +72,9 @@ void LayerTool::setContent(const PixelContent &c)
 {
     if (drag != None) return;               // the gesture in flight owns the placement
     content = c;
-    if (on != Off) canvas.update();
+    if (on == Text) text->setContent(c);
+    else if (on == Shape) shape->setContent(c);
+    else if (on != Off) canvas.update();
 }
 
 void LayerTool::setBrush(double newSize, double newFeather, double newFlow)
@@ -125,6 +143,8 @@ int LayerTool::handleAt(QPointF at) const
 QCursor LayerTool::cursor() const
 {
     if (isBrush()) return Qt::BlankCursor;           // the brush ring is the cursor
+    if (on == Text) return Qt::IBeamCursor;
+    if (on == Shape) return shape->cursor();
     const int h = drag != None ? drag : hover;
     switch (h) {
     case Inside: return Qt::SizeAllCursor;
@@ -144,6 +164,8 @@ void LayerTool::press(QPointF at, Qt::KeyboardModifiers mods)
 {
     pointer = at;
     pointerIn = true;
+    if (on == Text) { text->press(at, mods); return; }
+    if (on == Shape) { shape->press(at); return; }
     if (on == Move) {
         drag = handleAt(at);
         grabbed = content;
@@ -169,6 +191,8 @@ void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
 {
     pointer = at;
     pointerIn = true;
+    if (on == Text) { text->move(at); return; }
+    if (on == Shape) { shape->move(at, mods); return; }
     const QSizeF frame = canvas.frame();
     if (on == Move && drag != None) {
         const QPointF p = photoAt(at);
@@ -207,6 +231,8 @@ void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
 
 void LayerTool::release()
 {
+    text->release();
+    shape->release();
     if (drag != None) {
         const bool changed = dragMoved && content != grabbed;
         drag = None;
@@ -226,8 +252,14 @@ void LayerTool::release()
 void LayerTool::leave()
 {
     pointerIn = false;
+    shape->leave();
     if (drag == None) hover = None;
     canvas.update();
+}
+
+void LayerTool::doubleClick(QPointF at)
+{
+    if (on == Text) text->doubleClick(at);
 }
 
 void LayerTool::emitStroke(bool done)
@@ -269,6 +301,8 @@ bool LayerTool::wants(const QKeyEvent *event) const
     if (!isPlain(mods)) return false;
     const bool shift = mods & Qt::ShiftModifier;
     if (!shift && (G::isEnterKey(k) || k == Qt::Key_Escape)) return true;
+    if (on == Text) return false;
+    if (on == Shape) return shape->wants(k);
     if (on == Move)
         return k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Up ||
                k == Qt::Key_Down;
@@ -292,6 +326,7 @@ bool LayerTool::key(QKeyEvent *event)
         emit finished(revert, from);
         return true;
     }
+    if (on == Shape) { shape->key(k, shift, event->isAutoRepeat()); return true; }
     if (on == Move) {
         if (drag != None) return true;
         const double step = shift ? 10.0 : 1.0;
@@ -323,6 +358,8 @@ void LayerTool::paint(QPainter *p)
     nothing. Paint goes anywhere, so it shows none.
 */
     if (on == Off || canvas.frame().isEmpty()) return;
+    if (on == Text) { text->paint(p); return; }
+    if (on == Shape) { shape->paint(p); return; }
     const auto q = viewCorners();
     const QPolygonF box{QList<QPointF>{q[0], q[1], q[2], q[3]}};
     p->save();

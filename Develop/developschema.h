@@ -50,7 +50,7 @@ namespace DevelopSchema {
 
 /* The schema version this build reads and writes. Must equal the `to` of the last
    released step (tst_developschema checks). */
-constexpr int kVersion = 5;
+constexpr int kVersion = 6;
 
 struct Step {
     int         to;         // the version this step produces (previous + 1)
@@ -113,6 +113,11 @@ inline const QVector<Step> &releasedSteps()
             never in a release and is not read; those names must not be used again.
         */
         { 5, "2026-12-23", "Brush strokes on pixel layers", nullptr, nullptr },
+        /*
+            6: TEXT AND SHAPES (PixelContent::drawing). Converts nothing: a build that
+            stops at 5 finds a layer with no pixels, and drops it.
+        */
+        { 6, "2026-12-23", "Text and shape layers", nullptr, nullptr },
     };
     return steps;
 }

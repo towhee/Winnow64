@@ -1,20 +1,21 @@
 #include "Develop/Layers/layerstrokes.h"
+#include "Develop/Layers/layersoft.h"
+#include "Develop/Layers/layerutil.h"
 #include "Develop/brushstamp.h"
 #include "Develop/colorspace.h"
 #include <QDataStream>
 #include <QIODevice>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QFuture>
 #include <QObject>
-#include <QThreadPool>
-#include <QVector>
-#include <QtConcurrent>
-#include <opencv2/core.hpp>
-#include <opencv2/imgproc.hpp>
 #include <algorithm>
-#include <atomic>
 #include <cmath>
+
+using LayerSoft::Soft;
+using LayerSoft::Softened;
+using LayerUtil::EachOf;
+using LayerUtil::GetVar;
+using LayerUtil::PutVar;
 
 namespace {
 
@@ -22,49 +23,6 @@ constexpr quint8 kPackVersion = 1;
 constexpr double kUnit = 1e6;                       // Settled's six decimals
 
 const char kHead[] = "{\"strokes\":[";
-
-/* fn(k) for k in 0..n-1 over the global pool, each k once, in any order. */
-template <class Fn>
-void EachOf(int n, Fn fn)
-{
-    const int threads = qMin(n, QThreadPool::globalInstance()->maxThreadCount());
-    if (threads < 2) {
-        for (int k = 0; k < n; ++k) fn(k);
-        return;
-    }
-    std::atomic<int> next{0};
-    auto work = [&next, &fn, n] {
-        for (int k = next.fetch_add(1); k < n; k = next.fetch_add(1)) fn(k);
-    };
-    QVector<QFuture<void>> futures;
-    futures.reserve(threads);
-    for (int i = 0; i < threads; ++i)
-        futures.append(QtConcurrent::run(QThreadPool::globalInstance(), work));
-    for (QFuture<void> &f : futures) f.waitForFinished();
-}
-
-/* Signed, seven bits a byte: the steps along a stroke are small. */
-void PutVar(QByteArray &out, qint64 v)
-{
-    quint64 z = (quint64(v) << 1) ^ quint64(v >> 63);
-    while (z > 127) { out.append(char(quint8((z & 127) | 128))); z >>= 7; }
-    out.append(char(z));
-}
-
-bool GetVar(const QByteArray &in, qsizetype &at, qint64 &v)
-{
-    quint64 z = 0;
-    for (int shift = 0; shift < 64; shift += 7) {
-        if (at >= in.size()) return false;
-        const quint8 b = quint8(in.at(at++));
-        z |= quint64(b & 127) << shift;
-        if (!(b & 128)) {
-            v = qint64(z >> 1) ^ -qint64(z & 1);
-            return true;
-        }
-    }
-    return false;
-}
 
 /* One stroke's coverage (0..1), in the part of the raster it touches. */
 struct Cover {
@@ -86,12 +44,10 @@ double SigmaOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at)
     return std::clamp(s.blur, 0.0, 100.0) / 100.0 * at.longEdge;
 }
 
-constexpr double kFaintest = 0.3;                   // a smaller sigma changes nothing
-
 double SpreadOf(const LayerStrokes::Stroke &s, const LayerStrokes::Place &at)
 {
     const double sigma = SigmaOf(s, at);
-    return sigma < kFaintest ? 0.0 : std::ceil(4.0 * sigma) + 1.0;
+    return sigma < LayerSoft::kFaintest ? 0.0 : std::ceil(4.0 * sigma) + 1.0;
 }
 
 /* What a stroke covers, unclipped. */
@@ -175,95 +131,12 @@ void MixRow(quint16 *plane, int nc, int w, int y, const Cover &c, float flow,
     }
 }
 
-/* A plane blurred all over, for the part of it a stroke touches. A wide blur is made on a
-   smaller copy, block means that are scaled back up a row at a time: it is smooth, so
-   nothing is lost, and it takes a fraction of the time and room. */
-struct Soft {
-    cv::Mat less;
-    int k = 1;                              // pixels a block, each way
-    int x0 = 0, y0 = 0;                     // where the first block starts in the plane
-    int nc = 1;
-
-    /* w pixels of row y from x on. */
-    void row(int x, int y, int w, quint16 *out) const
-    {
-        if (k == 1) {
-            std::copy_n(less.ptr<quint16>(y - y0) + size_t(x - x0) * size_t(nc),
-                        size_t(w) * size_t(nc), out);
-            return;
-        }
-        const float fy = (float(y - y0) + 0.5f) / float(k) - 0.5f;
-        const int ya = int(std::floor(fy));
-        const float ty = fy - float(ya);
-        const quint16 *ra = less.ptr<quint16>(ya), *rb = less.ptr<quint16>(ya + 1);
-        for (int i = 0; i < w; ++i, out += nc) {
-            const float fx = (float(x + i - x0) + 0.5f) / float(k) - 0.5f;
-            const int xa = int(fx);                         // never negative: see Softened
-            const float tx = fx - float(xa);
-            const quint16 *a = ra + size_t(xa) * size_t(nc);
-            const quint16 *b = rb + size_t(xa) * size_t(nc);
-            for (int ch = 0; ch < nc; ++ch) {
-                const float top = a[ch] + (float(a[ch + nc]) - a[ch]) * tx;
-                const float low = b[ch] + (float(b[ch + nc]) - b[ch]) * tx;
-                out[ch] = quint16(top + (low - top) * ty + 0.5f);
-            }
-        }
-    }
-};
-
-/* The blocks lie where the photo has them, by `origin`, and not where the stroke or the
-   raster begins, or the picture would crawl as either grows. */
-Soft Softened(const quint16 *plane, int nc, int w, int h, const Cover &c, double sigma,
-              QPoint origin)
-{
-    Soft s;
-    s.nc = nc;
-    s.k = std::max(1, int(sigma / 4.0));
-    const int k = s.k, reach = int(std::ceil(4.0 * sigma)) + 2 * k + 1;
-    auto down = [k](int v, int from) {      // to the start of its block
-        const int m = (v + from) % k;
-        return v - (m < 0 ? m + k : m);
-    };
-    s.x0 = down(c.x - reach, origin.x());
-    s.y0 = down(c.y - reach, origin.y());
-    const int nx = (c.x + c.w + reach - s.x0 + k - 1) / k;
-    const int ny = (c.y + c.h + reach - s.y0 + k - 1) / k;
-    s.less = cv::Mat(ny, nx, CV_MAKETYPE(CV_16U, nc), cv::Scalar::all(0));
-    const int left = std::max(0, s.x0), right = std::min(w, s.x0 + nx * k);
-    EachOf(ny, [&](int by) {
-        quint16 *to = s.less.ptr<quint16>(by);
-        const int top = s.y0 + by * k;
-        if (right <= left || top + k <= 0 || top >= h) return;
-        if (k == 1) {
-            std::copy_n(plane + (size_t(top) * size_t(w) + size_t(left)) * size_t(nc),
-                        size_t(right - left) * size_t(nc),
-                        to + size_t(left - s.x0) * size_t(nc));
-            return;
-        }
-        std::vector<quint64> sum(size_t(nx) * size_t(nc), 0);
-        for (int y = std::max(0, top); y < std::min(h, top + k); ++y) {
-            const quint16 *p = plane + (size_t(y) * size_t(w) + size_t(left)) * size_t(nc);
-            for (int x = left; x < right; ++x, p += nc) {
-                quint64 *q = sum.data() + size_t((x - s.x0) / k) * size_t(nc);
-                for (int ch = 0; ch < nc; ++ch) q[ch] += p[ch];
-            }
-        }
-        const quint64 area = quint64(k) * quint64(k);
-        for (size_t i = 0; i < sum.size(); ++i) to[i] = quint16((sum[i] + area / 2) / area);
-    });
-    /* The block means and the scaling up soften a little by themselves. */
-    const double own = (double(k) * k - 1.0) / 4.0;
-    const double rest = std::sqrt(sigma * sigma - own) / k;
-    cv::GaussianBlur(s.less, s.less, cv::Size(0, 0), rest, rest, cv::BORDER_CONSTANT);
-    return s;
-}
-
 /* A Blur stroke on one plane. */
 void SoftenUnder(quint16 *plane, int nc, int w, int h, const Cover &c, float flow,
                  double sigma, QPoint origin)
 {
     if (!plane || c.a.empty()) return;
-    const Soft soft = Softened(plane, nc, w, h, c, sigma, origin);
+    const Soft soft = Softened(plane, nc, w, h, QRect(c.x, c.y, c.w, c.h), sigma, origin);
     constexpr int kBand = 32;
     EachOf((c.h + kBand - 1) / kBand, [&](int band) {
         std::vector<quint16> row(size_t(c.w) * size_t(nc));
@@ -583,7 +456,7 @@ void Lay(const Planes &on, const Planes &whole, int w, int h, const List &stroke
         if (first.what == Do::Blur) {
             const double sigma = SigmaOf(first, at);
             const float flow = float(std::clamp(first.flow / 100.0, 0.0, 1.0));
-            if (sigma >= kFaintest && flow > 0.0f) {
+            if (sigma >= LayerSoft::kFaintest && flow > 0.0f) {
                 const Cover c = CoverOf(first, at, BoxOf(first, at, w, h));
                 for (const Planes &p : {on, whole}) {
                     SoftenUnder(p.px, 4, w, h, c, flow, sigma, at.origin);
