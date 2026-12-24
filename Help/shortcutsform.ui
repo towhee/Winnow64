@@ -1477,6 +1477,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Select on Layer</string>
+        </property>
+        <property name="text">
+         <string>Click, Cmd/Ctrl + Click</string>
+        </property>
+        <property name="text">
+         <string>With no tool: selects a text, shape or paint on the selected layer, Cmd/Ctrl adds or removes one. Delete deletes it, Esc selects none</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>New Submask</string>
         </property>
         <property name="text">

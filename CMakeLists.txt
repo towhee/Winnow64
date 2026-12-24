@@ -189,6 +189,7 @@ set(WINNOW_SOURCES
     Develop/Layers/colorswatch.cpp
     Develop/Layers/developbake.cpp
     Develop/Layers/developregroup.cpp
+    Develop/Layers/developselect.cpp
     Develop/Layers/developshapes.cpp
     Develop/Layers/developtext.cpp
     Develop/Layers/drawingpanel.cpp
@@ -198,6 +199,7 @@ set(WINNOW_SOURCES
     Develop/Layers/layerpanel.cpp
     Develop/Layers/layerrowdelegate.cpp
     Develop/Layers/layertool.cpp
+    Develop/Layers/itempicker.cpp
     Develop/Layers/textbox.cpp
     Develop/Layers/shapepanel.cpp
     Develop/Layers/shapetool.cpp
@@ -725,6 +727,7 @@ set(WINNOW_HEADERS
     Develop/Layers/layerpanel.h
     Develop/Layers/layerrowdelegate.h
     Develop/Layers/layertool.h
+    Develop/Layers/itempicker.h
     Develop/Layers/colorswatch.h
     Develop/Layers/drawingpanel.h
     Develop/Layers/textbox.h

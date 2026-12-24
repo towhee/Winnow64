@@ -30,8 +30,9 @@ using LayerDrawing::Drawing;
     and its layer with the last of them. So trying the tool leaves nothing behind.
 
     THE TOOL AND THE BOX HAVE ONE TEXT, the one in hand, as if it had the layer to itself
-    (LayerItems). Without the tool the box shows the first one, and the panel's rows change
-    every text on the layer. A layer is called after the first.
+    (LayerItems). Without the tool the panel's rows change the texts that are selected on
+    the photo (developselect.cpp), or every one on the layer when none is, and the box
+    shows the first of those. A layer is called after the first text on it.
 
     The next text starts out looking like the last one that was styled (textStyle), which
     is remembered from one session to the next.
@@ -175,7 +176,8 @@ PixelContent DevelopProperties::freshText() const
 void DevelopProperties::fillTextState(DrawingPanel::State &st)
 {
 /*
-    Of the text in hand, or without the tool of all there are, with the first one's words.
+    Of the text in hand, or without the tool of the selected ones, or of all when none is,
+    with the first one's words.
     What is turned off is not in the recipe: a row that none of them has shows what it
     would come on with.
 */
@@ -185,12 +187,10 @@ void DevelopProperties::fillTextState(DrawingPanel::State &st)
     const auto hand = textInPanel();
     const auto items = activeItems();
     std::vector<std::shared_ptr<const Drawing>> texts;
-    if (layerToolMode == LayerTool::Text || !hand || !items) {
-        if (hand) texts.push_back(hand);
-    }
-    else for (const LayerDrawing::Item &item : *items)
-        if (item.drawing && item.drawing->kind == LayerDrawing::Kind::Text)
-            texts.push_back(item.drawing);
+    for (int i : hand && items ? rowItems() : QVector<int>())
+        if (const auto &d = items->at(size_t(i)).drawing;
+            d && d->kind == LayerDrawing::Kind::Text)
+            texts.push_back(d);
 
     LayerRows::Values rows;
     const double px = hand ? LayerTransform::unitOf(activePixels(), frame) : longEdge;
@@ -228,8 +228,7 @@ void DevelopProperties::fillTextState(DrawingPanel::State &st)
         st.locked.clear();
     }
     /* The recipe does not say what was left out: the font does. */
-    const QString counted = activePixels().drawing +
-        (st.count == int(items->size()) ? QString() : QString::number(itemInHand()));
+    const QString counted = activePixels().drawing + rowsKey();
     if (textCounted != counted) {
         textLeftOut = 0;
         for (const auto &d : texts) {
@@ -286,12 +285,19 @@ void DevelopProperties::takeKeys()
     else box->type();
 }
 
+void DevelopProperties::takeTextInBox()
+{
+    /* The Text tool, on the text whose words are in the box: the first of those the rows
+       are about. */
+    const QVector<int> of = rowItems();
+    if (selectedItems().isEmpty()) takeItem(-1);
+    else selectItems({of.first()});
+    setLayerTool(LayerTool::Text);
+}
+
 void DevelopProperties::onTextBoxEntered()
 {
-    if (layerToolMode != LayerTool::Text) {
-        takeItem(-1);                       // the first one: its words are in the box
-        setLayerTool(LayerTool::Text);
-    }
+    if (layerToolMode != LayerTool::Text) takeTextInBox();
     if (layerToolMode != LayerTool::Text || !textFresh || textPlaced) return;
     /* Typing with no place chosen: the middle of the photo. */
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -445,10 +451,7 @@ void DevelopProperties::onTextEdited(const QString &words)
     worked out again and the photo rendered, on every one.
 */
     /* Text can be dragged into the box from another app, with the tool not in hand. */
-    if (layerToolMode != LayerTool::Text) {
-        takeItem(-1);
-        setLayerTool(LayerTool::Text);
-    }
+    if (layerToolMode != LayerTool::Text) takeTextInBox();
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (layerToolMode != LayerTool::Text || currentImagePath.isEmpty() || frame.isEmpty()) {
         syncLayerPanel();
@@ -512,9 +515,9 @@ void DevelopProperties::onTextStyle(int field, const QVariant &value)
 {
 /*
     One of the panel's rows. With the Text tool, for the text in hand, as part of the
-    visit, or with none in hand only for the next one. Without it, for every text on the
-    layer, as a History step of its own. One whose font is not here keeps what only that
-    font could set again.
+    visit, or with none in hand only for the next one. Without it, for every selected
+    text, or with none selected every one on the layer, as a History step of its own. One
+    whose font is not here keeps what only that font could set again.
 */
     if (G::isLogger) G::log("DevelopProperties::onTextStyle", QString::number(field));
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -617,10 +620,9 @@ void DevelopProperties::onTextStyle(int field, const QVariant &value)
     }
 
     const PixelContent before = activePixels();
-    const int hand = itemInHand();
+    const QVector<int> of = rowItems();
     const bool fillColor = field == DrawingPanel::Color;
-    const QString key = "layer/text" + QString::number(field) +
-                        (all ? QString() : "/" + QString::number(hand));
+    const QString key = "layer/text" + QString::number(field) + rowsKey();
     if (!value.isValid()) {
         /* The colors dialog was canceled: what it did belongs to the same step. */
         if (!putColorsBack(field, !fillColor)) return;
@@ -638,7 +640,7 @@ void DevelopProperties::onTextStyle(int field, const QVariant &value)
     }
     const auto with = LayerItems::changed(before, frame, [&](PixelContent &one, int i) {
         const auto it = LayerDrawing::Read(one.drawing);
-        if ((!all && i != hand) || !it || it->kind != LayerDrawing::Kind::Text) return false;
+        if (!of.contains(i) || !it || it->kind != LayerDrawing::Kind::Text) return false;
         Drawing d = *it;
         if (!change(d, true)) return false;
         if (relay) {

@@ -105,6 +105,8 @@ int DevelopProperties::itemInHand() const
         const auto &d = items->at(size_t(i)).drawing;
         return d && (d->kind == LayerDrawing::Kind::Text) == text;
     };
+    if (const QVector<int> chosen = selectedItems(); !chosen.isEmpty() && fits(chosen.last()))
+        return chosen.last();
     if (inHand.at >= 0 && inHand.at < n && inHand.path == currentImagePath &&
         inHand.layer == activeLayerName() && fits(inHand.at))
         return inHand.at;
@@ -121,7 +123,8 @@ void DevelopProperties::takeItem(int i)
 bool DevelopProperties::oneIsInHand() const
 {
     return layerToolMode == LayerTool::Shape ? shapeInHand() != nullptr
-         : layerToolMode == LayerTool::Text && !textFresh && activeText();
+         : layerToolMode == LayerTool::Text ? !textFresh && activeText()
+         : activeItems() && selectedItems().size() == 1;
 }
 
 PixelContent DevelopProperties::oneItem(int i) const
@@ -179,10 +182,11 @@ void DevelopProperties::renameActiveLayer(const QString &name)
 {
     EditScope *l = activeScope();
     if (!l) return;
-    const bool held = inHand.layer == l->name;
+    const bool held = inHand.layer == l->name, chosen = selection.layer == l->name;
     l->name.clear();                            // its own name is not in the way
     l->name = uniqueScopeName(name);
     if (held) inHand.layer = l->name;
+    if (chosen) selection.layer = l->name;
 }
 
 void DevelopProperties::followItem(const EditStack &was, const PixelContent &had, int hand)
@@ -190,14 +194,16 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
 /*
     After a History step was applied: the one in hand is the one that step changed or
     brought back. `was` is the recipe before, and `had` its selected layer with object
-    `hand` in hand (-1 = none).
+    `hand` in hand (-1 = none). What is selected on the photo stays selected.
 */
     const bool shaping = layerToolMode == LayerTool::Shape;
+    const bool chosen = layerToolMode == LayerTool::Off && !selection.at.isEmpty();
     const EditStack now = stackCache.value(currentImagePath);
     if (const auto went = LayerItems::regrouped(was, now); went.layer > 0) {
         /* Moved to a layer of its own, or two layers merged: with the layer it is on. */
         activeScopeIndex = went.layer;
         takeItem(went.item);
+        if (chosen) selectItems({went.item});
         if (shaping) shapeFresh = shapeNew = false;
         return;
     }
@@ -222,6 +228,8 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
         if (shaping && had.isDrawing()) shapeFresh = true;
         return;
     }
+    if (chosen && selection.layer == activeLayerName())
+        selection.at = LayerItems::whereNow(*before, *items, selection.at);
     const int at = LayerItems::followed(*before, *items, hand);
     takeItem(at);
     if (!shaping) return;
@@ -324,6 +332,11 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
             paintRecent << QColor(name);
     layerPanel->setPaint(paintColor, paintRecent);
 
+    /* Before, or a preset under the pointer: what is on the photo is not the recipe. */
+    connect(this, &DevelopProperties::beforeAfterChanged, this,
+            &DevelopProperties::syncItemPicker);
+    connect(this, &DevelopProperties::historyPreviewChanged, this,
+            &DevelopProperties::syncItemPicker);
     connect(layerPanel, &LayerPanel::sourceEdited, this, [this](const QString &source) {
         EditScope *l = activeScope();
         if (!l || !l->isPixelLayer() || l->pixels.source == source) return;
@@ -373,8 +386,8 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     });
 }
 
-/* The shadow the panel shows: of the text or shape in hand, of all there are when neither
-   tool is, or of the next one. */
+/* The shadow the panel shows: of the texts or shapes its rows are about, or of the next
+   one. */
 ShadowEdit::State DevelopProperties::shadowState(bool ofText)
 {
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -384,10 +397,9 @@ ShadowEdit::State DevelopProperties::shadowState(bool ofText)
     if (d && items && !frame.isEmpty()) {
         const double longEdges = ShapeEdit::unitOf(activePixels(), frame) /
                                  std::max(frame.width(), frame.height());
-        if (layerToolMode == (ofText ? LayerTool::Text : LayerTool::Shape))
-            LayerRows::addShadow(rows, *d, longEdges);
-        else for (const LayerDrawing::Item &item : *items)
-            if (item.drawing) LayerRows::addShadow(rows, *item.drawing, longEdges);
+        for (int i : rowItems())
+            if (const auto &one = items->at(size_t(i)).drawing)
+                LayerRows::addShadow(rows, *one, longEdges);
     }
     return LayerRows::shadowOf(rows, ofText ? nextText() : nextShape());
 }
@@ -534,6 +546,7 @@ void DevelopProperties::syncLayerPanel()
             setLayerTool(LayerTool::Off);                   // comes back here
         else emit layerContentChanged(toolContent());
     }
+    syncItemPicker();
     syncLayerNotice();
     if (!layerPanel) return;
     const bool texting = layerToolMode == LayerTool::Text;
@@ -550,7 +563,10 @@ void DevelopProperties::syncLayerPanel()
     st.drawsAbove = texting ? textFresh && !addsTextToActive()
                             : shaping && !drawsOnActive();
     st.oneInHand = oneIsInHand();
-    if (const auto items = activeItems()) st.count = int(items->size());
+    if (const auto items = activeItems()) {
+        st.count = int(items->size());
+        st.selected = int(selectedItems().size());
+    }
     if (st.isText) fillTextState(st.text);
     if (st.isShape) fillShapeState(st.shape);
     if (st.isText || st.isShape) st.shadow = shadowState(st.isText);
@@ -656,6 +672,18 @@ void DevelopProperties::setLayerTool(int mode)
     endLayerStroke();
     endShape();
     const bool typed = layerToolMode == LayerTool::Text;
+    /* What is selected on the photo is what the Text or Shape tool starts on, and what it
+       had in hand is selected when it goes, if that is how it began. */
+    if (mode == LayerTool::Text || mode == LayerTool::Shape) {
+        const QVector<int> chosen = selectedItems();
+        if (!chosen.isEmpty()) takeItem(chosen.last());
+        selectionHeld = !chosen.isEmpty();
+        selection = {};
+    }
+    else if (selectionHeld) {
+        selectionHeld = false;
+        if (oneIsInHand()) selectItems({itemInHand()});
+    }
     layerToolMode = mode;
     layerToolPath = mode == LayerTool::Off ? QString() : currentImagePath;
     if (mode != LayerTool::Paint) paintFresh = false;

@@ -379,17 +379,20 @@ void LayerPanel::setState(const State &st)
     shadowRule->setVisible(casts);
     shadowOn->setVisible(casts);
     shadowRows->setVisible(casts && (st.shadow.on || mixed.contains(ShadowEdit::On)));
-    /* What they are of: the one in hand or the only one there is, or the whole layer. */
+    /* What they are of: the one in hand, selected or the only one there is, or the whole
+       layer. */
     using T = ShapeEdit::Type;
     const bool drawingTool = tool == LayerTool::Text || tool == LayerTool::Shape;
-    const bool several = casts && !drawingTool && st.count > 1;
+    const bool one = casts && (drawingTool || st.selected == 1);
+    const bool several = casts && !one && st.count > 1;
     placeFields(!casts || several ? QVector<Field>{Scale, Rotation}
               : st.isText ? QVector<Field>{Rotation}
               : st.shape.type == T::Line || st.shape.type == T::Arrow
               ? QVector<Field>{Length, Rotation} : QVector<Field>{Width, Height, Rotation});
-    place->setVisible(own && (!drawingTool || st.oneInHand));
-    const QString what = !drawingTool ? tr("the layer") : st.isText ? tr("the text")
-                                                                    : tr("the shape");
+    place->setVisible(own && (!drawingTool || st.oneInHand) &&
+                      !(casts && st.selected > 1));
+    const QString what = !one ? tr("the layer") : st.isText ? tr("the text")
+                                                            : tr("the shape");
     fields[X]->setToolTip(tr("Left edge of %1, in photo pixels.").arg(what));
     fields[Y]->setToolTip(tr("Top edge of %1, in photo pixels.").arg(what));
     fields[Rotation]->setToolTip(tr("Turned clockwise about the center of %1.").arg(what));
@@ -448,11 +451,16 @@ void LayerPanel::setState(const State &st)
     else if (casts && drawingTool)
         where = st.isText ? tr("Click beside the text to add another to this layer.")
                           : tr("Drag beside the shapes to add another to this layer.");
+    else if (casts && st.count > 1 && st.selected > 0)
+        where = (st.selected == 1
+            ? st.isText ? tr("These settings change the selected text.")
+                        : tr("These settings change the selected shape.")
+            : (st.isText ? tr("These settings change the %1 selected texts.")
+                         : tr("These settings change the %1 selected shapes."))
+                  .arg(st.selected)) + ' ' +
+            tr("Cmd/Ctrl + click adds or removes one, and Esc selects none.");
     else if (several) {
-        const QString how = st.isText
-            ? tr("To change one, press %1 and click it.")
-                  .arg(QKeySequence("Shift+T").toString(QKeySequence::NativeText))
-            : tr("To change one, choose Edit and click it.");
+        const QString how = tr("To change one, click it on the photo.");
         where = (st.count == 2
             ? st.isText ? tr("These settings change both texts on this layer.")
                         : tr("These settings change both shapes on this layer.")

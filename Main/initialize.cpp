@@ -3864,6 +3864,13 @@ void MW::createDevelopDock()
             this, &MW::onLayerToolChanged);
     connect(developProperties, &DevelopProperties::layerContentChanged,
             imageView, &ImageView::setLayerContent);
+    /* With no tool: what is on the selected layer, to click, and what that selects. */
+    connect(developProperties, &DevelopProperties::itemsOnPhoto, imageView,
+            [this](const PixelContent &content, const QVector<int> &selected) {
+        imageView->setLayerItems(content, selected, layerFrameSize());
+    });
+    connect(imageView->itemPicker(), &ItemPicker::clicked,
+            developProperties, &DevelopProperties::onItemClicked);
     connect(developProperties, &DevelopProperties::layerBrushChanged,
             layerTool, &LayerTool::setBrush);
     connect(developProperties, &DevelopProperties::layerPaintColorChanged,

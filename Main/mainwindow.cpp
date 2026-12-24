@@ -1212,9 +1212,11 @@ static QImage devTestCutout(const QString &file)
 
 /* A key as the window system would send it, for runDevelopStressTest. True when it was
    claimed before the global shortcuts could have it. */
-static bool devTestKey(QWidget *to, int key, Qt::KeyboardModifiers mods = {})
+static bool devTestKey(QWidget *to, int key, Qt::KeyboardModifiers mods = {},
+                       bool repeat = false)
 {
-    QKeyEvent over(QEvent::ShortcutOverride, key, mods), press(QEvent::KeyPress, key, mods);
+    QKeyEvent over(QEvent::ShortcutOverride, key, mods, QString(), repeat);
+    QKeyEvent press(QEvent::KeyPress, key, mods, QString(), repeat);
     over.ignore();
     QApplication::sendEvent(to, &over);
     QApplication::sendEvent(to, &press);
@@ -2448,6 +2450,67 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     return wrong("a color for all did not reach them all");
                 dev->stepHistory(-1);
                 if (dev->activePixels().drawing != had) return wrong("Undo did not take it off");
+                /* Selected by hand with no tool: one, one more, both changed, one less.
+                   None of it zooms, and a click beside them all does. */
+                {
+                    const QPointF box(-90, 5), below(-10, 92);
+                    const QVector<int> none, one{0}, two{0, 2};
+                    /* A click that zooms turns isFit over. With the limit on the fit it
+                       would leave copies this small alone (zoomToggle). */
+                    const bool fit = imageView->isFit, limit = imageView->limitFit100Pct;
+                    imageView->limitFit100Pct = false;
+                    devTestDrag(imageView, {box});
+                    if (dev->selectedItems() != one || dev->layerTool() != LayerTool::Off)
+                        return wrong("a click did not select it");
+                    shot("shape-selected");
+                    devTestDrag(imageView, {below}, Qt::ControlModifier);
+                    if (dev->selectedItems() != two) return wrong("Cmd+click did not add one");
+                    if (imageView->isFit != fit) return wrong("selecting zoomed");
+                    dev->onShapeStyle(ShapePanel::Outline, QColor(230, 40, 40));
+                    if (dev->activePixels().drawing.count("#e62828") != 2 || item(1) != second)
+                        return wrong("a color did not go to the two selected");
+                    shot("shape-selected-two");
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != had || dev->selectedItems() != two)
+                        return wrong("Undo did not leave the two selected");
+                    devTestDrag(imageView, {below}, Qt::ControlModifier);
+                    if (dev->selectedItems() != one) return wrong("Cmd+click did not take one off");
+                    QPointF beside;
+                    const QRectF port(imageView->viewport()->rect());
+                    for (int x = -200; x <= 200 && beside.isNull(); x += 20)
+                        for (int y = -100; y <= 60 && beside.isNull(); y += 20)
+                            if (port.contains(port.center() + QPointF(x, y)) &&
+                                imageView->itemPicker()->itemAt(port.center() + QPointF(x, y)) < 0)
+                                beside = QPointF(x, y);
+                    devTestDrag(imageView, {beside});
+                    if (imageView->isFit == fit)
+                        return wrong(QString("a click at %1, %2 beside them did not zoom from "
+                                             "%3 (fit %4)").arg(beside.x()).arg(beside.y())
+                                         .arg(imageView->zoom).arg(fit));
+                    if (dev->selectedItems() != one) return wrong("zooming selected something else");
+                    imageView->limitFit100Pct = limit;
+                    imageView->zoomToggle();                // back, for what comes next
+                    if (imageView->isFit != fit) return wrong("the zoom did not go back");
+                    /* The tool starts on it, and leaves it selected. */
+                    devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier);
+                    if (dev->layerTool() != LayerTool::Shape ||
+                        shape().kind != LayerDrawing::Kind::Rect)
+                        return wrong("the tool did not start on the selected one");
+                    devTestKey(imageView, Qt::Key_Escape);
+                    if (dev->layerTool() != LayerTool::Off || dev->selectedItems() != one)
+                        return wrong("it was not selected after the tool");
+                    if (!devTestKey(imageView, Qt::Key_Delete) || dev->selfTestItemCount() != 2 ||
+                        item(0) != second || dm->sf->rowCount() != photos)
+                        return wrong("Delete did not take only the selected one");
+                    if (!devTestKey(imageView, Qt::Key_Delete, {}, /*repeat=*/true) ||
+                        dev->selfTestItemCount() != 2 || dm->sf->rowCount() != photos)
+                        return wrong("Delete held down went on to something else");
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != had) return wrong("Undo did not restore it");
+                    devTestDrag(imageView, {box});
+                    if (!devTestKey(imageView, Qt::Key_Escape) || dev->selectedItems() != none)
+                        return wrong("Esc did not select none");
+                }
                 dev->onLayerField(LayerPanel::Rotation, 20.0);
                 if (dev->activePixels().drawing != had || dev->activePixels().rotation != 20.0)
                     return wrong("Rotation did not turn the layer");
@@ -3839,6 +3902,32 @@ bool MW::developShortcutIntercept(QEvent *event)
         && !TextEntry::keepsFromTool(fw, e->key())) {
         event->accept();
         if (!isOverride) imageView->layerTool()->key(e);
+        return true;
+    }
+
+    /* Texts, shapes or paint selected on the photo: Delete deletes those and not the
+       photo, and Esc selects none. Only while their borders show: not in Before, in the
+       grid, or under another tool. A Delete that is held down stays theirs to the end:
+       its repeats come when they are gone, and would go on to the photo. */
+    const bool isDelete = e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace;
+    static bool deletedItems = false;
+    if (isDelete && !e->isAutoRepeat()) deletedItems = false;
+    if (isDelete && deletedItems) {
+        event->accept();
+        return true;
+    }
+    if ((isDelete || e->key() == Qt::Key_Escape) && imageView && imageView->isVisible()
+        && imageView->showsItems() && developProperties
+        && G::bareModifiers(e) == Qt::NoModifier && !TextEntry::keepsFromTool(fw, e->key())
+        && !developProperties->selectedItems().isEmpty()) {
+        event->accept();
+        if (!isOverride && !e->isAutoRepeat()) {
+            if (isDelete) {
+                developProperties->deleteSelectedItems();
+                deletedItems = true;
+            }
+            else developProperties->selectNoItems();
+        }
         return true;
     }
 

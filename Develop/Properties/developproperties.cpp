@@ -2714,6 +2714,7 @@ void DevelopProperties::renameActiveScopeTo(const QString &name)
     s.scopes[activeScopeIndex].name = uniqueScopeName(entered);
     textNamesLayer = false;                  // no longer called after its words
     if (inHand.layer == oldName) inHand.layer = s.scopes[activeScopeIndex].name;
+    if (selection.layer == oldName) selection.layer = s.scopes[activeScopeIndex].name;
     if (maskThumbs.contains(oldName))
         maskThumbs.insert(s.scopes[activeScopeIndex].name, maskThumbs.take(oldName));
     noteEdit("Rename layer", s.scopes[activeScopeIndex].name);
@@ -10844,6 +10845,7 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
     dropBlankBlur();
     flushMaskAutoCommit();
     setLayerTool(0);             // nor does a layer's Move or Eraser follow the image
+    selection = {};              // ...nor what is selected on it
     maskThumbs.clear();
     /* Nothing is open on the new image, and the panel belongs to whatever scope turns out
        to be active there (buildTree -> syncMaskPanel decides). */
@@ -12056,6 +12058,7 @@ void DevelopProperties::retireForStackReplace()
     if (maskPanel) maskPanel->hide();
     maskLatched = false;
     setLayerTool(0);
+    selection = {};                     // by its place on a layer that may be another
     previewActive = false;              // the previewed state is about to become real
     previewStack = EditStack();
     clearBeforeAfterLatch();            // committing a state is not comparing two

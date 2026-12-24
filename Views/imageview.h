@@ -20,6 +20,7 @@
 #include "Image/pixmap.h"
 #include "Embellish/embel.h"
 #include "Utilities/focuspredictor.h"
+#include "Develop/Layers/itempicker.h"
 #include "Develop/Layers/layertool.h"
 #include <memory>
 
@@ -247,6 +248,12 @@ public slots:
     void setLayerTool(int mode, const PixelContent &content, const QSizeF &frame);
     void setLayerContent(const PixelContent &content);
     LayerTool *layerTool() const { return layerCanvas; }
+    /* With no tool in hand: the texts, shapes or paint of the selected layer, to select
+       by clicking them (Develop/Layers/itempicker.h). An empty content = none. */
+    void setLayerItems(const PixelContent &content, const QVector<int> &selected,
+                       const QSizeF &frame);
+    ItemPicker *itemPicker() const { return itemCanvas; }
+    bool showsItems() const;            // not while a tool has the canvas
     /* The Lasso and the Marquee (Develop/selectiontool.h), on while such a submask is the
        one being edited. */
     SelectionTool *selectionTool() const { return selectCanvas; }
@@ -1102,6 +1109,7 @@ private:
     QPointF photoNormToView(QPointF n) const;
     QPointF viewToPhotoNorm(QPointF vp) const;
     LayerTool *layerCanvas = nullptr;
+    ItemPicker *itemCanvas = nullptr;
     QSizeF     layerFrame;
     SelectionTool *selectCanvas = nullptr;
     QString        selectPath;                      // the image its submask is on

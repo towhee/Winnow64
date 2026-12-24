@@ -517,6 +517,11 @@ winnow_add_unit_test(tst_shapetool unit/tst_shapetool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.h)
 target_link_libraries(tst_shapetool PRIVATE winnow_test_develop)
+# tst_itempicker selects texts, shapes and paint on the photo with no tool in hand.
+winnow_add_unit_test(tst_itempicker unit/tst_itempicker.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/itempicker.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/itempicker.h)
+target_link_libraries(tst_itempicker PRIVATE winnow_test_develop)
 # tst_texttool covers typing on the photo: whose key it is (Utilities/textentry.h), the box
 # that takes the words, and the caret on the canvas. It reads Develop's keys from the
 # source, so a new one is covered as soon as it is bound.

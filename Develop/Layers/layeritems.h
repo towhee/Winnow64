@@ -2,6 +2,7 @@
 #define LAYERITEMS_H
 
 #include "Develop/Layers/layertransform.h"
+#include <QVector>
 #include <optional>
 
 /*
@@ -183,6 +184,27 @@ inline int followed(const LayerDrawing::Items &was, const LayerDrawing::Items &i
     if (head < end) return n == m && hand >= head && hand < end ? hand : end - 1;
     if (hand < head) return hand;
     return hand < n - tail ? -1 : hand + m - n;
+}
+
+/* Where the objects `at` of a layer that held `was` are now that it holds `is`, after an
+   Undo. Those that went are left out. */
+inline QVector<int> whereNow(const LayerDrawing::Items &was, const LayerDrawing::Items &is,
+                             const QVector<int> &at)
+{
+    if (was.size() == is.size()) return at;             // changed, but the same ones
+    const bool fewer = is.size() < was.size();
+    const auto &all = fewer ? was : is, &some = fewer ? is : was;
+    QVector<int> now(qsizetype(was.size()), -1);
+    size_t k = 0;                                       // some, in all's order
+    for (size_t i = 0; i < all.size() && k < some.size(); ++i) {
+        if (all[i].json != some[k].json) continue;
+        now[qsizetype(fewer ? i : k)] = int(fewer ? k : i);
+        ++k;
+    }
+    QVector<int> r;
+    for (int i : at)
+        if (i >= 0 && i < now.size() && now.at(i) >= 0) r << now.at(i);
+    return r;
 }
 
 /* The layer without object i. No drawing is left when that was the only one. */

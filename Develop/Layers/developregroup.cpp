@@ -42,11 +42,20 @@ DrawnCommands DevelopProperties::drawnCommands() const
     if (items->size() < 2)
         c.moveWhyNot = text ? tr("This is the only text on its layer.")
                             : tr("This is the only shape on its layer.");
+    else if (selectedItems().size() > 1)
+        c.moveWhyNot = text ? tr("Several texts are selected. Click the one to move.")
+                            : tr("Several shapes are selected. Click the one to move.");
     else if (!oneIsInHand()) {
-        const QString key = QKeySequence(text ? "Shift+T" : "Shift+U")
-                                .toString(QKeySequence::NativeText);
-        c.moveWhyNot = text ? tr("Select the text first: press %1 and click it.").arg(key)
-                            : tr("Select the shape first: press %1 and click it.").arg(key);
+        const bool other = layerToolMode != LayerTool::Off &&
+                           layerToolMode != LayerTool::Text &&
+                           layerToolMode != LayerTool::Shape;
+        c.moveWhyNot = other
+            ? text ? tr("Select the text first: press Esc to put the tool away, then click "
+                        "the text.")
+                   : tr("Select the shape first: press Esc to put the tool away, then click "
+                        "the shape.")
+            : text ? tr("Select the text first: click it on the photo.")
+                   : tr("Select the shape first: click it on the photo.");
     }
 
     auto why = [&]() -> QString {
@@ -130,6 +139,7 @@ void DevelopProperties::moveToNewLayer()
         return;
     }
     const int tool = layerToolMode, i = itemInHand();
+    const bool chosen = !selectedItems().isEmpty();
     setLayerTool(LayerTool::Off);
     flushMaskAutoCommit();
     flushPropagation();
@@ -163,6 +173,7 @@ void DevelopProperties::moveToNewLayer()
     own.name = uniqueScopeName(drawnName(own.pixels));
     insertLayer(activeScopeIndex + 1, own);
     takeItem(0);
+    if (chosen) selectItems({0});
     noteEdit(LayerDrawing::HasText(own.pixels.drawing) ? tr("Move text to new layer")
                                                        : tr("Move shape to new layer"));
     refreshScopeList();
@@ -186,6 +197,7 @@ void DevelopProperties::mergeWithLayerBelow()
     }
     const int tool = layerToolMode, hand = itemInHand();
     const bool held = oneIsInHand();
+    QVector<int> chosen = selectedItems();
     setLayerTool(LayerTool::Off);
     flushMaskAutoCommit();
     flushPropagation();
@@ -203,6 +215,8 @@ void DevelopProperties::mergeWithLayerBelow()
     if (named) renameActiveLayer(upper.name);
     else nameDrawn(was);
     takeItem(under + qMax(0, hand));
+    for (int &i : chosen) i += under;
+    selectItems(chosen);
     noteEdit(tr("Merge layers"), upper.name);
     refreshScopeList();
     buildTree();

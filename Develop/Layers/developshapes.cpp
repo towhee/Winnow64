@@ -24,7 +24,8 @@ using LayerDrawing::Drawing;
 
     THE TOOL KNOWS OF ONE SHAPE, the one in hand, as if it had the layer to itself
     (LayerItems), and so does itemChangeName. Without the tool the panel's rows change
-    every shape on the layer.
+    the shapes that are selected on the photo (developselect.cpp), or every one on the
+    layer when none is.
 
     THE NEXT ONE LOOKS LIKE WHAT THE PANEL SHOWS: like the selected shape, or like the
     last one that was drawn, changed or picked up (shapeStyle), which is remembered from
@@ -141,8 +142,9 @@ PixelContent DevelopProperties::freshShape() const
 void DevelopProperties::fillShapeState(ShapePanel::State &st)
 {
 /*
-    Of the shape in hand, or without the tool of all there are. What is turned off is not
-    in the recipe: a row that none of them has shows what it would come on with.
+    Of the shape in hand, or without the tool of the selected ones, or of all when none
+    is. What is turned off is not in the recipe: a row that none of them has shows what it
+    would come on with.
 */
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     const Drawing &next = nextShape();
@@ -156,11 +158,9 @@ void DevelopProperties::fillShapeState(ShapePanel::State &st)
         st.fillStays |= d.filled && !d.outlined;
         st.outlineStays |= d.outlined && !d.filled;
     };
-    if (layerToolMode == LayerTool::Shape || !hand) {
-        if (hand) add(*hand);
-    }
-    else for (const LayerDrawing::Item &item : *items)
-        if (item.drawing && ShapeEdit::isShape(*item.drawing)) add(*item.drawing);
+    for (int i : hand ? rowItems() : QVector<int>())
+        if (const auto &d = items->at(size_t(i)).drawing; d && ShapeEdit::isShape(*d))
+            add(*d);
     if (!hand) {
         st.fillStays = next.filled && !next.outlined;
         st.outlineStays = next.outlined && !next.filled;
@@ -433,8 +433,8 @@ void DevelopProperties::onShapeStyle(int field, const QVariant &value)
 {
 /*
     One of the panel's rows. With the Shape tool, for the shape in hand, or with none in
-    hand only for the next one. Without it, for every shape on the layer that has such a
-    row, in one step.
+    hand only for the next one. Without it, for every selected shape, or with none
+    selected every one on the layer, that has such a row, in one step.
 */
     if (G::isLogger) G::log("DevelopProperties::onShapeStyle", QString::number(field));
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -539,9 +539,8 @@ void DevelopProperties::onShapeStyle(int field, const QVariant &value)
     }
 
     const PixelContent before = activePixels();
-    const int hand = itemInHand();
-    const QString key = "layer/shape" + QString::number(field) +
-                        (all ? QString() : "/" + QString::number(hand));
+    const QVector<int> of = rowItems();
+    const QString key = "layer/shape" + QString::number(field) + rowsKey();
     if (!value.isValid()) {
         /* The colors dialog was canceled: what it did belongs to the same step. */
         if (!putColorsBack(field, !fillColor)) return;
@@ -558,7 +557,7 @@ void DevelopProperties::onShapeStyle(int field, const QVariant &value)
     }
     const auto with = LayerItems::changed(before, frame, [&](PixelContent &one, int i) {
         const auto it = LayerDrawing::Read(one.drawing);
-        if ((!all && i != hand) || !it || !ShapeEdit::isShape(*it)) return false;
+        if (!of.contains(i) || !it || !ShapeEdit::isShape(*it)) return false;
         Drawing d = *it;
         if (!change(d, &one)) return false;
         one.drawing = LayerDrawing::ToJson(d);

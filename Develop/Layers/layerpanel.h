@@ -52,8 +52,10 @@ class QPushButton;
 
     A LAYER OF SEVERAL TEXTS OR SHAPES: with the Text or Shape tool in hand the rows are
     about the one that is in hand, and X, Y, its size and Rotation too. With neither, the
-    rows are about every one of them, a row they differ in saying "Mixed", and X, Y, Scale
-    and Rotation about the layer. A line under the tools says which (newLayerLbl).
+    rows are about those selected on the photo, or every one when none is, a row they
+    differ in saying "Mixed". X, Y and the size are then the one's that is selected, or
+    the layer's when none is; with more selected they are not shown, since they would be
+    of neither. A line under the tools says which it is (newLayerLbl).
 
     WITH PAINT, TEXT OR A SHAPE IN HAND it is up whatever layer is selected, because the
     first stroke or letter makes a layer where there is none for it. Of a photo or a mask
@@ -80,6 +82,7 @@ public:
         bool    drawsAbove = false;     // ...a new one, above what is selected
         bool    oneInHand = false;      // the Text or Shape tool has hold of one
         int     count = 0;              // texts or shapes on the layer
+        int     selected = 0;           // ...and selected on the photo, with no tool
         DrawingPanel::State text;       // when isText
         ShapePanel::State   shape;      // when isShape
         ShadowEdit::State   shadow;     // when either

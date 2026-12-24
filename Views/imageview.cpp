@@ -250,6 +250,7 @@ ImageView::ImageView(QWidget *parent,
         QPointF n;                          // of the picture shown, so with its crop
         if (displayedNormAt(at.toPoint(), n)) emit paintColorWanted(n.x(), n.y());
     });
+    itemCanvas = new ItemPicker(canvas, this);
 
     canvas.frame = [this] { return maskNormFrameSize(); };
     selectCanvas = new SelectionTool(canvas, this);
@@ -2154,6 +2155,7 @@ void ImageView::setSpacePanOverride(bool on)
         maskBrushCursorOn = false;
         spotCursorOn = false;
         layerCanvas->leave();
+        itemCanvas->leave();
         selectCanvas->leave();
         /* The crop pads the scene so the image can always pan under the frame. */
         setCursor(isScrollable || cropActive() ? Qt::OpenHandCursor : Qt::ArrowCursor);
@@ -4141,6 +4143,21 @@ void ImageView::setLayerContent(const PixelContent &content)
     if (layerCanvas->isActive()) layerCanvas->setContent(content);
 }
 
+void ImageView::setLayerItems(const PixelContent &content, const QVector<int> &selected,
+                              const QSizeF &frame)
+{
+    layerFrame = frame;
+    const bool was = itemCanvas->isOver();
+    itemCanvas->setContent(content, selected);
+    if (was && !itemCanvas->isOver()) resetToolCursor();    // deleted, or another layer
+}
+
+bool ImageView::showsItems() const
+{
+    return itemCanvas->isActive() && !developToolActive() && pmItem->isVisible()
+           && G::operationMode == G::OperationMode::Develop;
+}
+
 QPointF ImageView::maskViewportToImage(QPoint vp) const
 {
     return pmItem->mapFromScene(mapToScene(vp));     // image-pixel (pmItem) coords
@@ -4323,6 +4340,14 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
         layerCanvas->paint(painter);
         painter->restore();
         return;
+    }
+    /* With no tool: a border round what is selected on the layer, and what the pointer is
+       on. */
+    if (showsItems()) {
+        painter->save();
+        painter->resetTransform();
+        itemCanvas->paint(painter);
+        painter->restore();
     }
     /* Sharpening MASK preview: the edge gate in grayscale, drawn OPAQUELY over the photo
        while Opt is held during a Masking drag (Lightroom's Alt-drag). Built by MW from the
@@ -7149,6 +7174,7 @@ void ImageView::leaveEvent(QEvent *event)
     maskLegendActionHover = false;
     emit cursorLeftImage();     // clear the Develop scopes readout marker
     if (layerCanvas->isActive()) layerCanvas->leave();
+    itemCanvas->leave();
     if (selectCanvas->isActive()) selectCanvas->leave();
     if (maskEditMode && maskHover && !maskPainting && !maskObjDrawing) {   // hide on leave (not mid-stroke/lasso)
         maskHover = false;
@@ -7556,6 +7582,8 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
         isLeftMouseBtnPressed = true;
         mousePressPt.setX(event->position().toPoint().x());
         mousePressPt.setY(event->position().toPoint().y());
+        /* On an item of the layer it is two clicks on it, as in mousePressEvent. */
+        if (!spacePanOverride && showsItems()) itemCanvas->press(event->position());
         QGraphicsView::mousePressEvent(event);
         return;
     }
@@ -7973,6 +8001,10 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         mousePressPt.setY(event->position().toPoint().y());
         mouseDragPt.setX(event->position().toPoint().x());
         mouseDragPt.setY(event->position().toPoint().y());
+        /* On a text, shape or paint of the selected layer it may be a click that selects
+           it: the release says. A drag pans, wherever it began. */
+        itemCanvas->cancel();
+        if (!spacePanOverride && showsItems()) itemCanvas->press(event->position());
         QGraphicsView::mousePressEvent(event);
         mouseMovementElapsedTimer->restart();
         return;
@@ -8414,6 +8446,16 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         }
     }
 
+    /* What a click would select on the layer shows its border. The move goes on to the
+       scopes readout. */
+    if (event->buttons() == Qt::NoButton) {
+        const bool was = itemCanvas->isOver();
+        if (!spacePanOverride && showsItems()) itemCanvas->hoverAt(event->position());
+        else itemCanvas->leave();
+        if (itemCanvas->isOver()) setCursor(Qt::PointingHandCursor);
+        else if (was) resetToolCursor();
+    }
+
     /* Curves point picker: re-assert the selector cursor for the same reason the dropper
        and the Detail picker re-assert theirs (the base view resets it as the pointer
        moves over the canvas). Done HERE, after every other cursor decision above, and
@@ -8704,6 +8746,17 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
              << "isMouseDrag =" << isMouseDrag
         ;
     //*/
+
+    /* A click on a text, shape or paint of the selected layer selects it, with Cmd / Ctrl
+       one more or one less, and does not zoom. A pan of a few pixels is still a click. */
+    if (event->button() == Qt::LeftButton && itemCanvas->isPressed()) {
+        if (isMouseDrag && px >= 4) itemCanvas->cancel();
+        else itemCanvas->release(event->position(),
+                                 event->modifiers() & Qt::ControlModifier);
+        if (itemCanvas->isOver()) setCursor(Qt::PointingHandCursor);
+        QGraphicsView::mouseReleaseEvent(event);
+        return;
+    }
 
     bool isZoomToggle = event->modifiers() == Qt::NoModifier;
 

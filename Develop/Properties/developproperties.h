@@ -464,6 +464,11 @@ public:
     DrawnCommands drawnCommands() const;
     void moveToNewLayer();
     void mergeWithLayerBelow();
+    /* The texts, shapes or paint selected on the photo with no tool in hand
+       (developselect.cpp), by their place on the selected layer. */
+    QVector<int> selectedItems() const;
+    void deleteSelectedItems();
+    void selectNoItems();
     int  nextShapeType();                         // what Shift+U draws: the last one
     bool blurInHand() const;                      // on a layer, or in a mask on the photo
     QColor layerPaintColor() const { return paintColor; }
@@ -869,6 +874,7 @@ public slots:
     void onLayerField(int field, double value);
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
+    void onItemClicked(int i, bool toggle);       // developselect.cpp
     /* developtext.cpp */
     void onTextPressedAway(QPointF photo, bool onPicture);
     void onTextCaret(int anchor, int position);
@@ -1159,6 +1165,9 @@ signals:
        layerContentChanged moves the handles when the recipe changed some other way. */
     void layerToolChanged(int mode, const PixelContent &content);
     void layerContentChanged(const PixelContent &content);
+    /* The layer whose texts, shapes or paint can be clicked on the photo, and which of
+       them are selected; an empty content = there are none to click now. */
+    void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected);
     void textCaretChanged(int anchor, int position, bool typing);
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
@@ -2109,7 +2118,7 @@ private:
     bool activeHasText() const;
     int  itemInHand() const;                  // -1 = nothing is drawn on the layer
     void takeItem(int i);
-    bool oneIsInHand() const;                 // by the tool that is on
+    bool oneIsInHand() const;                 // by the tool, or the one selected
     PixelContent oneItem(int i) const;        // as if it had the layer to itself
     PixelContent placedContent() const;       // what X, Y and the other numbers are of
     bool addDrawn(const PixelContent &one, bool here, const QString &name);
@@ -2123,6 +2132,13 @@ private:
     void keepColors(int field, bool several);
     bool putColorsBack(int field, bool outline);
     struct { QString path, layer; int at = -1; } inHand;
+    /* With no tool, any number can be SELECTED on the photo (developselect.cpp). */
+    void selectItems(const QVector<int> &at);
+    QVector<int> rowItems() const;            // what the panel's rows are about
+    QString rowsKey() const;
+    void syncItemPicker();
+    struct { QString path, layer; QVector<int> at; } selection;
+    bool selectionHeld = false;               // the tool that is on began with one
     struct { QString path, layer, drawing; int field = -1; } colorsBefore;
 
     /* Text (developtext.cpp). */
@@ -2135,6 +2151,7 @@ private:
     PixelContent freshText() const;
     void fillTextState(DrawingPanel::State &st);
     void beginText();
+    void takeTextInBox();
     void takeKeys();
     void touchLayer();
     void openText();
