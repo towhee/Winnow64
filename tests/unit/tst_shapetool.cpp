@@ -798,9 +798,19 @@ void TstShapeTool::keys()
     QVERIFY(close(centerOf(h.last(), kFrame), centerOf(was, kFrame) + QPointF(1, 10)));
     QVERIFY(!h.key(Qt::Key_BracketLeft));
     QVERIFY(!h.key(Qt::Key_A));
-    /* With none to nudge the arrows go on to the next photo. */
+    /* Tab asks for the next one, and Shift + Tab for the one before. */
+    QSignalSpy next(h.shape, &ShapeTool::nextWanted);
+    QVERIFY(h.key(Qt::Key_Tab));
+    QVERIFY(h.key(Qt::Key_Backtab, Qt::ShiftModifier));
+    QCOMPARE(next.size(), 2);
+    QCOMPARE(next.at(0).at(0).toBool(), false);
+    QCOMPARE(next.at(1).at(0).toBool(), true);
+    QVERIFY(!h.key(Qt::Key_Tab, Qt::ControlModifier));
+    QCOMPARE(h.steps(), 2);
+    /* With none to nudge the arrows go on to the next photo, and Tab is not the tool's. */
     Hand none(blank(ShapeEdit::Rectangle));
     QVERIFY(!none.key(Qt::Key_Right));
+    QVERIFY(!none.key(Qt::Key_Tab));
     for (int k : {int(Qt::Key_Escape), int(Qt::Key_Return)}) {
         h.finished.clear();
         h.tool.begin(LayerTool::Shape, was);

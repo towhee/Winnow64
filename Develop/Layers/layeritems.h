@@ -207,6 +207,49 @@ inline QVector<int> whereNow(const LayerDrawing::Items &was, const LayerDrawing:
     return r;
 }
 
+/* Where an annotation is (a text, a shape or a layer's paint): which scope of the stack,
+   and its place on that layer. */
+struct Spot {
+    int scope = -1, item = -1;
+    bool operator==(const Spot &) const = default;
+};
+
+/* All that can be selected on the photo, in the order drawn, the lowest layer first. Those
+   on hidden layers cannot, nor what shows nothing. usable(content) = can that layer be
+   worked on? */
+template <class Usable>
+QVector<Spot> spotsOf(const EditStack &stack, bool shapesOnly, Usable usable)
+{
+    QVector<Spot> all;
+    for (int i = 1; i < int(stack.scopes.size()); ++i) {
+        const EditScope &l = stack.scopes.at(i);
+        const PixelContent &c = l.pixels;
+        if (!l.enabled || !l.isPixelLayer() || !(c.isPaint() || c.isDrawing()) || !usable(c))
+            continue;
+        if (c.isPaint()) {
+            if (!shapesOnly && !c.paintBox.isEmpty()) all.append({i, 0});
+            continue;
+        }
+        const auto items = LayerDrawing::ReadItems(c.drawing);
+        for (int k = 0; items && k < int(items->size()); ++k) {
+            const auto &d = items->at(size_t(k)).drawing;
+            if (d && !LayerDrawing::Bounds(*d).isEmpty() &&
+                !(shapesOnly && d->kind == LayerDrawing::Kind::Text))
+                all.append({i, k});
+        }
+    }
+    return all;
+}
+
+/* The one after `now`, or before it, and round again at the end. The first when `now` is
+   not one of them. */
+inline Spot nextOf(const QVector<Spot> &all, Spot now, bool back)
+{
+    const qsizetype n = all.size(), at = all.indexOf(now);
+    if (n == 0) return now;
+    return at < 0 ? all.first() : all.at((at + (back ? n - 1 : 1)) % n);
+}
+
 /* The layer without object i. No drawing is left when that was the only one. */
 inline PixelContent without(PixelContent layer, int i)
 {

@@ -190,8 +190,6 @@ void ShapeTool::move(QPointF at, Qt::KeyboardModifiers mods)
     }
     else if (drawing)
         c = ShapeEdit::drawnBox(grabbed, d, from, to, across, shift, opt, frame);
-    else if (handle == ShapeEdit::Inside)
-        c = LayerTransform::moved(grabbed, to - from, shift, frame);
     else c = ItemHandles::pulled(grabbed, handle, QRectF(), pressedAt, at, mods, canvas);
     if (c != content) {
         content = c;
@@ -227,8 +225,7 @@ bool ShapeTool::wants(int k) const
 {
     if (!on) return false;
     if (k == Qt::Key_Delete || k == Qt::Key_Backspace) return true;
-    return hasShape() && (k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Up ||
-                          k == Qt::Key_Down);
+    return hasShape() && (!ToolBox::nudgeOf(k, false).isNull() || ToolBox::tabOf(k, false));
 }
 
 void ShapeTool::key(int k, bool shift, bool repeat)
@@ -238,10 +235,11 @@ void ShapeTool::key(int k, bool shift, bool repeat)
         if (!repeat) emit deleteWanted();
         return;
     }
-    const double step = shift ? 10.0 : 1.0;
-    const QPointF d = k == Qt::Key_Left  ? QPointF(-step, 0)
-                    : k == Qt::Key_Right ? QPointF(step, 0)
-                    : k == Qt::Key_Up    ? QPointF(0, -step) : QPointF(0, step);
+    if (const int tab = ToolBox::tabOf(k, shift)) {
+        if (!repeat) emit nextWanted(tab < 0);
+        return;
+    }
+    const QPointF d = ToolBox::nudgeOf(k, shift);
     if (!others.isEmpty()) {
         emit nudged(d);
         return;

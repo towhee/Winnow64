@@ -466,10 +466,11 @@ public:
     DrawnCommands drawnCommands() const;
     void moveToNewLayer();
     void mergeWithLayerBelow();
-    /* The texts, shapes or paint selected on the photo with no tool in hand
+    /* The annotations (texts, shapes or paint) selected on the photo with no tool in hand
        (developselect.cpp), by their place on the selected layer. */
     QVector<int> selectedItems() const;
     void deleteSelectedItems();
+    bool canMoveSelectedItems() const;            // texts and shapes, not paint
     void selectNoItems();
     int  nextShapeType();                         // what Shift+U draws: the last one
     bool blurInHand() const;                      // on a layer, or in a mask on the photo
@@ -881,8 +882,11 @@ public slots:
     /* A text or shape changed by its handles; i = its place on the layer, -1 = the text
        in hand. */
     void onItemPlaced(int i, const PixelContent &content, bool done);
+    void onItemsMoved(QPointF by, bool done);     // the selected ones, from onItemsGrabbed
+    void onItemsGrabbed();
+    void onItemsNudged(QPointF by);               // those, or the ones in the Shape tool
+    void onNextItem(bool back);                   // Tab, with or without the Shape tool
     void onShapeTaken(int i);                     // one of several in the Shape tool
-    void onShapesNudged(QPointF by);              // all of those, photo pixels
     /* developtext.cpp */
     void onTextPressedAway(QPointF photo, bool onPicture);
     void onTextCaret(int anchor, int position);
@@ -1173,9 +1177,11 @@ signals:
        layerContentChanged moves the handles when the recipe changed some other way. */
     void layerToolChanged(int mode, const PixelContent &content);
     void layerContentChanged(const PixelContent &content);
-    /* The layer whose texts, shapes or paint can be clicked on the photo, and which of
-       them are selected; an empty content = there are none to click now. */
+    /* The layer whose annotations can be clicked on the photo, and which of them are
+       selected; an empty content = there are none to click now. */
     void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected);
+    /* Tab came to one, with these corners on the photo (normalized): it is to be seen. */
+    void annotationReached(const QPolygonF &photoNorm);
     /* The shapes the Shape tool has besides the one in hand. */
     void othersInHand(const QVector<ShapeTool::Other> &others);
     void textCaretChanged(int anchor, int position, bool typing);
@@ -2148,8 +2154,10 @@ private:
     QString rowsKey() const;
     void syncItemPicker();
     struct { QString path, layer; QVector<int> at; } selection;
+    void beginItemDrag(const QVector<int> &of);
     void endItemDrag();
-    struct { int at = -1; PixelContent before; } itemDrag;  // by a handle; -1 = none
+    bool moveItems(const PixelContent &from, const QVector<int> &of, QPointF by);
+    struct { QVector<int> of; PixelContent before; } itemDrag;      // empty = none
     bool selectionHeld = false;               // the tool that is on began with one
     /* THE SHAPE TOOL CAN HAVE SEVERAL, with one of them in hand: heldShapes, empty when
        it has only that one. */
@@ -2206,6 +2214,7 @@ private:
     void startShape(int type, bool ownLayer);
     void beginShape();
     void endShape();
+    void takeShape(int scope, int item);
     QString itemChangeName(const PixelContent &was, const PixelContent &is,
                            QString &value) const;
     LayerDrawing::Drawing shapeStyle;         // the next shape's; see nextShape

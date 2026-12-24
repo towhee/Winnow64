@@ -10,7 +10,8 @@
     a text's corner makes its letters larger with the far corner staying put, a shape's
     handle goes where the pointer takes it with the far side staying put, a line's middle
     bends it, and the round one turns it about its middle. None of them touches the other
-    items or the outline's width.
+    items or the outline's width. A drag inside a selected one moves all that are selected
+    and nothing else; inside one that is not, it is the view's.
 */
 
 #include <QtTest>
@@ -121,7 +122,7 @@ PixelContent wordsAt(const QString &words, QPointF at, double rotation = 0.0)
 
 /* The picker and a recipe, joined as DevelopProperties joins them. */
 struct Joined {
-    PixelContent layer;
+    PixelContent layer, before;                         // before = when it was taken hold of
     QVector<int> selected;
     ItemPicker picker{makeCanvas()};
     QSignalSpy clicked{&picker, &ItemPicker::clicked};
@@ -133,6 +134,16 @@ struct Joined {
         QObject::connect(&picker, &ItemPicker::placed, &picker,
                          [this](int i, const PixelContent &one, bool done) {
             layer = *LayerItems::put(layer, i, one, kFrame);
+            steps += done;
+            picker.setContent(layer, selected);
+        });
+        QObject::connect(&picker, &ItemPicker::grabbed, &picker, [this] { before = layer; });
+        QObject::connect(&picker, &ItemPicker::moved, &picker, [this](QPointF by, bool done) {
+            layer = *LayerItems::changed(before, kFrame, [&](PixelContent &one, int i) {
+                if (!selected.contains(i)) return false;
+                one = LayerTransform::moved(one, by, false, kFrame);
+                return true;
+            });
             steps += done;
             picker.setContent(layer, selected);
         });
@@ -195,7 +206,13 @@ private slots:
     void aShapeIsTurnedByTheRoundOne();
     void aLineIsHeldByItsEndsAndMiddle();
     void onlySelectedOnesHaveHandles();
+    void aDragInsideMovesIt_data();
+    void aDragInsideMovesIt();
+    void aDragMovesAllThatAreSelected();
+    void whatIsNotMoved();
     void aHandleTakenFromIt();
+    void theNextOne();
+    void aZoomedViewGoesToIt();
     void itIsDrawn();
 };
 
@@ -567,6 +584,89 @@ void TstItemPicker::onlySelectedOnesHaveHandles()
     QCOMPARE(shape.steps, 0);
 }
 
+void TstItemPicker::aDragInsideMovesIt_data()
+{
+    onTheBorderAndInside_data();
+}
+
+void TstItemPicker::aDragInsideMovesIt()
+{
+    /* The small frame in the big one, and a text, whatever way the layer is turned. */
+    QFETCH(double, rotation);
+    Joined t(three(rotation), {1});
+    const auto had = itemsOf(t.layer);
+    const QPointF in(1200, 1100), middle = centerOf(t.one(1), kFrame);
+    const QSizeF size = LayerDrawing::Read(t.one(1).drawing)->box.size();
+    t.picker.hoverAt(viewOf(in));
+    QCOMPARE(t.picker.cursor().shape(), Qt::SizeAllCursor);
+    QVERIFY(t.pull(viewOf(in), viewOf(in + QPointF(300, -140))));
+    QVERIFY(QLineF(centerOf(t.one(1), kFrame), middle + QPointF(300, -140)).length() < 0.5);
+    QVERIFY(std::abs(LayerDrawing::Read(t.one(1).drawing)->box.width() - size.width()) < 1e-6);
+    QCOMPARE(itemsOf(t.layer)[0].json, had[0].json);
+    QCOMPARE(itemsOf(t.layer)[2].json, had[2].json);
+    QCOMPARE(t.steps, 1);
+    /* Shift = only across, or only up and down. */
+    const QPointF now = centerOf(t.one(1), kFrame);
+    QVERIFY(t.pull(viewOf(now), viewOf(now + QPointF(-60, 200)), Qt::ShiftModifier));
+    QVERIFY(QLineF(centerOf(t.one(1), kFrame), now + QPointF(0, 200)).length() < 0.5);
+    /* A press that does not move is a click, and changes nothing. */
+    const QString still = t.layer.drawing;
+    const QPointF at = viewOf(centerOf(t.one(1), kFrame));
+    QVERIFY(t.picker.grab(at));
+    t.picker.dragTo(at + QPointF(2, 1), Qt::NoModifier);
+    t.picker.drop(true);
+    QCOMPARE(t.clicked.count(), 1);
+    QCOMPARE(t.clicked.last().at(0).toInt(), 1);
+    QCOMPARE(t.clicked.last().at(1).toBool(), true);
+    QCOMPARE(t.layer.drawing, still);
+    QCOMPARE(t.steps, 2);
+    /* A text is moved the same way. */
+    Joined text(layerOf({wordsAt("Heron", {1500, 1500}, 20.0)}, rotation), {0});
+    const QPointF from = centerOf(text.one(0), kFrame);
+    const double letters = text.size(0);
+    QVERIFY(text.pull(viewOf(from), viewOf(from + QPointF(200, 100))));
+    QVERIFY(QLineF(centerOf(text.one(0), kFrame), from + QPointF(200, 100)).length() < 0.5);
+    QVERIFY(std::abs(text.size(0) - letters) < 0.01);
+}
+
+void TstItemPicker::aDragMovesAllThatAreSelected()
+{
+    Joined t(three(), {2, 1});
+    const auto had = itemsOf(t.layer);
+    const QPointF one = centerOf(t.one(1), kFrame), two = centerOf(t.one(2), kFrame);
+    const QPointF by(-120, 260);
+    QVERIFY(t.pull(viewOf({1200, 1100}), viewOf(QPointF(1200, 1100) + by)));
+    QVERIFY(QLineF(centerOf(t.one(1), kFrame), one + by).length() < 0.5);
+    QVERIFY(QLineF(centerOf(t.one(2), kFrame), two + by).length() < 0.5);
+    QCOMPARE(itemsOf(t.layer)[0].json, had[0].json);
+    QCOMPARE(t.steps, 1);
+}
+
+void TstItemPicker::whatIsNotMoved()
+{
+    /* One that is not selected, also where it lies in one that is: a click is that one's,
+       and so a drag pans. */
+    Joined t(three(), {0});
+    t.picker.hoverAt(viewOf({1200, 1100}));
+    QCOMPARE(t.picker.cursor().shape(), Qt::PointingHandCursor);
+    QVERIFY(!t.picker.grab(viewOf({1200, 1100})));
+    QVERIFY(!t.picker.grab(viewOf({3200, 1000})));
+    QVERIFY(!t.picker.grab(viewOf({200, 200})));
+    t.picker.hoverAt(viewOf({2000, 1700}));
+    QCOMPARE(t.picker.cursor().shape(), Qt::SizeAllCursor);
+    QVERIFY(t.picker.grab(viewOf({2000, 1700})));
+    t.picker.drop(false);
+    /* Paint. */
+    PixelContent c = freshPaint(kFrame);
+    c.strokes = "[{}]";
+    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    ItemPicker paint(makeCanvas());
+    paint.setContent(c, {0});
+    paint.hoverAt(viewOf({1500, 1100}));
+    QCOMPARE(paint.cursor().shape(), Qt::PointingHandCursor);
+    QVERIFY(!paint.grab(viewOf({1500, 1100})));
+}
+
 void TstItemPicker::aHandleTakenFromIt()
 {
     /* Another photo in the middle of a drag: the rest of it is nobody's. */
@@ -581,6 +681,75 @@ void TstItemPicker::aHandleTakenFromIt()
     t.picker.drop(false);
     QCOMPARE(t.layer.drawing, had);
     QCOMPARE(t.steps, 0);
+}
+
+void TstItemPicker::theNextOne()
+{
+    /* Tab: along a layer in the order drawn, then on to the next layer up, and round. */
+    using LayerItems::Spot;
+    PixelContent paint = freshPaint(kFrame);
+    paint.strokes = "[{}]";
+    paint.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    PixelContent nothing = paint;                       // rubbed out: there is no border
+    nothing.paintBox = QRectF();
+    PixelContent pasted = freshPaint(kFrame);
+    pasted.asset = "0123";
+    EditStack s;
+    auto add = [&s](const PixelContent &c, bool shown = true) {
+        EditScope l;
+        l.kind = int(LayerKind::Pixel);
+        l.pixels = c;
+        l.enabled = shown;
+        s.scopes.append(l);
+    };
+    s.scopes.clear();
+    s.scopes.append(EditScope());                       // Base
+    add(three());                                       // 1
+    add(three(), /*shown=*/false);
+    add(paint);                                         // 3
+    s.scopes.append(EditScope());                       // a mask
+    add(pasted);
+    add(nothing);
+    add(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}));   // 7
+    auto fine = [](const PixelContent &) { return true; };
+    const auto all = LayerItems::spotsOf(s, false, fine);
+    QCOMPARE(all, (QVector<Spot>{{1, 0}, {1, 1}, {1, 2}, {3, 0}, {7, 0}, {7, 1}}));
+    /* The Shape tool's: shapes only. And none on a layer that cannot be worked on. */
+    QCOMPARE(LayerItems::spotsOf(s, true, fine), (QVector<Spot>{{1, 0}, {1, 1}, {1, 2}}));
+    QCOMPARE(LayerItems::spotsOf(s, false, [](const PixelContent &c) { return c.isPaint(); }),
+             (QVector<Spot>{{3, 0}}));
+    Spot at = all.first();
+    for (int i = 1; i <= all.size(); ++i) {
+        at = LayerItems::nextOf(all, at, false);
+        QCOMPARE(at, all.at(i % all.size()));
+        QCOMPARE(LayerItems::nextOf(all, at, true), all.at(i - 1));
+    }
+    /* The only one there is, and one that has gone. */
+    QCOMPARE(LayerItems::nextOf({{3, 0}}, {3, 0}, false), (Spot{3, 0}));
+    QCOMPARE(LayerItems::nextOf(all, {2, 1}, false), all.first());
+    QCOMPARE(LayerItems::nextOf({}, {2, 1}, false), (Spot{2, 1}));
+}
+
+void TstItemPicker::aZoomedViewGoesToIt()
+{
+    const QRectF port(0, 0, 1000, 600);
+    using ToolBox::scrollToShow;
+    /* In view with its handles: nothing moves. */
+    QCOMPARE(scrollToShow({400, 200, 100, 80}, port), QPointF());
+    /* Beside it: to the middle. In view up and down, so only across. */
+    QCOMPARE(scrollToShow({1400, 200, 100, 80}, port), QPointF(950, 0));
+    QCOMPARE(scrollToShow({-300, -200, 100, 80}, port), QPointF(-750, -460));
+    /* Partly in view, or so near the edge that a handle is not. */
+    QCOMPARE(scrollToShow({950, 200, 100, 80}, port), QPointF(500, 0));
+    QCOMPARE(scrollToShow({400, 10, 100, 80}, port), QPointF(0, -250));
+    /* Larger than the view, and a level line, which has no height. */
+    QCOMPARE(scrollToShow({-200, 200, 3000, 80}, port), QPointF(800, 0));
+    QCOMPARE(scrollToShow({400, 900, 100, 0}, port), QPointF(0, 600));
+    /* Scrolled by that much it is in view, and stays. */
+    const QRectF away(1400, -700, 200, 100);
+    const QRectF now = away.translated(-scrollToShow(away, port));
+    QVERIFY(port.contains(now));
+    QCOMPARE(scrollToShow(now, port), QPointF());
 }
 
 void TstItemPicker::itIsDrawn()

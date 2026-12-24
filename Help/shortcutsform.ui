@@ -1477,13 +1477,13 @@
        </item>
        <item>
         <property name="text">
-         <string>Select on Layer</string>
+         <string>Select Annotation</string>
         </property>
         <property name="text">
          <string>Click, Cmd/Ctrl + Click</string>
         </property>
         <property name="text">
-         <string>With no tool: selects a text, shape or paint on the selected layer, Cmd/Ctrl adds or removes one. Drag a handle to size or turn a text or shape. Delete deletes it, Esc selects none</string>
+         <string>With no tool: selects an annotation (a text, shape or paint) on the selected layer, Cmd/Ctrl adds or removes one. Drag a selected text or shape, or press an arrow key (Shift = 10 pixels), to move it. Drag a handle to size or turn it. Tab selects the next annotation, Shift + Tab the one before. Delete deletes it, Esc selects none</string>
         </property>
        </item>
        <item>

@@ -22,8 +22,9 @@ class QPainter;
 
     DRAG = draw a new shape, just like the one selected. Shift = a square or a circle, or
         a line in steps of 45 degrees; Opt = from the middle.
-    THE SELECTED ONE has handles (ItemHandles): drag inside = move, a corner or side = size, the round
-        one = turn. A line has its two ends, and a handle in the middle that bends it.
+    THE SELECTED ONE has handles (ItemHandles): drag inside = move, a corner or side =
+        size, the round one = turn. A line has its two ends, and a handle in the middle
+        that bends it.
         Shift = straight, in proportion, 15 or 45 degrees, or bent evenly; Opt while
         sizing = about the middle. One that is not filled is taken hold of by its outline,
         so that something can be drawn inside a frame.
@@ -32,7 +33,8 @@ class QPainter;
         arrow keys and Delete are for them all.
     CLICK = `clicked`: DevelopProperties selects the shape that is there, or none.
     KEYS  Arrows nudge it one photo pixel, ten with Shift. Delete or Backspace deletes it,
-        and is the tool's even with none selected: it must not delete the photo.
+        and is the tool's even with none selected: it must not delete the photo. Tab asks
+        for the next shape, on whatever layer it is (nextWanted).
 */
 class ShapeTool : public QObject
 {
@@ -74,6 +76,7 @@ signals:
     void deleteWanted();                                    // there may be none
     void takeWanted(int at);                                // one of the others
     void nudged(QPointF by);                                // all of them, photo pixels
+    void nextWanted(bool back);                             // Tab
 
 private:
     using Drawing = LayerDrawing::Drawing;

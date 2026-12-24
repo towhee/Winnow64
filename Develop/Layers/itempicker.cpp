@@ -146,11 +146,18 @@ int ItemPicker::handleAt(QPointF at, int *item) const
     return ShapeEdit::None;
 }
 
+bool ItemPicker::canMove(int index) const
+{
+    const One *one = oneAt(index);
+    return one && one->drawing && selected.contains(index);
+}
+
 QCursor ItemPicker::cursor() const
 {
-    const int h = drag.isOn() ? drag.handle : knob;
-    const One *one = h == ShapeEdit::None ? nullptr
-                                               : oneAt(drag.isOn() ? dragged : knobOf);
+    int h = knob, of = knobOf;
+    if (drag.isOn()) { h = drag.handle; of = dragged; }
+    else if (h == ShapeEdit::None && canMove(hover)) { h = ShapeEdit::Inside; of = hover; }
+    const One *one = h == ShapeEdit::None ? nullptr : oneAt(of);
     return one && one->drawing ? ItemHandles::cursor(placeOf(*one), h, drag.isOn())
                                : Qt::PointingHandCursor;
 }
@@ -183,13 +190,18 @@ bool ItemPicker::grab(QPointF at)
 {
     pointer = at;
     int item = -1;
-    const int h = handleAt(at, &item);
+    int h = handleAt(at, &item);
+    if (h == ShapeEdit::None && canMove(itemAt(at))) {
+        h = ShapeEdit::Inside;
+        item = itemAt(at);
+    }
     const One *one = h == ShapeEdit::None ? nullptr : oneAt(item);
     if (!one) return false;
     dragged = item;
     drag = ItemHandles::grab(h, one->alone, one->drawing->letters.box, at);
     pressed = hover = -1;
     knob = ShapeEdit::None;
+    emit grabbed();
     canvas.update();
     return true;
 }
@@ -199,6 +211,7 @@ void ItemPicker::dragTo(QPointF at, Qt::KeyboardModifiers mods)
     pointer = at;
     /* What comes back through setContent moves the border and its handles. */
     if (!drag.to(at, mods, canvas)) return;
+    if (drag.handle == ShapeEdit::Inside) { emit moved(QPointF(drag.by), false); return; }
     const PixelContent now = drag.now;              // setContent may end the drag
     emit placed(dragged, now, false);
 }
@@ -207,7 +220,8 @@ void ItemPicker::drop(bool toggle)
 {
     const ItemHandles::Drag was = std::exchange(drag, {});
     if (!was.isOn()) return;
-    if (was.moved) emit placed(dragged, was.now, true);
+    if (was.moved && was.handle == ShapeEdit::Inside) emit moved(was.by, true);
+    else if (was.moved) emit placed(dragged, was.now, true);
     else if (itemAt(was.pressed) == dragged) emit clicked(dragged, toggle);
     lookAt(pointer);
     canvas.update();

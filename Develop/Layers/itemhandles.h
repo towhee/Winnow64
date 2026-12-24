@@ -115,6 +115,7 @@ inline int at(const Place &p, QPointF view)
    turned. */
 inline Qt::CursorShape cursor(const Place &p, int h, bool held)
 {
+    if (h == ShapeEdit::Inside) return Qt::SizeAllCursor;
     if (h == ShapeEdit::Turn || h == ShapeEdit::Bend)
         return held ? Qt::ClosedHandCursor : Qt::PointingHandCursor;
     if (p.line) return ToolBox::resizeCursor(p.to - p.from);
@@ -198,10 +199,10 @@ inline PixelContent sizedText(PixelContent c, Drawing d, const QRectF &ems, int 
 }
 
 /*
-    The item with handle h dragged from one point of the view to another. It goes from
-    where the handle IS, not where the press landed near it. ems: a text's box, which its
-    corners are of. Shift = in proportion, 15 or 45 degrees, or bent evenly; Opt = about
-    the middle.
+    The item with handle h dragged from one point of the view to another, or moved by its
+    Inside. It goes from where the handle IS, not where the press landed near it. ems: a
+    text's box, which its corners are of. Shift = in proportion, 15 or 45 degrees, bent
+    evenly, or moved straight; Opt = about the middle.
 */
 inline PixelContent pulled(const PixelContent &was, int h, const QRectF &ems, QPointF pressed,
                            QPointF view, Qt::KeyboardModifiers mods, const ToolCanvas &canvas)
@@ -213,6 +214,7 @@ inline PixelContent pulled(const PixelContent &was, int h, const QRectF &ems, QP
     const bool shift = mods & Qt::ShiftModifier, opt = mods & Qt::AltModifier;
     const QPointF from = ToolBox::photoAt(canvas, pressed);
     const QPointF to = ToolBox::photoAt(canvas, view), by = to - from;
+    if (h == ShapeEdit::Inside) return LayerTransform::moved(was, by, shift, frame);
     if (h == ShapeEdit::Turn) return LayerTransform::rotated(was, from, to, shift, frame);
     if (h == ShapeEdit::Bend)
         return ShapeEdit::bentTo(was, d, ShapeEdit::middleOf(was, d, frame) + by, shift,
@@ -238,13 +240,14 @@ inline PixelContent pulled(const PixelContent &was, int h, const QRectF &ems, QP
                               opt, frame);
 }
 
-/* One drag of a handle, from the press to the release. */
+/* One drag of a handle or of the item itself, from the press to the release. */
 struct Drag {
     int handle = ShapeEdit::None;
     bool moved = false;                     // or it is still a click
     PixelContent from, now;                 // the item, as on a layer of its own
     QRectF ems;                             // a text's box
     QPointF pressed;                        // viewport pixels
+    QPointF by;                             // how far that is, in photo pixels
 
     bool isOn() const { return handle != ShapeEdit::None; }
 
@@ -253,6 +256,9 @@ struct Drag {
     {
         if (!isOn() || (!moved && QLineF(view, pressed).length() < kClickSlop)) return false;
         moved = true;
+        by = SelectionMask::straightened(
+            ToolBox::photoAt(canvas, view) - ToolBox::photoAt(canvas, pressed),
+            mods & Qt::ShiftModifier);
         const PixelContent c = pulled(from, handle, ems, pressed, view, mods, canvas);
         if (c == now) return false;
         now = c;

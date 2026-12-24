@@ -12,8 +12,8 @@
 class QPainter;
 
 /*
-    SELECTING ON THE PHOTO WITH NO TOOL IN HAND: the texts or shapes of the selected
-    layer, or the paint of a paint layer, which is one item. "Text and Shapes" under
+    SELECTING ANNOTATIONS ON THE PHOTO WITH NO TOOL IN HAND: the texts or shapes of the
+    selected layer, or the paint of a paint layer, which is one item. "Text and Shapes" under
     "Layers in Develop" in notes/Documentation.md.
 
     HOVER shows the border of the item under the pointer. CLICK on the border or inside it
@@ -24,11 +24,14 @@ class QPainter;
     it, and bend a line. Of several each has its own, and a drag changes the one it began
     on. They are on the border, a line's on the line. Paint has none.
 
-    A PRESS BESIDE EVERY ITEM IS NOT ITS BUSINESS, and neither is a drag that began on
-    one and not on a handle: ImageView zooms and pans as if this were not there.
+    A DRAG THAT BEGINS IN A SELECTED ONE, where a click would be its, MOVES IT, and with it
+    all that are selected. Paint is not moved.
+
+    A PRESS BESIDE EVERY ITEM IS NOT ITS BUSINESS, and neither is a drag that began on one
+    that is not selected: ImageView zooms and pans as if this were not there.
 
     It holds no recipe and does not decide what is selected: DevelopProperties is told of
-    the click (clicked) or the drag (placed) and says what there is now (setContent).
+    the click (clicked) or the drag (placed, moved) and says what there is now (setContent).
 */
 class ItemPicker : public QObject
 {
@@ -54,8 +57,8 @@ public:
     void release(QPointF at, bool toggle);  // selects, when it is still on that item
     void cancel() { pressed = -1; }         // it was a drag
 
-    /* A handle's drag, asked for before press. */
-    bool grab(QPointF at);                  // true = on a handle
+    /* The drag of a handle or of what is selected, asked for before press. */
+    bool grab(QPointF at);                  // true = on one of those
     bool isDragging() const { return drag.isOn(); }
     void dragTo(QPointF at, Qt::KeyboardModifiers mods);
     void drop(bool toggle);                 // one that did not move is a click
@@ -69,6 +72,9 @@ signals:
     /* The item as it is now, on a layer of its own (LayerItems). done = the drag is over
        (one undo step). */
     void placed(int item, const PixelContent &one, bool done);
+    /* The selected ones, this far from where they were at `grabbed`, in photo pixels. */
+    void moved(QPointF by, bool done);
+    void grabbed();                         // a drag may follow, or it is a click
 
 private:
     using Quad = std::array<QPointF, 4>;
@@ -84,6 +90,7 @@ private:
     bool hasHandles(const One &one) const;
     ItemHandles::Place placeOf(const One &one) const;
     int  handleAt(QPointF at, int *item) const;     // ShapeEdit::Handle
+    bool canMove(int index) const;
     void lookAt(QPointF at);
 
     ToolCanvas canvas;

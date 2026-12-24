@@ -419,11 +419,14 @@ void LayerPanel::setState(const State &st)
     const bool selects = drawn && !items.isEmpty();
     selectBtn->setEnabled(selects);
     selectBtn->setToolTip(selects
-        ? st.isText ? tr("Choose a text on this layer to change it, or all of them.")
-        : st.isShape ? tr("Choose a shape on this layer to show its handles, or all of them.")
-                     : tr("Select the paint on this layer.")
-        : drawn ? tr("There are no shapes, text or paint on this layer to select. Use Move "
-                     "for the whole layer.")
+        ? st.isText ? tr("Choose a text on this layer to change it, or all of them. With one "
+                         "selected on the photo, Tab selects the next annotation.")
+        : st.isShape ? tr("Choose a shape on this layer to show its handles, or all of them. "
+                          "With one selected on the photo, Tab selects the next one.")
+                     : tr("Select the paint on this layer. Tab then selects the next "
+                          "annotation.")
+        : drawn ? tr("There are no annotations (text, shapes or paint) on this layer to "
+                     "select. Use Move for the whole layer.")
                 : why);
     moveBtn->setEnabled(drawn);
     eraserBtn->setEnabled(drawn);

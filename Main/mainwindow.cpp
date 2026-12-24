@@ -2463,6 +2463,34 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     if (dev->selectedItems() != one || dev->layerTool() != LayerTool::Off)
                         return wrong("a click did not select it");
                     shot("shape-selected");
+                    /* An arrow key moves it and does not step to the next photo, and a drag
+                       inside it moves it and does not pan. */
+                    const int row = dm->currentSfRow;
+                    if (!devTestKey(imageView, Qt::Key_Right) ||
+                        !devTestKey(imageView, Qt::Key_Down, Qt::ShiftModifier) ||
+                        dm->currentSfRow != row)
+                        return wrong("AN ARROW KEY WENT PAST THE SELECTED SHAPE");
+                    if (item(0) == first || item(1) != second || item(2) != third)
+                        return wrong("an arrow key did not move only the selected one");
+                    if (dev->historyStepText(-1) != "Move shape")
+                        return wrong("History calls that " + dev->historyStepText(-1));
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != had)
+                        return wrong("one Undo did not take both arrow keys back");
+                    if (!devTestKey(imageView, Qt::Key_Tab) ||
+                        dev->selectedItems() != QVector<int>{1})
+                        return wrong("Tab did not select the next one");
+                    if (!devTestKey(imageView, Qt::Key_Backtab, Qt::ShiftModifier) ||
+                        dev->selectedItems() != one)
+                        return wrong("Shift+Tab did not select the one before");
+                    const QPointF inside(-70, 30);          // off its handles and the arrow
+                    devTestDrag(imageView, {inside, inside + QPointF(30, 12)});
+                    if (item(0) == first || item(1) != second ||
+                        dev->selectedItems() != one || dev->historyStepText(-1) != "Move shape")
+                        return wrong("a drag inside it did not move only the selected one");
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != had)
+                        return wrong("Undo did not take the drag back");
                     devTestDrag(imageView, {below}, Qt::ControlModifier);
                     if (dev->selectedItems() != two) return wrong("Cmd+click did not add one");
                     if (imageView->isFit != fit) return wrong("selecting zoomed");
@@ -3905,11 +3933,13 @@ bool MW::developShortcutIntercept(QEvent *event)
         return true;
     }
 
-    /* Texts, shapes or paint selected on the photo: Delete deletes those and not the
-       photo, and Esc selects none. Only while their borders show: not in Before, in the
-       grid, or under another tool. A Delete that is held down stays theirs to the end:
-       its repeats come when they are gone, and would go on to the photo. While a
-       handle is dragged neither means anything yet. */
+    /* Annotations (texts, shapes, paint) selected on the photo: Delete deletes those and
+       not the photo, Esc selects none, Tab the next one (Shift + Tab the one before), and
+       the arrows move texts and shapes, ten times as far with Shift, where they would step
+       to the next photo. Only while their borders show: not in Before, in the grid, or
+       under another tool. A Delete that is held down stays theirs to the end: its repeats
+       come when they are gone, and would go on to the photo. While one is dragged none of
+       these mean anything yet. */
     const bool isDelete = e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace;
     static bool deletedItems = false;
     if (isDelete && !e->isAutoRepeat()) deletedItems = false;
@@ -3917,13 +3947,21 @@ bool MW::developShortcutIntercept(QEvent *event)
         event->accept();
         return true;
     }
-    if ((isDelete || e->key() == Qt::Key_Escape) && imageView && imageView->isVisible()
-        && imageView->showsItems() && developProperties
-        && G::bareModifiers(e) == Qt::NoModifier && !TextEntry::keepsFromTool(fw, e->key())
-        && !developProperties->selectedItems().isEmpty()) {
+    const Qt::KeyboardModifiers itemMods = G::bareModifiers(e);
+    const bool bare = itemMods == Qt::NoModifier, shifted = itemMods == Qt::ShiftModifier;
+    const QPointF nudge = bare || shifted ? ToolBox::nudgeOf(e->key(), shifted) : QPointF();
+    const int tab = bare || shifted ? ToolBox::tabOf(e->key(), shifted) : 0;
+    if ((!nudge.isNull() || tab || (bare && (isDelete || e->key() == Qt::Key_Escape)))
+        && imageView && imageView->isVisible() && imageView->showsItems()
+        && developProperties && !TextEntry::keepsFromTool(fw, e->key())
+        && !developProperties->selectedItems().isEmpty()
+        && (nudge.isNull() || developProperties->canMoveSelectedItems())) {
         event->accept();
-        if (!isOverride && !e->isAutoRepeat() && !imageView->itemPicker()->isDragging()) {
-            if (isDelete) {
+        const bool busy = isOverride || imageView->itemPicker()->isDragging();
+        if (!busy && !nudge.isNull()) developProperties->onItemsNudged(nudge);
+        else if (!busy && !e->isAutoRepeat()) {
+            if (tab) developProperties->onNextItem(tab < 0);
+            else if (isDelete) {
                 developProperties->deleteSelectedItems();
                 deletedItems = true;
             }

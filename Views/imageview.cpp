@@ -4149,10 +4149,12 @@ void ImageView::setLayerItems(const PixelContent &content, const QVector<int> &s
     layerFrame = frame;
     const bool was = itemCanvas->isOver();
     itemCanvas->setContent(content, selected);
-    if (was && !itemCanvas->isOver()) resetToolCursor();    // deleted, or another layer
+    if (!was) return;
+    if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());      // selected, or not now
+    else resetToolCursor();                                 // deleted, or another layer
 }
 
-bool ImageView::grabItemHandle(QMouseEvent *event)
+bool ImageView::grabItem(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton || spacePanOverride || !showsItems()) return false;
     itemCanvas->cancel();
@@ -4162,6 +4164,25 @@ bool ImageView::grabItemHandle(QMouseEvent *event)
     setCursor(itemCanvas->cursor());
     event->accept();
     return true;
+}
+
+void ImageView::panToShow(const QPolygonF &photoNorm)
+{
+    /* With the scrollbars, not centerOn: see wheelZoom. They stop at the photo's edge. */
+    if (G::isLogger) G::log("ImageView::panToShow");
+    if (!isScrollable || photoNorm.isEmpty()) return;
+    QPolygonF at;
+    for (const QPointF &p : photoNorm) at << photoNormToView(p);
+    const QPoint by = ToolBox::scrollToShow(at.boundingRect(),
+                                            QRectF(viewport()->rect())).toPoint();
+    if (by.isNull()) return;
+    horizontalScrollBar()->setValue(horizontalScrollBar()->value() + by.x());
+    verticalScrollBar()->setValue(verticalScrollBar()->value() + by.y());
+    /* What was under the pointer is somewhere else now. The next move finds what is. */
+    if (itemCanvas->isOver()) {
+        itemCanvas->leave();
+        resetToolCursor();
+    }
 }
 
 bool ImageView::showsItems() const
@@ -7590,7 +7611,7 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
         event->accept();
         return;
     }
-    if (grabItemHandle(event)) return;      // twice in a row is no double-click
+    if (grabItem(event)) return;            // twice in a row is no double-click
     if (event->button() == Qt::LeftButton) {
         isLeftMouseBtnPressed = true;
         mousePressPt.setX(event->position().toPoint().x());
@@ -7701,8 +7722,8 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         event->accept();
         return;
     }
-    /* With no tool, a handle of a selected text or shape. */
-    if (grabItemHandle(event)) return;
+    /* With no tool, a handle of a selected text or shape, or the inside of it. */
+    if (grabItem(event)) return;
 
     /* Spot removal: grab a Heal / Clone source pin to move it, click a spot pin to
        delete that spot, else start a new stroke. In Fill / Object Opt/Alt starts an
@@ -8016,8 +8037,8 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         mousePressPt.setY(event->position().toPoint().y());
         mouseDragPt.setX(event->position().toPoint().x());
         mouseDragPt.setY(event->position().toPoint().y());
-        /* On a text, shape or paint of the selected layer it may be a click that selects
-           it: the release says. A drag pans, wherever it began. */
+        /* On an annotation of the selected layer it may be a click that selects it: the
+           release says. A drag pans, unless it began on a selected one (grabItem). */
         itemCanvas->cancel();
         if (!spacePanOverride && showsItems()) itemCanvas->press(event->position());
         QGraphicsView::mousePressEvent(event);
@@ -8774,7 +8795,7 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         ;
     //*/
 
-    /* A click on a text, shape or paint of the selected layer selects it, with Cmd / Ctrl
+    /* A click on an annotation of the selected layer selects it, with Cmd / Ctrl
        one more or one less, and does not zoom. A pan of a few pixels is still a click. */
     if (event->button() == Qt::LeftButton && itemCanvas->isPressed()) {
         if (isMouseDrag && px >= 4) itemCanvas->cancel();

@@ -5,12 +5,14 @@
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shapeedit.h"
 #include "Develop/Layers/textbox.h"
+#include "Utilities/popup.h"
 #include <algorithm>
 #include <functional>
 #include <QHash>
 
 /*
-    WHAT IS SELECTED ON THE PHOTO WITH NO TOOL IN HAND: some of the texts or shapes on the
+    THE ANNOTATIONS SELECTED ON THE PHOTO WITH NO TOOL IN HAND. "Annotation" is what the
+    user reads for a text, a shape or paint; in code it is an item. Some of those on the
     selected layer, or the paint of a paint layer, which is one item. ItemPicker shows it
     and takes the clicks; it is kept here. "Text and Shapes" under "Layers in Develop" in
     notes/Documentation.md.
@@ -20,7 +22,11 @@
     it is about the whole layer.
 
     A SELECTED TEXT OR SHAPE HAS HANDLES (ItemPicker, ItemHandles), of several each its
-    own. What they do goes to onItemPlaced, one drag being one History step.
+    own. What they do goes to onItemPlaced. A drag inside one, or an arrow key, moves all
+    that are selected (onItemsMoved, onItemsNudged). One drag is one History step.
+
+    TAB SELECTS THE NEXT ONE, on whatever layer it is (onNextItem), and a zoomed photo is
+    panned to it.
 
     IT IS NOT THE TOOLS'. They have one in hand (inHand), and while one of them is up
     nothing is selected here. The Text tool starts on the one selected last, and the Shape
@@ -77,7 +83,7 @@ QString DevelopProperties::rowsKey() const
         return QString();
     QStringList at;
     for (int i : rowItems()) at << QString::number(i);
-    return "/" + at.join(QLatin1Char(','));
+    return "/" + activeLayerName() + "/" + at.join(QLatin1Char(','));
 }
 
 void DevelopProperties::syncItemPicker()
@@ -112,13 +118,62 @@ void DevelopProperties::onItemClicked(int i, bool toggle)
     const QString key = QKeySequence(text ? "Shift+T" : "Shift+U")
                             .toString(QKeySequence::NativeText);
     if (text)
-        hintToolUse(tr("Drag a corner to size the text, or the round handle to turn it. "
-                       "Cmd/Ctrl + click selects more, and %1 edits the words.").arg(key),
+        hintToolUse(tr("Drag the text or use the arrow keys to move it. Drag a corner to "
+                       "size it, or the round handle to turn it. %1 edits the words, and "
+                       "Esc selects none.").arg(key),
                     "Develop/textSelectHintCount");
     else
-        hintToolUse(tr("Drag a handle to change the shape. Cmd/Ctrl + click selects more, "
-                       "and %1 moves it or draws another.").arg(key),
+        hintToolUse(tr("Drag the shape or use the arrow keys to move it. Drag a handle to "
+                       "change it. %1 draws another, and Esc selects none.").arg(key),
                     "Develop/shapeSelectHintCount");
+}
+
+void DevelopProperties::onNextItem(bool back)
+{
+/*
+    Tab: the one drawn after the one selected last, and after the last on a layer the first
+    on the next layer up, which is then the selected layer. Shift + Tab goes the other way.
+    With the Shape tool it is the next shape, taken in hand.
+*/
+    if (G::isLogger) G::log("DevelopProperties::onNextItem");
+    const bool tool = layerToolMode == LayerTool::Shape;
+    const QVector<int> had = selectedItems();       // none while a tool is up
+    if (currentImagePath.isEmpty() || (tool ? !shapeInHand() : had.isEmpty())) return;
+    const EditStack s = stackCache.value(currentImagePath);
+    const auto all = LayerItems::spotsOf(s, tool, [this](const PixelContent &c) {
+        return layerProblem(c, /*toWorkOn=*/true).isEmpty();
+    });
+    const LayerItems::Spot now{activeScopeIndex, tool ? itemInHand() : had.last()};
+    const LayerItems::Spot next = LayerItems::nextOf(all, now, back);
+    if (next == now) {
+        if (G::popup)
+            G::popup->showPopup(tool ? tr("There is no other shape to select.")
+                                     : tr("There is no other annotation to select."),
+                                2000);
+        return;
+    }
+    const QString layer = s.scopes.at(next.scope).name;
+    if (tool) takeShape(next.scope, next.item);
+    else {
+        if (next.scope != activeScopeIndex) {
+            onScopeSelected(layer);
+            if (activeLayerName() != layer) return;
+            noteNonMaskInteraction();               // its mask would hide what is selected
+        }
+        selectItems({next.item});
+        syncLayerPanel();
+    }
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    if (frame.isEmpty() || activeLayerName() != layer) return;
+    QPolygonF at;
+    for (const QPointF &p : LayerTransform::corners(oneItem(next.item), frame))
+        at << QPointF(p.x() / frame.width(), p.y() / frame.height());
+    emit annotationReached(at);
+}
+
+bool DevelopProperties::canMoveSelectedItems() const
+{
+    return activePixels().isDrawing() && !selectedItems().isEmpty();
 }
 
 void DevelopProperties::selectNoItems()
@@ -164,7 +219,16 @@ void DevelopProperties::deleteItems(QVector<int> of)
     emit paramsChanged();
 }
 
-/* ---- The handles ---- */
+/* ---- Dragged, by a handle or as a whole ---- */
+
+/* What History calls it. */
+static QString MoveName(const PixelContent &of, int n)
+{
+    const bool text = LayerDrawing::HasText(of.drawing);
+    if (n > 1) return text ? DevelopProperties::tr("Move texts")
+                           : DevelopProperties::tr("Move shapes");
+    return text ? DevelopProperties::tr("Move text") : DevelopProperties::tr("Move shape");
+}
 
 void DevelopProperties::onItemPlaced(int i, const PixelContent &content, bool done)
 {
@@ -182,10 +246,7 @@ void DevelopProperties::onItemPlaced(int i, const PixelContent &content, bool do
     };
     const auto now = LayerDrawing::Read(content.drawing);
     if (currentImagePath.isEmpty() || frame.isEmpty() || !now || !there()) return;
-    if (itemDrag.at != i) {
-        endText();                              // what was typed is a step of its own
-        itemDrag = {i, activePixels()};
-    }
+    beginItemDrag({i});
     /* Typed on while it was dragged: the words stay, and the drag goes no further. */
     EditScope *l = activeScope();
     if (const auto d = there(); l && d && d->kind == now->kind && d->text == now->text)
@@ -196,14 +257,29 @@ void DevelopProperties::onItemPlaced(int i, const PixelContent &content, bool do
     emit paramsChanged();
 }
 
+void DevelopProperties::beginItemDrag(const QVector<int> &of)
+{
+    if (itemDrag.of == of) return;
+    endText();                                  // what was typed is a step of its own
+    itemDrag = {of, activePixels()};
+}
+
 void DevelopProperties::endItemDrag()
 {
     /* The drag is over, or something else needs the recipe settled: it stays as it is. */
-    if (itemDrag.at < 0) return;
+    if (itemDrag.of.isEmpty()) return;
     if (G::isLogger) G::log("DevelopProperties::endItemDrag");
-    const int i = itemDrag.at;
+    const QVector<int> of = itemDrag.of;
     const PixelContent before = itemDrag.before;
     itemDrag = {};
+    if (of.size() > 1) {                        // only moved: a handle is of one
+        if (activePixels() != before)
+            noteEdit(MoveName(before, int(of.size())), QString::number(of.size()));
+        syncLayerPanel();
+        showPaintThumbs();
+        return;
+    }
+    const int i = of.first();
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     const auto had = LayerDrawing::ReadItems(before.drawing);
     const auto items = activeItems();
@@ -224,6 +300,59 @@ void DevelopProperties::endItemDrag()
         layerPanel->textRows()->words()->passUndoOn();
     syncLayerPanel();
     showPaintThumbs();
+}
+
+bool DevelopProperties::moveItems(const PixelContent &from, const QVector<int> &of,
+                                  QPointF by)
+{
+    /* One by one and not the layer, so that what was erased stays where it is, as when
+       one is moved in the Shape tool. */
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    EditScope *l = activeScope();
+    if (of.isEmpty() || frame.isEmpty() || !l || !activeItems()) return false;
+    if (by.isNull()) {                          // back where it began, to the digit
+        l->pixels = from;
+        return true;
+    }
+    const auto with = LayerItems::changed(from, frame, [&](PixelContent &one, int i) {
+        if (!of.contains(i)) return false;
+        one = LayerTransform::moved(one, by, false, frame);
+        return true;
+    });
+    if (with) l->pixels = *with;
+    return with.has_value();
+}
+
+void DevelopProperties::onItemsGrabbed()
+{
+    endItemDrag();              // a drag that was cut short is no part of this one
+}
+
+void DevelopProperties::onItemsMoved(QPointF by, bool done)
+{
+    /* All that are selected, from where they were when the drag began. */
+    const QVector<int> of = selectedItems();
+    if (currentImagePath.isEmpty() || of.isEmpty() || !activeItems()) return;
+    beginItemDrag(of);
+    moveItems(itemDrag.before, of, by);
+    if (done) endItemDrag();
+    else syncLayerPanel();                      // X and Y run along
+    emit paramsChanged();
+}
+
+void DevelopProperties::onItemsNudged(QPointF by)
+{
+    /* An arrow key. Those pressed in a row are one step. */
+    if (currentImagePath.isEmpty()) return;
+    const bool tool = layerToolMode == LayerTool::Shape;
+    const QVector<int> of = tool ? heldShapes() : selectedItems();
+    if (!moveItems(activePixels(), of, by)) return;
+    const int n = int(of.size());
+    noteEdit(MoveName(activePixels(), n), n > 1 ? QString::number(n) : QString(),
+             "layer/nudge" + rowsKey());
+    syncLayerPanel();
+    showPaintThumbs();
+    emit paramsChanged();
 }
 
 /* ---- Several in the Shape tool ---- */
@@ -258,27 +387,6 @@ void DevelopProperties::onShapeTaken(int i)
     takeItem(i);
     rememberActiveShape();
     syncLayerPanel();
-}
-
-void DevelopProperties::onShapesNudged(QPointF by)
-{
-    /* One by one and not the layer, so that what was erased stays where it is, as when
-       one is moved. */
-    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
-    const QVector<int> of = heldShapes();
-    if (of.isEmpty() || frame.isEmpty()) return;
-    const auto with = LayerItems::changed(activePixels(), frame,
-                                          [&](PixelContent &one, int i) {
-        if (!of.contains(i)) return false;
-        one = LayerTransform::moved(one, by, false, frame);
-        return true;
-    });
-    if (!with) return;
-    activeScope()->pixels = *with;
-    noteEdit(tr("Move shapes"), QString::number(of.size()), "layer/nudge" + rowsKey());
-    syncLayerPanel();
-    showPaintThumbs();
-    emit paramsChanged();
 }
 
 /* ---- The Select menu ---- */

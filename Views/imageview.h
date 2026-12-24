@@ -248,11 +248,14 @@ public slots:
     void setLayerTool(int mode, const PixelContent &content, const QSizeF &frame);
     void setLayerContent(const PixelContent &content);
     LayerTool *layerTool() const { return layerCanvas; }
-    /* With no tool in hand: the texts, shapes or paint of the selected layer, to select
-       by clicking them (Develop/Layers/itempicker.h). An empty content = none. */
+    /* With no tool in hand: the annotations (texts, shapes or paint) of the selected layer,
+       to select by clicking them (Develop/Layers/itempicker.h). An empty content = none. */
     void setLayerItems(const PixelContent &content, const QVector<int> &selected,
                        const QSizeF &frame);
     ItemPicker *itemPicker() const { return itemCanvas; }
+    /* Zoomed in, pan until this part of the photo is in view (normalized in the oriented
+       frame, as a layer's place is). */
+    void panToShow(const QPolygonF &photoNorm);
     bool showsItems() const;            // not while a tool has the canvas
     /* The Lasso and the Marquee (Develop/selectiontool.h), on while such a submask is the
        one being edited. */
@@ -1110,9 +1113,9 @@ private:
     QPointF viewToPhotoNorm(QPointF vp) const;
     LayerTool *layerCanvas = nullptr;
     ItemPicker *itemCanvas = nullptr;
-    /* A press on a handle of a selected text or shape begins its drag; true = it was on
-       one. */
-    bool grabItemHandle(QMouseEvent *event);
+    /* A press on a handle of a selected text or shape, or inside it, begins its drag;
+       true = it was on one. */
+    bool grabItem(QMouseEvent *event);
     QSizeF     layerFrame;
     SelectionTool *selectCanvas = nullptr;
     QString        selectPath;                      // the image its submask is on

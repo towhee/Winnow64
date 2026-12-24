@@ -3869,10 +3869,16 @@ void MW::createDevelopDock()
             [this](const PixelContent &content, const QVector<int> &selected) {
         imageView->setLayerItems(content, selected, layerFrameSize());
     });
+    connect(developProperties, &DevelopProperties::annotationReached,
+            imageView, &ImageView::panToShow);
     connect(imageView->itemPicker(), &ItemPicker::clicked,
             developProperties, &DevelopProperties::onItemClicked);
     connect(imageView->itemPicker(), &ItemPicker::placed,
             developProperties, &DevelopProperties::onItemPlaced);
+    connect(imageView->itemPicker(), &ItemPicker::moved,
+            developProperties, &DevelopProperties::onItemsMoved);
+    connect(imageView->itemPicker(), &ItemPicker::grabbed,
+            developProperties, &DevelopProperties::onItemsGrabbed);
     connect(developProperties, &DevelopProperties::layerBrushChanged,
             layerTool, &LayerTool::setBrush);
     connect(developProperties, &DevelopProperties::layerPaintColorChanged,
@@ -3907,7 +3913,9 @@ void MW::createDevelopDock()
     connect(shapeTool, &ShapeTool::takeWanted,
             developProperties, &DevelopProperties::onShapeTaken);
     connect(shapeTool, &ShapeTool::nudged,
-            developProperties, &DevelopProperties::onShapesNudged);
+            developProperties, &DevelopProperties::onItemsNudged);
+    connect(shapeTool, &ShapeTool::nextWanted,
+            developProperties, &DevelopProperties::onNextItem);
     connect(layerTool, &LayerTool::placed,
             developProperties, &DevelopProperties::onLayerPlaced);
     connect(layerTool, &LayerTool::stroked,

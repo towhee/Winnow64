@@ -305,9 +305,7 @@ bool LayerTool::wants(const QKeyEvent *event) const
     if (!shift && (G::isEnterKey(k) || k == Qt::Key_Escape)) return true;
     if (on == Text) return false;
     if (on == Shape) return shape->wants(k);
-    if (on == Move)
-        return k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Up ||
-               k == Qt::Key_Down;
+    if (on == Move) return !ToolBox::nudgeOf(k, false).isNull();
     /* With Shift a bracket arrives as the brace it types. */
     return k == Qt::Key_BracketLeft || k == Qt::Key_BracketRight ||
            (shift && (k == Qt::Key_BraceLeft || k == Qt::Key_BraceRight));
@@ -331,12 +329,8 @@ bool LayerTool::key(QKeyEvent *event)
     if (on == Shape) { shape->key(k, shift, event->isAutoRepeat()); return true; }
     if (on == Move) {
         if (drag != None) return true;
-        const double step = shift ? 10.0 : 1.0;
-        const QPointF d = k == Qt::Key_Left  ? QPointF(-step, 0)
-                        : k == Qt::Key_Right ? QPointF(step, 0)
-                        : k == Qt::Key_Up    ? QPointF(0, -step)
-                                             : QPointF(0, step);
-        const PixelContent c = moved(content, d, false, canvas.frame());
+        const PixelContent c = moved(content, ToolBox::nudgeOf(k, shift), false,
+                                     canvas.frame());
         if (c == content) return true;
         content = c;
         emit placed(content, true);

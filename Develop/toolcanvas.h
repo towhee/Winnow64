@@ -53,6 +53,40 @@ inline double photoPerPixel(const ToolCanvas &canvas, QPointF view)
     return QLineF(QPointF(), across(canvas, view)).length() / 100.0;
 }
 
+/* How far an arrow key moves something, in photo pixels: one, or ten with Shift. Null is
+   another key. */
+inline QPointF nudgeOf(int key, bool shift)
+{
+    const double step = shift ? 10.0 : 1.0;
+    switch (key) {
+    case Qt::Key_Left:  return QPointF(-step, 0);
+    case Qt::Key_Right: return QPointF(step, 0);
+    case Qt::Key_Up:    return QPointF(0, -step);
+    case Qt::Key_Down:  return QPointF(0, step);
+    default:            return QPointF();
+    }
+}
+
+/* Tab goes to the next of several, 1, and Shift + Tab to the one before, -1, which arrives
+   as a key of its own on most systems. 0 is another key. */
+inline int tabOf(int key, bool shift)
+{
+    if (key == Qt::Key_Backtab) return -1;
+    return key != Qt::Key_Tab ? 0 : shift ? -1 : 1;
+}
+
+/* How far to scroll so that `box` is seen in the view `port`, both in viewport pixels: to
+   the middle, but not along a side it is all in view on already, with its handles. */
+inline QPointF scrollToShow(const QRectF &box, const QRectF &port)
+{
+    constexpr double kRoom = 40.0;                          // the round handle's stalk
+    auto along = [](double a0, double a1, double p0, double p1) {
+        return a0 - kRoom >= p0 && a1 + kRoom <= p1 ? 0.0 : (a0 + a1 - p0 - p1) / 2.0;
+    };
+    return {along(box.left(), box.right(), port.left(), port.right()),
+            along(box.top(), box.bottom(), port.top(), port.bottom())};
+}
+
 /* The round handle that turns a box: out from the middle of its top edge, away from the
    bottom one. q is the box in viewport pixels, from its top left, clockwise. */
 inline constexpr double kStalk = 26.0;

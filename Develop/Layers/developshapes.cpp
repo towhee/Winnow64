@@ -389,19 +389,27 @@ void DevelopProperties::onShapeClicked(QPointF photo, double reach)
                 !ShapeEdit::isOn(LayerItems::alone(l.pixels, item, frame), *item.drawing,
                                  photo, reach, frame))
                 continue;
-            inHand = {currentImagePath, l.name, k};
-            if (i != activeScopeIndex) {
-                onScopeSelected(l.name);            // the tool comes along
-                return;
-            }
-            shapeFresh = shapeNew = false;
-            rememberActiveShape();
-            syncLayerPanel();
+            takeShape(i, k);
             return;
         }
     }
     if (!shapeInHand()) return;
     shapeFresh = true;
+    syncLayerPanel();
+}
+
+void DevelopProperties::takeShape(int scope, int item)
+{
+    /* Into the Shape tool's hand, that one alone, whatever layer it is on. */
+    const QString layer = stackCache.value(currentImagePath).scopes.at(scope).name;
+    together.clear();
+    inHand = {currentImagePath, layer, item};
+    if (scope != activeScopeIndex) {
+        onScopeSelected(layer);                     // the tool comes along
+        return;
+    }
+    shapeFresh = shapeNew = false;
+    rememberActiveShape();
     syncLayerPanel();
 }
 
