@@ -38,6 +38,7 @@ void ShapeTool::end()
     if (!on) return;
     if (G::isLogger) G::log("ShapeTool::end");
     on = down = moved = drawing = false;
+    setOthers({});
     canvas.update();
 }
 
@@ -46,6 +47,19 @@ void ShapeTool::setContent(const PixelContent &c)
     if (down && moved) return;              // the gesture in flight owns it
     content = c;
     read();
+    if (on) canvas.update();
+}
+
+void ShapeTool::setOthers(const QVector<Other> &now)
+{
+    if (now == others) return;
+    others = now;
+    otherShapes.clear();
+    for (const Other &o : others) {
+        auto d = LayerDrawing::Read(o.content.drawing);
+        otherShapes << (d && ShapeEdit::isShape(*d) && ShapeEdit::isDrawn(*d) ? d : nullptr);
+    }
+    hoverOther = -1;
     if (on) canvas.update();
 }
 
@@ -79,10 +93,10 @@ double ShapeTool::photoPerPixel(QPointF view) const
 }
 
 /* The shape's own corners, without its outline: that is what the handles size. */
-std::array<QPointF, 4> ShapeTool::viewCorners() const
+std::array<QPointF, 4> ShapeTool::viewCorners(const PixelContent &c, const Drawing &d) const
 {
-    const QTransform t = ShapeEdit::toPhoto(content, canvas.frame());
-    const QRectF b = shape ? shape->box : QRectF();
+    const QTransform t = ShapeEdit::toPhoto(c, canvas.frame());
+    const QRectF b = d.box;
     return {viewAt(t.map(b.topLeft())), viewAt(t.map(b.topRight())),
             viewAt(t.map(b.bottomRight())), viewAt(t.map(b.bottomLeft()))};
 }
@@ -100,44 +114,71 @@ bool HasRoom(const std::array<QPointF, 4> &q, int k)
 }
 } // namespace
 
-ShapeTool::ViewLine ShapeTool::viewLine() const
+ShapeTool::ViewLine ShapeTool::viewLine(const PixelContent &c, const Drawing &d) const
 {
     const QSizeF frame = canvas.frame();
-    const auto [a, b] = ShapeEdit::endsOf(content, *shape, frame);
-    ViewLine l{viewAt(a), viewAt(b), viewAt(ShapeEdit::middleOf(content, *shape, frame)),
-               false};
+    const auto [a, b] = ShapeEdit::endsOf(c, d, frame);
+    ViewLine l{viewAt(a), viewAt(b), viewAt(ShapeEdit::middleOf(c, d, frame)), false};
     /* One that is bent has it always, or it could not be made straight again. */
-    l.room = !shape->bend.isNull() || QLineF(l.from, l.to).length() >= kSideRoom;
+    l.room = !d.bend.isNull() || QLineF(l.from, l.to).length() >= kSideRoom;
     return l;
 }
 
 int ShapeTool::handleAt(QPointF at) const
 {
-    const QSizeF frame = canvas.frame();
-    if (!on || !hasShape() || frame.isEmpty()) return ShapeEdit::None;
+    if (!on || !hasShape() || canvas.frame().isEmpty()) return ShapeEdit::None;
+    return handleOf(content, *shape, at);
+}
+
+int ShapeTool::otherAt(QPointF at, int *handleThere) const
+{
+    /* Which of the others has the pointer: when it is on a handle of theirs, or on one of
+       them and not on the one in hand. The upper ones first. */
+    const int own = handleAt(at);
+    if (!on || canvas.frame().isEmpty() ||
+        (own != ShapeEdit::None && own != ShapeEdit::Inside))
+        return -1;
+    int inside = -1;
+    for (int i = int(others.size()) - 1; i >= 0; --i) {
+        if (!otherShapes.at(i)) continue;
+        const int h = handleOf(others.at(i).content, *otherShapes.at(i), at);
+        if (h == ShapeEdit::None) continue;
+        if (h != ShapeEdit::Inside) {
+            *handleThere = h;
+            return i;
+        }
+        if (inside < 0) inside = i;
+    }
+    if (own == ShapeEdit::Inside || inside < 0) return -1;
+    *handleThere = ShapeEdit::Inside;
+    return inside;
+}
+
+int ShapeTool::handleOf(const PixelContent &c, const Drawing &d, QPointF at) const
+{
     int best = ShapeEdit::None;
     double bestDist = kReach;
     auto tryOne = [&](int h, QPointF p) {
-        const double d = QLineF(at, p).length();
-        if (d <= bestDist) { best = h; bestDist = d; }
+        const double far = QLineF(at, p).length();
+        if (far <= bestDist) { best = h; bestDist = far; }
     };
-    if (shape->kind == LayerDrawing::Kind::Line) {
-        const ViewLine l = viewLine();
+    if (d.kind == LayerDrawing::Kind::Line) {
+        const ViewLine l = viewLine(c, d);
         if (l.room) tryOne(ShapeEdit::Bend, l.middle);
         tryOne(ShapeEdit::From, l.from);
         tryOne(ShapeEdit::To, l.to);                 // of two on one spot, the head
     }
     else {
         /* Handles first: on a shape a few pixels across they cover its inside. */
-        const auto q = viewCorners();
+        const auto q = viewCorners(c, d);
         for (int i = 0; i < 4; ++i) tryOne(SelectionMask::TopLeft + i, q[size_t(i)]);
         for (int i = 0; i < 4; ++i)
             if (HasRoom(q, i)) tryOne(SelectionMask::Top + i, MiddleOf(q, i));
         tryOne(ShapeEdit::Turn, ToolBox::turnHandle(q));
     }
     if (best != ShapeEdit::None) return best;
-    return ShapeEdit::isOn(content, *shape, photoAt(at), kEdgeReach * photoPerPixel(at),
-                           frame) ? int(ShapeEdit::Inside) : int(ShapeEdit::None);
+    return ShapeEdit::isOn(c, d, photoAt(at), kEdgeReach * photoPerPixel(at),
+                           canvas.frame()) ? int(ShapeEdit::Inside) : int(ShapeEdit::None);
 }
 
 QCursor ShapeTool::cursor() const
@@ -147,13 +188,16 @@ QCursor ShapeTool::cursor() const
     if (h == ShapeEdit::Inside) return Qt::SizeAllCursor;
     if (h == ShapeEdit::Turn || h == ShapeEdit::Bend)
         return down ? Qt::ClosedHandCursor : Qt::PointingHandCursor;
-    if (!hasShape()) return Qt::CrossCursor;
+    const bool other = !down && hoverOther >= 0 && otherShapes.at(hoverOther);
+    if (!other && !hasShape()) return Qt::CrossCursor;
+    const PixelContent &c = other ? others.at(hoverOther).content : content;
+    const Drawing &d = other ? *otherShapes.at(hoverOther) : *shape;
     if (h == ShapeEdit::From || h == ShapeEdit::To) {
-        const ViewLine l = viewLine();
+        const ViewLine l = viewLine(c, d);
         return ToolBox::resizeCursor(l.to - l.from);
     }
     /* Along the diagonal or across the side as drawn, whatever way it is turned. */
-    const auto q = viewCorners();
+    const auto q = viewCorners(c, d);
     if (h <= SelectionMask::BottomLeft)
         return ToolBox::resizeCursor(q[size_t(h)] - q[size_t(h ^ 2)]);
     const int side = h - SelectionMask::Top;
@@ -165,6 +209,10 @@ QCursor ShapeTool::cursor() const
 void ShapeTool::press(QPointF at)
 {
     if (!on || !shape || canvas.frame().isEmpty()) return;
+    int there = ShapeEdit::None;
+    if (const int i = otherAt(at, &there); i >= 0)
+        emit takeWanted(others.at(i).at);           // setContent comes before it returns
+    hoverOther = -1;
     pressedAt = at;
     down = true;
     moved = drawing = false;
@@ -178,7 +226,9 @@ void ShapeTool::move(QPointF at, Qt::KeyboardModifiers mods)
 {
     if (!on) return;
     if (!down) {
-        hover = handleAt(at);
+        int there = ShapeEdit::None;
+        hoverOther = otherAt(at, &there);
+        hover = hoverOther >= 0 ? there : handleAt(at);
         canvas.update();
         return;
     }
@@ -251,12 +301,14 @@ void ShapeTool::release()
     }
     else emit clicked(photoAt(pressedAt), kEdgeReach * photoPerPixel(pressedAt));
     hover = ShapeEdit::None;                        // until the pointer moves again
+    hoverOther = -1;
     canvas.update();
 }
 
 void ShapeTool::leave()
 {
     hover = ShapeEdit::None;
+    hoverOther = -1;
 }
 
 /* ---- Keys ---- */
@@ -280,6 +332,10 @@ void ShapeTool::key(int k, bool shift, bool repeat)
     const QPointF d = k == Qt::Key_Left  ? QPointF(-step, 0)
                     : k == Qt::Key_Right ? QPointF(step, 0)
                     : k == Qt::Key_Up    ? QPointF(0, -step) : QPointF(0, step);
+    if (!others.isEmpty()) {
+        emit nudged(d);
+        return;
+    }
     const PixelContent c = LayerTransform::moved(content, d, false, canvas.frame());
     if (c == content) return;
     content = c;
@@ -291,8 +347,19 @@ void ShapeTool::key(int k, bool shift, bool repeat)
 
 void ShapeTool::paint(QPainter *p)
 {
+    if (!on || canvas.frame().isEmpty()) return;
+    for (int i = 0; i < int(others.size()); ++i)
+        if (otherShapes.at(i))
+            paintOne(p, others.at(i).content, *otherShapes.at(i),
+                     !down && i == hoverOther ? hover : int(ShapeEdit::None));
+    if (hasShape())
+        paintOne(p, content, *shape,
+                 down ? handle : hoverOther < 0 ? hover : int(ShapeEdit::None));
+}
+
+void ShapeTool::paintOne(QPainter *p, const PixelContent &c, const Drawing &d, int lit) const
+{
     /* Dark under light, as LayerTool draws everything. */
-    if (!on || !hasShape() || canvas.frame().isEmpty()) return;
     p->save();
     p->setRenderHint(QPainter::Antialiasing, true);
     p->setBrush(Qt::NoBrush);
@@ -302,7 +369,6 @@ void ShapeTool::paint(QPainter *p)
         p->setPen(QPen(QColor(255, 255, 255, 235), 1.2));
         draw();
     };
-    const int lit = down ? handle : hover;
     auto knob = [&](int h, QPointF at, bool round) {
         p->setPen(QPen(QColor(0, 0, 0, 190), 1.2));
         p->setBrush(lit == h ? G::appleBlue : QColor(255, 255, 255));
@@ -310,11 +376,11 @@ void ShapeTool::paint(QPainter *p)
         if (round) p->drawEllipse(at, r, r);
         else p->drawRect(QRectF(at - QPointF(r, r), QSizeF(r * 2, r * 2)));
     };
-    if (shape->kind == LayerDrawing::Kind::Line) {
-        const ViewLine l = viewLine();
+    if (d.kind == LayerDrawing::Kind::Line) {
+        const ViewLine l = viewLine(c, d);
         QPainterPath way(l.from);
-        way.quadTo(viewAt(ShapeEdit::toPhoto(content, canvas.frame())
-                              .map(LayerDrawing::Bow(*shape).pull)), l.to);
+        way.quadTo(viewAt(ShapeEdit::toPhoto(c, canvas.frame())
+                              .map(LayerDrawing::Bow(d).pull)), l.to);
         both([&] { p->drawPath(way); });
         if (!drawing) {
             if (l.room) knob(ShapeEdit::Bend, l.middle, true);
@@ -323,7 +389,7 @@ void ShapeTool::paint(QPainter *p)
         }
     }
     else {
-        const auto q = viewCorners();
+        const auto q = viewCorners(c, d);
         const QPolygonF box{QList<QPointF>{q[0], q[1], q[2], q[3]}};
         both([&] { p->drawPolygon(box); });
         if (!drawing) {

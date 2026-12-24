@@ -23,7 +23,7 @@ class QPushButton;
     submasks:
 
         Source    [ heron_0412.NEF             ] [?]
-        [ Move ] [ Eraser ] [ Paint ] [ Blur ]
+        [ Select v ] [ Move ] [ Eraser ] [ Paint ] [ Blur ]
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will; or what
                                          the rows are about, and where the next one goes)
@@ -50,6 +50,8 @@ class QPushButton;
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as MaskPanel and ReplacePanel work.
 
+    SELECT lists the texts or shapes on the layer, or its paint, with All above them.
+
     A LAYER OF SEVERAL TEXTS OR SHAPES: with the Text or Shape tool in hand the rows are
     about the one that is in hand, and X, Y, its size and Rotation too. With neither, the
     rows are about those selected on the photo, or every one when none is, a row they
@@ -69,6 +71,12 @@ class LayerPanel : public QWidget
 {
     Q_OBJECT
 public:
+    /* A text, a shape or the paint on the layer, for the Select menu. */
+    struct Item {
+        int     at;                     // its place on the layer
+        QString name;
+        bool    selected;               // on the photo, or in the tool's hand
+    };
     enum Field { X, Y, Scale, Width, Height, Length, Rotation, FieldCount };
 
     struct State {
@@ -82,7 +90,9 @@ public:
         bool    drawsAbove = false;     // ...a new one, above what is selected
         bool    oneInHand = false;      // the Text or Shape tool has hold of one
         int     count = 0;              // texts or shapes on the layer
-        int     selected = 0;           // ...and selected on the photo, with no tool
+        int     selected = 0;           // ...and selected on the photo, or several
+                                        // that the Shape tool has
+        QVector<Item> items;            // for the Select menu
         DrawingPanel::State text;       // when isText
         ShapePanel::State   shape;      // when isShape
         ShadowEdit::State   shadow;     // when either
@@ -116,7 +126,7 @@ public:
 
     /* A text button on this dock's panels. min-width 0: the application's 100 px minimum
        would set the dock's width (widgetcss.cpp). */
-    static QString buttonCss();
+    static QString buttonCss(int padding = 14);
 
 signals:
     void sourceEdited(const QString &source);
@@ -124,6 +134,7 @@ signals:
     void opacityEdited(int percent);
     void shadowEdited(int field, const QVariant &value);        // ShadowEdit::Field
     void toolRequested(int mode);       // LayerTool::Mode; Off = put it down
+    void itemsChosen(const QVector<int> &at);                   // from the Select menu
     void brushEdited(double size, double feather, double flow);
     void colorEdited(const QColor &color);
     void blurEdited(double amount);
@@ -136,10 +147,12 @@ private:
     QDoubleSpinBox *makeField(Field field, double min, double max, int decimals,
                               const QString &suffix, const QString &tip);
     void placeFields(const QVector<Field> &wanted);
+    void showSelectMenu();
 
     QWidget        *sourceRow   = nullptr;
     QLineEdit      *sourceEdit  = nullptr;
     BarBtn         *toolsHelp   = nullptr;
+    QPushButton    *selectBtn   = nullptr;
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *paintBtn    = nullptr;
@@ -168,6 +181,7 @@ private:
     PanelEditor    *brushRows   = nullptr;
     QLabel         *bakedLbl    = nullptr;
     QLabel         *problemLbl  = nullptr;
+    QVector<Item>   items;
     int             tool        = 0;
     bool            ofText      = false;
     bool            populating  = false;

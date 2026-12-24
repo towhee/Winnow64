@@ -42,7 +42,7 @@ DrawnCommands DevelopProperties::drawnCommands() const
     if (items->size() < 2)
         c.moveWhyNot = text ? tr("This is the only text on its layer.")
                             : tr("This is the only shape on its layer.");
-    else if (selectedItems().size() > 1)
+    else if (selectedItems().size() > 1 || !heldShapes().isEmpty())
         c.moveWhyNot = text ? tr("Several texts are selected. Click the one to move.")
                             : tr("Several shapes are selected. Click the one to move.");
     else if (!oneIsInHand()) {

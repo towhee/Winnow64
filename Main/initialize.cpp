@@ -3896,6 +3896,12 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::onShapeClicked);
     connect(shapeTool, &ShapeTool::deleteWanted,
             developProperties, &DevelopProperties::onShapeDelete);
+    connect(developProperties, &DevelopProperties::othersInHand,
+            shapeTool, &ShapeTool::setOthers);
+    connect(shapeTool, &ShapeTool::takeWanted,
+            developProperties, &DevelopProperties::onShapeTaken);
+    connect(shapeTool, &ShapeTool::nudged,
+            developProperties, &DevelopProperties::onShapesNudged);
     connect(layerTool, &LayerTool::placed,
             developProperties, &DevelopProperties::onLayerPlaced);
     connect(layerTool, &LayerTool::stroked,

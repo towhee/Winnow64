@@ -210,7 +210,11 @@ void DevelopProperties::beginShape()
     if (scopeHeader) scopeHeader->setCollapsed(false);      // its panel is in there
     if (shapeInHand()) {
         rememberActiveShape();
-        if (shapeInHand()->kind == LayerDrawing::Kind::Line)
+        if (!heldShapes().isEmpty())
+            hintToolUse(tr("Drag the handles of any shape to change that one. The panel "
+                           "changes them all, and so do Delete and the arrow keys."),
+                        "Develop/shapesEditHintCount");
+        else if (shapeInHand()->kind == LayerDrawing::Kind::Line)
             hintToolUse(tr("Drag an end to size and turn it, or the middle to curve it. Drag "
                            "beside it to add another to this layer."),
                         "Develop/lineEditHintCount");
@@ -253,6 +257,7 @@ void DevelopProperties::onShaped(const PixelContent &content, bool fresh, bool d
         shapeMadeLayer = addDrawn(content, drawsOnActive(),
                                  ShapeEdit::nameOf(ShapeEdit::typeOf(*d)));
         shapeFresh = shapeNew = false;
+        together.clear();
         shapeOpen = shapeMade = true;
     }
     EditScope *l = activeScope();
@@ -363,6 +368,7 @@ void DevelopProperties::onShapeClicked(QPointF photo, double reach)
     if (G::isLogger) G::log("DevelopProperties::onShapeClicked");
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (layerToolMode != LayerTool::Shape || frame.isEmpty()) return;
+    together.clear();
     const EditStack s = stackCache.value(currentImagePath);
     for (int i = int(s.scopes.size()) - 1; i > 0; --i) {
         const EditScope &l = s.scopes.at(i);
@@ -393,8 +399,8 @@ void DevelopProperties::onShapeClicked(QPointF photo, double reach)
 void DevelopProperties::onShapeDelete()
 {
 /*
-    The shape in hand, and its layer with the last one on it. The tool stays in hand, with
-    no shape: the next Delete would otherwise be the photo's.
+    The shape in hand, or the several there are, and the layer with the last one on it. The
+    tool stays in hand, with no shape: the next Delete would otherwise be the photo's.
 */
     if (layerToolMode != LayerTool::Shape) return;
     const auto d = shapeInHand();
@@ -407,24 +413,18 @@ void DevelopProperties::onShapeDelete()
     }
     if (G::isLogger) G::log("DevelopProperties::onShapeDelete");
     endShape();
-    const int type = ShapeEdit::typeOf(*d);
+    const int type = ShapeEdit::typeOf(*d), of = itemInHand();
     const auto items = activeItems();
     if (!items) return;
-    if (items->size() == 1) {
+    const QVector<int> held = heldShapes();
+    together.clear();
+    if (items->size() == 1 || held.size() == int(items->size())) {
         deleteScope();
         newShape(type);
         return;
     }
-    EditScope *l = activeScope();
-    const PixelContent was = l->pixels;
-    l->pixels = LayerItems::without(was, itemInHand());
-    takeItem(-1);
     shapeFresh = true;
-    nameDrawn(was);
-    noteEdit(tr("Delete shape"), ShapeEdit::nameOf(type));
-    refreshScopeList();
-    syncLayerPanel();
-    emit paramsChanged();
+    deleteItems(held.isEmpty() ? QVector<int>{of} : held);
 }
 
 /* ---- Changes in the panel ---- */
@@ -432,8 +432,8 @@ void DevelopProperties::onShapeDelete()
 void DevelopProperties::onShapeStyle(int field, const QVariant &value)
 {
 /*
-    One of the panel's rows. With the Shape tool, for the shape in hand, or with none in
-    hand only for the next one. Without it, for every selected shape, or with none
+    One of the panel's rows. With the Shape tool, for what it has, or with none in hand
+    only for the next one. Without it, for every selected shape, or with none
     selected every one on the layer, that has such a row, in one step.
 */
     if (G::isLogger) G::log("DevelopProperties::onShapeStyle", QString::number(field));
@@ -441,7 +441,7 @@ void DevelopProperties::onShapeStyle(int field, const QVariant &value)
     if (currentImagePath.isEmpty() || frame.isEmpty()) return;
     endShape();
     const auto was = shapeInHand();
-    const bool all = layerToolMode != LayerTool::Shape;
+    const bool all = layerToolMode != LayerTool::Shape || !heldShapes().isEmpty();
     const double longEdge = std::max(frame.width(), frame.height());
     const double px = was ? ShapeEdit::unitOf(activePixels(), frame) : longEdge;
     if (!(px > 0.0)) return;

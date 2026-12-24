@@ -9,6 +9,10 @@ WHAT'S NEW
 - Copy and paste image selections.
 
 BUGS / TO DO
+- In annotation layers ad Select action: All, item list.
+- In annotation layers make all options either radio or dropdown.
+- In annotation layers make all number values sliders.
+- Add caption paramter to arrow.
 - Include 'Open export folder' in export presets
 - On raw photos shot in portrait, the white balance dropper seems to ignore the rotation,
   so it would sample the wrong spot.

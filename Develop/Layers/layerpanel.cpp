@@ -12,15 +12,17 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
 
 using PanelParts::Caption;
 
-QString LayerPanel::buttonCss()
+QString LayerPanel::buttonCss(int padding)
 {
-    return "QPushButton { background: transparent; min-width: 0; padding: 3px 14px; }"
+    return "QPushButton { background: transparent; min-width: 0; padding: 3px " +
+               QString::number(padding) + "px; }"
            "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }"
            "QPushButton:checked { background: " + G::groupSeparatorColor.name() + ";"
                " border: 1px solid " + G::appleBlue.name() + "; }";
@@ -66,17 +68,19 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(sourceRow);
 
     /* ---- Tools ---- */
-    const QString btnCss = buttonCss();
+    const QString btnCss = buttonCss(8);        // five of them, within the dock's width
     QHBoxLayout *tools = new QHBoxLayout;
     tools->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
                               G::headerBtnRightInset, 0);
-    tools->setSpacing(8);
+    tools->setSpacing(4);
     auto button = [&](const QString &text) {
         QPushButton *b = new QPushButton(text, this);
         b->setStyleSheet(btnCss);
         b->setFocusPolicy(Qt::NoFocus);         // Return and Esc stay the tool's
         return b;
     };
+    selectBtn = button(tr("Select") + " " + QChar(0x25BE));     // the menu cue
+    connect(selectBtn, &QPushButton::clicked, this, &LayerPanel::showSelectMenu);
     moveBtn = button(tr("Move"));
     moveBtn->setCheckable(true);
     eraserBtn = button(tr("Eraser"));
@@ -98,6 +102,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(blurBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Blur ? LayerTool::Off : LayerTool::Blur);
     });
+    tools->addWidget(selectBtn);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
     tools->addWidget(paintBtn);
@@ -350,6 +355,7 @@ void LayerPanel::setState(const State &st)
     opacityRow->setSliderReal("layerOpacity", st.opacity);
 
     tool = st.tool;
+    items = st.items;
     moveBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
     paintBtn->setChecked(tool == LayerTool::Paint);
@@ -383,7 +389,7 @@ void LayerPanel::setState(const State &st)
        layer. */
     using T = ShapeEdit::Type;
     const bool drawingTool = tool == LayerTool::Text || tool == LayerTool::Shape;
-    const bool one = casts && (drawingTool || st.selected == 1);
+    const bool one = casts && (drawingTool ? st.selected < 2 : st.selected == 1);
     const bool several = casts && !one && st.count > 1;
     placeFields(!casts || several ? QVector<Field>{Scale, Rotation}
               : st.isText ? QVector<Field>{Rotation}
@@ -410,6 +416,15 @@ void LayerPanel::setState(const State &st)
         : !st.problem.isEmpty() && !st.partly
         ? tr("Not available: this layer's pixels cannot be read.")
         : tr("The layer is hidden. Click its eye to show it first.");
+    const bool selects = drawn && !items.isEmpty();
+    selectBtn->setEnabled(selects);
+    selectBtn->setToolTip(selects
+        ? st.isText ? tr("Choose a text on this layer to change it, or all of them.")
+        : st.isShape ? tr("Choose a shape on this layer to show its handles, or all of them.")
+                     : tr("Select the paint on this layer.")
+        : drawn ? tr("There are no shapes, text or paint on this layer to select. Use Move "
+                     "for the whole layer.")
+                : why);
     moveBtn->setEnabled(drawn);
     eraserBtn->setEnabled(drawn);
     moveBtn->setToolTip(drawn ? tr("Drag the layer to move it, a corner to scale it, the "
@@ -448,6 +463,9 @@ void LayerPanel::setState(const State &st)
                     .arg(st.name);
     else if (tool == LayerTool::Paint && !st.paintsHere)
         where = tr("The first stroke makes a new layer above \"%1\".").arg(st.name);
+    else if (casts && drawingTool && st.selected > 1)
+        where = tr("These settings change the %1 selected shapes. Drag a handle to change "
+                   "only that one, or click one to select it alone.").arg(st.selected);
     else if (casts && drawingTool)
         where = st.isText ? tr("Click beside the text to add another to this layer.")
                           : tr("Drag beside the shapes to add another to this layer.");
@@ -479,6 +497,39 @@ void LayerPanel::setState(const State &st)
     problemLbl->setText(st.problem);
     problemLbl->setVisible(!st.problem.isEmpty());
     populating = false;
+}
+
+void LayerPanel::showSelectMenu()
+{
+/*
+    All, and each text or shape on the layer. The check is on what is selected now.
+*/
+    if (G::isLogger) G::log("LayerPanel::showSelectMenu");
+    /* A copy: closing the menu can settle a text being typed, which comes to setState. */
+    const QVector<Item> listed = items;
+    if (listed.isEmpty()) return;
+    QMenu menu(this);
+    auto add = [&menu](const QString &name, bool on) {
+        QAction *a = menu.addAction(QString(name).replace('&', "&&"));
+        a->setCheckable(true);
+        a->setChecked(on);
+        return a;
+    };
+    QVector<int> every;
+    bool allOn = true;
+    for (const Item &item : listed) {
+        every << item.at;
+        allOn = allOn && item.selected;
+    }
+    const QAction *all = add(tr("All"), allOn);
+    menu.addSeparator();
+    QVector<const QAction *> each;
+    for (const Item &item : listed) each << add(item.name, item.selected && !allOn);
+    const QAction *chosen = menu.exec(selectBtn->mapToGlobal(
+        QPoint(0, selectBtn->height() + 2)));
+    if (!chosen) return;
+    if (chosen == all) emit itemsChosen(every);
+    else if (const auto i = each.indexOf(chosen); i >= 0) emit itemsChosen({listed.at(i).at});
 }
 
 void LayerPanel::setBrush(double size, double feather, double flow)

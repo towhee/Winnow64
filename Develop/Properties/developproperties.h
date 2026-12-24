@@ -19,8 +19,10 @@
 #include "Develop/Properties/detailpreview.h"
 #include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/shadowedit.h"
 #include "Develop/Layers/shapepanel.h"
+#include "Develop/Layers/shapetool.h"
 
 class MW;
 class ToneRegionSlider;
@@ -875,6 +877,9 @@ public slots:
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
     void onItemClicked(int i, bool toggle);       // developselect.cpp
+    void onItemsChosen(const QVector<int> &at);   // the panel's Select menu
+    void onShapeTaken(int i);                     // one of several in the Shape tool
+    void onShapesNudged(QPointF by);              // all of those, photo pixels
     /* developtext.cpp */
     void onTextPressedAway(QPointF photo, bool onPicture);
     void onTextCaret(int anchor, int position);
@@ -1168,6 +1173,8 @@ signals:
     /* The layer whose texts, shapes or paint can be clicked on the photo, and which of
        them are selected; an empty content = there are none to click now. */
     void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected);
+    /* The shapes the Shape tool has besides the one in hand. */
+    void othersInHand(const QVector<ShapeTool::Other> &others);
     void textCaretChanged(int anchor, int position, bool typing);
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
@@ -2139,6 +2146,13 @@ private:
     void syncItemPicker();
     struct { QString path, layer; QVector<int> at; } selection;
     bool selectionHeld = false;               // the tool that is on began with one
+    /* THE SHAPE TOOL CAN HAVE SEVERAL, with one of them in hand: heldShapes, empty when
+       it has only that one. */
+    QVector<int> heldShapes() const;
+    void deleteItems(QVector<int> of);        // some of them, not the last ones
+    void syncOthersInHand();
+    void fillItemList(LayerPanel::State &st) const;
+    QVector<int> together;
     struct { QString path, layer, drawing; int field = -1; } colorsBefore;
 
     /* Text (developtext.cpp). */

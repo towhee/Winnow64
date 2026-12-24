@@ -1,9 +1,11 @@
 #include "Develop/Properties/developproperties.h"
 #include "Develop/Layers/layeritems.h"
+#include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shapeedit.h"
 #include <algorithm>
 #include <functional>
+#include <QHash>
 
 /*
     WHAT IS SELECTED ON THE PHOTO WITH NO TOOL IN HAND: some of the texts or shapes on the
@@ -16,8 +18,12 @@
     it is about the whole layer.
 
     IT IS NOT THE TOOLS'. They have one in hand (inHand), and while one of them is up
-    nothing is selected here. The Text and Shape tools start on the one selected last, and
-    when they are put away the one they had is selected.
+    nothing is selected here. The Text tool starts on the one selected last, and the Shape
+    tool on all of them (heldShapes), each with its handles and one of them in hand. When
+    they are put away what they had is selected.
+
+    THE SELECT BUTTON in the panel lists what is on the layer (fillItemList). What is
+    chosen there is selected and opened for editing (onItemsChosen).
 
     Not in the recipe and no History step, like the selected layer.
 */
@@ -47,7 +53,7 @@ QVector<int> DevelopProperties::rowItems() const
 {
     /* The texts or shapes the panel's rows are about. */
     if (layerToolMode == LayerTool::Text || layerToolMode == LayerTool::Shape)
-        return oneIsInHand() ? QVector<int>{itemInHand()} : QVector<int>();
+        return oneIsInHand() ? QVector<int>{itemInHand()} : heldShapes();
     QVector<int> r = selectedItems();
     if (!r.isEmpty()) {
         std::sort(r.begin(), r.end());
@@ -120,15 +126,18 @@ void DevelopProperties::deleteSelectedItems()
     What is selected, and its layer when nothing else is on it. One History step.
 */
     if (G::isLogger) G::log("DevelopProperties::deleteSelectedItems");
-    QVector<int> of = selectedItems();
+    const QVector<int> of = selectedItems();
     if (of.isEmpty()) return;
-    const PixelContent was = activePixels();
     const auto items = activeItems();
     selection = {};
-    if (!items || of.size() == int(items->size())) {
-        deleteScope();
-        return;
-    }
+    if (!items || of.size() == int(items->size())) deleteScope();
+    else deleteItems(of);
+}
+
+void DevelopProperties::deleteItems(QVector<int> of)
+{
+    const PixelContent was = activePixels();
+    const auto items = activeItems();
     flushMaskAutoCommit();
     flushPropagation();
     const bool text = LayerDrawing::HasText(was.drawing);
@@ -145,4 +154,112 @@ void DevelopProperties::deleteSelectedItems()
     refreshScopeList();
     syncLayerPanel();
     emit paramsChanged();
+}
+
+/* ---- Several in the Shape tool ---- */
+
+QVector<int> DevelopProperties::heldShapes() const
+{
+    /* Only on the layer they were taken on, and while one of them is in hand: a new shape,
+       or a click on one, is about that one alone. */
+    if (layerToolMode != LayerTool::Shape || together.size() < 2 ||
+        inHand.path != currentImagePath || inHand.layer != activeLayerName() ||
+        !shapeInHand() || !together.contains(itemInHand()))
+        return {};
+    const auto items = activeItems();
+    QVector<int> r;
+    for (int i : together)
+        if (i >= 0 && i < int(items->size()) && items->at(size_t(i)).drawing) r << i;
+    std::sort(r.begin(), r.end());
+    return r.size() > 1 ? r : QVector<int>();
+}
+
+void DevelopProperties::syncOthersInHand()
+{
+    QVector<ShapeTool::Other> others;
+    for (int i : heldShapes())
+        if (i != itemInHand()) others.append({i, oneItem(i)});
+    emit othersInHand(others);
+}
+
+void DevelopProperties::onShapeTaken(int i)
+{
+    if (!heldShapes().contains(i)) return;
+    takeItem(i);
+    rememberActiveShape();
+    syncLayerPanel();
+}
+
+void DevelopProperties::onShapesNudged(QPointF by)
+{
+    /* One by one and not the layer, so that what was erased stays where it is, as when
+       one is moved. */
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    const QVector<int> of = heldShapes();
+    if (of.isEmpty() || frame.isEmpty()) return;
+    const auto with = LayerItems::changed(activePixels(), frame,
+                                          [&](PixelContent &one, int i) {
+        if (!of.contains(i)) return false;
+        one = LayerTransform::moved(one, by, false, frame);
+        return true;
+    });
+    if (!with) return;
+    activeScope()->pixels = *with;
+    noteEdit(tr("Move shapes"), QString::number(of.size()), "layer/nudge" + rowsKey());
+    syncLayerPanel();
+    showPaintThumbs();
+    emit paramsChanged();
+}
+
+/* ---- The Select menu ---- */
+
+void DevelopProperties::fillItemList(LayerPanel::State &st) const
+{
+    /* What is on the layer, in the order it was drawn. Those that would read the same are
+       numbered. Paint is one item, as on the photo. */
+    if (!activeIsPixelLayer()) return;
+    if (activePixels().isPaint()) {
+        st.items.append({0, tr("Paint"), !selectedItems().isEmpty()});
+        return;
+    }
+    const auto items = activeItems();
+    if (!items) return;
+    const bool tool = layerToolMode == LayerTool::Text || layerToolMode == LayerTool::Shape;
+    const QVector<int> now = tool ? rowItems() : selectedItems();
+    QHash<QString, int> times, nth;
+    for (int i = 0; i < int(items->size()); ++i) {
+        const auto &d = items->at(size_t(i)).drawing;
+        if (!d) continue;                               // from a newer Winnow
+        const QString name = d->kind == LayerDrawing::Kind::Text
+            ? wordsName(d->text) : ShapeEdit::nameOf(ShapeEdit::typeOf(*d));
+        st.items.append({i, name, now.contains(i)});
+        ++times[name];
+    }
+    for (LayerPanel::Item &item : st.items)
+        if (times.value(item.name) > 1)
+            item.name += QLatin1Char(' ') + QString::number(++nth[item.name]);
+}
+
+void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
+{
+/*
+    From the Select menu: those are selected, and open for editing. Shapes show their
+    handles, all of them at once, and one text its caret. Several texts, and paint, which
+    have nothing of the kind, show their borders.
+*/
+    if (G::isLogger) G::log("DevelopProperties::onItemsChosen");
+    const auto listed = activeItems();
+    setLayerTool(LayerTool::Off);           // a text left with no words goes now
+    QVector<int> at = chosen;
+    if (listed) {
+        const auto items = activeItems();
+        if (!items) return;
+        at = LayerItems::whereNow(*listed, *items, chosen);
+    }
+    if (at.isEmpty()) return;
+    selectItems(at);
+    syncLayerPanel();
+    if (!listed) return;
+    if (!LayerDrawing::HasText(activePixels().drawing)) setLayerTool(LayerTool::Shape);
+    else if (at.size() == 1) setLayerTool(LayerTool::Text);
 }

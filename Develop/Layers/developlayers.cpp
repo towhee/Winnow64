@@ -122,7 +122,7 @@ void DevelopProperties::takeItem(int i)
 
 bool DevelopProperties::oneIsInHand() const
 {
-    return layerToolMode == LayerTool::Shape ? shapeInHand() != nullptr
+    return layerToolMode == LayerTool::Shape ? shapeInHand() && heldShapes().isEmpty()
          : layerToolMode == LayerTool::Text ? !textFresh && activeText()
          : activeItems() && selectedItems().size() == 1;
 }
@@ -203,6 +203,7 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
         /* Moved to a layer of its own, or two layers merged: with the layer it is on. */
         activeScopeIndex = went.layer;
         takeItem(went.item);
+        together.clear();
         if (chosen) selectItems({went.item});
         if (shaping) shapeFresh = shapeNew = false;
         return;
@@ -230,6 +231,7 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
     }
     if (chosen && selection.layer == activeLayerName())
         selection.at = LayerItems::whereNow(*before, *items, selection.at);
+    together = LayerItems::whereNow(*before, *items, together);
     const int at = LayerItems::followed(*before, *items, hand);
     takeItem(at);
     if (!shaping) return;
@@ -356,6 +358,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
         if (mode == LayerTool::Blur) toggleBlurTool();      // it may be a mask's
         else setLayerTool(mode);
     });
+    connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
     connect(layerPanel, &LayerPanel::brushEdited, this,
             [this](double size, double feather, double flow) {
         layerBrush() = {size, feather, flow};
@@ -546,6 +549,7 @@ void DevelopProperties::syncLayerPanel()
             setLayerTool(LayerTool::Off);                   // comes back here
         else emit layerContentChanged(toolContent());
     }
+    syncOthersInHand();
     syncItemPicker();
     syncLayerNotice();
     if (!layerPanel) return;
@@ -565,8 +569,9 @@ void DevelopProperties::syncLayerPanel()
     st.oneInHand = oneIsInHand();
     if (const auto items = activeItems()) {
         st.count = int(items->size());
-        st.selected = int(selectedItems().size());
+        st.selected = int(shaping ? heldShapes().size() : selectedItems().size());
     }
+    fillItemList(st);
     if (st.isText) fillTextState(st.text);
     if (st.isShape) fillShapeState(st.shape);
     if (st.isText || st.isShape) st.shadow = shadowState(st.isText);
@@ -673,16 +678,17 @@ void DevelopProperties::setLayerTool(int mode)
     endShape();
     const bool typed = layerToolMode == LayerTool::Text;
     /* What is selected on the photo is what the Text or Shape tool starts on, and what it
-       had in hand is selected when it goes, if that is how it began. */
+       had is selected when it goes, if that is how it began. */
     if (mode == LayerTool::Text || mode == LayerTool::Shape) {
         const QVector<int> chosen = selectedItems();
         if (!chosen.isEmpty()) takeItem(chosen.last());
         selectionHeld = !chosen.isEmpty();
         selection = {};
+        together = mode == LayerTool::Shape ? chosen : QVector<int>();
     }
     else if (selectionHeld) {
         selectionHeld = false;
-        if (oneIsInHand()) selectItems({itemInHand()});
+        if (const QVector<int> had = rowItems(); !had.isEmpty()) selectItems(had);
     }
     layerToolMode = mode;
     layerToolPath = mode == LayerTool::Off ? QString() : currentImagePath;
@@ -694,6 +700,7 @@ void DevelopProperties::setLayerTool(int mode)
     if (typed && layerPanel) layerPanel->textRows()->words()->leave();
     syncLayerPanel();
     emit layerToolChanged(mode, toolContent());
+    syncOthersInHand();                                 // it has begun with only one
     if (mode == LayerTool::Text) takeKeys();
     else if (mode != LayerTool::Off && mode != LayerTool::Shape)
         sendLayerBrush();                               // each has its own
