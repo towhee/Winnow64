@@ -180,12 +180,14 @@ private slots:
     void carets_data();
     void carets();
     void caretsAreBesideTheLetters();
+    void alignNeedsLines_data();
+    void alignNeedsLines();
     void aCaretDoesNotSplitACharacter();
     void aClickPutsTheCaretThere_data();
     void aClickPutsTheCaretThere();
     void aDragSelects();
     void aPressElsewhereAsks();
-    void aPressElsewhereGoesOnInWhatIsThere();
+    void aPressOnAnotherTextIsNotTheTools();
     void theCaretIsDrawnWhereItStands();
     void theViewsKeys();
     void onAPhotoOfAnotherShape_data();
@@ -528,6 +530,48 @@ void TstTextTool::caretsAreBesideTheLetters()
     }
 }
 
+void TstTextTool::alignNeedsLines_data()
+{
+    QTest::addColumn<QString>("words");
+    QTest::addColumn<bool>("lines");
+    QTest::newRow("one") << "Heron" << false;
+    QTest::newRow("two") << "Great Blue\nHeron" << true;
+    QTest::newRow("a blank one after it") << "Heron\n" << false;
+    QTest::newRow("blank ones round it") << "\n  \nHeron\n \n" << false;
+    QTest::newRow("a blank one between") << "Great Blue\n\nHeron" << true;
+    QTest::newRow("none") << "" << false;
+}
+
+void TstTextTool::alignNeedsLines()
+{
+    /* What the panel goes by when it offers Align is whether it would show: whether the
+       letters are other than where they were, the text as a whole staying put. */
+    QFETCH(QString, words);
+    QFETCH(bool, lines);
+    Drawing d = textOf(words);
+    QCOMPARE(LayerDrawing::HasLines(d), lines);
+    if (words.isEmpty()) return;
+    auto placesFor = [&d](LayerDrawing::Align align) {
+        d.align = align;
+        LayerDrawing::MakeLetters(d);
+        QVector<double> x;
+        for (const LayerDrawing::Letters::At &at : d.letters.places)
+            x << at.pos.x() - d.letters.box.left();
+        return x;
+    };
+    const QVector<double> left = placesFor(LayerDrawing::Align::Left);
+    QVERIFY(!left.isEmpty());
+    for (LayerDrawing::Align align : {LayerDrawing::Align::Center,
+                                      LayerDrawing::Align::Right}) {
+        const QVector<double> now = placesFor(align);
+        QCOMPARE(now.size(), left.size());
+        double most = 0.0;
+        for (int i = 0; i < now.size(); ++i)
+            most = std::max(most, std::abs(now.at(i) - left.at(i)));
+        QCOMPARE(most > 0.01, lines);
+    }
+}
+
 void TstTextTool::aCaretDoesNotSplitACharacter()
 {
     /* An e and its accent typed as two; a bird is two of QString's characters. */
@@ -617,26 +661,25 @@ void TstTextTool::aPressElsewhereAsks()
     QCOMPARE(wanted.count(), 1);
 }
 
-void TstTextTool::aPressElsewhereGoesOnInWhatIsThere()
+void TstTextTool::aPressOnAnotherTextIsNotTheTools()
 {
-    /* Another text layer is there: DevelopProperties picks it up in the middle of the
-       press, which ends the tool and begins it again, and the drag selects in that one. */
+    /* Another text is there: DevelopProperties selects it in the middle of the press,
+       which ends the tool. The press puts no caret in it and selects no letters. */
     Session s("Heron");
+    QSignalSpy wanted(s.tool.textTool(), &TextTool::caretWanted);
     Drawing other = textOf("Egret");
     other.at = QPointF(0.6, 0.6);
     const PixelContent there = layerOf(other);
     QObject::connect(s.tool.textTool(), &TextTool::pressedAway, &s, [&] {
         s.tool.end();
         s.content = there;
-        s.box.setWords("Egret");
-        s.tool.begin(LayerTool::Text, there);
+        s.tool.setContent(there);
     });
     const Carets c = LayerDrawing::CaretsOf(other);
     s.tool.press(viewOf(there, other, QPointF(c.xOf(1), -0.3)), Qt::NoModifier);
-    QVERIFY(s.tool.isDragging());
-    s.tool.move(viewOf(there, other, QPointF(c.xOf(4), -0.3)), Qt::NoModifier);
-    s.tool.release();
-    QCOMPARE(s.selected(), QString("gre"));
+    QCOMPARE(s.away.size(), 1);
+    QVERIFY(!s.tool.isActive() && !s.tool.isDragging());
+    QCOMPARE(wanted.count(), 0);
 }
 
 void TstTextTool::theCaretIsDrawnWhereItStands()

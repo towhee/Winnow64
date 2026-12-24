@@ -1258,6 +1258,20 @@ static void devTestDrag(ImageView *view, const QVector<QPointF> &path,
     mouse(QEvent::MouseButtonRelease, mid + path.last(), Qt::NoButton);
 }
 
+/* The same, two clicks in a row, as the window system reports them. */
+static void devTestDoubleClick(ImageView *view, QPointF from)
+{
+    devTestDrag(view, {from});
+    QWidget *port = view->viewport();
+    const QPointF at = QRectF(port->rect()).center() + from;
+    QMouseEvent twice(QEvent::MouseButtonDblClick, at, port->mapToGlobal(at),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(port, &twice);
+    QMouseEvent up(QEvent::MouseButtonRelease, at, port->mapToGlobal(at), Qt::LeftButton,
+                   Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(port, &up);
+}
+
 /* The Lasso and the Marquee worked by hand, for runDevelopStressTest: keys and mouse
    events sent as the window system would, through MW's filter, ImageView, SelectionTool
    and DevelopProperties, so the wiring between them is checked and not only each part.
@@ -2073,12 +2087,28 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 press(Qt::Key_Backspace, "\b", Qt::NoModifier);
                 press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
                 if (dev->pixelLayers().size() != layers) return wrong("an empty one stayed");
-                /* A click on the first with nothing of it selected picks it up. */
+                /* A click on the first with the tool selects it, and a double-click opens
+                   it, also with Base selected. Neither zooms. */
+                const bool fit = imageView->isFit;
                 dev->onScopeSelected("Global");
                 textTool();
+                if (!drawn().isEmpty() || !box->toPlainText().isEmpty())
+                    return wrong("Shift+T was not for a new one");
                 devTestDrag(imageView, {{-50, -4}});
-                if (!drawn().startsWith("Old Quail") || !box->toPlainText().startsWith("Old"))
-                    return wrong("a click on it did not pick it up");
+                if (dev->layerTool() != LayerTool::Off || dev->selectedItems().size() != 1 ||
+                    !drawn().startsWith("Old Quail"))
+                    return wrong("a click on it with the tool did not select it");
+                dev->onScopeSelected("Global");
+                devTestDrag(imageView, {{-50, -4}});
+                if (dev->layerTool() != LayerTool::Off || dev->selectedItems().size() != 1 ||
+                    !drawn().startsWith("Old Quail"))
+                    return wrong("a click on it from Base did not select it");
+                dev->onScopeSelected("Global");
+                devTestDoubleClick(imageView, {-50, -4});
+                if (dev->layerTool() != LayerTool::Text || !drawn().startsWith("Old Quail") ||
+                    !box->toPlainText().startsWith("Old"))
+                    return wrong("a double-click from Base did not open it");
+                if (imageView->isFit != fit) return wrong("a click on it zoomed");
                 /* A click beside it starts another on the same layer, as one step. */
                 devTestDrag(imageView, {{-60, 90}});
                 if (!box->toPlainText().isEmpty()) return wrong("another one has words");
@@ -2088,8 +2118,12 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     return wrong("another one did not go on the same layer");
                 shot("text-two");
                 devTestDrag(imageView, {{-50, -4}});
-                if (!drawn().startsWith("Old Quail") || !box->toPlainText().startsWith("Old"))
-                    return wrong("a click on the first did not go back to it");
+                if (dev->layerTool() != LayerTool::Off || !drawn().startsWith("Old Quail") ||
+                    !box->toPlainText().startsWith("Old"))
+                    return wrong("a click on the first did not select it");
+                devTestDoubleClick(imageView, {-50, -4});
+                if (dev->layerTool() != LayerTool::Text)
+                    return wrong("a double-click on the first did not go back to it");
                 if (dev->historyStepText(-1) != "New text")
                     return wrong("History says " + dev->historyStepText(-1));
                 if (!dev->activeLayerName().startsWith("Old Quail"))
@@ -2131,6 +2165,22 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     return wrong("after another photo it says: " + drawn());
                 if (dev->selfTestItemCount() != 2) return wrong("one of the two did not");
                 shot("text-both");                      // no tool: the rows are of both
+                {
+                    /* A double-click on the first opens it, with the caret where it was. */
+                    const bool fit = imageView->isFit;
+                    devTestDoubleClick(imageView, {-50, -4});
+                    if (dev->layerTool() != LayerTool::Text || !drawn().startsWith("Old Quail"))
+                        return wrong("a double-click did not open it");
+                    if (box->window()->focusWidget() != box || box->textCursor().atEnd() ||
+                        box->textCursor().hasSelection())
+                        return wrong("a double-click did not put the caret there");
+                    if (imageView->isFit != fit) return wrong("a double-click zoomed");
+                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    if (dev->layerTool() != LayerTool::Off || dev->selectedItems().size() != 1)
+                        return wrong("Esc did not leave it selected");
+                    devTestKey(imageView, Qt::Key_Escape);
+                    if (!dev->selectedItems().isEmpty()) return wrong("Esc did not select none");
+                }
                 dev->onTextStyle(ShadowEdit::On, false);
                 if (dev->activePixels().drawing.contains("shadow"))
                     return wrong("its shadow did not go");
@@ -2144,8 +2194,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     if (dev->activePixels().drawing != was)
                         return wrong("one Undo did not take it off both");
                     /* The second one made to look different, as one visit. */
-                    textTool();
-                    devTestDrag(imageView, {{-50, 86}});
+                    devTestDoubleClick(imageView, {-50, 86});
                     dev->onTextStyle(DrawingPanel::Size, 34.0);
                     dev->onTextStyle(DrawingPanel::Color, QColor(240, 200, 40));
                     dev->onTextStyle(DrawingPanel::AlignTo, 1);
@@ -2158,9 +2207,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     if (dev->activePixels().drawing != was)
                         return wrong("one Undo did not take a visit's rows back");
                     /* The second one emptied goes, and the layer stays. */
-                    textTool();
-                    devTestDrag(imageView, {{-50, 86}});
-                    if (drawn() != "Marsh") return wrong("a click did not take the second");
+                    devTestDoubleClick(imageView, {-50, 86});
+                    if (drawn() != "Marsh" || dev->layerTool() != LayerTool::Text)
+                        return wrong("a double-click did not take the second");
                     press(Qt::Key_End, QString(), Qt::NoModifier);
                     for (int i = 0; i < 5; ++i) press(Qt::Key_Backspace, "\b", Qt::NoModifier);
                     press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
@@ -2171,8 +2220,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     if (dev->activePixels().drawing != was) return wrong("nor come back");
                     /* It gets a layer of its own, where typing goes on; and with no tool
                        the two are merged again. */
-                    textTool();
-                    devTestDrag(imageView, {{-50, 86}});
+                    devTestDoubleClick(imageView, {-50, 86});
                     developMoveToLayerAction->trigger();
                     if (dev->pixelLayers().size() != 2 || drawn() != "Marsh" ||
                         dev->activeLayerName() != "Marsh" ||
@@ -2300,10 +2348,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     QWidget *menu = QApplication::activePopupWidget();
                     if (!menu) return;
                     const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
-                    if (!shots.isEmpty()) menu->grab().save(shots + "/shape-menu.png");
+                    if (!shots.isEmpty()) menu->grab().save(shots + "/annotation-menu.png");
                     menu->close();
                 });
-                showDevelopShapeMenu();
+                showDevelopAnnotationMenu();
                 reached->rendering = false;
                 if (dev->layerTool() != LayerTool::Shape) return wrong("the menu took the tool");
                 if (!devTestKey(imageView, Qt::Key_Delete) ||

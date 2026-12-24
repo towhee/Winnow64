@@ -3869,13 +3869,17 @@ void MW::createDevelopDock()
             imageView, &ImageView::setLayerContent);
     /* With no tool: what is on the selected layer, to click, and what that selects. */
     connect(developProperties, &DevelopProperties::itemsOnPhoto, imageView,
-            [this](const PixelContent &content, const QVector<int> &selected) {
-        imageView->setLayerItems(content, selected, layerFrameSize());
+            [this](const PixelContent &content, const QVector<int> &selected,
+                   const QVector<LayerItems::Layer> &others) {
+        imageView->setLayerItems(content, selected, others, layerFrameSize());
     });
     connect(developProperties, &DevelopProperties::annotationReached,
             imageView, &ImageView::panToShow);
     connect(imageView->itemPicker(), &ItemPicker::clicked,
             developProperties, &DevelopProperties::onItemClicked);
+    connect(imageView->itemPicker(), &ItemPicker::clickedElsewhere,
+            developProperties, &DevelopProperties::onTextElsewhereClicked);
+    connect(imageView->itemPicker(), &ItemPicker::opened, this, &MW::onTextOpened);
     connect(imageView->itemPicker(), &ItemPicker::placed,
             developProperties, &DevelopProperties::onItemPlaced);
     connect(imageView->itemPicker(), &ItemPicker::moved,
@@ -4048,54 +4052,27 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developReplaceBtn);
     developActionLayout->addSpacing(10);
 
-    /* Paint, Text and Shapes, lit while in hand. Blur has no button here: it is in the
-       layer's panel, the Develop menu and on Opt+B. */
-    auto toolBtn = [&](BarBtn *&b, const QString &glyph, const QString &tip) {
-        b = new BarBtn();
-        b->setSide(devActSide);
-        b->setIcon(devActIcons + glyph, G::iconOpacity);
-        b->setToolTip(tip);
-        developActionLayout->addWidget(b);
-        developActionLayout->addSpacing(10);
-    };
-    auto lit = [devActIcons](BarBtn *b, const QString &glyph, bool on) {
-        b->setIcon(devActIcons + glyph, on ? 1.0 : G::iconOpacity);
-        b->setActive(on);
-    };
-    toolBtn(developPaintBtn, "brush.png",
-            tr("Paint on the photo with a color. It goes on the selected pixel layer, or "
-               "on a new one with Base or a mask selected. Hold Opt/Alt and click to take "
-               "a color from the photo.  (%1)")
-                .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText)));
-    connect(developPaintBtn, &BarBtn::clicked, this,
-            [this] { toggleLayerTool(LayerTool::Paint); });
-    connect(developProperties, &DevelopProperties::layerToolChanged, developPaintBtn,
-            [this, lit](int mode, const PixelContent &) {
-        lit(developPaintBtn, "brush.png", mode == LayerTool::Paint);
+    /* Annotations: a click pops Paint, Text and the shapes (MW::showDevelopAnnotationMenu),
+       as Replace pops its tools. Lit while one of them is in hand. */
+    developAnnotationBtn = new BarBtn();
+    developAnnotationBtn->setSide(devActSide);
+    developAnnotationBtn->setIcon(devActIcons + "annotation.png", G::iconOpacity);
+    developAnnotationBtn->setToolTip(
+        tr("Annotate the photo with paint, text or shapes  (%1, %2, %3)")
+            .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText),
+                 QKeySequence("Shift+T").toString(QKeySequence::NativeText),
+                 QKeySequence("Shift+U").toString(QKeySequence::NativeText)));
+    connect(developAnnotationBtn, &BarBtn::clicked, this, &MW::showDevelopAnnotationMenu);
+    connect(developProperties, &DevelopProperties::layerToolChanged, developAnnotationBtn,
+            [this, devActIcons](int mode, const PixelContent &) {
+        const bool on = mode == LayerTool::Paint || mode == LayerTool::Text ||
+                        mode == LayerTool::Shape;
+        developAnnotationBtn->setIcon(devActIcons + "annotation.png",
+                                      on ? 1.0 : G::iconOpacity);
+        developAnnotationBtn->setActive(on);
     });
-
-    /* Text takes the tool at a click, as Paint does. Shapes pops a menu of them, as
-       Replace pops its tools. */
-    toolBtn(developTextBtn, "layertext.png",
-            tr("Text: click the photo and type, or click a text to change it. With a "
-               "text layer selected, a new text goes on that layer. For a layer of its "
-               "own, select Base first.  (%1)")
-                .arg(QKeySequence("Shift+T").toString(QKeySequence::NativeText)));
-    connect(developTextBtn, &BarBtn::clicked, this,
-            [this] { toggleLayerTool(LayerTool::Text); });
-    connect(developProperties, &DevelopProperties::layerToolChanged, developTextBtn,
-            [this, lit](int mode, const PixelContent &) {
-        lit(developTextBtn, "layertext.png", mode == LayerTool::Text);
-    });
-    toolBtn(developShapeBtn, "layershape.png",
-            tr("Shapes: draw a rectangle, an ellipse, a line or an arrow on the photo. "
-               "%1 takes the last one used.")
-                .arg(QKeySequence("Shift+U").toString(QKeySequence::NativeText)));
-    connect(developShapeBtn, &BarBtn::clicked, this, &MW::showDevelopShapeMenu);
-    connect(developProperties, &DevelopProperties::layerToolChanged, developShapeBtn,
-            [this, lit](int mode, const PixelContent &) {
-        lit(developShapeBtn, "layershape.png", mode == LayerTool::Shape);
-    });
+    developActionLayout->addWidget(developAnnotationBtn);
+    developActionLayout->addSpacing(10);
 
     /* Screen Sampler: a 5x5 color average from ANYWHERE on screen -- another app's
        window included -- into a readout with a recent list, for comparing renders across

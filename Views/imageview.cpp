@@ -7,6 +7,7 @@
 #include "File/netfetch.h"
 #include "Utilities/netservers.h"
 #include "Utilities/cloudroots.h"
+#include "Develop/Layers/texttool.h"
 #include "Develop/selectiontool.h"
 #include "Develop/Transform/croptransform.h"
 #include "Cache/devpreviewcache.h"
@@ -4144,11 +4145,11 @@ void ImageView::setLayerContent(const PixelContent &content)
 }
 
 void ImageView::setLayerItems(const PixelContent &content, const QVector<int> &selected,
-                              const QSizeF &frame)
+                              const QVector<LayerItems::Layer> &others, const QSizeF &frame)
 {
     layerFrame = frame;
     const bool was = itemCanvas->isOver();
-    itemCanvas->setContent(content, selected);
+    itemCanvas->setContent(content, selected, others);
     if (!was) return;
     if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());      // selected, or not now
     else resetToolCursor();                                 // deleted, or another layer
@@ -4162,6 +4163,25 @@ bool ImageView::grabItem(QMouseEvent *event)
     /* Should the drag be taken from it (another photo), the release is no click either. */
     suppressClickZoom = true;
     setCursor(itemCanvas->cursor());
+    event->accept();
+    return true;
+}
+
+bool ImageView::openItem(QMouseEvent *event)
+{
+    /* With Cmd / Ctrl it is two clicks, which add it and take it out again. */
+    if (event->button() != Qt::LeftButton || spacePanOverride || !showsItems() ||
+        event->modifiers() & Qt::ControlModifier)
+        return false;
+    const QPointF at = event->position();
+    if (!itemCanvas->open(at)) return false;
+    suppressClickZoom = true;               // also when the tool could not be picked up
+    /* The press goes on in the text. Only if it is over it: beside it, it would start a
+       new one. */
+    if (layerCanvas->textTool()->isActive() && layerCanvas->textTool()->isOver(at)) {
+        layerCanvas->press(at, Qt::NoModifier);
+        setCursor(layerCanvas->cursor());
+    }
     event->accept();
     return true;
 }
@@ -7611,6 +7631,7 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    if (openItem(event)) return;
     if (grabItem(event)) return;            // twice in a row is no double-click
     if (event->button() == Qt::LeftButton) {
         isLeftMouseBtnPressed = true;
@@ -7718,8 +7739,12 @@ void ImageView::mousePressEvent(QMouseEvent *event)
        it must not zoom or pan (Space does). */
     if (!spacePanOverride && layerCanvas->isActive() && event->button() == Qt::LeftButton) {
         layerCanvas->press(event->position(), event->modifiers());
-        setCursor(layerCanvas->cursor());
         event->accept();
+        if (layerCanvas->isActive()) { setCursor(layerCanvas->cursor()); return; }
+        /* The Text tool was clicked on another text. That is selected now, and there is
+           no tool: the press goes on as one on a selected text, which can be dragged. */
+        suppressClickZoom = true;
+        if (!grabItem(event)) resetToolCursor();
         return;
     }
     /* With no tool, a handle of a selected text or shape, or the inside of it. */

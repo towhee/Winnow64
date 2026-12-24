@@ -22,7 +22,7 @@ class QPushButton;
     submasks:
 
         Source    [ heron_0412.NEF             ] [?]
-        [ Select v ] [ Move ] [ Eraser ] [ Blur ]       (Blur: a pasted or copied layer)
+           [ Select v ] [ Move ] [ Eraser ] [ Blur ]    (Blur: a pasted or copied layer)
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will; or what
                                          the rows are about, and where the next one goes)
@@ -57,8 +57,8 @@ class QPushButton;
 
     SELECT lists the texts or shapes on the layer, or its paint, with All above them.
 
-    PAINT HAS NO BUTTON HERE, on any layer: the one in the Develop action row is always in
-    sight and does the same. BLUR has one only where it softens the layer's own pixels. The
+    PAINT HAS NO BUTTON HERE, on any layer: it is in the menu of the Develop action row's
+    Annotations button, which is always in sight, and on Shift+B. BLUR has one only where it softens the layer's own pixels. The
     brush that blurs the photo is in Effects > Blur, beside its Amount
     (DevelopProperties::syncBlurBrush).
 
@@ -163,13 +163,13 @@ private:
     QWidget        *sourceRow   = nullptr;
     QLineEdit      *sourceEdit  = nullptr;
     BarBtn         *toolsHelp   = nullptr;
+    QWidget        *toolsPad    = nullptr;      // balances it, to center the tools
     QPushButton    *selectBtn   = nullptr;
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *blurBtn     = nullptr;
     /* Lines between the groups, drawn in paintEvent: under the tools, over the shadow,
        and over where the layer sits. */
-    QWidget        *toolsRule   = nullptr;
     QWidget        *shadowRule  = nullptr;
     QWidget        *placeRule   = nullptr;
     QLabel         *newLayerLbl = nullptr;

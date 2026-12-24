@@ -249,9 +249,10 @@ public slots:
     void setLayerContent(const PixelContent &content);
     LayerTool *layerTool() const { return layerCanvas; }
     /* With no tool in hand: the annotations (texts, shapes or paint) of the selected layer,
-       to select by clicking them (Develop/Layers/itempicker.h). An empty content = none. */
+       to select by clicking them (Develop/Layers/itempicker.h), and the texts of `others`.
+       An empty content = none. */
     void setLayerItems(const PixelContent &content, const QVector<int> &selected,
-                       const QSizeF &frame);
+                       const QVector<LayerItems::Layer> &others, const QSizeF &frame);
     ItemPicker *itemPicker() const { return itemCanvas; }
     /* Zoomed in, pan until this part of the photo is in view (normalized in the oriented
        frame, as a layer's place is). */
@@ -1116,6 +1117,8 @@ private:
     /* A press on a handle of a selected text or shape, or inside it, begins its drag;
        true = it was on one. */
     bool grabItem(QMouseEvent *event);
+    /* A double-click on a text: the Text tool, with the caret there. */
+    bool openItem(QMouseEvent *event);
     QSizeF     layerFrame;
     SelectionTool *selectCanvas = nullptr;
     QString        selectPath;                      // the image its submask is on

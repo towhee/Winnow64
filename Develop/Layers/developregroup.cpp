@@ -123,7 +123,8 @@ void DevelopProperties::resumeTool(int tool, bool held)
        no text in hand: the next keys would start one. */
     if (tool == LayerTool::Off || (tool == LayerTool::Text && !held)) return;
     shapeFresh = tool == LayerTool::Shape && !held;
-    setLayerTool(tool);
+    if (tool == LayerTool::Text) pickUpText();
+    else setLayerTool(tool);
 }
 
 void DevelopProperties::moveToNewLayer()

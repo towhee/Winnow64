@@ -2935,6 +2935,7 @@ void DevelopProperties::onScopeEnabledToggled(int index, bool on)
        toggle. */
     refreshScopeList();
     if (index == activeScopeIndex) syncLayerPanel();    // no tool works on a hidden layer
+    else syncItemPicker();                              // nor can its texts be clicked
     emit paramsChanged();                          // re-composite with the scope on/off
 }
 
@@ -6387,7 +6388,9 @@ void DevelopProperties::onWorkingImageReady(const QString &fPath)
     /* The raw render has landed: the raw preset may be able to go (deferred -- this is
        called from inside MW's render). */
     if (rawPresetPending == fPath) scheduleRawPreset();
-    if (activeIsPixelLayer() && layerToolMode == 0) syncLayerPanel();   // now has a size
+    /* The photo now has a size: for the panel, and for the texts to click on it. */
+    if (activeIsPixelLayer() && layerToolMode == 0) syncLayerPanel();
+    else syncItemPicker();
     const CameraColor cam = currentCam();
     if (!cam.valid) return;                      // decode has not landed yet
     if (cam.asShotK == wbRowAsShotK) return;     // already showing this characterisation

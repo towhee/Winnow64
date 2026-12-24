@@ -680,12 +680,13 @@ void DevelopProperties::setLayerTool(int mode)
     endLayerStroke();
     endShape();
     const bool typed = layerToolMode == LayerTool::Text;
-    /* What is selected on the photo is what the Text or Shape tool starts on, and what it
-       had is selected when it goes, if that is how it began. */
+    /* What is selected on the photo is what the Shape tool starts on, and the Text tool
+       when it is to change a text (pickUpText). What it had is selected when it goes, if
+       that is how it began. */
     if (mode == LayerTool::Text || mode == LayerTool::Shape) {
         const QVector<int> chosen = selectedItems();
         if (!chosen.isEmpty()) takeItem(chosen.last());
-        selectionHeld = !chosen.isEmpty();
+        selectionHeld = !chosen.isEmpty() && (mode == LayerTool::Shape || textPickUp);
         selection = {};
         together = mode == LayerTool::Shape ? chosen : QVector<int>();
     }
@@ -1344,6 +1345,7 @@ void DevelopProperties::setLayerProblem(const QString &asset, const QString &pro
     if (problem.isEmpty()) layerProblems.remove(asset);
     else layerProblems.insert(asset, problem);
     if (activePixels().storedAs() == asset) syncLayerPanel();
+    else syncItemPicker();
 }
 
 void DevelopProperties::showPaintThumbs()

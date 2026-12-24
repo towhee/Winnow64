@@ -28,13 +28,17 @@
     TAB SELECTS THE NEXT ONE, on whatever layer it is (onNextItem), and a zoomed photo is
     panned to it.
 
+    THE TEXTS OF THE OTHER LAYERS THAT SHOW can be clicked too, whichever layer is
+    selected: that selects the layer with the text (onTextElsewhereClicked).
+
     IT IS NOT THE TOOLS'. They have one in hand (inHand), and while one of them is up
-    nothing is selected here. The Text tool starts on the one selected last, and the Shape
-    tool on all of them (heldShapes), each with its handles and one of them in hand. When
-    they are put away what they had is selected.
+    nothing is selected here. The Text tool is for a new text, unless it is to change the
+    words of one (pickUpText), and the Shape tool starts on all that are selected
+    (heldShapes), each with its handles and one of them in hand. When they are put away
+    what they had is selected.
 
     THE SELECT BUTTON in the panel lists what is on the layer (fillItemList). What is
-    chosen there is selected and opened for editing (onItemsChosen).
+    chosen there is selected, with its handles (onItemsChosen).
 
     Not in the recipe and no History step, like the selected layer.
 */
@@ -86,6 +90,18 @@ QString DevelopProperties::rowsKey() const
     return "/" + activeLayerName() + "/" + at.join(QLatin1Char(','));
 }
 
+bool DevelopProperties::selectOn(const QString &layer, int i)
+{
+    if (layer != activeLayerName()) {
+        onScopeSelected(layer);
+        if (activeLayerName() != layer) return false;
+        noteNonMaskInteraction();                   // its mask would hide what is selected
+    }
+    selectItems({i});
+    syncLayerPanel();
+    return true;
+}
+
 void DevelopProperties::syncItemPicker()
 {
     /* What can be clicked on the photo: nothing while a tool is up, while the layer is
@@ -98,8 +114,28 @@ void DevelopProperties::syncItemPicker()
                      layerToolMode == LayerTool::Off &&
                      (l->pixels.isDrawing() || l->pixels.isPaint()) &&
                      layerProblem(l->pixels, /*toWorkOn=*/true).isEmpty();
+    /* And the texts of the other layers that show. */
+    QVector<LayerItems::Layer> others;
+    if (!previewActive && layerToolMode == LayerTool::Off && !currentImagePath.isEmpty())
+        others = LayerItems::textLayersOf(stackCache.value(currentImagePath),
+                                          activeScopeIndex, [this](const PixelContent &c) {
+            return layerProblem(c, /*toWorkOn=*/true).isEmpty();
+        });
     emit itemsOnPhoto(any ? l->pixels : PixelContent(), any ? selectedItems()
-                                                            : QVector<int>());
+                                                            : QVector<int>(), others);
+}
+
+void DevelopProperties::onTextElsewhereClicked(const QString &layer, int i, bool toggle)
+{
+    if (G::isLogger) G::log("DevelopProperties::onTextElsewhereClicked", layer);
+    if (currentImagePath.isEmpty() || layerToolMode != LayerTool::Off) return;
+    if (toggle && !selectedItems().isEmpty()) {
+        if (G::popup)
+            G::popup->showPopup(tr("That text is on another layer. Only annotations on one "
+                                   "layer can be selected together."), 3500);
+        return;
+    }
+    if (selectOn(layer, i)) hintSelected(true);
 }
 
 void DevelopProperties::onItemClicked(int i, bool toggle)
@@ -113,18 +149,21 @@ void DevelopProperties::onItemClicked(int i, bool toggle)
     if (now == had) return;
     selectItems(now);
     syncLayerPanel();
-    if (now.isEmpty() || !activeItems()) return;
-    const bool text = LayerDrawing::HasText(activePixels().drawing);
-    const QString key = QKeySequence(text ? "Shift+T" : "Shift+U")
-                            .toString(QKeySequence::NativeText);
+    if (!now.isEmpty() && activeItems())
+        hintSelected(LayerDrawing::HasText(activePixels().drawing));
+}
+
+void DevelopProperties::hintSelected(bool text)
+{
     if (text)
         hintToolUse(tr("Drag the text or use the arrow keys to move it. Drag a corner to "
-                       "size it, or the round handle to turn it. %1 edits the words, and "
-                       "Esc selects none.").arg(key),
+                       "size it, or the round handle to turn it. Double-click it to edit "
+                       "the words. Esc selects none."),
                     "Develop/textSelectHintCount");
     else
         hintToolUse(tr("Drag the shape or use the arrow keys to move it. Drag a handle to "
-                       "change it. %1 draws another, and Esc selects none.").arg(key),
+                       "change it. %1 draws another, and Esc selects none.")
+                        .arg(QKeySequence("Shift+U").toString(QKeySequence::NativeText)),
                     "Develop/shapeSelectHintCount");
 }
 
@@ -154,15 +193,7 @@ void DevelopProperties::onNextItem(bool back)
     }
     const QString layer = s.scopes.at(next.scope).name;
     if (tool) takeShape(next.scope, next.item);
-    else {
-        if (next.scope != activeScopeIndex) {
-            onScopeSelected(layer);
-            if (activeLayerName() != layer) return;
-            noteNonMaskInteraction();               // its mask would hide what is selected
-        }
-        selectItems({next.item});
-        syncLayerPanel();
-    }
+    else if (!selectOn(layer, next.item)) return;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (frame.isEmpty() || activeLayerName() != layer) return;
     QPolygonF at;
@@ -421,9 +452,9 @@ void DevelopProperties::fillItemList(LayerPanel::State &st) const
 void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
 {
 /*
-    From the Select menu: those are selected, and open for editing. Shapes are in the Shape
-    tool, all of them at once, where they can be moved too, and one text has its caret.
-    Several texts have their handles without the tool, and paint shows its border.
+    From the Select menu: those are selected. Shapes are in the Shape tool, all of them at
+    once, where they can be moved too. Texts have their handles without a tool, and paint
+    shows its border.
 */
     if (G::isLogger) G::log("DevelopProperties::onItemsChosen");
     const auto listed = activeItems();
@@ -437,7 +468,6 @@ void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
     if (at.isEmpty()) return;
     selectItems(at);
     syncLayerPanel();
-    if (!listed) return;
-    if (!LayerDrawing::HasText(activePixels().drawing)) setLayerTool(LayerTool::Shape);
-    else if (at.size() == 1) setLayerTool(LayerTool::Text);
+    if (listed && !LayerDrawing::HasText(activePixels().drawing))
+        setLayerTool(LayerTool::Shape);
 }

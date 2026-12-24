@@ -19,6 +19,7 @@
 #include "Develop/Properties/detailpreview.h"
 #include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/shadowedit.h"
 #include "Develop/Layers/shapepanel.h"
@@ -878,6 +879,7 @@ public slots:
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
     void onItemClicked(int i, bool toggle);       // developselect.cpp
+    void onTextElsewhereClicked(const QString &layer, int i, bool toggle);
     void onItemsChosen(const QVector<int> &at);   // the panel's Select menu
     /* A text or shape changed by its handles; i = its place on the layer, -1 = the text
        in hand. */
@@ -889,6 +891,8 @@ public slots:
     void onShapeTaken(int i);                     // one of several in the Shape tool
     /* developtext.cpp */
     void onTextPressedAway(QPointF photo, bool onPicture);
+    /* Double-clicked, with no tool in hand. No layer = the selected one. */
+    void onTextOpened(const QString &layer, int i);
     void onTextCaret(int anchor, int position);
     void onTextWord(int position);
     void onTextBoxEntered();
@@ -1179,8 +1183,10 @@ signals:
     void layerToolChanged(int mode, const PixelContent &content);
     void layerContentChanged(const PixelContent &content);
     /* The layer whose annotations can be clicked on the photo, and which of them are
-       selected; an empty content = there are none to click now. */
-    void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected);
+       selected; an empty content = there are none to click now. `others` are the other
+       layers whose texts can be. */
+    void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected,
+                      const QVector<LayerItems::Layer> &others);
     /* Tab came to one, with these corners on the photo (normalized): it is to be seen. */
     void annotationReached(const QPolygonF &photoNorm);
     /* The shapes the Shape tool has besides the one in hand. */
@@ -2154,6 +2160,8 @@ private:
     struct { QString path, layer; int at = -1; } inHand;
     /* With no tool, any number can be SELECTED on the photo (developselect.cpp). */
     void selectItems(const QVector<int> &at);
+    bool selectOn(const QString &layer, int i);     // that one alone, and its layer
+    void hintSelected(bool text);
     QVector<int> rowItems() const;            // what the panel's rows are about
     QString rowsKey() const;
     void syncItemPicker();
@@ -2181,6 +2189,7 @@ private:
     void rememberTextStyle(const LayerDrawing::Drawing &d, double longEdges);
     PixelContent freshText() const;
     void fillTextState(DrawingPanel::State &st);
+    void pickUpText();
     void beginText();
     void takeTextInBox();
     void takeKeys();
@@ -2191,6 +2200,7 @@ private:
     bool nameText();
     void flushDirty();
     LayerDrawing::Drawing textStyle;          // the next text's; see nextText
+    bool textPickUp = false;                  // pickUpText is starting the tool
     bool textNew = false;                     // newText: not on the selected layer
     bool textFresh = false;                   // the Text tool is on one not made yet...
     bool textPlaced = false;                  // ...which will start

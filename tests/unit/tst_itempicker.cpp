@@ -11,7 +11,10 @@
     handle goes where the pointer takes it with the far side staying put, a line's middle
     bends it, and the round one turns it about its middle. None of them touches the other
     items or the outline's width. A drag inside a selected one moves all that are selected
-    and nothing else; inside one that is not, it is the view's.
+    and nothing else; inside one that is not, it is the view's. A double-click opens a text,
+    also a small one that the first click covered with handles, and nothing else. The texts
+    of the other layers are clicked and opened too, by the name of their layer, but have
+    no handles and are not dragged until theirs is the selected one.
 */
 
 #include <QtTest>
@@ -211,6 +214,10 @@ private slots:
     void aDragMovesAllThatAreSelected();
     void whatIsNotMoved();
     void aHandleTakenFromIt();
+    void aDoubleClickOpensAText();
+    void aSmallTextOpensToo();
+    void textsOfOtherLayers();
+    void theLayersWithText();
     void theNextOne();
     void aZoomedViewGoesToIt();
     void itIsDrawn();
@@ -681,6 +688,149 @@ void TstItemPicker::aHandleTakenFromIt()
     t.picker.drop(false);
     QCOMPARE(t.layer.drawing, had);
     QCOMPARE(t.steps, 0);
+}
+
+void TstItemPicker::aDoubleClickOpensAText()
+{
+    Joined t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
+    QSignalSpy opened(&t.picker, &ItemPicker::opened);
+    const QPointF first = (t.box(0)[0] + t.box(0)[2]) / 2.0;
+    const QPointF second = (t.box(1)[0] + t.box(1)[2]) / 2.0;
+    /* Selected or not. */
+    QVERIFY(t.picker.open(first));
+    QCOMPARE(opened.last().at(1).toInt(), 0);
+    QVERIFY(t.picker.open(second));
+    QCOMPARE(opened.last().at(1).toInt(), 1);
+    QVERIFY(opened.last().at(0).toString().isEmpty());          // on the selected layer
+    QVERIFY(!t.picker.isDragging() && !t.picker.isPressed());
+    /* Not beside it, nor on a handle, which is taken hold of again. */
+    QVERIFY(!t.picker.open(viewOf({3500, 2500})));
+    for (const QPointF &corner : t.box(1)) QVERIFY(!t.picker.open(corner));
+    QCOMPARE(opened.count(), 2);
+    /* Shapes and paint have no words. */
+    Hand shapes(three(), {1});
+    QVERIFY(!shapes.picker.open(viewOf({1200, 1100})));
+    PixelContent c = freshPaint(kFrame);
+    c.strokes = "[{}]";
+    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    Hand paint(c, {0});
+    QVERIFY(!paint.picker.open(viewOf({1500, 1100})));
+}
+
+void TstItemPicker::aSmallTextOpensToo()
+{
+    /* A few screen pixels high: the first click selects it, and its own handles are then
+       within reach of all of it. */
+    PixelContent one = wordsAt("ab", {1500, 1500});
+    LayerDrawing::Drawing d = *LayerDrawing::Read(one.drawing);
+    d.size = 40.0 / kFrame.width();
+    d.outlined = false;
+    one.drawing = LayerDrawing::ToJson(d);
+    Joined t(layerOf({one}), {0});
+    QSignalSpy opened(&t.picker, &ItemPicker::opened);
+    const auto box = t.box(0);
+    QVERIFY(QLineF(box[0], box[3]).length() < 2.0 * ItemHandles::kOut + 12.0);
+    /* Just inside the letters' own corner, where the handle has the press. */
+    const QPointF at = box[0] + QPointF(1, 1) * (ItemHandles::kOut + 0.5);
+    QVERIFY(ItemHandles::at(ItemHandles::ofText(box), at) != ShapeEdit::None);
+    QVERIFY(t.picker.open(at));
+    QCOMPARE(opened.count(), 1);
+    QVERIFY(!t.picker.open(box[0]));
+}
+
+void TstItemPicker::textsOfOtherLayers()
+{
+    /* A frame on the selected layer, with a text of another layer inside it, and one of a
+       third layer beside it. */
+    const PixelContent frame = layerOf({boxAt({500, 500}, {2500, 2000})});
+    const PixelContent low = layerOf({wordsAt("Marsh", {3000, 2600}),
+                                      wordsAt("Heron", {1000, 1200})});
+    const PixelContent high = layerOf({wordsAt("Egret", {2700, 800})});
+    const QVector<LayerItems::Layer> others{{"low", low}, {"high", high}};
+    const QPointF heron = QPointF(1100, 1170), egret = QPointF(2800, 770);
+    ItemPicker p(makeCanvas());
+    QSignalSpy clicked(&p, &ItemPicker::clicked);
+    QSignalSpy away(&p, &ItemPicker::clickedElsewhere);
+    QSignalSpy opened(&p, &ItemPicker::opened);
+    auto click = [&p](QPointF photo, bool toggle = false) {
+        const bool on = p.press(viewOf(photo));
+        if (on) p.release(viewOf(photo), toggle);
+        return on;
+    };
+    p.setContent(frame, {0}, others);
+    QVERIFY(click(heron));                              // the smaller of the two there
+    QCOMPARE(away.count(), 1);
+    QCOMPARE(away.last().at(0).toString(), QString("low"));
+    QCOMPARE(away.last().at(1).toInt(), 1);
+    QVERIFY(click(egret, true));
+    QCOMPARE(away.last().at(0).toString(), QString("high"));
+    QCOMPARE(away.last().at(1).toInt(), 0);
+    QCOMPARE(away.last().at(2).toBool(), true);
+    QVERIFY(clicked.isEmpty());
+    QVERIFY(click({2000, 1700}));                       // the frame is still the layer's
+    QCOMPARE(clicked.count(), 1);
+    QCOMPARE(away.count(), 2);
+
+    /* It is pointed at, but a drag in it is the view's. */
+    p.hoverAt(viewOf(heron));
+    QVERIFY(p.isOver());
+    QCOMPARE(p.cursor().shape(), Qt::PointingHandCursor);
+    QVERIFY(!p.grab(viewOf(heron)) && !p.isDragging());
+
+    /* With Base selected there is nothing but those. */
+    p.setContent(PixelContent(), {}, others);
+    QVERIFY(p.isActive() && click(heron) && !click({2000, 1700}));
+    QVERIFY(p.open(viewOf(heron)));
+    QCOMPARE(opened.last().at(0).toString(), QString("low"));
+    QCOMPARE(opened.last().at(1).toInt(), 1);
+
+    /* As DevelopProperties answers a click: its layer is the selected one, in the middle
+       of the signal. The next press takes hold of it, and a double-click opens it. */
+    QObject::connect(&p, &ItemPicker::clickedElsewhere, &p, [&](const QString &, int i) {
+        p.setContent(low, {i}, {{"high", high}});
+    });
+    QVERIFY(click(heron));
+    QCOMPARE(p.itemAt(viewOf(heron)), 1);
+    QCOMPARE(p.cursor().shape(), Qt::SizeAllCursor);
+    QVERIFY(p.open(viewOf(heron)));
+    QVERIFY(opened.last().at(0).toString().isEmpty());
+    QVERIFY(p.grab(viewOf(heron)) && p.isDragging());
+    p.drop(false);
+
+    p.setContent(PixelContent(), {}, {});
+    QVERIFY(!p.isActive() && !click(heron));
+}
+
+void TstItemPicker::theLayersWithText()
+{
+    const PixelContent words = layerOf({wordsAt("Heron", {1000, 1200})});
+    EditStack s;
+    auto add = [&s](const QString &name, const PixelContent &c, bool shown = true) {
+        EditScope l;
+        l.name = name;
+        l.kind = int(LayerKind::Pixel);
+        l.enabled = shown;
+        l.pixels = c;
+        s.scopes.append(l);
+    };
+    s.scopes.append(EditScope());                       // Base
+    add("words", words);
+    add("shapes", three());
+    add("hidden", words, false);
+    EditScope mask;
+    mask.name = "a mask";
+    s.scopes.append(mask);
+    add("more", words);
+    auto names = [&s](int but, bool usable) {
+        QStringList r;
+        for (const LayerItems::Layer &l : LayerItems::textLayersOf(
+                 s, but, [usable](const PixelContent &) { return usable; }))
+            r << l.name;
+        return r;
+    };
+    QCOMPARE(names(0, true), QStringList({"words", "more"}));
+    QCOMPARE(names(1, true), QStringList({"more"}));            // the selected one
+    QCOMPARE(names(0, false), QStringList());
 }
 
 void TstItemPicker::theNextOne()

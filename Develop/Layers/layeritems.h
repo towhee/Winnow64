@@ -241,6 +241,28 @@ QVector<Spot> spotsOf(const EditStack &stack, bool shapesOnly, Usable usable)
     return all;
 }
 
+/* A layer and what it is called. */
+struct Layer {
+    QString name;
+    PixelContent content;
+    bool operator==(const Layer &) const = default;
+};
+
+/* The layers of text that show, but for scope `but`, the lowest first: their texts can be
+   clicked without selecting the layer first. usable: see spotsOf. */
+template <class Usable>
+QVector<Layer> textLayersOf(const EditStack &stack, int but, Usable usable)
+{
+    QVector<Layer> r;
+    for (int i = 1; i < int(stack.scopes.size()); ++i) {
+        const EditScope &l = stack.scopes.at(i);
+        if (i != but && l.enabled && l.isPixelLayer() && l.pixels.isDrawing() &&
+            LayerDrawing::HasText(l.pixels.drawing) && usable(l.pixels))
+            r.append({l.name, l.pixels});
+    }
+    return r;
+}
+
 /* The one after `now`, or before it, and round again at the end. The first when `now` is
    not one of them. */
 inline Spot nextOf(const QVector<Spot> &all, Spot now, bool back)

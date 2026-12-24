@@ -10,6 +10,7 @@
 #include "Develop/Layers/shadowedit.h"
 #include "Develop/Layers/textbox.h"
 #include "Utilities/popup.h"
+#include <algorithm>
 
 using LayerDrawing::Drawing;
 
@@ -33,6 +34,11 @@ using LayerDrawing::Drawing;
     (LayerItems). Without the tool the panel's rows change the texts that are selected on
     the photo (developselect.cpp), or every one on the layer when none is, and the box
     shows the first of those. A layer is called after the first text on it.
+
+    A TEXT THAT IS PICKED IS ONLY SELECTED, with its handles, to be sized and moved: by a
+    click, also with this tool, by Tab, or in the Select menu. Its words are typed on
+    after a double-click on it or a click in the box (pickUpText). The tool by itself is
+    for a new text.
 
     The next text starts out looking like the last one that was styled (textStyle), which
     is remembered from one session to the next.
@@ -222,6 +228,11 @@ void DevelopProperties::fillTextState(DrawingPanel::State &st)
     const Drawing &first = *texts.front();
     st.text = first.text;
     if (!LayerDrawing::HasFont(first)) st.wordsLocked = MissingFont(first);
+    /* Aligning one line shows nothing, except while it is typed: it then grows to the
+       other side, or to both. */
+    st.oneLine = layerToolMode != LayerTool::Text &&
+                 std::none_of(texts.begin(), texts.end(),
+                              [](const auto &d) { return LayerDrawing::HasLines(*d); });
     QStringList notes;
     if (locked && locked < st.count) {
         /* The others can be changed, and the rows say so by working. */
@@ -270,11 +281,19 @@ void DevelopProperties::newText()
     if (layerToolMode != LayerTool::Text) textNew = false;
 }
 
+void DevelopProperties::pickUpText()
+{
+    /* The Text tool on the text that is selected or in hand, to change its words. */
+    textPickUp = true;
+    setLayerTool(LayerTool::Text);
+    textPickUp = false;
+}
+
 void DevelopProperties::beginText()
 {
-    /* The Text tool was picked up: on the text that is in hand, or for a new one. */
+    /* The Text tool was picked up: for a new text, or on the one in hand (pickUpText). */
     nextText();
-    textFresh = !typesOnActive();
+    textFresh = !textPickUp || !typesOnActive();
     textPlaced = false;
     if (scopeHeader) scopeHeader->setCollapsed(false);      // its panel is in there
 }
@@ -301,7 +320,29 @@ void DevelopProperties::takeTextInBox()
     const QVector<int> of = rowItems();
     if (selectedItems().isEmpty()) takeItem(-1);
     else selectItems({of.first()});
-    setLayerTool(LayerTool::Text);
+    pickUpText();
+}
+
+void DevelopProperties::onTextOpened(const QString &layer, int i)
+{
+/*
+    A double-click on a text with no tool in hand: the Text tool, on that one. ImageView
+    then goes on with the press, which puts the caret there. The first click has selected
+    it, and its layer; if not, that is done here.
+*/
+    if (G::isLogger) G::log("DevelopProperties::onTextOpened", QString::number(i));
+    if (currentImagePath.isEmpty() || layerToolMode != LayerTool::Off) return;
+    if (!layer.isEmpty() && !selectOn(layer, i)) return;
+    const auto items = activeItems();
+    if (!items || i < 0 || i >= int(items->size())) return;
+    const auto d = items->at(size_t(i)).drawing;
+    if (!d || d->kind != LayerDrawing::Kind::Text) return;
+    if (!LayerDrawing::HasFont(*d)) {
+        if (G::popup) G::popup->showPopup(MissingFont(*d), 5000);
+        return;
+    }
+    selectItems({i});
+    pickUpText();
 }
 
 void DevelopProperties::onTextBoxEntered()
@@ -319,9 +360,10 @@ void DevelopProperties::onTextBoxEntered()
 void DevelopProperties::onTextPressedAway(QPointF photo, bool onPicture)
 {
 /*
-    A click with the Text tool, not in the text it is on: in another text's words, the top
-    one of the top layer first, or where a new text should start. Beside the picture none
-    can: the tool then waits for a click on it, as when it was picked up.
+    A click with the Text tool, not in the text it is on. On another text, the top one of
+    the top layer first, it selects that and puts the tool down: it has its handles, and a
+    double-click opens it. Anywhere else it is where a new text should start. Beside the
+    picture none can: the tool then waits for a click on it, as when it was picked up.
 */
     if (G::isLogger) G::log("DevelopProperties::onTextPressedAway");
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -338,19 +380,8 @@ void DevelopProperties::onTextPressedAway(QPointF photo, bool onPicture)
                 !LayerTransform::holds(LayerItems::alone(l.pixels, item, frame), photo,
                                        frame))
                 continue;
-            if (!LayerDrawing::HasFont(*item.drawing)) {
-                if (G::popup) G::popup->showPopup(MissingFont(*item.drawing), 5000);
-                return;
-            }
-            inHand = {currentImagePath, l.name, k};
-            if (i != activeScopeIndex) {
-                onScopeSelected(l.name);            // puts the tool down
-                setLayerTool(LayerTool::Text);
-                return;
-            }
-            textFresh = textNew = false;
-            syncLayerPanel();
-            takeKeys();
+            setLayerTool(LayerTool::Off);
+            if (selectOn(l.name, k)) hintSelected(true);
             return;
         }
     }

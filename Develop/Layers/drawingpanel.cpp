@@ -99,8 +99,10 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
         emit styleEdited(AlignTo, i);
     });
     rows->addRow("textAlign", tr("Align"), QString(), {align});
+    rows->fitHeight(0);
 
     /* ---- The outline ---- */
+    moreRows = PanelParts::Rows(this);
     outlineOn = new QCheckBox(this);
     outlineOn->setStyleSheet("QCheckBox { background: transparent; }");
     outlineOn->setFocusPolicy(Qt::NoFocus);
@@ -108,30 +110,36 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
         emit styleEdited(Outlined, on);
     });
     outlineBtn = swatch(OutlineColor, tr("Outline Color"));
-    rows->addRow("textOutline", tr("Outline"), QString(), {outlineOn, outlineBtn});
-    rows->addLength("textWidth", tr("Width"), QString(), 0.1, 9999, true);
+    moreRows->addRow("textOutline", tr("Outline"), QString(), {outlineOn, outlineBtn});
+    moreRows->addLength("textWidth", tr("Width"), QString(), 0.1, 9999, true);
 
     /* ---- Room between lines and letters ---- */
-    rows->addSlider("textLines", tr("Lines"),
-                    tr("From one line of text to the next, as a percentage of the size."),
-                    50, 300);
-    rows->setDefault("textLines", 120);
-    rows->addSlider("textLetters", tr("Letters"),
-                    tr("Room added between the letters, as a percentage of the size."),
-                    -20, 100);
-    rows->fitHeight(0);
-    connect(rows, &PanelEditor::settingChanged, this,
-            [this](const QString &key, const QVariant &v) {
-        if (key == QLatin1String("layerOpacity")) emit opacityEdited(v.toInt());
-        else emit styleEdited(key == QLatin1String("textSize") ? Size
-                              : key == QLatin1String("textWidth") ? Width
-                              : key == QLatin1String("textLines") ? Lines : Spacing,
-                              v.toDouble());
-    });
-    QVBoxLayout *r = new QVBoxLayout;
-    r->setContentsMargins(0, 0, 10, 0);
-    r->addWidget(rows);
-    outer->addLayout(r);
+    moreRows->addSlider("textLines", tr("Lines"),
+                        tr("From one line of text to the next, as a percentage of the "
+                           "size."), 50, 300);
+    moreRows->setDefault("textLines", 120);
+    moreRows->addSlider("textLetters", tr("Letters"),
+                        tr("Room added between the letters, as a percentage of the size."),
+                        -20, 100);
+    moreRows->fitHeight(0);
+
+    auto addRows = [this, outer](PanelEditor *of) {
+        connect(of, &PanelEditor::settingChanged, this,
+                [this](const QString &key, const QVariant &v) {
+            if (key == QLatin1String("layerOpacity")) emit opacityEdited(v.toInt());
+            else emit styleEdited(key == QLatin1String("textSize") ? Size
+                                  : key == QLatin1String("textWidth") ? Width
+                                  : key == QLatin1String("textLines") ? Lines : Spacing,
+                                  v.toDouble());
+        });
+        QVBoxLayout *r = new QVBoxLayout;
+        r->setContentsMargins(0, 0, 10, 0);
+        r->addWidget(of);
+        outer->addLayout(r);
+    };
+    addRows(rows);
+    outer->addWidget(new PanelParts::Rule(this));
+    addRows(moreRows);
 
     auto note = [&](const QColor &color) {
         QLabel *n = new QLabel(this);
@@ -199,7 +207,7 @@ void DrawingPanel::setState(const State &st)
     box->setReadOnly(boxLocked);
     box->setToolTip(boxLocked ? st.wordsLocked
         : st.count > 1 ? tr("The first of the %1 texts on this layer. Click here to change "
-                            "it, or click another on the photo with the Text tool.")
+                            "it, or double-click another on the photo.")
                              .arg(st.count)
                        : tr("The words. Click the photo and type, or type here. Return "
                             "starts a new line, Esc finishes."));
@@ -225,18 +233,18 @@ void DrawingPanel::setState(const State &st)
             styleCombo->view()->verticalScrollBar()->sizeHint().width() + 8);
     }
     styleCombo->setCurrentIndex(style.isEmpty() ? -1 : styleCombo->findText(style));
-    auto number = [&](const char *key, double v, Field f) {
-        rows->setSliderReal(key, v);
-        rows->setMixed(key, mixed(f));
+    auto number = [&](PanelEditor *of, const char *key, double v, Field f) {
+        of->setSliderReal(key, v);
+        of->setMixed(key, mixed(f));
     };
-    number("textSize", st.size, Size);
+    number(rows, "textSize", st.size, Size);
     colorBtn->setColor(st.color, mixed(Color));
     align->setCurrent(st.align, mixed(AlignTo));
     PanelParts::SetTick(outlineOn, st.outlined, mixed(Outlined));
     outlineBtn->setColor(st.outline, mixed(OutlineColor));
-    number("textWidth", st.width, Width);
-    number("textLines", st.lines, Lines);
-    number("textLetters", st.spacing, Spacing);
+    number(moreRows, "textWidth", st.width, Width);
+    number(moreRows, "textLines", st.lines, Lines);
+    number(moreRows, "textLetters", st.spacing, Spacing);
 
     /* Without the font the letters can be colored and moved, not set again. */
     auto lock = [&](QWidget *w, const QString &tip) {
@@ -255,9 +263,18 @@ void DrawingPanel::setState(const State &st)
                               tr("The lines end under each other.")};
     const QString lines = tr("The texts are aligned differently. Click to align them all "
                              "this way.");
-    for (int i = 0; i < 3; ++i) lock(align->button(i), mixed(AlignTo) ? lines : sides[i]);
-    for (const char *key : {"textStyle", "textAlign", "textLines", "textLetters"})
-        rows->setRowEnabled(key, !locked);
+    const QString oneLine = tr("Align needs two or more lines. Press Return in the Text box "
+                               "to add one.");
+    const bool aligns = !locked && !st.oneLine;
+    for (int i = 0; i < 3; ++i) {
+        lock(align->button(i), st.oneLine ? oneLine : mixed(AlignTo) ? lines : sides[i]);
+        align->button(i)->setEnabled(aligns);
+    }
+    rows->setRowEnabled("textAlign", aligns);
+    rows->setRowToolTip("textAlign", aligns ? QString() : locked ? st.locked : oneLine);
+    rows->setRowEnabled("textStyle", !locked);
+    for (const char *key : {"textLines", "textLetters"})
+        moreRows->setRowEnabled(key, !locked);
     const QString several = tr("They have different colors. Click to choose one for all.");
     const QString widths = tr("They have different sizes. Type or drag to one for all, in "
                               "photo pixels.");
@@ -276,9 +293,9 @@ void DrawingPanel::setState(const State &st)
     outlineBtn->setToolTip(!outlined ? off : mixed(OutlineColor) ? several
                                      : tr("The color of the outline. Click to choose "
                                           "another."));
-    rows->setRowEnabled("textWidth", outlined);
-    rows->setRowToolTip("textWidth", !outlined ? off : mixed(Width) ? widths
-                                     : tr("How wide the outline is, in photo pixels."));
+    moreRows->setRowEnabled("textWidth", outlined);
+    moreRows->setRowToolTip("textWidth", !outlined ? off : mixed(Width) ? widths
+                                         : tr("How wide the outline is, in photo pixels."));
     lockedLbl->setText(st.locked);
     lockedLbl->setVisible(locked);
     noteLbl->setText(st.note);
@@ -296,12 +313,13 @@ void DrawingPanel::setLongEdge(double px)
 {
     if (!(px > 0.0)) return;
     PanelParts::SetSizeRamp(rows, "textSize", px / 2.0);
-    PanelParts::SetLineRamp(rows, "textWidth", px);
+    PanelParts::SetLineRamp(moreRows, "textWidth", px);
 }
 
 void DrawingPanel::setCaptionWidth(int w)
 {
     rows->setCaptionWidth(w);
+    moreRows->setCaptionWidth(w);
     /* The box starts where the rows' values do, its caption level with its first line. */
     wordsLbl->setFixedWidth(qMax(0, w + G::propertyWidgetMarginLeft - PanelParts::Inset()));
     wordsLbl->setFixedHeight(box->heightOf(1));

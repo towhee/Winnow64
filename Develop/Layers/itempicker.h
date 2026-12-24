@@ -2,6 +2,7 @@
 #define ITEMPICKER_H
 
 #include "Develop/Layers/itemhandles.h"
+#include "Develop/Layers/layeritems.h"
 #include "Develop/toolcanvas.h"
 #include <QCursor>
 #include <QObject>
@@ -27,11 +28,18 @@ class QPainter;
     A DRAG THAT BEGINS IN A SELECTED ONE, where a click would be its, MOVES IT, and with it
     all that are selected. Paint is not moved.
 
+    A DOUBLE-CLICK ON A TEXT OPENS IT (open): the Text tool, with the caret there.
+
+    THE TEXTS OF THE OTHER LAYERS THAT SHOW are here too, to be pointed at, clicked and
+    double-clicked, whichever layer is selected. A click selects the layer with the text
+    (clickedElsewhere), and the double-click that may follow finds it selected. Not their
+    shapes and paint: a frame round the photo would take every click that should zoom.
+
     A PRESS BESIDE EVERY ITEM IS NOT ITS BUSINESS, and neither is a drag that began on one
     that is not selected: ImageView zooms and pans as if this were not there.
 
     It holds no recipe and does not decide what is selected: DevelopProperties is told of
-    the click (clicked) or the drag (placed, moved) and says what there is now (setContent).
+    the click (clicked, opened) or the drag (placed, moved) and says what there is now (setContent).
 */
 class ItemPicker : public QObject
 {
@@ -40,9 +48,11 @@ public:
     explicit ItemPicker(const ToolCanvas &canvas, QObject *parent = nullptr);
 
     /* The selected layer, and which of its items are selected. An empty content (w = 0)
-       is a layer that has none, and puts this away. */
-    void setContent(const PixelContent &content, const QVector<int> &selected);
-    bool isActive() const { return !items.empty(); }
+       is a layer that has none. `others` are the other layers with text. With neither
+       this is put away. */
+    void setContent(const PixelContent &content, const QVector<int> &selected,
+                    const QVector<LayerItems::Layer> &others = {});
+    bool isActive() const { return !items.empty() || !elsewhere.empty(); }
 
     /* Mouse, in viewport pixels. */
     void hoverAt(QPointF at);
@@ -63,12 +73,21 @@ public:
     void dragTo(QPointF at, Qt::KeyboardModifiers mods);
     void drop(bool toggle);                 // one that did not move is a click
 
-    int  itemAt(QPointF at) const;          // -1 = none
+    bool open(QPointF at);                  // a double-click; true = on a text
+
+    /* Its place on the selected layer, kElsewhere or more = a text of another one, -1 =
+       none. */
+    static constexpr int kElsewhere = 1 << 20;
+    int  itemAt(QPointF at) const;
+    int  textAt(QPointF at) const;          // a text to open there; -1 = none
     bool isOn(QPointF at) const;            // is a press there not the view's?
     void paint(QPainter *painter);          // viewport coordinates
 
 signals:
     void clicked(int item, bool toggle);
+    void clickedElsewhere(const QString &layer, int item, bool toggle);
+    /* A text, to change its words. No layer = the selected one. */
+    void opened(const QString &layer, int item);
     /* The item as it is now, on a layer of its own (LayerItems). done = the drag is over
        (one undo step). */
     void placed(int item, const PixelContent &one, bool done);
@@ -79,13 +98,18 @@ signals:
 private:
     using Quad = std::array<QPointF, 4>;
     struct One {
-        int index;
+        int index;                                  // see itemAt
         Quad corners;                               // in photo pixels
         PixelContent alone;                         // a text or shape, on its own
         std::shared_ptr<const LayerDrawing::Drawing> drawing;       // null = paint
+        QString layer;                              // empty = the selected one
+        int place;                                  // on its layer
     };
-    Quad border(const One &one) const;              // on screen, a little outside it
+    void addDrawn(std::vector<One> &to, const PixelContent &layer, const QString &name) const;
+    Quad quadOf(const One &one) const;              // on screen
+    Quad border(const One &one) const;              // a little outside that
     void layOut();
+    void layOutOthers();
     const One *oneAt(int index) const;
     bool hasHandles(const One &one) const;
     ItemHandles::Place placeOf(const One &one) const;
@@ -97,6 +121,8 @@ private:
     PixelContent content;
     QSizeF frame;                                   // the one items were laid out for
     std::vector<One> items;
+    QVector<LayerItems::Layer> others;
+    std::vector<One> elsewhere;                     // their texts
     QVector<int> selected;
     int hover = -1, pressed = -1;
     int knob = ShapeEdit::None, knobOf = -1;        // the handle under the pointer

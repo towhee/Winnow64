@@ -161,6 +161,7 @@
         <file>images/icon16/histogram_rgb.png</file>
         <file>images/icon16/newmask.png</file>
         <file>images/icon16/brush.png</file>
+        <file>images/icon16/annotation.png</file>
         <file>images/icon16/layertext.png</file>
         <file>images/icon16/layershape.png</file>
         <file>images/icon16/newmask_yellow.png</file>
@@ -201,6 +202,7 @@
         <file>images/icon24/lightning.png</file>
         <file>images/icon24/lightning_white.png</file>
         <file>images/icon24/newmask.png</file>
+        <file>images/icon24/annotation.png</file>
         <file>images/icon24/brush.png</file>
         <file>images/icon24/layertext.png</file>
         <file>images/icon24/layershape.png</file>

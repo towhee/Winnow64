@@ -1342,7 +1342,8 @@ private slots:
     bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
     bool readyToDraw();                 // can text or a shape go on the photo now?
-    void showDevelopShapeMenu();        // the action row's: Rectangle, Arrow ...
+    void onTextOpened(const QString &layer, int item);      // double-clicked on the photo
+    void showDevelopAnnotationMenu();   // the action row's: Paint, Text, Rectangle ...
     void toggleBlur();                  // Blur, on a layer or the photo; again: away
     void packStrokes();                 // the active layer's, to the .wlayers file
     void usePackedStrokes(const QString &fPath, const PixelContent &was,
@@ -2484,9 +2485,7 @@ private:
        tool is on (kept in sync from the toggle handlers). */
     BarBtn *developTransformBtn = nullptr;
     BarBtn *developReplaceBtn = nullptr;
-    BarBtn *developPaintBtn = nullptr;
-    BarBtn *developTextBtn = nullptr;
-    BarBtn *developShapeBtn = nullptr;     // a menu of shapes
+    BarBtn *developAnnotationBtn = nullptr;    // a menu: Paint, Text and the shapes
     BarBtn *developSamplerBtn = nullptr;   // Screen Sampler (pipette)
     BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), Scopes header
     BarBtn *developPeakBtn = nullptr;      // Focus peaking (Shift+J)

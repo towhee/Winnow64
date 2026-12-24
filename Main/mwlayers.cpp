@@ -728,46 +728,71 @@ bool MW::readyToDraw()
     return true;
 }
 
-void MW::showDevelopShapeMenu()
+void MW::onTextOpened(const QString &layer, int item)
+{
+    /* As with Shift+T: the panel's box takes the keys, so the dock has to be there. */
+    if (developProperties && readyToDraw()) developProperties->onTextOpened(layer, item);
+}
+
+void MW::showDevelopAnnotationMenu()
 {
 /*
-    The action row's Shapes button pops the shapes there are, as Replace pops its tools.
-    The one in use carries the check, and choosing it again puts it away. It is always a
-    new one, even with another in hand: that one is turned into another in the Layer
-    panel. It goes on the selected layer when that is one of shapes; with Base selected it
-    makes a new one.
+    The action row's Annotations button pops Paint, Text and the shapes there are, as
+    Replace pops its tools. The one in use carries the check, and choosing it again puts it
+    away.
+
+    A shape is always a new one, even with another in hand: that one is turned into another
+    in the Layer panel. It goes on the selected layer when that is one of shapes; with Base
+    selected it makes a new one.
 */
-    if (G::isLogger) G::log("MW::showDevelopShapeMenu");
-    if (!developMode()) { toggleLayerTool(LayerTool::Shape); return; }      // says why
+    if (G::isLogger) G::log("MW::showDevelopAnnotationMenu");
+    if (!developMode()) { toggleLayerTool(LayerTool::Paint); return; }      // says why
     if (!developProperties) return;
-    const bool shaping = developProperties->layerTool() == LayerTool::Shape;
+    const int tool = developProperties->layerTool();
+    const bool shaping = tool == LayerTool::Shape;
     const int last = developProperties->nextShapeType();
-    /* Which layer it goes on. */
+    const QString inUse = tr("In use. Choose it again to put it away.");
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    auto add = [&](const QString &name, const char *key, bool on, const QString &tip) {
+        QAction *a = menu.addAction(key ? name + "\t" + QKeySequence(key).toString(
+                                                           QKeySequence::NativeText)
+                                        : name);
+        a->setCheckable(true);
+        a->setChecked(on);
+        a->setToolTip(on ? inUse : tip);
+        return a;
+    };
+    const QAction *aPaint = add(tr("Paint"), "Shift+B", tool == LayerTool::Paint,
+        tr("Paint on the photo with a color. It goes on the selected pixel layer, or on a "
+           "new one with Base or a mask selected. Hold Opt/Alt and click to take a color "
+           "from the photo."));
+    const QAction *aText = add(tr("Text"), "Shift+T", tool == LayerTool::Text,
+        tr("Click the photo and type. With a text layer selected, a new text goes on that "
+           "layer. For a layer of its own, select Base first. To change a text that is "
+           "there, double-click it."));
+    menu.addSeparator();
+    /* Which layer a shape goes on. */
     const QString goes = developProperties->drawsOnActive()
         ? tr(" It goes on the selected layer, \"%1\". For a layer of its own, select Base "
              "first.").arg(developProperties->activeLayerName())
         : tr(" It makes a new layer.");
-    QMenu menu(this);
-    menu.setToolTipsVisible(true);
-    QVector<QAction *> shapes;                          // by ShapeEdit::Type
-    for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
+    QVector<const QAction *> shapes;                    // by ShapeEdit::Type
+    for (int t = 0; t < ShapeEdit::TypeCount; ++t)
         /* Shift+U is the last one used. */
-        QAction *a = menu.addAction(ShapeEdit::nameOf(t) + (t == last
-            ? "\t" + QKeySequence("Shift+U").toString(QKeySequence::NativeText)
-            : QString()));
-        a->setCheckable(true);
-        a->setChecked(shaping && t == last);
-        a->setToolTip(a->isChecked() ? tr("In use. Choose it again to put it away.")
-            : tr("Drag on the photo to draw it. You can change its size and colors at any "
-                 "time.") + goes);
-        shapes << a;
-    }
+        shapes << add(ShapeEdit::nameOf(t), t == last ? "Shift+U" : nullptr,
+                      shaping && t == last,
+                      tr("Drag on the photo to draw it. You can change its size and colors "
+                         "at any time.") + goes);
     menu.addSeparator();
-    QAction *aOff = shaping ? menu.addAction(tr("Put the tool away\tEsc")) : nullptr;
-    QAction *aHelp = menu.addAction(tr("Help"));
-    QAction *chosen = menu.exec(QCursor::pos());
+    const QAction *aOff = shaping || tool == LayerTool::Paint || tool == LayerTool::Text
+                              ? menu.addAction(tr("Put the tool away\tEsc")) : nullptr;
+    const QAction *aHelp = menu.addAction(tr("Help"));
+    const QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return;
     if (chosen == aHelp) { developProperties->layersHelp(); return; }
+    if (chosen == aPaint) { toggleLayerTool(LayerTool::Paint); return; }
+    if (chosen == aText) { toggleLayerTool(LayerTool::Text); return; }
     const int type = int(shapes.indexOf(chosen));
     if (chosen == aOff || (shaping && type == last)) {
         developProperties->setLayerTool(LayerTool::Off);

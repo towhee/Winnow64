@@ -178,6 +178,9 @@ QTransform PlaceOf(const Item &item);
 /* ---- The letters ---- */
 
 bool HasFont(const Drawing &d);
+/* Are there two lines or more to align with each other? Blank ones do not count: there
+   is nothing in them to see move. */
+bool HasLines(const Drawing &d);
 /*
     Set the text: work out its letters from the font. On the GUI thread. False, and the
     letters stay as they were, when the font is not on this computer.

@@ -12,6 +12,7 @@ BUGS / TO DO
 - In annotation layers ad Select action: All, item list.
 - In annotation layers make all options either radio or dropdown.
 - In annotation layers make all number values sliders.
+- Add annotation parameters to presets.
 - Spline curves?
 - Add caption paramter to arrow.
 - Include 'Open export folder' in export presets

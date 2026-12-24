@@ -28,6 +28,7 @@ class TextBox;
         Color           [ color ]
         Opacity         ----------------o  100              (the layer's)
         Align           (o) Left  ( ) Center  ( ) Right
+        ----------------------------------
         Outline         [x] [ color ]
         Width           --------o--------  8.0
         Lines           --------o--------  120
@@ -60,6 +61,7 @@ public:
         double  lines = 120.0, spacing = 0.0;   // % of the size
         QString wordsLocked;                    // why the box is only to read; empty = not
         QString locked;                         // ...and the rows that set the letters
+        bool    oneLine = false;                // there are no lines to align
         QString note;                           // what could not be drawn, or changed
         int     count = 1;                      // texts the rows are about
         QSet<int> mixed;                        // the Fields they differ in
@@ -88,7 +90,8 @@ private:
 
     TextBox        *box        = nullptr;
     QLabel         *wordsLbl   = nullptr;
-    PanelEditor    *rows       = nullptr;
+    PanelEditor    *rows       = nullptr;       // Font to Align
+    PanelEditor    *moreRows   = nullptr;       // Outline to Letters, under the line
     QWidget        *fontRow    = nullptr;       // the list goes in here
     QFontComboBox  *fontCombo  = nullptr;       // null until first shown
     QComboBox      *styleCombo = nullptr;

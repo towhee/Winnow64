@@ -167,13 +167,13 @@ void TextTool::press(QPointF at, Qt::KeyboardModifiers mods)
         canvas.update();
         return;
     }
-    const bool here = isOver(at);
-    if (!here)                                      // comes back with what is there now
+    if (!isOver(at)) {
         emit pressedAway(photoAt(at), !canvas.onPicture || canvas.onPicture(at));
-    if (!on || !isOver(at)) return;
+        return;
+    }
     const int place = placeAt(at);
     if (place < 0) return;
-    grabbed = here && (mods & Qt::ShiftModifier) ? anchor : place;
+    grabbed = mods & Qt::ShiftModifier ? anchor : place;
     selecting = true;
     emit caretWanted(grabbed, place);
 }

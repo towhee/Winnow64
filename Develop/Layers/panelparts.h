@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QRadioButton>
 #include <QVector>
 #include <algorithm>
@@ -39,6 +40,26 @@ inline QLabel *Caption(const QString &text, QWidget *parent)
     l->setStyleSheet(G::labelCss(G::textColor));
     return l;
 }
+
+/* The line between two groups of rows, clear of the panel's sides: the group rule of the
+   other Develop panels. */
+class Rule : public QWidget
+{
+public:
+    explicit Rule(QWidget *parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setFixedHeight(G::groupSeparatorWidth);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const int inset = G::groupSeparatorInset;
+        QPainter(this).fillRect(rect().adjusted(inset, 0, -inset, 0),
+                                G::groupSeparatorColor);
+    }
+};
 
 /* What a row says when what it stands for differs. */
 inline QString Mixed()

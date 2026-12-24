@@ -69,8 +69,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     /* ---- Tools ---- */
     const QString btnCss = buttonCss(8);        // four of them, within the dock's width
     QHBoxLayout *tools = new QHBoxLayout;
-    tools->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
-                              G::headerBtnRightInset, 0);
+    tools->setContentsMargins(G::headerBtnRightInset, 0, G::headerBtnRightInset, 0);
     tools->setSpacing(4);
     auto button = [&](const QString &text) {
         QPushButton *b = new QPushButton(text, this);
@@ -96,23 +95,28 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(blurBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Blur ? LayerTool::Off : LayerTool::Blur);
     });
+    /* In the middle of the panel: the pad is as wide as the [?] at the other end, and is
+       there when it is. */
+    toolsHelp = help();                 // shown until setState: counts in the dock's width
+    toolsPad = new QWidget(this);
+    toolsPad->setAttribute(Qt::WA_TranslucentBackground);
+    toolsPad->setFixedWidth(toolsHelp->sizeHint().width());
+    tools->addWidget(toolsPad);
+    tools->addStretch(1);
     tools->addWidget(selectBtn);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
     tools->addWidget(blurBtn);
     tools->addStretch(1);
-    toolsHelp = help();                 // shown until setState: counts in the dock's width
     tools->addWidget(toolsHelp);
     outer->addLayout(tools);
 
     auto addRule = [this, outer] {
-        QWidget *rule = new QWidget(this);
-        rule->setAttribute(Qt::WA_TranslucentBackground);
-        rule->setFixedHeight(G::groupSeparatorWidth);
+        QWidget *rule = new PanelParts::Rule(this);
         outer->addWidget(rule);
         return rule;
     };
-    toolsRule = addRule();
+    addRule();
 
     const QString noteCss = G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1));
     newLayerLbl = new QLabel(this);
@@ -386,6 +390,7 @@ void LayerPanel::setState(const State &st)
     const bool sourced = own && st.hasSource;
     sourceRow->setVisible(sourced);
     toolsHelp->setVisible(!sourced);
+    toolsPad->setVisible(!sourced);
     if (st.isText) drawing->setState(st.text);
     drawing->setTyping(tool == LayerTool::Text);
     drawing->setVisible(st.isText);
@@ -489,7 +494,9 @@ void LayerPanel::setState(const State &st)
         where = tr("These settings change the %1 selected shapes. Drag a handle to change "
                    "only that one, or click one to select it alone.").arg(st.selected);
     else if (casts && drawingTool)
-        where = st.isText ? tr("Click beside the text to add another to this layer.")
+        where = st.isText ? st.oneInHand
+                          ? tr("Click beside the text to add another to this layer.")
+                          : tr("Click the photo to add a text to this layer.")
                           : tr("Drag beside the shapes to add another to this layer.");
     else if (casts && st.count > 1 && st.selected > 0)
         where = (st.selected == 1
@@ -592,9 +599,4 @@ void LayerPanel::paintEvent(QPaintEvent *)
     /* The background every Develop panel's contents sit on (MaskPanel's). */
     QPainter p(this);
     p.fillRect(rect(), G::panelContentBg);
-    const int inset = G::groupSeparatorInset;
-    for (const QWidget *rule : {toolsRule, shadowRule, placeRule})
-        if (rule->isVisible())
-            p.fillRect(rule->geometry().adjusted(inset, 0, -inset, 0),
-                       G::groupSeparatorColor);
 }

@@ -1012,6 +1012,14 @@ bool HasFont(const Drawing &d)
     return !d.font.isEmpty() && QFontDatabase::hasFamily(d.font);
 }
 
+bool HasLines(const Drawing &d)
+{
+    int n = 0;
+    for (const QString &line : d.text.split(QLatin1Char('\n')))
+        if (!line.trimmed().isEmpty()) ++n;
+    return n > 1;
+}
+
 /* Qt lays each line out as it would on screen -- kerning, ligatures, scripts that join or
    run right to left, letters another font has to supply -- at 1000 px, unhinted. */
 struct Laid {
