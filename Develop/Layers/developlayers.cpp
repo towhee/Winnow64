@@ -8,6 +8,8 @@
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/layeritems.h"
+#include "Develop/Layers/layerrows.h"
 #include "Develop/Layers/shapeedit.h"
 #include "Develop/workingimagecache.h"
 #include "Develop/artblur.h"            // the scale of Blur's Amount
@@ -78,6 +80,177 @@ QString DevelopProperties::pixelLayerOnlyNote() const
     if (!activeIsPixelLayer() || otherSelectedPaths().isEmpty()) return QString();
     return tr(" It went to the selected pixel layer only, not to the other selected "
               "images.");
+}
+
+/* ---- What is drawn on the selected layer, and which of it is in hand ---- */
+
+std::shared_ptr<const LayerDrawing::Items> DevelopProperties::activeItems() const
+{
+    const PixelContent c = activePixels();
+    return c.isDrawing() ? LayerDrawing::ReadItems(c.drawing) : nullptr;
+}
+
+bool DevelopProperties::activeHasText() const
+{
+    return itemInHand() >= 0 && LayerDrawing::HasText(activePixels().drawing);
+}
+
+int DevelopProperties::itemInHand() const
+{
+    const auto items = activeItems();
+    if (!items) return -1;
+    const bool text = LayerDrawing::HasText(activePixels().drawing);
+    const int n = int(items->size());
+    auto fits = [&](int i) {
+        const auto &d = items->at(size_t(i)).drawing;
+        return d && (d->kind == LayerDrawing::Kind::Text) == text;
+    };
+    if (inHand.at >= 0 && inHand.at < n && inHand.path == currentImagePath &&
+        inHand.layer == activeLayerName() && fits(inHand.at))
+        return inHand.at;
+    for (int k = 0; k < n; ++k)
+        if (const int i = text ? k : n - 1 - k; fits(i)) return i;
+    return -1;
+}
+
+void DevelopProperties::takeItem(int i)
+{
+    inHand = {currentImagePath, activeLayerName(), i};
+}
+
+bool DevelopProperties::oneIsInHand() const
+{
+    return layerToolMode == LayerTool::Shape ? shapeInHand() != nullptr
+         : layerToolMode == LayerTool::Text && !textFresh && activeText();
+}
+
+PixelContent DevelopProperties::oneItem(int i) const
+{
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    const PixelContent c = activePixels();
+    const auto items = activeItems();
+    if (!items || i < 0 || i >= int(items->size()) || frame.isEmpty()) return c;
+    return LayerItems::alone(c, items->at(size_t(i)), frame);
+}
+
+PixelContent DevelopProperties::placedContent() const
+{
+    /* The one in hand, or the only one there is: a line's rotation is the way it runs.
+       Of several without their tool, the layer. */
+    const auto items = activeItems();
+    return items && (oneIsInHand() || items->size() == 1) ? oneItem(itemInHand())
+                                                          : activePixels();
+}
+
+bool DevelopProperties::addDrawn(const PixelContent &one, bool here, const QString &name)
+{
+/*
+    A new text or shape, taken in hand: on top of the selected layer (here), or on a layer
+    of its own above it, called `name`. True when it made a layer. One that the selected
+    layer cannot take gets its own too, and the user is told why.
+*/
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    if (EditScope *l = activeScope(); here && l) {
+        const auto items = activeItems();
+        const int n = items ? int(items->size()) : 0;
+        if (const auto with = LayerItems::put(l->pixels, n, one, frame)) {
+            l->pixels = *with;
+            takeItem(n);
+            return false;
+        }
+        if (G::popup)
+            G::popup->showPopup(n >= LayerDrawing::kMostItems
+                ? tr("\"%1\" is full: a layer can hold %2. This one is on a new layer.")
+                      .arg(l->name).arg(LayerDrawing::kMostItems)
+                : tr("\"%1\" cannot take another: it holds too much text, or was made too "
+                     "small. This one is on a new layer.").arg(l->name), 5000);
+    }
+    EditScope l;
+    l.kind = int(LayerKind::Pixel);
+    l.name = uniqueScopeName(name);
+    l.pixels = LayerItems::put(LayerTransform::freshPaint(frame), 0, one, frame)
+                   .value_or(one);
+    insertAboveActive(l);
+    takeItem(0);
+    return true;
+}
+
+void DevelopProperties::renameActiveLayer(const QString &name)
+{
+    EditScope *l = activeScope();
+    if (!l) return;
+    const bool held = inHand.layer == l->name;
+    l->name.clear();                            // its own name is not in the way
+    l->name = uniqueScopeName(name);
+    if (held) inHand.layer = l->name;
+}
+
+void DevelopProperties::followItem(const EditStack &was, const PixelContent &had, int hand)
+{
+/*
+    After a History step was applied: the one in hand is the one that step changed or
+    brought back. `was` is the recipe before, and `had` its selected layer with object
+    `hand` in hand (-1 = none).
+*/
+    const bool shaping = layerToolMode == LayerTool::Shape;
+    const EditStack now = stackCache.value(currentImagePath);
+    if (shaping && now.scopes.size() > was.scopes.size())
+        for (int i = 1; i < now.scopes.size(); ++i) {
+            /* A shape that comes back with its layer. */
+            const EditScope &l = now.scopes.at(i);
+            const bool there = std::any_of(was.scopes.cbegin(), was.scopes.cend(),
+                [&l](const EditScope &w) { return w.name == l.name; });
+            if (there || !l.isPixelLayer() || !l.pixels.isDrawing() ||
+                LayerDrawing::HasText(l.pixels.drawing))
+                continue;
+            activeScopeIndex = i;
+            takeItem(-1);
+            shapeFresh = shapeNew = false;
+            return;
+        }
+    const auto before = had.isDrawing() ? LayerDrawing::ReadItems(had.drawing) : nullptr;
+    const auto items = activeItems();
+    if (now.scopes.size() < was.scopes.size() || !before || !items) {
+        /* The layer went, or it is another that is selected: nothing of that is held. */
+        if (shaping && had.isDrawing()) shapeFresh = true;
+        return;
+    }
+    const int at = LayerItems::followed(*before, *items, hand);
+    takeItem(at);
+    if (!shaping) return;
+    shapeFresh = at < 0;
+    if (at >= 0) shapeNew = false;
+}
+
+void DevelopProperties::keepColors(int field, bool several)
+{
+    /* Several colors are about to become one, while the dialog is still open. */
+    if (several)
+        colorsBefore = {currentImagePath, activeLayerName(), activePixels().drawing, field};
+}
+
+bool DevelopProperties::putColorsBack(int field, bool outline)
+{
+    const auto had = LayerDrawing::ReadItems(colorsBefore.drawing);
+    const auto items = activeItems();
+    const bool same = colorsBefore.path == currentImagePath &&
+                      colorsBefore.layer == activeLayerName() && colorsBefore.field == field;
+    colorsBefore = {};
+    if (!same || !had || !items || had->size() != items->size()) return false;
+    const auto with = LayerItems::changed(activePixels(), layerFrame(),
+                                          [&](PixelContent &one, int i) {
+        const auto &from = had->at(size_t(i)).drawing;
+        const auto it = LayerDrawing::Read(one.drawing);
+        if (!from || !it) return false;
+        LayerDrawing::Drawing d = *it;
+        if (outline) d.outline = from->outline;
+        else d.fill = from->fill;
+        one.drawing = LayerDrawing::ToJson(d);
+        return true;
+    });
+    if (!with) return false;
+    activeScope()->pixels = *with;
+    return true;
 }
 
 bool DevelopProperties::layerSceneColor(const WorkingImage &work, double nx, double ny,
@@ -193,15 +366,23 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     });
 }
 
-/* The shadow the panel shows: of the text or shape in hand, or of the next one. */
+/* The shadow the panel shows: of the text or shape in hand, of all there are when neither
+   tool is, or of the next one. */
 ShadowEdit::State DevelopProperties::shadowState(bool ofText)
 {
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     const auto d = ofText ? textInPanel() : shapeInHand();
-    const LayerDrawing::Drawing &next = ofText ? nextText() : nextShape();
-    if (!d || frame.isEmpty()) return ShadowEdit::stateOf(next, 1.0, next);
-    return ShadowEdit::stateOf(*d, ShapeEdit::unitOf(activePixels(), frame) /
-                                       std::max(frame.width(), frame.height()), next);
+    const auto items = activeItems();
+    LayerRows::Values rows;
+    if (d && items && !frame.isEmpty()) {
+        const double longEdges = ShapeEdit::unitOf(activePixels(), frame) /
+                                 std::max(frame.width(), frame.height());
+        if (layerToolMode == (ofText ? LayerTool::Text : LayerTool::Shape))
+            LayerRows::addShadow(rows, *d, longEdges);
+        else for (const LayerDrawing::Item &item : *items)
+            if (item.drawing) LayerRows::addShadow(rows, *item.drawing, longEdges);
+    }
+    return LayerRows::shadowOf(rows, ofText ? nextText() : nextShape());
 }
 
 void DevelopProperties::onTextCaret(int anchor, int position)
@@ -308,20 +489,21 @@ bool DevelopProperties::blursOnActive() const
 }
 
 /* Why a layer cannot be drawn, or not all of it; empty = it can. */
-QString DevelopProperties::layerProblem(const PixelContent &c) const
+QString DevelopProperties::layerProblem(const PixelContent &c, bool toWorkOn) const
 {
     QString why;
-    if (c.isDrawing()) LayerDrawing::ReadItems(c.drawing, &why);
-    if (!why.isEmpty()) return why;
+    const bool some = c.isDrawing() && LayerDrawing::ReadItems(c.drawing, &why);
+    if (!why.isEmpty() && !(toWorkOn && some)) return why;
     return layerProblems.value(c.storedAs());
 }
 
 /* What the canvas tool works on: the selected layer, or the one paint will make. */
 PixelContent DevelopProperties::toolContent() const
 {
-    if (layerToolMode == LayerTool::Text) return textFresh ? freshText() : activePixels();
+    if (layerToolMode == LayerTool::Text)
+        return textFresh ? freshText() : oneItem(itemInHand());
     if (layerToolMode == LayerTool::Shape)
-        return shapeInHand() ? activePixels() : freshShape();
+        return shapeInHand() ? oneItem(itemInHand()) : freshShape();
     if (layerToolMode != LayerTool::Paint || paintsOnActive()) return activePixels();
     return LayerTransform::freshPaint(layerFrame ? layerFrame() : QSizeF());
 }
@@ -336,12 +518,12 @@ void DevelopProperties::syncLayerPanel()
     const EditScope *l = pixels ? activeScope() : nullptr;
     if (layerToolMode != LayerTool::Off) {
         const bool text = layerToolMode == LayerTool::Text;
-        const bool above = text ? textFresh
-                         : layerToolMode == LayerTool::Shape ? !shapeInHand()
+        const bool above = text ? textFresh && !addsTextToActive()
+                         : layerToolMode == LayerTool::Shape ? !drawsOnActive()
                          : layerToolMode == LayerTool::Paint && !paintsOnActive();
         if ((!above && (!l || !l->enabled)) || layerToolPath != currentImagePath ||
             (layerToolMode == LayerTool::Blur && !blursOnActive()) ||
-            (text && !above && !typesOnActive()))
+            (text && !textFresh && !typesOnActive()))
             setLayerTool(LayerTool::Off);                   // comes back here
         else emit layerContentChanged(toolContent());
     }
@@ -357,9 +539,12 @@ void DevelopProperties::syncLayerPanel()
 
     LayerPanel::State st;
     st.isLayer = pixels;
-    st.isText = texting || (!shaping && activeText());
+    st.isText = texting || (!shaping && activeHasText());
     st.isShape = shaping || (!texting && activeShape());
-    st.drawsAbove = texting ? textFresh : shaping && !shapeInHand();
+    st.drawsAbove = texting ? textFresh && !addsTextToActive()
+                            : shaping && !drawsOnActive();
+    st.oneInHand = oneIsInHand();
+    if (const auto items = activeItems()) st.count = int(items->size());
     if (st.isText) fillTextState(st.text);
     if (st.isShape) fillShapeState(st.shape);
     if (st.isText || st.isShape) st.shadow = shadowState(st.isText);
@@ -378,21 +563,23 @@ void DevelopProperties::syncLayerPanel()
     st.hasSource = !l->pixels.asset.isEmpty();
     st.source = l->pixels.source;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    const PixelContent c = placedContent();
+    st.rotation = c.rotation;
     if (!frame.isEmpty()) {
-        const QRectF b = LayerTransform::bounds(l->pixels, frame);
+        const QRectF b = LayerTransform::bounds(c, frame);
         st.x = b.x();
         st.y = b.y();
-        st.scale = LayerTransform::scaleOf(l->pixels, frame) * 100.0;
+        st.scale = LayerTransform::scaleOf(c, frame) * 100.0;
         if (const auto d = activeShape()) {
-            const QSizeF size = ShapeEdit::sizeOf(l->pixels, *d, frame);
+            const QSizeF size = ShapeEdit::sizeOf(c, *d, frame);
             st.width = size.width();
             st.height = size.height();
         }
     }
-    st.rotation = l->pixels.rotation;
     st.opacity = qRound(l->opacity * 100.0f);
     st.shown = l->enabled;
     st.problem = layerProblem(l->pixels);
+    st.partly = layerProblem(l->pixels, /*toWorkOn=*/true).isEmpty();
     if (l->pixels.isBaked()) {
         const EditStack s = stackCache.value(currentImagePath);
         if (st.problem.isEmpty() &&
@@ -419,8 +606,8 @@ void DevelopProperties::setLayerTool(int mode)
     if (mode != LayerTool::Off) {
         const EditScope *l = activeIsPixelLayer() ? activeScope() : nullptr;
         const bool above = (mode == LayerTool::Paint && !paintsOnActive()) ||
-                           (mode == LayerTool::Text && !typesOnActive()) ||
-                           (mode == LayerTool::Shape && !shapeInHand());
+                           (mode == LayerTool::Text && !addsTextToActive()) ||
+                           (mode == LayerTool::Shape && !drawsOnActive());
         QString why;
         if (above) {
             if (currentImagePath.isEmpty())
@@ -433,7 +620,7 @@ void DevelopProperties::setLayerTool(int mode)
                           QKeySequence::NativeText));
         else if (!l->enabled)
             why = tr("%1 is hidden. Click its eye in Layers to show it first.").arg(l->name);
-        else why = layerProblem(l->pixels);
+        else why = layerProblem(l->pixels, /*toWorkOn=*/true);
         if (why.isEmpty() && (!layerFrame || layerFrame().isEmpty()))
             why = tr("The photo is still being prepared for Develop. Try again in a moment.");
         if (!why.isEmpty()) {
@@ -466,7 +653,8 @@ void DevelopProperties::setLayerTool(int mode)
     layerToolMode = mode;
     layerToolPath = mode == LayerTool::Off ? QString() : currentImagePath;
     if (mode != LayerTool::Paint) paintFresh = false;
-    if (mode != LayerTool::Shape) shapeFresh = false;
+    if (mode != LayerTool::Shape) shapeFresh = shapeNew = false;
+    if (mode != LayerTool::Text) textFresh = textNew = false;
     if (mode == LayerTool::Text) beginText();
     if (mode == LayerTool::Shape) beginShape();
     if (typed && layerPanel) layerPanel->textRows()->words()->leave();
@@ -530,12 +718,20 @@ void DevelopProperties::onLayerPlaced(const PixelContent &content, bool done)
 
 void DevelopProperties::onLayerField(int field, double value)
 {
+/*
+    A number typed in the panel. With the Text or Shape tool it is the one in hand that
+    changes, else the layer, with what is brushed on it; but the size of a shape, which
+    Move does not change either, is always the shape's.
+*/
     EditScope *l = activeScope();
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (!l || !l->isPixelLayer() || frame.isEmpty()) return;
-    const PixelContent was = l->pixels;
-    PixelContent c = was;
-    const QRectF b = LayerTransform::bounds(c, frame);
+    const PixelContent was = l->pixels, shown = placedContent();
+    const bool size = field == LayerPanel::Width || field == LayerPanel::Height ||
+                      field == LayerPanel::Length;
+    const bool one = oneIsInHand() || (size && activeShape());
+    PixelContent c = one ? shown : was;
+    const QRectF b = LayerTransform::bounds(shown, frame);
     switch (field) {
     case LayerPanel::X:
         c = LayerTransform::moved(c, QPointF(value - b.x(), 0), false, frame);
@@ -547,25 +743,28 @@ void DevelopProperties::onLayerField(int field, double value)
         c = LayerTransform::scaledTo(c, value / 100.0, frame);
         break;
     case LayerPanel::Rotation:
-        c = LayerTransform::turnedTo(c, value, frame);
+        /* By as much as the number changes: what is shown may be turned on its layer. */
+        c = LayerTransform::turnedTo(c, c.rotation == shown.rotation
+                                            ? value : c.rotation + value - shown.rotation,
+                                     frame);
         break;
-    case LayerPanel::Width:
-    case LayerPanel::Height:
-    case LayerPanel::Length: {
-        const auto d = activeShape();
-        const bool high = field == LayerPanel::Height;
-        if (d) c = ShapeEdit::sizedTo(c, *d, high ? 0.0 : value, high ? value : 0.0, frame);
-        break;
+    default:
+        if (const auto d = activeShape(); d && size) {
+            const bool high = field == LayerPanel::Height;
+            c = ShapeEdit::sizedTo(c, *d, high ? 0.0 : value, high ? value : 0.0, frame);
+        }
     }
-    default: return;
-    }
-    if (c == was) { syncLayerPanel(); return; }         // the number as it is
-    l->pixels = c;
+    const PixelContent now = !one ? c
+        : LayerItems::put(was, itemInHand(), c, frame).value_or(was);
+    if (now == was) { syncLayerPanel(); return; }       // the number as it is
+    l->pixels = now;
     QString text;
-    const QString name = c.drawing != was.drawing ? shapeChangeName(was, c, text)
-                                                  : layerChangeName(was, c, frame, text);
-    noteEdit(name, text, "layer/field" + QString::number(field));
+    const QString name = one ? itemChangeName(shown, c, text)
+                             : layerChangeName(was, c, frame, text);
+    noteEdit(name, text, "layer/field" + QString::number(field) +
+                             (one ? "/" + QString::number(itemInHand()) : QString()));
     syncLayerPanel();
+    showPaintThumbs();
     emit paramsChanged();
 }
 
@@ -876,16 +1075,19 @@ void DevelopProperties::resetPixelLayer()
 {
     /* The layer as it was pasted but for where it was put: full size, upright, opaque,
        nothing erased or blurred. What was painted is what there is of a paint layer, and
-       stays on any; a line keeps its way, which is how it was drawn. Its adjustments are
-       resetActiveScope's. */
+       stays on any; texts and shapes keep the place and the angle they have on it. Its
+       adjustments are resetActiveScope's. */
     EditScope *l = activeScope();
     if (!l || !l->isPixelLayer()) return;
     layerMoveOpen = false;
     endLayerStroke();
     endShape();
     l = activeScope();
-    const auto shape = activeShape();
-    const bool line = shape && shape->kind == LayerDrawing::Kind::Line;
+    /* Only a line that was made before there could be several on a layer has its way as
+       the layer's own rotation (LayerItems::upright). */
+    const auto alone = l->pixels.isDrawing() ? LayerDrawing::Read(l->pixels.drawing)
+                                             : nullptr;
+    const bool line = alone && alone->kind == LayerDrawing::Kind::Line;
     PixelContent &c = l->pixels;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (!frame.isEmpty()) {

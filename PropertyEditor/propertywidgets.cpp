@@ -393,6 +393,7 @@ void SliderEditor::fitValue()
     for (int end : {valueMin, valueMax})
         w = qMax(w, fm.horizontalAdvance(logScale ? QString::number(end)
                                                   : textOf(double(end) / div)));
+    if (mixed) w = qMax(w, fm.horizontalAdvance(tr("Mixed")));
     w = qMax(idx.data(UR_FixedWidth).toInt(), w + 2 * valueTextInset() + 2);
     if (w == lineEditWidth) return;
     lineEditWidth = w;
@@ -457,6 +458,7 @@ void SliderEditor::change(double value)
 {
     if (G::isLogger) G::log("SliderEditor::change");
     if (outOfRange) return;
+    mixed = false;
     if (logScale) {
         /* Round to 10 K: the ramp gives far finer resolution than is meaningful, and an
            unrounded 5487 K reads as noise next to Lightroom's tidy numbers. */
@@ -469,9 +471,32 @@ void SliderEditor::change(double value)
     emit editorValueChanged(this);
 }
 
+void SliderEditor::setMixed(bool on)
+{
+    if (mixed == on) return;
+    mixed = on;
+    lineEdit->setText(on ? tr("Mixed")
+                      : logScale ? QString::number(valueFromPos(slider->value()), 'f', 0)
+                                 : textOf(double(slider->value()) / div));
+    fitValue();
+    if (stacked) layoutStacked();
+}
+
 void SliderEditor::updateSliderWhenLineEdited()
 {
     if (G::isLogger) G::log("SliderEditor::updateSliderWhenLineEdited");
+    if (mixed) {
+        /* Left as it was, or a number for all of them. The slider may stand there
+           already, and would then not say that anything changed. */
+        bool isNumber = false;
+        const double v = lineEdit->text().toDouble(&isNumber);
+        if (!isNumber) { lineEdit->setText(tr("Mixed")); return; }
+        if (!logScale && int(v * div) == slider->value()) {
+            outOfRange = false;
+            change(slider->value());
+            return;
+        }
+    }
     if (logScale) {
         /* Typed values are clamped into range rather than allowed out of it: there is no
            meaningful temperature beyond the ramp's ends. */
@@ -511,6 +536,10 @@ bool SliderEditor::eventFilter(QObject *obj, QEvent *event)
             }
             return true;
         }
+        /* What is typed takes the place of the word. */
+        if (mixed && event->type() == QEvent::KeyPress && !e->text().isEmpty() &&
+            lineEdit->text() == tr("Mixed"))
+            lineEdit->selectAll();
     }
     return QWidget::eventFilter(obj, event);
 }
@@ -907,7 +936,13 @@ bool CheckBoxEditor::value()
 void CheckBoxEditor::setValue(QVariant value)
 {
     if (G::isLogger) G::log("CheckBoxEditor::setValue");
+    checkBox->setTristate(false);
     checkBox->setChecked(value.toBool());
+}
+
+void CheckBoxEditor::setMixed()
+{
+    checkBox->setCheckState(Qt::PartiallyChecked);          // makes it one with three
 }
 
 void CheckBoxEditor::change()

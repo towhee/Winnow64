@@ -137,12 +137,14 @@ fi
 echo "==> Running --devtest under ThreadSanitizer (log: $LOG)…"
 # report_thread_leaks=0: --devtest ends with std::_Exit, so worker threads are
 # never joined -- an expected "leak", not a concurrency bug.
+# 75 s, of which working the tools by hand takes about 40: with 60 the drag had too few
+# ticks left (2026-12-23).
 # caffeinate: a Mac that goes to sleep mid-run stops the drag, and the few ticks left
 # look like a stalled app (it happened, 2026-12-23).
 TSAN_OPTIONS="suppressions=$ROOT/tsan.supp halt_on_error=0 history_size=7 report_thread_leaks=0" \
 WINNOW_DEVTEST_SERIAL="${WINNOW_DEVTEST_SERIAL:-1}" \
 WINNOW_DEVTEST_LAYER="$LAYER" \
-WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-60000}" \
+WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-75000}" \
 WINNOW_DEVTEST_SUBMASKS="${WINNOW_DEVTEST_SUBMASKS:-8}" \
 WINNOW_DEVTEST_TICK_MS="${WINNOW_DEVTEST_TICK_MS:-10}" \
 WINNOW_DEVTEST_LOAD_MS="${WINNOW_DEVTEST_LOAD_MS:-6000}" \
@@ -277,14 +279,14 @@ if ! grep -q "DEVTEST: text=5" "$LOG"; then
     echo "FAIL: Text was not worked by hand to its end — see $LOG"
     exit 1
 fi
-echo "    Text: typed, undone, picked up again and taken to another photo by hand, ok" \
+echo "    Text: two typed on a layer, undone, picked up again and taken to another photo, ok" \
      "($(sed -n 's/^DEVTEST: text=5 changed=\([0-9]*\) past=\([0-9]*\).*/\1 of 255 where it is, \2 far from it/p' "$LOG" | tail -1))"
-if ! grep -q "DEVTEST: shape=3" "$LOG"; then
+if ! grep -q "DEVTEST: shape=4" "$LOG"; then
     echo "FAIL: Shapes were not worked by hand to their end — see $LOG"
     exit 1
 fi
-echo "    Shapes: drawn, sized, deleted, picked up again and undone by hand, ok" \
-     "($(sed -n 's/^DEVTEST: shape=3 changed=\([0-9]*\) past=\([0-9]*\) shadow=\([0-9]*\).*/\1 of 255 where they are, \2 far from them, \3 darker in the shadow/p' "$LOG" | tail -1))"
+echo "    Shapes: drawn alone and three on a layer, sized, deleted, picked up and undone, ok" \
+     "($(sed -n 's/^DEVTEST: shape=4 changed=\([0-9]*\) past=\([0-9]*\) shadow=\([0-9]*\).*/\1 of 255 where they are, \2 far from them, \3 darker in the shadow/p' "$LOG" | tail -1))"
 if ! grep -q "DEVTEST: baked=8" "$LOG"; then
     echo "FAIL: Bake Layers did not run to its end — see $LOG"
     exit 1

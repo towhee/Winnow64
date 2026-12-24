@@ -149,6 +149,15 @@ public:
        image has none. */
     bool selfTestActivateLayer(bool pixelLayer);
 
+    /* TEST HOOK. The text or shape in hand, on a layer of its own, and how many there are
+       on the one it is on. */
+    PixelContent selfTestItem() const { return oneItem(itemInHand()); }
+    int selfTestItemCount() const
+    {
+        const auto items = activeItems();
+        return items ? int(items->size()) : 0;
+    }
+
     /* TEST HOOK. Nudge one adjustment on the GLOBAL scope (scope 0) or on the active mask
        or pixel layer, then emit paramsChanged -- i.e. exactly what an Exposure drag does,
        minus the property editor. MW::runDevelopStressTest alternates the two under
@@ -444,6 +453,10 @@ public:
     void paintNewLayer();                         // Paint, on a layer still to be made
     void newText();                               // Text, likewise
     void newShape(int type);                      // a ShapeEdit::Type, likewise
+    void drawShape(int type);                     // ...on the selected layer, if it can be
+    /* Does the next shape, or text, go on the selected layer, or make one? */
+    bool drawsOnActive() const;
+    bool addsTextToActive() const;
     int  nextShapeType();                         // what Shift+U draws: the last one
     bool blurInHand() const;                      // on a layer, or in a mask on the photo
     QColor layerPaintColor() const { return paintColor; }
@@ -2082,9 +2095,29 @@ private:
     QImage paintThumb(const PixelContent &content) const;
     QImage layerThumb(const EditStack &s, int index) const;
 
+    /* Several texts or shapes on one layer (developlayers.cpp). ONE IS IN HAND, the one
+       the Text or Shape tool works on. It is not in the recipe: it is known by its layer
+       and its place in it, and on a layer where none was taken yet it is the first text,
+       or the shape on top. */
+    std::shared_ptr<const LayerDrawing::Items> activeItems() const;
+    bool activeHasText() const;
+    int  itemInHand() const;                  // -1 = nothing is drawn on the layer
+    void takeItem(int i);
+    bool oneIsInHand() const;                 // by the tool that is on
+    PixelContent oneItem(int i) const;        // as if it had the layer to itself
+    PixelContent placedContent() const;       // what X, Y and the other numbers are of
+    bool addDrawn(const PixelContent &one, bool here, const QString &name);
+    void followItem(const EditStack &was, const PixelContent &had, int hand);
+    void renameActiveLayer(const QString &name);
+    void keepColors(int field, bool several);
+    bool putColorsBack(int field, bool outline);
+    struct { QString path, layer; int at = -1; } inHand;
+    struct { QString path, layer, drawing; int field = -1; } colorsBefore;
+
     /* Text (developtext.cpp). */
     std::shared_ptr<const LayerDrawing::Drawing> activeText() const;
     std::shared_ptr<const LayerDrawing::Drawing> textInPanel() const;
+    std::shared_ptr<const LayerDrawing::Drawing> firstText() const;
     bool typesOnActive() const;
     LayerDrawing::Drawing &nextText();
     void rememberTextStyle(const LayerDrawing::Drawing &d, double longEdges);
@@ -2099,15 +2132,17 @@ private:
     bool nameText();
     void flushDirty();
     LayerDrawing::Drawing textStyle;          // the next text's; see nextText
-    bool textNew = false;                     // New layer > Text: not the selected one
+    bool textNew = false;                     // New layer > Text: not on the selected one
     bool textFresh = false;                   // the Text tool is on one not made yet...
     bool textPlaced = false;                  // ...which will start
     QPointF textAt;                           // ...here, in photo pixels
     bool textOpen = false;                    // changed since the last History step
-    bool textMade = false;                    // ...which does not have its layer either
+    bool textMade = false;                    // ...which does not have it at all
+    bool textMadeLayer = false;               // ...nor its layer
     int  textFrom = 0;                        // the layer that was active before it
-    bool textNamesLayer = false;              // it is called after its words
-    QString textBefore;                       // the drawing at that step
+    bool textFromNew = false;                 // textNew, then
+    bool textNamesLayer = false;              // it is called after its first words
+    PixelContent textBefore;                  // the layer at that step
     QString textCounted;                      // the drawing textLeftOut is about
     int  textLeftOut = 0;                     // its characters that cannot be drawn
 
@@ -2121,18 +2156,21 @@ private:
     PixelContent freshShape() const;
     void fillShapeState(ShapePanel::State &st);
     ShadowEdit::State shadowState(bool ofText);  // of what the panel shows
+    void startShape(int type, bool ownLayer);
     void beginShape();
     void endShape();
-    QString shapeChangeName(const PixelContent &was, const PixelContent &is,
-                            QString &value) const;
+    void nameShapes(const PixelContent &was);
+    QString itemChangeName(const PixelContent &was, const PixelContent &is,
+                           QString &value) const;
     LayerDrawing::Drawing shapeStyle;         // the next shape's; see nextShape
     int  shapeHeads = 1;                      // the next arrow's
-    bool shapeFresh = false;                  // a new one, though one is selected
+    bool shapeFresh = false;                  // none is in hand: the next is a new one
+    bool shapeNew = false;                    // ...on a layer of its own
     bool shapeOpen = false;                   // a drag is under way...
-    bool shapeMade = false;                   // ...that made its layer
-    int  shapeFromIndex = 0;                  // the layer that was active before it
-    bool shapeFromFresh = false;
-    PixelContent shapeBefore;                 // or what it began from
+    bool shapeMade = false;                   // ...that made the shape
+    bool shapeMadeLayer = false;              // ...and its layer
+    PixelContent shapeBefore;                 // the layer as it began
+    struct { int layer = 0, item = -1; bool fresh = false, own = false; } shapeFrom;
     EditStack recipeFor(EditStack s, const QString &from, const EditStack &own,
                         const QString &to, int *lost) const;
     struct SettingsScopes {                               // for the presets checklist
@@ -2183,7 +2221,9 @@ private:
     QSet<QString> offerDeclined;              // images "Not now" was said for
 
     QHash<QString, QString> layerProblems;    // storedAs() -> why it cannot be drawn
-    QString layerProblem(const PixelContent &c) const;
+    /* toWorkOn: only what is in the way of that. Some of several texts or shapes that
+       cannot be read are not. */
+    QString layerProblem(const PixelContent &c, bool toWorkOn = false) const;
     QHash<QString, QImage> layerThumbs;       // asset -> thumbnail
     QHash<QString, QImage> maskThumbs;        // name -> thumbnail, this image's masks
 

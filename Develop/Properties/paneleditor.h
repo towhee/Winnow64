@@ -41,6 +41,8 @@ public:
                      const QString &value);
     void setSliderReal(const QString &key, double real);
     void setCheckboxValue(const QString &key, bool on);
+    /* The row stands for several things that differ: after its value is set. */
+    void setMixed(const QString &key, bool on);
     void setComboValue(const QString &key, const QString &item);
     void setLineEditValue(const QString &key, const QString &text);
     void setRowEnabled(const QString &key, bool on);   // grey / enable a row

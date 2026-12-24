@@ -11,24 +11,30 @@ class QColorDialog;
     A color to click, on the layers' panels. edit() opens the color dialog on it, and the
     color follows the dialog while it is open, so the photo shows what it will look like;
     Cancel puts the one before back.
+
+    It may stand for several colors that differ, and then says "Mixed". Which ones those
+    were it does not know, so Cancel asks for them back (canceled).
 */
 class ColorSwatch : public QAbstractButton
 {
     Q_OBJECT
 public:
     ColorSwatch(QSize size, QWidget *parent);
-    void setColor(const QColor &c);         // silent
+    void setColor(const QColor &c, bool mixed = false);        // silent
     QColor color() const { return shown; }
     void edit(const QString &title);
 
 signals:
     void edited(const QColor &color);
+    void canceled();                        // of several: each its own again
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     QColor shown;
+    bool mixed = false;
+    bool touched = false;                   // a color was chosen in the open dialog
     QPointer<QColorDialog> dialog;
 };
 

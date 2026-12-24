@@ -3,6 +3,7 @@
 
 #include "Develop/Layers/layerdrawing.h"
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QVariant>
 #include <algorithm>
@@ -45,17 +46,8 @@ inline double toSlider(double length)
 struct State {
     bool   on = false;
     double strength = 50.0, softness = 25.0, distance = 25.0;       // the sliders
+    QSet<int> mixed;                            // of several: the rows they differ in
 };
-
-/* What the rows show. One that is off is not in the recipe: they show what it would come
-   on with. */
-inline State stateOf(const Drawing &d, double longEdges, const Drawing &next)
-{
-    const Drawing &from = d.shaded ? d : next;
-    const double k = d.shaded ? longEdges : 1.0;
-    return {d.shaded, from.strength, toSlider(from.softness * k),
-            toSlider(from.distance * k)};
-}
 
 /* What the next one starts with, after d. */
 inline void remember(Drawing &next, const Drawing &d, double longEdges)

@@ -16,8 +16,8 @@
     TextTool, ShapeEdit, LayerTransform): one object, upright, on a turned layer.
 
     put is the way back: what was changed there becomes a drawing on the real layer, at
-    the angle that is left. The layer itself, what is brushed on it and the other objects
-    stay as they are, to the letter.
+    the angle that is left. What is brushed on the layer and the other objects stay as they
+    are, to the letter, and so does the layer itself but for one kind (upright).
 */
 namespace LayerItems {
 
@@ -78,6 +78,33 @@ inline Item within(const PixelContent &layer, const PixelContent &one,
     return item;
 }
 
+inline std::optional<PixelContent> put(PixelContent layer, int i, const PixelContent &one,
+                                       const QSizeF &frame);
+
+/*
+    A layer that has its one object's angle and place as its own, as text and shapes were
+    first made: the same as one made now, upright and as large as the photo, with the
+    object turned on it. Reset puts a layer back as it was made, and must not take the way
+    a line runs for something that was done to its layer. Not one that is brushed on: the
+    strokes turn and are scaled with the layer.
+*/
+inline PixelContent upright(const PixelContent &layer, const QSizeF &frame)
+{
+    if (!layer.isDrawing() || !layer.strokes.isEmpty() || !layer.strokeAsset.isEmpty() ||
+        frame.isEmpty() || !LayerDrawing::Read(layer.drawing))
+        return layer;
+    const PixelContent made = LayerTransform::freshPaint(frame);
+    PixelContent up = layer;
+    up.drawing.clear();
+    up.w = made.w;
+    up.h = made.h;
+    up.cx = made.cx;
+    up.cy = made.cy;
+    up.size = made.size;
+    up.rotation = made.rotation;
+    return put(up, 0, layer, frame).value_or(layer);
+}
+
 /*
     The layer with object i changed to what `one` shows (see alone), or, i being how many
     there are, with that added on top. Nothing when it cannot be: the layer is full
@@ -96,6 +123,10 @@ inline std::optional<PixelContent> put(PixelContent layer, int i, const PixelCon
     if (i < 0 || i > n) return std::nullopt;
     /* Nothing was changed: not a digit of it is, either. */
     if (i < n && alone(layer, items[size_t(i)], frame) == one) return layer;
+    if (const PixelContent up = upright(layer, frame); up != layer) {
+        layer = up;
+        items = *LayerDrawing::ReadItems(layer.drawing);
+    }
     const Item item = within(layer, one, frame);
     if (!item.drawing) return std::nullopt;
     if (i < n) items[size_t(i)] = item;
@@ -103,6 +134,55 @@ inline std::optional<PixelContent> put(PixelContent layer, int i, const PixelCon
     layer.drawing = LayerDrawing::ToJson(items);
     if (!LayerDrawing::ReadItems(layer.drawing)) return std::nullopt;
     return layer;
+}
+
+/*
+    The layer with several of its objects changed at once. change(one, i) is given each in
+    turn, as alone does, and says whether it changed it. Those that cannot be read are
+    left as they are. Nothing when it cannot be, as with put.
+*/
+template <class Change>
+std::optional<PixelContent> changed(const PixelContent &from, const QSizeF &frame,
+                                    Change change)
+{
+    const auto had = LayerDrawing::ReadItems(from.drawing);
+    if (!had) return std::nullopt;
+    PixelContent layer = upright(from, frame);
+    LayerDrawing::Items items = *had;
+    bool any = false;
+    for (int i = 0; i < int(items.size()); ++i) {
+        Item &item = items[size_t(i)];
+        if (!item.drawing) continue;
+        const PixelContent was = alone(from, item, frame);
+        PixelContent one = was;
+        if (!change(one, i) || one == was) continue;
+        item = within(layer, one, frame);
+        if (!item.drawing) return std::nullopt;
+        any = true;
+    }
+    if (!any) return from;
+    layer.drawing = LayerDrawing::ToJson(items);
+    if (!LayerDrawing::ReadItems(layer.drawing)) return std::nullopt;
+    return layer;
+}
+
+/*
+    Which object is in hand when a layer that held `was` holds `is` (after an Undo),
+    `hand` having been: the one that was changed or came back, the last of several unless
+    `hand` is one of them. -1, none, when the one in hand went.
+*/
+inline int followed(const LayerDrawing::Items &was, const LayerDrawing::Items &is, int hand)
+{
+    const int n = int(was.size()), m = int(is.size()), most = std::min(n, m);
+    int head = 0, tail = 0;                         // as many are the same at each end
+    while (head < most && was[size_t(head)].json == is[size_t(head)].json) ++head;
+    while (tail < most - head &&
+           was[size_t(n - 1 - tail)].json == is[size_t(m - 1 - tail)].json)
+        ++tail;
+    const int end = m - tail;
+    if (head < end) return n == m && hand >= head && hand < end ? hand : end - 1;
+    if (hand < head) return hand;
+    return hand < n - tail ? -1 : hand + m - n;
 }
 
 /* The layer without object i. No drawing is left when that was the only one. */

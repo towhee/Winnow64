@@ -2709,6 +2709,7 @@ void DevelopProperties::renameActiveScopeTo(const QString &name)
        DIFFERENT scope. */
     s.scopes[activeScopeIndex].name = uniqueScopeName(entered);
     textNamesLayer = false;                  // no longer called after its words
+    if (inHand.layer == oldName) inHand.layer = s.scopes[activeScopeIndex].name;
     if (maskThumbs.contains(oldName))
         maskThumbs.insert(s.scopes[activeScopeIndex].name, maskThumbs.take(oldName));
     noteEdit("Rename layer", s.scopes[activeScopeIndex].name);
@@ -4525,16 +4526,16 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
                              "Effects > Blur, so you can change how soft it is later."));
         aText = menu.addAction(tr("Text") + "\t" +
             QKeySequence("Shift+T").toString(QKeySequence::NativeText));
-        aText->setToolTip(tr("Click the photo and type. You can change the words, the font "
-                             "and the color at any time."));
+        aText->setToolTip(tr("Click the photo and type, on a new layer. You can change the "
+                             "words, the font and the color at any time."));
         QMenu *shapes = menu.addMenu(tr("Shape"));
         shapes->setToolTipsVisible(true);
         for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
             QAction *a = shapes->addAction(ShapeEdit::nameOf(t) + (t == nextShapeType()
                 ? "\t" + QKeySequence("Shift+U").toString(QKeySequence::NativeText)
                 : QString()));
-            a->setToolTip(tr("Drag on the photo to draw it. You can change its size and "
-                             "colors at any time."));
+            a->setToolTip(tr("Drag on the photo to draw it, on a new layer. You can change "
+                             "its size and colors at any time."));
             aShapes << a;
         }
         aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
@@ -11178,7 +11179,12 @@ void DevelopProperties::applyHistoryEntry(int index)
        is not lost and so its linked steps exist for revertSelectionToMatch below. */
     flushPropagation();
     /* The state they began from is going. */
-    layerMoveOpen = layerStrokeOpen = paintInserted = shapeOpen = shapeMade = false;
+    const bool shaping = layerToolMode == LayerTool::Shape, midShape = shapeOpen;
+    layerMoveOpen = layerStrokeOpen = paintInserted = false;
+    shapeOpen = shapeMade = shapeMadeLayer = false;
+    const EditStack was = stackCache.value(currentImagePath);
+    const PixelContent had = activePixels();
+    const int hand = shaping && !shapeInHand() ? -1 : itemInHand();
 
     /* A half-built mask tool indexes into the scope we are about to replace, so retire it
        first (same teardown setCurrentImage does when leaving an image). */
@@ -11207,12 +11213,17 @@ void DevelopProperties::applyHistoryEntry(int index)
     dirty.insert(currentImagePath);
     history->setPos(currentImagePath, index);
     if (activeScopeIndex >= s.scopes.size()) activeScopeIndex = 0;
+    followItem(was, had, hand);
     selectedMaskIndex = -1;
 
     refreshScopeList();
     buildTree();                        // scope/mask structure may differ from now
     if (spotMode) emitSpotPins();
     isRestoringHistory = false;
+    /* The shape being dragged is not there any more, or not as it was: the drag is over,
+       or it would go on in the one that is in hand now. */
+    if (midShape && layerToolMode == LayerTool::Shape)
+        emit layerToolChanged(layerToolMode, toolContent());
     syncPropagateBase();                // the restored state is the new diff baseline
     revertSelectionToMatch(index);      // linked multi-image steps revert with it
 

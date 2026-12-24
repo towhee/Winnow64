@@ -170,6 +170,20 @@ void PanelEditor::setCheckboxValue(const QString &key, bool on)
     isPopulating = wasPop;
 }
 
+void PanelEditor::setMixed(const QString &key, bool on)
+{
+    const QModelIndex vIdx = sourceIdx.value(key);
+    if (!vIdx.isValid()) return;
+    void *editor = vIdx.data(UR_Editor).value<void*>();
+    if (!editor) return;
+    const bool wasPop = isPopulating;
+    isPopulating = true;
+    const int type = vIdx.data(UR_DelegateType).toInt();
+    if (type == DT_Slider) static_cast<SliderEditor*>(editor)->setMixed(on);
+    else if (type == DT_Checkbox && on) static_cast<CheckBoxEditor*>(editor)->setMixed();
+    isPopulating = wasPop;
+}
+
 void PanelEditor::setLineEditValue(const QString &key, const QString &text)
 {
     const QModelIndex vIdx = sourceIdx.value(key);

@@ -24,7 +24,8 @@ class QPushButton;
 
         Source    [ heron_0412.NEF             ] [?]
         [ Move ] [ Eraser ] [ Paint ] [ Blur ]
-        The first stroke makes a new layer above "Base".     (when it will)
+        The first stroke makes a new layer above "Base".     (when it will; or what
+                                         the rows are about, and where the next one goes)
         Text, Font, Style, Size ...      (of text: DrawingPanel)
         Shape, Fill, Outline ...         (of a shape: ShapePanel)
         Shadow    [x]                    (of either)
@@ -45,6 +46,11 @@ class QPushButton;
 
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as MaskPanel and ReplacePanel work.
+
+    A LAYER OF SEVERAL TEXTS OR SHAPES: with the Text or Shape tool in hand the rows are
+    about the one that is in hand, and X, Y, its size and Rotation too. With neither, the
+    rows are about every one of them, a row they differ in saying "Mixed", and X, Y, Scale
+    and Rotation about the layer. A line under the tools says which (newLayerLbl).
 
     WITH PAINT, TEXT OR A SHAPE IN HAND it is up whatever layer is selected, because the
     first stroke or letter makes a layer where there is none for it. Of a photo or a mask
@@ -69,6 +75,8 @@ public:
         bool    isText = false;         // text is selected, or being started
         bool    isShape = false;        // ...or a shape
         bool    drawsAbove = false;     // ...a new one, above what is selected
+        bool    oneInHand = false;      // the Text or Shape tool has hold of one
+        int     count = 0;              // texts or shapes on the layer
         DrawingPanel::State text;       // when isText
         ShapePanel::State   shape;      // when isShape
         ShadowEdit::State   shadow;     // when either
@@ -82,6 +90,7 @@ public:
         bool    shown = true;           // the layer's eye
         int     tool = 0;               // LayerTool::Mode
         QString problem;                // why its pixels cannot be drawn; empty = fine
+        bool    partly = false;         // ...some of what is on it can
         QString baked;                  // a baked layer: whether it is up to date
     };
 

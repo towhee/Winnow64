@@ -69,6 +69,7 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
     grid->addWidget(Caption(tr("Font"), this), 1, 0);
     styleCombo = new QComboBox(this);
     FitCombo(styleCombo);
+    styleCombo->setPlaceholderText(PanelParts::Mixed());
     connect(styleCombo, &QComboBox::textActivated, this, [this](const QString &style) {
         if (!populating) emit styleEdited(Style, style);
         backToWords();
@@ -82,12 +83,14 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
         grid->addLayout(l, r, 1);
         return l;
     };
-    auto swatch = [this](Field field, const QString &title, const QString &tip) {
+    auto swatch = [this](Field field, const QString &title) {
         ColorSwatch *b = new ColorSwatch(QSize(52, 22), this);
-        b->setToolTip(tip);
         connect(b, &QAbstractButton::clicked, this, [b, title] { b->edit(title); });
         connect(b, &ColorSwatch::edited, this, [this, field](const QColor &c) {
             emit styleEdited(field, c);
+        });
+        connect(b, &ColorSwatch::canceled, this, [this, field] {
+            emit styleEdited(field, QVariant());
         });
         return b;
     };
@@ -95,10 +98,8 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
     /* ---- Size and color ---- */
     grid->addWidget(Caption(tr("Size"), this), 3, 0);
     QHBoxLayout *l = row(3);
-    sizeField = makeField(Size, 1, 99999, 0,
-                          tr("Height of the letters, in photo pixels."));
-    colorBtn = swatch(Color, tr("Text Color"), tr("The color of the letters. Click to "
-                                                  "choose another."));
+    sizeField = makeField(Size, 1, 99999, 0);
+    colorBtn = swatch(Color, tr("Text Color"));
     l->addWidget(sizeField, 1);
     l->addWidget(Caption(tr("Color"), this));
     l->addWidget(colorBtn);
@@ -120,6 +121,8 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
         });
         l->addWidget(b);
     }
+    alignMixed = Caption(PanelParts::Mixed(), this);
+    l->addWidget(alignMixed);
     l->addStretch(1);
 
     /* ---- The outline ---- */
@@ -128,16 +131,12 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
     outlineOn = new QCheckBox(this);
     outlineOn->setStyleSheet("QCheckBox { background: transparent; }");
     outlineOn->setFocusPolicy(Qt::NoFocus);
-    outlineOn->setToolTip(tr("A line round every letter, outside it. It keeps text readable "
-                             "over a busy photo."));
     connect(outlineOn, &QCheckBox::clicked, this, [this](bool on) {
         emit styleEdited(Outlined, on);
     });
-    outlineBtn = swatch(OutlineColor, tr("Outline Color"),
-                        tr("The color of the outline. Click to choose another."));
+    outlineBtn = swatch(OutlineColor, tr("Outline Color"));
     widthLbl = Caption(tr("Width"), this);
-    widthField = makeField(Width, 0.1, 9999, 1,
-                           tr("How wide the outline is, in photo pixels."));
+    widthField = makeField(Width, 0.1, 9999, 1);
     l->addWidget(outlineOn);
     l->addWidget(outlineBtn);
     l->addWidget(widthLbl);
@@ -174,13 +173,13 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
     noteLbl = note(QColor(255, 160, 70));
 }
 
-QDoubleSpinBox *DrawingPanel::makeField(Field field, double min, double max, int decimals,
-                                        const QString &tip)
+PanelParts::NumberBox *DrawingPanel::makeField(Field field, double min, double max,
+                                               int decimals)
 {
-    QDoubleSpinBox *s = PanelParts::Number(this, min, max, decimals, tr(" px"), tip,
-                                           "9999.9 px");
-    connect(s, &QDoubleSpinBox::valueChanged, this, [this, field](double v) {
-        if (!populating) emit styleEdited(field, v);
+    PanelParts::NumberBox *s = PanelParts::Number(this, min, max, decimals, tr(" px"),
+                                                  QString(), "9999.9 px");
+    connect(s, &QDoubleSpinBox::valueChanged, this, [this, s, field](double v) {
+        if (!populating && !s->isMixed()) emit styleEdited(field, v);
     });
     return s;
 }
@@ -199,6 +198,7 @@ void DrawingPanel::makeFontList()
         c->setFilterMode(Qt::MatchContains);
     }
     fontCombo->setInsertPolicy(QComboBox::NoInsert);
+    fontCombo->lineEdit()->setPlaceholderText(PanelParts::Mixed());
     /* activated and editingFinished, not currentFontChanged: that one also reports every
        half-typed name. */
     connect(fontCombo, &QComboBox::activated, this, [this] { pickFont(); backToWords(); });
@@ -232,57 +232,90 @@ void DrawingPanel::setState(const State &st)
 {
     populating = true;
     makeFontList();
-    const bool locked = !st.locked.isEmpty();
-    box->setReadOnly(locked);
-    box->setToolTip(locked ? st.locked
-                           : tr("The words. Click the photo and type, or type here. Return "
-                                "starts a new line, Esc finishes."));
+    const bool locked = !st.locked.isEmpty(), boxLocked = !st.wordsLocked.isEmpty();
+    auto mixed = [&st](Field f) { return st.mixed.contains(f); };
+    box->setReadOnly(boxLocked);
+    box->setToolTip(boxLocked ? st.wordsLocked
+        : st.count > 1 ? tr("The first of the %1 texts on this layer. Click here to change "
+                            "it, or click another on the photo with the Text tool.")
+                             .arg(st.count)
+                       : tr("The words. Click the photo and type, or type here. Return "
+                            "starts a new line, Esc finishes."));
     box->setWords(st.text);
-    family = st.font;
-    if (fontCombo->currentText() != st.font && !fontCombo->lineEdit()->isModified()) {
-        const int at = fontCombo->findText(st.font, Qt::MatchFixedString);
+    /* No font at all while they have different ones: the list then says "Mixed". */
+    const QString font = mixed(Font) ? QString() : st.font;
+    family = font;
+    if (fontCombo->currentText() != font && !fontCombo->lineEdit()->isModified()) {
+        const int at = font.isEmpty() ? -1 : fontCombo->findText(font, Qt::MatchFixedString);
         fontCombo->setCurrentIndex(at);
-        if (at < 0) fontCombo->setEditText(st.font);        // not on this computer
+        if (at < 0) fontCombo->setEditText(font);           // not on this computer
     }
-    fontCombo->setToolTip(tr("The font. Type part of its name to find it."));
-    if (stylesOf != st.font || styleCombo->findText(st.style) < 0) {
-        stylesOf = st.font;
+    fontCombo->setToolTip(mixed(Font)
+        ? tr("The texts have different fonts. Type or choose one for all.")
+        : tr("The font. Type part of its name to find it."));
+    const QString style = mixed(Style) || mixed(Font) ? QString() : st.style;
+    if (stylesOf != font || (!style.isEmpty() && styleCombo->findText(style) < 0)) {
+        stylesOf = font;
         styleCombo->clear();
-        styleCombo->addItems(QFontDatabase::styles(st.font));
-        if (styleCombo->findText(st.style) < 0) styleCombo->addItem(st.style);
+        if (!font.isEmpty()) styleCombo->addItems(QFontDatabase::styles(font));
+        if (!style.isEmpty() && styleCombo->findText(style) < 0) styleCombo->addItem(style);
         styleCombo->view()->setMinimumWidth(styleCombo->view()->sizeHintForColumn(0) +
             styleCombo->view()->verticalScrollBar()->sizeHint().width() + 8);
     }
-    styleCombo->setCurrentText(st.style);
-    sizeField->setValue(st.size);
-    colorBtn->setColor(st.color);
-    for (int i = 0; i < 3; ++i) alignBtns[i]->setChecked(i == st.align);
-    outlineOn->setChecked(st.outlined);
-    outlineBtn->setColor(st.outline);
-    widthField->setValue(st.width);
+    styleCombo->setCurrentIndex(style.isEmpty() ? -1 : styleCombo->findText(style));
+    sizeField->setNumber(st.size, mixed(Size));
+    colorBtn->setColor(st.color, mixed(Color));
+    for (int i = 0; i < 3; ++i)
+        alignBtns[i]->setChecked(!mixed(AlignTo) && i == st.align);
+    alignMixed->setVisible(mixed(AlignTo));
+    PanelParts::SetTick(outlineOn, st.outlined, mixed(Outlined));
+    outlineBtn->setColor(st.outline, mixed(OutlineColor));
+    widthField->setNumber(st.width, mixed(Width));
     spaceRows->setSliderReal("textLines", st.lines);
+    spaceRows->setMixed("textLines", mixed(Lines));
     spaceRows->setSliderReal("textLetters", st.spacing);
+    spaceRows->setMixed("textLetters", mixed(Spacing));
 
     /* Without the font the letters can be colored and moved, not set again. */
     auto lock = [&](QWidget *w, const QString &tip) {
         w->setEnabled(!locked);
         w->setToolTip(locked ? st.locked : tip);
     };
-    lock(styleCombo, tr("The font's own styles: how bold, how wide, italic."));
+    lock(styleCombo, mixed(Style) ? tr("The texts have different styles. Choose one for all.")
+                                  : tr("The font's own styles: how bold, how wide, italic."));
+    if (mixed(Font)) {
+        styleCombo->setEnabled(false);
+        styleCombo->setToolTip(tr("The texts have different fonts, and each font has styles "
+                                  "of its own. Choose one font for all first."));
+    }
     const QString sides[3] = {tr("The lines start under each other."),
                               tr("Each line is centered over the next."),
                               tr("The lines end under each other.")};
     for (int i = 0; i < 3; ++i) lock(alignBtns[i], sides[i]);
     for (const char *key : {"textLines", "textLetters"})
         spaceRows->setRowEnabled(key, !locked);
+    const QString several = tr("They have different colors. Click to choose one for all.");
+    const QString widths = tr("They have different sizes. Type one for all, in photo "
+                              "pixels.");
+    sizeField->setToolTip(mixed(Size) ? widths
+                                      : tr("Height of the letters, in photo pixels."));
+    colorBtn->setToolTip(mixed(Color) ? several
+                                      : tr("The color of the letters. Click to choose "
+                                           "another."));
+    const bool outlined = st.outlined || mixed(Outlined);
     const QString off = tr("Tick Outline first.");
-    outlineBtn->setEnabled(st.outlined);
-    outlineBtn->setToolTip(st.outlined ? tr("The color of the outline. Click to choose "
-                                            "another.") : off);
-    widthLbl->setEnabled(st.outlined);
-    widthField->setEnabled(st.outlined);
-    widthField->setToolTip(st.outlined ? tr("How wide the outline is, in photo pixels.")
-                                       : off);
+    outlineOn->setToolTip(mixed(Outlined)
+        ? tr("Some of the texts have an outline. Click to give them all one.")
+        : tr("A line round every letter, outside it. It keeps text readable over a busy "
+             "photo."));
+    outlineBtn->setEnabled(outlined);
+    outlineBtn->setToolTip(!outlined ? off : mixed(OutlineColor) ? several
+                                     : tr("The color of the outline. Click to choose "
+                                          "another."));
+    widthLbl->setEnabled(outlined);
+    widthField->setEnabled(outlined);
+    widthField->setToolTip(!outlined ? off : mixed(Width) ? widths
+                                     : tr("How wide the outline is, in photo pixels."));
     lockedLbl->setText(st.locked);
     lockedLbl->setVisible(locked);
     noteLbl->setText(st.note);

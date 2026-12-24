@@ -241,15 +241,11 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     g->setHorizontalSpacing(10);
     g->setVerticalSpacing(8);
     g->addWidget(Caption(tr("X"), this), 0, 0);
-    g->addWidget(makeField(X, -99999, 99999, 0, tr(" px"),
-                           tr("Left edge of the layer, in photo pixels.")), 0, 1);
+    g->addWidget(makeField(X, -99999, 99999, 0, tr(" px"), QString()), 0, 1);
     g->addWidget(Caption(tr("Y"), this), 0, 2);
-    g->addWidget(makeField(Y, -99999, 99999, 0, tr(" px"),
-                           tr("Top edge of the layer, in photo pixels.")), 0, 3);
+    g->addWidget(makeField(Y, -99999, 99999, 0, tr(" px"), QString()), 0, 3);
     const QString px = tr(" px");
-    makeField(Scale, 0.1, 6400, 1, tr(" %"),
-              tr("At 100 % one pixel of the layer covers one pixel of the photo and is "
-                 "shown exactly as it was pasted."));
+    makeField(Scale, 0.1, 6400, 1, tr(" %"), QString());
     captions[Scale] = Caption(tr("Scale"), this);
     makeField(Width, 1, 99999, 0, px,
               tr("How wide the shape is with its outline, in photo pixels."));
@@ -259,8 +255,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     captions[Height] = Caption(tr("H"), this);
     makeField(Length, 1, 99999, 0, px, tr("From end to end, in photo pixels."));
     captions[Length] = Caption(tr("Length"), this);
-    makeField(Rotation, -180, 180, 1, QString(QChar(0x00B0)),
-              tr("Turned clockwise about the layer's center."));
+    makeField(Rotation, -180, 180, 1, QString(QChar(0x00B0)), QString());
     captions[Rotation] = Caption(tr("Rotation"), this);
     placeFields({Scale, Rotation});
     g->setColumnStretch(1, 1);
@@ -363,19 +358,36 @@ void LayerPanel::setState(const State &st)
     shadowRows->setSliderReal("shadowStrength", st.shadow.strength);
     shadowRows->setSliderReal("shadowSoftness", st.shadow.softness);
     shadowRows->setSliderReal("shadowDistance", st.shadow.distance);
+    const QSet<int> &mixed = st.shadow.mixed;
+    shadowOn->setMixed("shadow", mixed.contains(ShadowEdit::On));
+    shadowRows->setMixed("shadowStrength", mixed.contains(ShadowEdit::Strength));
+    shadowRows->setMixed("shadowSoftness", mixed.contains(ShadowEdit::Softness));
+    shadowRows->setMixed("shadowDistance", mixed.contains(ShadowEdit::Distance));
     shadowOn->setVisible(casts);
-    shadowRows->setVisible(casts && st.shadow.on);
+    shadowRows->setVisible(casts && (st.shadow.on || mixed.contains(ShadowEdit::On)));
+    /* What they are of: the one in hand or the only one there is, or the whole layer. */
     using T = ShapeEdit::Type;
-    placeFields(st.isText ? QVector<Field>{Rotation}
-              : !st.isShape ? QVector<Field>{Scale, Rotation}
+    const bool drawingTool = tool == LayerTool::Text || tool == LayerTool::Shape;
+    const bool several = casts && !drawingTool && st.count > 1;
+    placeFields(!casts || several ? QVector<Field>{Scale, Rotation}
+              : st.isText ? QVector<Field>{Rotation}
               : st.shape.type == T::Line || st.shape.type == T::Arrow
               ? QVector<Field>{Length, Rotation} : QVector<Field>{Width, Height, Rotation});
-    place->setVisible(own);
+    place->setVisible(own && (!drawingTool || st.oneInHand));
+    const QString what = !drawingTool ? tr("the layer") : st.isText ? tr("the text")
+                                                                    : tr("the shape");
+    fields[X]->setToolTip(tr("Left edge of %1, in photo pixels.").arg(what));
+    fields[Y]->setToolTip(tr("Top edge of %1, in photo pixels.").arg(what));
+    fields[Rotation]->setToolTip(tr("Turned clockwise about the center of %1.").arg(what));
+    fields[Scale]->setToolTip(casts
+        ? tr("How large everything on the layer is, compared with how it was drawn.")
+        : tr("At 100 % one pixel of the layer covers one pixel of the photo and is shown "
+             "exactly as it was pasted."));
     opacityRow->setVisible(own);
-    const bool drawn = st.isLayer && st.shown && st.problem.isEmpty();
+    const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
         ? tr("This works on a pixel layer. Select one under Layers first.")
-        : !st.problem.isEmpty()
+        : !st.problem.isEmpty() && !st.partly
         ? tr("Not available: this layer's pixels cannot be read.")
         : tr("The layer is hidden. Click its eye to show it first.");
     moveBtn->setEnabled(drawn);
@@ -409,11 +421,30 @@ void LayerPanel::setState(const State &st)
                             "(%2)").arg(st.name, blurKey)
                        : tr("Paint on the photo to blur it. This makes a new mask above "
                             "\"%1\".  (%2)").arg(st.name, blurKey));
-    newLayerLbl->setText((!st.drawsAbove
-        ? tr("The first stroke makes a new layer above \"%1\".")
-        : st.isText ? tr("What you type makes a new layer above \"%1\".")
-                    : tr("What you draw makes a new layer above \"%1\".")).arg(st.name));
-    newLayerLbl->setVisible(st.drawsAbove || (tool == LayerTool::Paint && !st.paintsHere));
+    QString where;
+    if (st.drawsAbove)
+        where = (st.isText ? tr("What you type makes a new layer above \"%1\".")
+                           : tr("What you draw makes a new layer above \"%1\"."))
+                    .arg(st.name);
+    else if (tool == LayerTool::Paint && !st.paintsHere)
+        where = tr("The first stroke makes a new layer above \"%1\".").arg(st.name);
+    else if (casts && drawingTool)
+        where = st.isText ? tr("Click beside the text to add another to this layer.")
+                          : tr("Drag beside the shapes to add another to this layer.");
+    else if (several) {
+        const QString how = st.isText
+            ? tr("To change one, press %1 and click it.")
+                  .arg(QKeySequence("Shift+T").toString(QKeySequence::NativeText))
+            : tr("To change one, choose Edit and click it.");
+        where = (st.count == 2
+            ? st.isText ? tr("These settings change both texts on this layer.")
+                        : tr("These settings change both shapes on this layer.")
+            : (st.isText ? tr("These settings change all %1 texts on this layer.")
+                         : tr("These settings change all %1 shapes on this layer."))
+                  .arg(st.count)) + ' ' + how;
+    }
+    newLayerLbl->setText(where);
+    newLayerLbl->setVisible(!where.isEmpty());
     paintRows->setVisible(tool == LayerTool::Paint);
     blurRows->setVisible(tool == LayerTool::Blur);
     brushRows->setVisible(tool == LayerTool::Erase || tool == LayerTool::Paint ||

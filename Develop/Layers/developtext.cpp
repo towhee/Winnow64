@@ -3,7 +3,9 @@
 #include "Develop/Properties/scopeheader.h"
 #include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layerassets.h"
+#include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/layerpanel.h"
+#include "Develop/Layers/layerrows.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shadowedit.h"
 #include "Develop/Layers/textbox.h"
@@ -22,9 +24,14 @@ using LayerDrawing::Drawing;
     are not steps, and the box has an undo of its own for them. It is in the sidecar as it
     is typed (touchLayer), so little is lost if the computer stops.
 
-    THERE IS NO LAYER UNTIL THERE IS TEXT. A click on the photo only says where one would
-    start (textFresh, textPlaced), the first letter makes it, and one left with no words is
-    taken away again. So trying the tool leaves nothing behind.
+    THERE IS NOTHING UNTIL THERE ARE WORDS. A click on the photo only says where a text
+    would start (textFresh, textPlaced), and the first letter puts it on the selected layer,
+    if that is one of text, or makes a layer. One left with no words is taken away again,
+    and its layer with the last of them. So trying the tool leaves nothing behind.
+
+    THE TOOL AND THE BOX HAVE ONE TEXT, the one in hand, as if it had the layer to itself
+    (LayerItems). Without the tool the box shows the first one, and the panel's rows change
+    every text on the layer. A layer is called after the first.
 
     The next text starts out looking like the last one that was styled (textStyle), which
     is remembered from one session to the next.
@@ -60,22 +67,37 @@ QString MissingFont(const Drawing &d)
 
 std::shared_ptr<const Drawing> DevelopProperties::activeText() const
 {
-    const PixelContent c = activePixels();
-    if (!c.isDrawing()) return nullptr;
-    const auto d = LayerDrawing::Read(c.drawing);
-    return d && d->kind == LayerDrawing::Kind::Text ? d : nullptr;
+    const auto items = activeItems();
+    const int i = itemInHand();
+    if (!items || i < 0) return nullptr;
+    const auto d = items->at(size_t(i)).drawing;
+    return d->kind == LayerDrawing::Kind::Text ? d : nullptr;
 }
 
-/* The text the panel's rows are about: the selected one, unless a new one is starting. */
+/* The text the panel's rows are about, unless a new one is starting. */
 std::shared_ptr<const Drawing> DevelopProperties::textInPanel() const
 {
     return layerToolMode == LayerTool::Text && textFresh ? nullptr : activeText();
+}
+
+std::shared_ptr<const Drawing> DevelopProperties::firstText() const
+{
+    if (const auto items = activeItems())
+        for (const LayerDrawing::Item &item : *items)
+            if (item.drawing && item.drawing->kind == LayerDrawing::Kind::Text)
+                return item.drawing;
+    return nullptr;
 }
 
 bool DevelopProperties::typesOnActive() const
 {
     const auto d = textNew ? nullptr : activeText();
     return d && LayerDrawing::HasFont(*d);
+}
+
+bool DevelopProperties::addsTextToActive() const
+{
+    return !textNew && activeHasText();
 }
 
 Drawing &DevelopProperties::nextText()
@@ -156,42 +178,80 @@ PixelContent DevelopProperties::freshText() const
 
 void DevelopProperties::fillTextState(DrawingPanel::State &st)
 {
+/*
+    Of the text in hand, or without the tool of all there are, with the first one's words.
+    What is turned off is not in the recipe: a row that none of them has shows what it
+    would come on with.
+*/
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
-    const auto text = textInPanel();
-    const Drawing &d = text ? *text : nextText();
-    const PixelContent c = activePixels();
-    const double px = text ? std::max(c.w, c.h) * LayerTransform::scaleOf(c, frame)
-                           : std::max(frame.width(), frame.height());
-    if (text) st.text = d.text;
-    st.font = d.font;
-    st.style = d.style;
-    st.size = d.size * px;
-    st.width = d.width * px;
-    st.color = QColor(d.fill);
-    st.outline = QColor(d.outline);
-    st.align = int(d.align);
-    st.outlined = d.outlined;
-    st.lines = d.leading;
-    st.spacing = d.spacing;
-    if (!text) return;
-    /* What is turned off is not in the recipe: it shows what it would come on with. */
-    if (!d.outlined) {
-        st.outline = QColor(nextText().outline);
-        st.width = nextText().width * std::max(frame.width(), frame.height());
+    const double longEdge = std::max(frame.width(), frame.height());
+    const Drawing &next = nextText();
+    const auto hand = textInPanel();
+    const auto items = activeItems();
+    std::vector<std::shared_ptr<const Drawing>> texts;
+    if (layerToolMode == LayerTool::Text || !hand || !items) {
+        if (hand) texts.push_back(hand);
     }
-    if (!LayerDrawing::HasFont(d)) { st.locked = MissingFont(d); return; }
+    else for (const LayerDrawing::Item &item : *items)
+        if (item.drawing && item.drawing->kind == LayerDrawing::Kind::Text)
+            texts.push_back(item.drawing);
+
+    LayerRows::Values rows;
+    const double px = hand ? LayerTransform::unitOf(activePixels(), frame) : longEdge;
+    int locked = 0;
+    for (const auto &d : texts) {
+        LayerRows::addText(rows, *d, px);
+        if (LayerDrawing::HasFont(*d)) continue;
+        if (!locked++) st.locked = MissingFont(*d);
+    }
+    using P = DrawingPanel;
+    st.font = rows.value(P::Font, next.font);
+    st.style = rows.value(P::Style, next.style);
+    st.size = rows.value(P::Size, next.size * longEdge);
+    st.color = rows.value(P::Color, QColor(next.fill));
+    st.align = rows.value(P::AlignTo, int(next.align));
+    st.outlined = rows.value(P::Outlined, next.outlined);
+    st.outline = rows.value(P::OutlineColor, QColor(next.outline));
+    st.width = rows.value(P::Width, next.width * longEdge);
+    st.lines = rows.value(P::Lines, next.leading);
+    st.spacing = rows.value(P::Spacing, next.spacing);
+    st.mixed = rows.mixed;
+    if (texts.empty()) return;
+    st.count = int(texts.size());
+    const Drawing &first = *texts.front();
+    st.text = first.text;
+    if (!LayerDrawing::HasFont(first)) st.wordsLocked = MissingFont(first);
+    QStringList notes;
+    if (locked && locked < st.count) {
+        /* The others can be changed, and the rows say so by working. */
+        notes << (locked == 1
+            ? tr("One text's font is not on this computer. Its words, style and spacing "
+                 "stay as they are until you choose another font.")
+            : tr("The fonts of %1 texts are not on this computer. Their words, style and "
+                 "spacing stay as they are until you choose another font.").arg(locked));
+        st.locked.clear();
+    }
     /* The recipe does not say what was left out: the font does. */
-    if (textCounted != c.drawing) {
-        Drawing again = d;
-        LayerDrawing::MakeLetters(again, &textLeftOut);
-        textCounted = c.drawing;
+    const QString counted = activePixels().drawing +
+        (st.count == int(items->size()) ? QString() : QString::number(itemInHand()));
+    if (textCounted != counted) {
+        textLeftOut = 0;
+        for (const auto &d : texts) {
+            if (!LayerDrawing::HasFont(*d)) continue;
+            Drawing again = *d;
+            int out = 0;
+            LayerDrawing::MakeLetters(again, &out);
+            textLeftOut += out;
+        }
+        textCounted = counted;
     }
     if (textLeftOut == 1)
-        st.note = tr("One character is not shown: it is a picture, such as an emoji, and "
-                     "only letters can be drawn.");
+        notes << tr("One character is not shown: it is a picture, such as an emoji, and "
+                    "only letters can be drawn.");
     else if (textLeftOut > 1)
-        st.note = tr("%1 characters are not shown: they are pictures, such as emoji, and "
-                     "only letters can be drawn.").arg(textLeftOut);
+        notes << tr("%1 characters are not shown: they are pictures, such as emoji, and "
+                    "only letters can be drawn.").arg(textLeftOut);
+    st.note = notes.join(QLatin1Char('\n'));
 }
 
 /* ---- The tool ---- */
@@ -203,12 +263,12 @@ void DevelopProperties::newText()
     setLayerTool(LayerTool::Off);
     textNew = true;
     setLayerTool(LayerTool::Text);
-    textNew = false;
+    if (layerToolMode != LayerTool::Text) textNew = false;
 }
 
 void DevelopProperties::beginText()
 {
-    /* The Text tool was picked up: on the text that is selected, or for a new one. */
+    /* The Text tool was picked up: on the text that is in hand, or for a new one. */
     nextText();
     textFresh = !typesOnActive();
     textPlaced = false;
@@ -232,7 +292,10 @@ void DevelopProperties::takeKeys()
 
 void DevelopProperties::onTextBoxEntered()
 {
-    if (layerToolMode != LayerTool::Text) setLayerTool(LayerTool::Text);
+    if (layerToolMode != LayerTool::Text) {
+        takeItem(-1);                       // the first one: its words are in the box
+        setLayerTool(LayerTool::Text);
+    }
     if (layerToolMode != LayerTool::Text || !textFresh || textPlaced) return;
     /* Typing with no place chosen: the middle of the photo. */
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -245,9 +308,9 @@ void DevelopProperties::onTextBoxEntered()
 void DevelopProperties::onTextPressedAway(QPointF photo, bool onPicture)
 {
 /*
-    A click with the Text tool, not in the text it is on: in another text layer's words,
-    the top one first, or where a new text should start. Beside the picture none can: the
-    tool then waits for a click on it, as when it was picked up.
+    A click with the Text tool, not in the text it is on: in another text's words, the top
+    one of the top layer first, or where a new text should start. Beside the picture none
+    can: the tool then waits for a click on it, as when it was picked up.
 */
     if (G::isLogger) G::log("DevelopProperties::onTextPressedAway");
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
@@ -257,23 +320,28 @@ void DevelopProperties::onTextPressedAway(QPointF photo, bool onPicture)
     for (int i = int(s.scopes.size()) - 1; i > 0; --i) {
         const EditScope &l = s.scopes.at(i);
         if (!l.enabled || !l.isPixelLayer() || !l.pixels.isDrawing()) continue;
-        const auto d = LayerDrawing::Read(l.pixels.drawing);
-        if (!d || d->kind != LayerDrawing::Kind::Text ||
-            !LayerTransform::holds(l.pixels, photo, frame))
-            continue;
-        if (!LayerDrawing::HasFont(*d)) {
-            if (G::popup) G::popup->showPopup(MissingFont(*d), 5000);
+        const auto items = LayerDrawing::ReadItems(l.pixels.drawing);
+        for (int k = items ? int(items->size()) - 1 : -1; k >= 0; --k) {
+            const LayerDrawing::Item &item = items->at(size_t(k));
+            if (!item.drawing || item.drawing->kind != LayerDrawing::Kind::Text ||
+                !LayerTransform::holds(LayerItems::alone(l.pixels, item, frame), photo,
+                                       frame))
+                continue;
+            if (!LayerDrawing::HasFont(*item.drawing)) {
+                if (G::popup) G::popup->showPopup(MissingFont(*item.drawing), 5000);
+                return;
+            }
+            inHand = {currentImagePath, l.name, k};
+            if (i != activeScopeIndex) {
+                onScopeSelected(l.name);            // puts the tool down
+                setLayerTool(LayerTool::Text);
+                return;
+            }
+            textFresh = textNew = false;
+            syncLayerPanel();
+            takeKeys();
             return;
         }
-        if (i != activeScopeIndex) {
-            onScopeSelected(l.name);                // puts the tool down
-            setLayerTool(LayerTool::Text);
-            return;
-        }
-        textFresh = false;
-        syncLayerPanel();
-        takeKeys();
-        return;
     }
     textFresh = true;
     textPlaced = onPicture;
@@ -297,12 +365,12 @@ void DevelopProperties::touchLayer()
 void DevelopProperties::openText()
 {
     const EditScope *l = activeScope();
-    const auto d = activeText();
-    if (textOpen || !l || !d) return;
+    const auto first = firstText();
+    if (textOpen || !l || !first) return;
     textOpen = true;
-    textMade = false;
-    textBefore = l->pixels.drawing;
-    textNamesLayer = isNamedAs(l->name, NameFor(d->text));
+    textMade = textMadeLayer = false;
+    textBefore = l->pixels;
+    textNamesLayer = isNamedAs(l->name, NameFor(first->text));
     if (mw) mw->refreshUndoActions();           // there is something to take back
 }
 
@@ -311,25 +379,41 @@ void DevelopProperties::endText()
     if (!textOpen) return;
     if (G::isLogger) G::log("DevelopProperties::endText");
     textOpen = false;
-    const bool made = textMade;
-    textMade = false;
+    const bool made = textMade, madeLayer = textMadeLayer;
+    textMade = textMadeLayer = false;
     EditScope *l = activeScope();
     const auto d = activeText();
+    const auto items = activeItems();
     if (!l || !d) return;
     if (d->text.trimmed().isEmpty()) {
-        /* No words, no layer. One that was never recorded goes without a trace. */
-        const QString gone = l->name;
-        dropActiveLayer(made ? textFrom : activeScopeIndex - 1);
+        /* No words, no text, and no layer without one. One that was never recorded goes
+           without a trace. */
         textFresh = true;
         textPlaced = false;
-        if (made) touchLayer();                  // the sidecar may have it already
-        else noteScopeEdit(QString(), "Delete " + gone);
+        if (made) textNew = textFromNew;
+        if (items->size() == 1) {
+            const QString gone = l->name;
+            dropActiveLayer(madeLayer ? textFrom : activeScopeIndex - 1);
+            if (made) touchLayer();              // the sidecar may have it already
+            else noteScopeEdit(QString(), "Delete " + gone);
+            refreshScopeList();
+            buildTree();
+            emit paramsChanged();
+            return;
+        }
+        l->pixels = made ? textBefore : LayerItems::without(l->pixels, itemInHand());
+        takeItem(-1);
+        if (made) touchLayer();
+        else {
+            nameText();
+            noteEdit(tr("Delete text"));
+        }
         refreshScopeList();
-        buildTree();
+        syncLayerPanel();
         emit paramsChanged();
         return;
     }
-    if (!made && l->pixels.drawing == textBefore) return;
+    if (!made && l->pixels.drawing == textBefore.drawing) return;
     nameText();
     noteEdit(made ? tr("New text") : tr("Text"), NameFor(d->text));
     refreshScopeList();                         // its name, and its thumbnail
@@ -337,14 +421,13 @@ void DevelopProperties::endText()
 
 bool DevelopProperties::nameText()
 {
-    /* After its words, for as long as the user has not called it something else. */
+    /* After its first words, for as long as the user has not called it something else. */
     EditScope *l = activeScope();
-    const auto d = activeText();
+    const auto d = firstText();
     if (!textNamesLayer || !l || !d || isNamedAs(l->name, NameFor(d->text)))
         return false;
     const QString name = NameFor(d->text);
-    l->name.clear();                            // its own name is not in the way
-    l->name = uniqueScopeName(isReservedScopeName(name) ? tr("Text") : name);
+    renameActiveLayer(isReservedScopeName(name) ? tr("Text") : name);
     return true;
 }
 
@@ -354,8 +437,8 @@ void DevelopProperties::absorbText()
        only what is typed from here on is still to be. */
     const EditScope *l = activeScope();
     if (!textOpen || !l) return;
-    textMade = false;
-    textBefore = l->pixels.drawing;
+    textMade = textMadeLayer = false;
+    textBefore = l->pixels;
     if (nameText()) QTimer::singleShot(0, this, [this] { refreshScopeList(); });
 }
 
@@ -366,7 +449,10 @@ void DevelopProperties::onTextEdited(const QString &words)
     worked out again and the photo rendered, on every one.
 */
     /* Text can be dragged into the box from another app, with the tool not in hand. */
-    if (layerToolMode != LayerTool::Text) setLayerTool(LayerTool::Text);
+    if (layerToolMode != LayerTool::Text) {
+        takeItem(-1);
+        setLayerTool(LayerTool::Text);
+    }
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (layerToolMode != LayerTool::Text || currentImagePath.isEmpty() || frame.isEmpty()) {
         syncLayerPanel();
@@ -387,20 +473,23 @@ void DevelopProperties::onTextEdited(const QString &words)
         if (!LayerDrawing::MakeLetters(d)) { tooMuch(); return; }
         flushMaskAutoCommit();
         flushPropagation();
-        EditScope l;
-        l.kind = int(LayerKind::Pixel);
-        l.name = uniqueScopeName(tr("Text"));
-        l.pixels = LayerTransform::freshPaint(frame);
-        l.pixels.drawing = LayerDrawing::ToJson(d);
+        PixelContent one = LayerTransform::freshPaint(frame);
+        one.drawing = LayerDrawing::ToJson(d);
+        const auto first = firstText();
+        const bool named = !first || !activeScope() ||
+                           isNamedAs(activeScope()->name, NameFor(first->text));
         textFrom = activeScopeIndex;
-        insertAboveActive(l);
-        textFresh = false;
-        textOpen = textMade = textNamesLayer = true;
-        textBefore.clear();
+        textFromNew = textNew;
+        textBefore = activePixels();
+        textMadeLayer = addDrawn(one, addsTextToActive(), tr("Text"));
+        textNamesLayer = textMadeLayer || named;
+        textFresh = textNew = false;
+        textOpen = textMade = true;
         touchLayer();
         /* The panel's sections are the new layer's from its first letter. */
         refreshScopeList();
-        buildTree();
+        if (textMadeLayer) buildTree();
+        else syncLayerPanel();
         noteNonMaskInteraction();
         if (layerPanel) layerPanel->textRows()->words()->type();
         if (mw) mw->refreshUndoActions();
@@ -412,8 +501,12 @@ void DevelopProperties::onTextEdited(const QString &words)
     Drawing d = *was;
     d.text = words;
     if (!LayerDrawing::MakeLetters(d)) { tooMuch(); return; }
+    PixelContent one = oneItem(itemInHand());
+    one.drawing = LayerDrawing::ToJson(d);
+    const auto with = LayerItems::put(activePixels(), itemInHand(), one, frame);
+    if (!with) { tooMuch(); return; }           // with the others on its layer
     openText();
-    activeScope()->pixels.drawing = LayerDrawing::ToJson(d);
+    activeScope()->pixels = *with;
     touchLayer();
     syncLayerPanel();
     emit paramsChanged();
@@ -422,112 +515,155 @@ void DevelopProperties::onTextEdited(const QString &words)
 void DevelopProperties::onTextStyle(int field, const QVariant &value)
 {
 /*
-    One of the panel's rows: for the selected text, and for the next one. With the Text
-    tool in hand it belongs to the visit; without it, it is a History step of its own.
+    One of the panel's rows. With the Text tool, for the text in hand, as part of the
+    visit, or with none in hand only for the next one. Without it, for every text on the
+    layer, as a History step of its own. One whose font is not here keeps what only that
+    font could set again.
 */
     if (G::isLogger) G::log("DevelopProperties::onTextStyle", QString::number(field));
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (currentImagePath.isEmpty() || frame.isEmpty()) return;
     const auto was = textInPanel();
+    const bool all = layerToolMode != LayerTool::Text;
     const double longEdge = std::max(frame.width(), frame.height());
-    const PixelContent c = activePixels();
-    const double px = was ? std::max(c.w, c.h) * LayerTransform::scaleOf(c, frame) : longEdge;
+    const double px = was ? LayerTransform::unitOf(activePixels(), frame) : longEdge;
     if (!(px > 0.0)) return;
-    Drawing d = was ? *was : nextText();
+    if (!value.isValid() && !was) return;
     /* What is turned off leaves the recipe: kept for when it is turned on again. */
     if (was && value.typeId() == QMetaType::Bool && !value.toBool())
-        rememberTextStyle(d, px / longEdge);
+        rememberTextStyle(*was, px / longEdge);
     const auto percent = [&value] { return QString::number(value.toDouble(), 'f', 0) + " %"; };
+    const bool on = value.toBool();
     QString name, text = value.toString();
-    bool relay = true;                          // the letters change, or where they are
-    switch (field) {
-    case DrawingPanel::Font:
-        d.font = value.toString();
-        d.style = LayerDrawing::StyleFor(d.font, d.style);
-        name = tr("Text font");
-        break;
-    case DrawingPanel::Style:
-        d.style = value.toString();
-        name = tr("Text style");
-        break;
-    case DrawingPanel::Size:
-        d.size = qBound(1e-5, value.toDouble() / px, 16.0);
-        name = tr("Text size");
-        text = QString::number(value.toDouble(), 'f', 0) + " px";
-        relay = false;
-        break;
-    case DrawingPanel::Color:
-        d.fill = value.value<QColor>().rgb();
-        name = tr("Text color");
-        text = QColor(d.fill).name();
-        relay = false;
-        break;
-    case DrawingPanel::AlignTo:
-        d.align = LayerDrawing::Align(qBound(0, value.toInt(), 2));
-        name = tr("Text alignment");
-        text = d.align == LayerDrawing::Align::Center ? tr("Center")
-             : d.align == LayerDrawing::Align::Right ? tr("Right") : tr("Left");
-        break;
-    case DrawingPanel::Outlined:
-        d.outlined = value.toBool();
-        if (d.outlined) {
-            d.outline = nextText().outline;
-            d.width = nextText().width * longEdge / px;
+    bool relay = false;                         // the letters change, or where they are
+    /* has = d is in the recipe, and not the next one's style. False: it has no such row,
+       or is so already. */
+    auto change = [&](Drawing &d, bool has) {
+        switch (field) {
+        case DrawingPanel::Font:
+            name = tr("Text font");
+            relay = true;
+            d.font = value.toString();
+            d.style = LayerDrawing::StyleFor(d.font, d.style);
+            return true;
+        case DrawingPanel::Style:
+            name = tr("Text style");
+            relay = true;
+            d.style = LayerDrawing::StyleFor(d.font, value.toString());
+            return true;
+        case DrawingPanel::Size:
+            name = tr("Text size");
+            text = QString::number(value.toDouble(), 'f', 0) + " px";
+            d.size = qBound(1e-5, value.toDouble() / px, 16.0);
+            return true;
+        case DrawingPanel::Color:
+            name = tr("Text color");
+            text = value.value<QColor>().name();
+            d.fill = value.value<QColor>().rgb();
+            return true;
+        case DrawingPanel::AlignTo:
+            name = tr("Text alignment");
+            relay = true;
+            d.align = LayerDrawing::Align(qBound(0, value.toInt(), 2));
+            text = d.align == LayerDrawing::Align::Center ? tr("Center")
+                 : d.align == LayerDrawing::Align::Right ? tr("Right") : tr("Left");
+            return true;
+        case DrawingPanel::Outlined:
+            name = tr("Text outline");
+            text = on ? tr("On") : tr("Off");
+            if (has && d.outlined == on) return false;
+            d.outlined = on;
+            if (on) {
+                d.outline = nextText().outline;
+                d.width = nextText().width * longEdge / px;
+            }
+            return true;
+        case DrawingPanel::OutlineColor:
+            name = tr("Outline color");
+            text = value.value<QColor>().name();
+            if (has && !d.outlined) return false;
+            d.outline = value.value<QColor>().rgb();
+            return true;
+        case DrawingPanel::Width:
+            name = tr("Outline width");
+            text = QString::number(value.toDouble(), 'f', 1) + " px";
+            if (has && !d.outlined) return false;
+            d.width = qBound(0.0, value.toDouble() / px, 16.0);
+            return true;
+        case DrawingPanel::Lines:
+            name = tr("Line spacing");
+            text = percent();
+            relay = true;
+            d.leading = value.toDouble();
+            return true;
+        case DrawingPanel::Spacing:
+            name = tr("Letter spacing");
+            text = percent();
+            relay = true;
+            d.spacing = value.toDouble();
+            return true;
+        default:
+            break;
         }
-        name = tr("Text outline");
-        text = d.outlined ? tr("On") : tr("Off");
-        relay = false;
-        break;
-    case DrawingPanel::OutlineColor:
-        d.outline = value.value<QColor>().rgb();
-        name = tr("Outline color");
-        text = QColor(d.outline).name();
-        relay = false;
-        break;
-    case DrawingPanel::Width:
-        d.width = qBound(0.0, value.toDouble() / px, 16.0);
-        name = tr("Outline width");
-        text = QString::number(value.toDouble(), 'f', 1) + " px";
-        relay = false;
-        break;
-    case DrawingPanel::Lines:
-        d.leading = value.toDouble();
-        name = tr("Line spacing");
-        text = percent();
-        break;
-    case DrawingPanel::Spacing:
-        d.spacing = value.toDouble();
-        name = tr("Letter spacing");
-        text = percent();
-        break;
-    default:
-        if (!ShadowEdit::change(d, nextText(), field, value, px / longEdge, name, text))
-            return;
-        relay = false;
+        if (has && (field == ShadowEdit::On ? d.shaded == on : !d.shaded)) {
+            Drawing other = d;                          // only for the step's name
+            ShadowEdit::change(other, nextText(), field, value, px / longEdge, name, text);
+            return false;
+        }
+        return ShadowEdit::change(d, nextText(), field, value, px / longEdge, name, text);
+    };
+    if (!was) {
+        Drawing d = nextText();
+        if (!change(d, false)) return;
+        rememberTextStyle(d, 1.0);
+        syncLayerPanel();                       // the caret takes its size from it
+        return;
     }
-    if (was && relay) {
-        const QRectF before = d.letters.box;
-        if (!LayerDrawing::MakeLetters(d)) { syncLayerPanel(); return; }
-        /* Aligned the other way within the room it has, not thrown to one side of the
-           point it was started from. */
-        if (field == DrawingPanel::AlignTo && !before.isEmpty())
-            d.at.rx() += (before.left() - d.letters.box.left()) * d.size;
-    }
-    rememberTextStyle(d, px / longEdge);
-    if (!was) { syncLayerPanel(); return; }     // the caret takes its size from it
 
-    EditScope *l = activeScope();
-    const QString json = LayerDrawing::ToJson(d);
-    if (l->pixels.drawing == json) return;
-    if (layerToolMode == LayerTool::Text) {
-        openText();
-        l->pixels.drawing = json;
-        touchLayer();
+    const PixelContent before = activePixels();
+    const int hand = itemInHand();
+    const bool fillColor = field == DrawingPanel::Color;
+    const QString key = "layer/text" + QString::number(field) +
+                        (all ? QString() : "/" + QString::number(hand));
+    if (!value.isValid()) {
+        /* The colors dialog was canceled: what it did belongs to the same step. */
+        if (!putColorsBack(field, !fillColor)) return;
+        noteEdit(fillColor ? tr("Text color") : tr("Outline color"), tr("As they were"),
+                 key);
+        syncLayerPanel();
+        showPaintThumbs();
+        emit paramsChanged();
+        return;
     }
-    else {
-        l->pixels.drawing = json;
-        noteEdit(name, text, "layer/text" + QString::number(field));
+    if (all && (fillColor || field == DrawingPanel::OutlineColor)) {
+        DrawingPanel::State now;
+        fillTextState(now);
+        keepColors(field, now.mixed.contains(field));
     }
+    const auto with = LayerItems::changed(before, frame, [&](PixelContent &one, int i) {
+        const auto it = LayerDrawing::Read(one.drawing);
+        if ((!all && i != hand) || !it || it->kind != LayerDrawing::Kind::Text) return false;
+        Drawing d = *it;
+        if (!change(d, true)) return false;
+        if (relay) {
+            const QRectF was = d.letters.box;
+            if (!LayerDrawing::MakeLetters(d)) return false;        // its font is not here
+            /* Aligned the other way within the room it has, not thrown to one side of the
+               point it was started from. */
+            if (field == DrawingPanel::AlignTo && !was.isEmpty())
+                d.at.rx() += (was.left() - d.letters.box.left()) * d.size;
+        }
+        one.drawing = LayerDrawing::ToJson(d);
+        return true;
+    });
+    if (!with || *with == before) { syncLayerPanel(); return; }
+    if (!all) openText();
+    activeScope()->pixels = *with;
+    /* In the units it has now: a layer of an older kind is not as large any more. */
+    if (const auto d = activeText())
+        rememberTextStyle(*d, LayerTransform::unitOf(*with, frame) / longEdge);
+    if (!all) touchLayer();
+    else noteEdit(name, text, key);
     syncLayerPanel();
     showPaintThumbs();
     emit paramsChanged();

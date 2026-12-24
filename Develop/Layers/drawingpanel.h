@@ -2,15 +2,16 @@
 #define DRAWINGPANEL_H
 
 #include <QColor>
+#include <QSet>
 #include <QString>
 #include <QVariant>
 #include <QWidget>
 
 class ColorSwatch;
 class PanelEditor;
+namespace PanelParts { class NumberBox; }
 class QCheckBox;
 class QComboBox;
-class QDoubleSpinBox;
 class QFontComboBox;
 class QGridLayout;
 class QLabel;
@@ -32,6 +33,10 @@ class TextBox;
         Letters   --------o--------    0
         why the words cannot be changed, or what was left out
 
+    With no tool in hand the box has the first text on the layer and the other rows are
+    about every one of them: a row they differ in says "Mixed" until it is changed
+    (State::mixed).
+
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as the LayerPanel around it works. Sizes are in photo pixels.
 
@@ -52,8 +57,11 @@ public:
         int     align = 0;                      // LayerDrawing::Align
         bool    outlined = false;
         double  lines = 120.0, spacing = 0.0;   // % of the size
-        QString locked;                         // why they cannot be changed; empty = can
-        QString note;                           // what could not be drawn
+        QString wordsLocked;                    // why the box is only to read; empty = not
+        QString locked;                         // ...and the rows that set the letters
+        QString note;                           // what could not be drawn, or changed
+        int     count = 1;                      // texts the rows are about
+        QSet<int> mixed;                        // the Fields they differ in
     };
 
     explicit DrawingPanel(QWidget *parent = nullptr);
@@ -65,26 +73,27 @@ public:
     void setTyping(bool on) { typing = on; }
 
 signals:
+    /* No value at all: the colors dialog was canceled, each has its own again. */
     void styleEdited(int field, const QVariant &value);
 
 private:
     void makeFontList();
     void pickFont();
     void backToWords();
-    QDoubleSpinBox *makeField(Field field, double min, double max, int decimals,
-                              const QString &tip);
+    PanelParts::NumberBox *makeField(Field field, double min, double max, int decimals);
 
     QGridLayout    *grid       = nullptr;
     TextBox        *box        = nullptr;
     QFontComboBox  *fontCombo  = nullptr;       // null until first shown
     QComboBox      *styleCombo = nullptr;
-    QDoubleSpinBox *sizeField  = nullptr;
+    PanelParts::NumberBox *sizeField = nullptr;
     ColorSwatch    *colorBtn   = nullptr;
     QPushButton    *alignBtns[3] = {};
+    QLabel         *alignMixed = nullptr;
     QCheckBox      *outlineOn  = nullptr;
     ColorSwatch    *outlineBtn = nullptr;
     QLabel         *widthLbl   = nullptr;
-    QDoubleSpinBox *widthField = nullptr;
+    PanelParts::NumberBox *widthField = nullptr;
     PanelEditor    *spaceRows  = nullptr;
     QLabel         *lockedLbl  = nullptr;
     QLabel         *noteLbl    = nullptr;

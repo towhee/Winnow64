@@ -134,6 +134,9 @@ public:
        (PropertyEditor::refreshSliderLayout / slidersAboveBelow). */
     void applyLayout(bool stackedLayout);
     bool isStacked() const { return stacked; }
+    /* The row stands for several things that differ: it says so in place of a number, until
+       it is changed. Silent. */
+    void setMixed(bool on);
 
 protected:
     void paintEvent(QPaintEvent *event);
@@ -159,6 +162,7 @@ private:
     QString textOf(double v) const;     // as many decimals as a step of the slider has
     void fitValue();            // the value box is never narrower than its longest value
     bool stacked = false;
+    bool mixed = false;
     int lineEditWidth;
     /* Log-scale mode (UR_LogScale): the slider's integer position is a point on a
        LOGARITHMIC ramp between UR_Min and UR_Max, not the value itself. Needed by the
@@ -288,6 +292,9 @@ public:
     CheckBoxEditor(const QModelIndex &idx, QWidget *parent = nullptr);
     void setValue(QVariant value);
     bool value();
+    /* Neither on nor off: the row stands for several things that differ. A click then
+       turns it on. */
+    void setMixed();
 
 protected:
     void paintEvent(QPaintEvent *event);

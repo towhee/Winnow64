@@ -733,8 +733,9 @@ void MW::showDevelopDrawMenu()
 /*
     The action row's Text and shapes button pops what there is to draw, as Replace pops
     its tools. The one in use carries the check, and choosing it again puts it away. A
-    shape is always a new one, even with another selected: that one is turned into another
-    in the Layer panel. Text picks up the selected text, as Shift+T does.
+    shape is always a new one, even with another in hand: that one is turned into another
+    in the Layer panel. Text picks up the text in hand, as Shift+T does. Both add to the
+    selected layer when it is one of theirs; New layer has them on one of their own.
 */
     if (G::isLogger) G::log("MW::showDevelopDrawMenu");
     if (!developMode()) { toggleLayerTool(LayerTool::Text); return; }       // says why
@@ -746,6 +747,13 @@ void MW::showDevelopDrawMenu()
     auto key = [](const char *k) {
         return "\t" + QKeySequence(k).toString(QKeySequence::NativeText);
     };
+    /* Which layer it goes on. */
+    const QString layer = developProperties->activeLayerName();
+    auto goes = [&layer](bool here) {
+        return here ? tr(" It goes on the selected layer, \"%1\". For a layer of its own, "
+                         "use New layer, the + on the Layers bar.").arg(layer)
+                    : tr(" It makes a new layer.");
+    };
     QMenu menu(this);
     menu.setToolTipsVisible(true);
     QAction *aText = menu.addAction(tr("Text") + key("Shift+T"));
@@ -753,7 +761,7 @@ void MW::showDevelopDrawMenu()
     aText->setChecked(tool == LayerTool::Text);
     aText->setToolTip(aText->isChecked() ? again
         : tr("Click the photo and type. You can change the words, the font and the color at "
-             "any time."));
+             "any time.") + goes(developProperties->addsTextToActive()));
     menu.addSeparator();
     QVector<QAction *> shapes;                          // by ShapeEdit::Type
     for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
@@ -764,7 +772,7 @@ void MW::showDevelopDrawMenu()
         a->setChecked(tool == LayerTool::Shape && t == last);
         a->setToolTip(a->isChecked() ? again
             : tr("Drag on the photo to draw it. You can change its size and colors at any "
-                 "time."));
+                 "time.") + goes(developProperties->drawsOnActive()));
         shapes << a;
     }
     menu.addSeparator();
@@ -779,7 +787,7 @@ void MW::showDevelopDrawMenu()
         return;
     }
     if (chosen == aText) toggleLayerTool(LayerTool::Text);
-    else if (readyToDraw()) developProperties->newShape(type);
+    else if (readyToDraw()) developProperties->drawShape(type);
 }
 
 void MW::toggleBlur()

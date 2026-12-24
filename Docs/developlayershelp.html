@@ -188,8 +188,11 @@ While you type, letters are only letters: they do not start Winnow's tools.</p>
 <p><b>To change the words later</b>, press <b>Shift + T</b> and click them, or select the layer
 and click in the Text box.  Double-click selects a word, and a drag selects more.</p>
 
-<p><b>For another text</b>, click somewhere else on the photo with the Text tool.  Each text is
-a layer of its own, named after its first words.  A text with no words is not kept.</p>
+<p><b>For another text</b>, click somewhere else on the photo with the Text tool.  It goes on
+the same layer.  A text with no words is not kept.</p>
+
+<p><b>To put a text on a layer of its own</b>, choose <b>Text</b> from the <b>[+]</b> menu on
+the Layers bar.  See <b>Several on one layer</b> below.</p>
 
 <p><b>Font</b>, <b>Style</b>, <b>Size</b>, <b>Color</b> and <b>Align</b> apply to the whole
 text.  <b>Outline</b> puts a line around each letter, which helps on a busy photo.
@@ -216,7 +219,7 @@ shapes</b> button above the Layers bar, or from <b>Shape</b> in the <b>[+]</b> m
 drag on the photo.  <b>Shift + U</b> takes the shape you used last.</p>
 
 <table>
-<tr><td><b>Drag</b></td><td>Draw a shape.  An arrow points to where you let go.</td></tr>
+<tr><td><b>Drag</b></td><td>Draw a shape.  An arrow points to where you let go.  Drag again beside it to draw another on the same layer.</td></tr>
 <tr><td><b>Shift</b></td><td>Draw a square or a circle.  A line is level, upright or at 45 degrees.</td></tr>
 <tr><td><b>Opt/Alt</b></td><td>Draw from the middle outward.</td></tr>
 <tr><td><b>Drag a handle</b></td><td>Change the size.  A line or an arrow has a handle at each end.  <b>Shift</b> keeps the proportions, and <b>Opt/Alt</b> keeps the middle in place.</td></tr>
@@ -225,12 +228,12 @@ drag on the photo.  <b>Shift + U</b> takes the shape you used last.</p>
 <tr><td><b>Drag the shape</b></td><td>Move it.  If it is not filled, drag its outline.</td></tr>
 <tr><td><b>Click a shape</b></td><td>Select it.  A click beside every shape selects none.</td></tr>
 <tr><td><b>Arrow keys</b></td><td>Nudge one pixel, or ten with <b>Shift</b>.</td></tr>
-<tr><td><b>Delete</b></td><td>Delete the selected shape.  The photo is never deleted while you have this tool.</td></tr>
+<tr><td><b>Delete</b></td><td>Delete the selected shape.  Its layer goes with the last shape on it.  The photo is never deleted while you have this tool.</td></tr>
 <tr><td><b>Return</b> or <b>Esc</b></td><td>Put the tool away.  The shapes stay.</td></tr>
 </table>
 
-<p>Each shape is a layer of its own, so you can move, fade, erase and adjust it like any other
-layer.  To draw another, drag again.</p>
+<p><b>To put a shape on a layer of its own</b>, choose it from <b>Shape</b> in the <b>[+]</b>
+menu on the Layers bar.  See <b>Several on one layer</b> below.</p>
 
 <p><b>Fill</b> and <b>Outline</b> in the panel each have a color, and you can turn either one
 off.  <b>Width</b> is the width of the line in photo pixels.  <b>Corners</b> rounds the corners
@@ -245,6 +248,32 @@ the same.</p>
 <p>The handles of the Shape tool change the size and leave the outline as wide as it was.  The
 <b>Move</b> tool makes everything larger, the outline and the shadow too.</p>
 
+<h2>Several on one layer</h2>
+<p>A layer can hold several texts, or several shapes of any kind.  Text and shapes cannot share
+a layer.  You can have as many layers of each as you like.</p>
+
+<p><b>Where the next one goes.</b>  If a text layer is selected, a new text goes on it.  If a
+shape layer is selected, a new shape goes on it.  Otherwise Winnow makes a new layer.  The panel
+tells you which before you start.</p>
+
+<p><b>To change one</b>, use the Text or Shape tool and click it.  The settings in the panel,
+the handles, the arrow keys and <b>Delete</b> then work on that one only.</p>
+
+<p><b>To change them all</b>, select the layer and put the tool away with <b>Esc</b>.  The
+settings in the panel then work on every text or shape on the layer.  A setting says
+<b>Mixed</b> where they differ.  Choose a value to give them all the same one.</p>
+
+<p><b>The layer as a whole.</b>  Move, <b>Opacity</b>, the eye, the eraser, the adjustments and
+<b>Cmd/Ctrl + J</b> work on everything on the layer together.  Use a layer of its own for a text
+or a shape that needs a different opacity.</p>
+
+<p>What you erased stays where it is on the layer.  If you move one shape, its erased part does
+not follow it.</p>
+
+<p>A new text or shape goes on top of the others, and its shadow falls on them.</p>
+
+<p>A layer can hold up to 200 texts or shapes.</p>
+
 <h2>Shadow</h2>
 <p>Tick <b>Shadow</b> in the panel to put a soft black shadow under a text or a shape.  It
 helps on a photo that is light in some places and dark in others.</p>
@@ -255,8 +284,8 @@ how far it falls.</p>
 <p>The shadow always falls down and to the right on the photo, also when you turn the text or
 the shape.  With <b>Distance</b> at 0 and some <b>Softness</b> it is a dark glow all round.</p>
 
-<p>It belongs to the layer: erasing and <b>Opacity</b> work on the shadow as well.  What you
-paint on the layer has no shadow.</p>
+<p>Each text or shape has its own shadow.  Erasing and <b>Opacity</b> work on the shadow as
+well.  What you paint on the layer has no shadow.</p>
 
 <p>The next text or shape starts with the same shadow as the last one.  Untick <b>Shadow</b>
 to stop that.</p>
@@ -288,8 +317,8 @@ order.</p>
 layer.  The crop applies to everything.</p>
 
 <p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity,
-eraser and blur</b> brings the pixels back as they were pasted.  Paint stays, and a line keeps
-its direction.</p>
+eraser and blur</b> brings the pixels back as they were pasted.  Paint stays, and each text or
+shape keeps its own place and angle on the layer.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
 layer.</p>

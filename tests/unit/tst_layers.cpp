@@ -462,6 +462,9 @@ private slots:
     void changingOneLeavesTheOthers();
     void someOfSeveralCannotBeRead();
     void aLayerHoldsOnlySoMuch();
+    void anOlderLayerIsMadeUpright();
+    void severalChangedAtOnce();
+    void theOneInHandIsFollowed();
 
     void stackRoundTrip();
     void stackRepairsLayers();
@@ -2726,7 +2729,7 @@ void TstLayers::aLayerHoldsOnlySoMuch()
 
     /* On a layer scaled down to next to nothing its numbers would be past what is read
        back: it is refused, and does not come back as something else. */
-    c = drawingLayer(box, 600, 400);
+    c.drawing = LayerDrawing::ToJson(LayerDrawing::Items{itemOf(box)});
     c.size = 0.0005;
     QVERIFY(!LayerItems::put(c, 1, one, frame));
     /* At a thirtieth of its size all of them are still in range, a wide shadow's too. */
@@ -2736,6 +2739,10 @@ void TstLayers::aLayerHoldsOnlySoMuch()
     QVERIFY(small30);
     const LayerDrawing::Drawing in = *(*LayerDrawing::ReadItems(small30->drawing))[1].drawing;
     QVERIFY(std::abs(in.softness - 1.5) < 1e-5 && std::abs(in.distance - 1.5) < 1e-5);
+    /* An older layer is made as large as the photo first, so it always takes another. */
+    c = drawingLayer(box, 600, 400);
+    c.size = 0.0005;
+    QVERIFY(LayerItems::put(c, 1, one, frame));
 
     if (someFont().isEmpty()) return;
     /* Each text could be drawn, but not all of them. */
@@ -2751,6 +2758,118 @@ void TstLayers::aLayerHoldsOnlySoMuch()
     QVERIFY(LayerDrawing::ReadItems(LayerDrawing::ToJson(items)));
     items.push_back(itemOf(page));
     QVERIFY(!LayerDrawing::ReadItems(LayerDrawing::ToJson(items), &why) && !why.isEmpty());
+}
+
+/* One made before a layer could hold several has its object's angle as its own. The first
+   change puts that on the object, and it looks as it did. */
+void TstLayers::anOlderLayerIsMadeUpright()
+{
+    const QSizeF frame(6000, 4000);
+    int k = 0;
+    for (const auto &[name, d] : someDrawings()) {
+        if (LayerDrawing::Bounds(d).isEmpty()) continue;
+        ++k;
+        PixelContent old = drawingLayer(d, 6000, 4000);
+        old = LayerTransform::scaledTo(old, 0.5 + 0.2 * k, frame);
+        old = LayerTransform::turnedTo(old, 47.0 * k - 170.0, frame);
+        old = LayerTransform::moved(old, QPointF(90 * k, -55 * k), false, frame);
+        const PixelContent up = LayerItems::upright(old, frame);
+        QVERIFY2(up != old, qPrintable(name));
+        QCOMPARE(up.rotation, 0.0);
+        QCOMPARE(QSize(up.w, up.h), QSize(6000, 4000));
+        const auto items = LayerDrawing::ReadItems(up.drawing);
+        QVERIFY(items && items->size() == 1 && !LayerDrawing::Read(up.drawing));
+        const QRectF a = LayerTransform::bounds(old, frame);
+        const QRectF b = LayerTransform::bounds(LayerItems::alone(up, (*items)[0], frame),
+                                                frame);
+        QVERIFY2(b.adjusted(-0.1, -0.1, 0.1, 0.1).contains(a) &&
+                 a.adjusted(-0.1, -0.1, 0.1, 0.1).contains(b), qPrintable(name));
+        QVERIFY(LayerItems::upright(up, frame) == up);              // once is enough
+        /* Only looked at, or let go where it was: as it is, to the letter. */
+        const auto was = LayerDrawing::ReadItems(old.drawing);
+        QVERIFY(LayerItems::put(old, 0, LayerItems::alone(old, (*was)[0], frame), frame)
+                == old);
+        /* What was brushed on it is the layer's, and turns with it. */
+        PixelContent brushed = old;
+        brushed.strokes = recipe({someStroke(1)});
+        QVERIFY(LayerItems::upright(brushed, frame) == brushed);
+    }
+}
+
+/* The panel's rows with no tool in hand. */
+void TstLayers::severalChangedAtOnce()
+{
+    const QSizeF frame(6000, 4000);
+    LayerDrawing::Items items = someItems();
+    LayerDrawing::Item star;
+    star.json = R"({"points":5,"type":"star"})";
+    items.insert(items.begin() + 2, star);
+    PixelContent c = paintLayer(6000, 4000);
+    c.drawing = LayerDrawing::ToJson(items);
+    c.rotation = 15.0;
+    c.size *= 1.4;
+
+    /* None of them wants it: the recipe is not rewritten. */
+    QVERIFY(LayerItems::changed(c, frame, [](PixelContent &, int) { return false; }) == c);
+    QVERIFY(LayerItems::changed(c, frame, [](PixelContent &, int) { return true; }) == c);
+
+    QList<int> asked;
+    const auto with = LayerItems::changed(c, frame, [&](PixelContent &one, int i) {
+        asked << i;
+        LayerDrawing::Drawing d = *LayerDrawing::Read(one.drawing);
+        if (d.kind != LayerDrawing::Kind::Line) return false;
+        d.outline = qRgb(1, 2, 3);
+        one.drawing = LayerDrawing::ToJson(d);
+        return true;
+    });
+    QVERIFY(with && *with != c);
+    QCOMPARE(int(asked.size()), int(items.size()) - 1);
+    QVERIFY(!asked.contains(2));
+    const auto now = LayerDrawing::ReadItems(with->drawing);
+    QCOMPARE(now->size(), items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto &was = items[i], &is = (*now)[i];
+        const bool line = was.drawing && was.drawing->kind == LayerDrawing::Kind::Line;
+        QCOMPARE(is.json == was.json, !line);
+        if (!line) continue;
+        QCOMPARE(is.drawing->outline, qRgb(1, 2, 3));
+        /* Only that: it is where it was, at its angle and as wide. */
+        QVERIFY(std::abs(LayerTransform::wrapped(is.turn - was.turn)) < 1e-5);
+        QVERIFY(QLineF(is.drawing->from, was.drawing->from).length() < 2e-6);
+        QVERIFY(std::abs(is.drawing->width - was.drawing->width) < 2e-6);
+    }
+    PixelContent bad = c;
+    bad.drawing = "{\"items\":7}";
+    QVERIFY(!LayerItems::changed(bad, frame, [](PixelContent &, int) { return true; }));
+}
+
+/* After an Undo: the one it changed or brought back. */
+void TstLayers::theOneInHandIsFollowed()
+{
+    auto listOf = [](const char *letters) {
+        LayerDrawing::Items items;
+        for (const char *c = letters; *c; ++c) {
+            LayerDrawing::Item i;
+            i.json = QString(QChar(*c));
+            items.push_back(i);
+        }
+        return items;
+    };
+    const struct { const char *was, *is; int hand, then; } all[] = {
+        {"abc", "abc", 1, 1},                       // something else was undone
+        {"abc", "abc", -1, -1},
+        {"abc", "aBc", 1, 1}, {"abc", "aBc", 2, 1}, {"abc", "aBc", -1, 1},
+        {"abc", "ABC", 1, 1}, {"abc", "ABC", -1, 2},        // a row for all of them
+        {"ac", "abc", 0, 1}, {"ac", "abc", -1, 1}, {"ab", "abc", 0, 2},     // came back
+        {"abc", "ab", 2, -1}, {"abc", "ac", 1, -1},         // the one in hand went
+        {"abc", "ab", 0, 0}, {"abc", "ac", 2, 1}, {"abc", "bc", 1, 0},      // another did
+        {"aaa", "aa", 0, 0}, {"a", "b", 0, 0}, {"abc", "ab", -1, -1},
+    };
+    for (const auto &t : all)
+        QVERIFY2(LayerItems::followed(listOf(t.was), listOf(t.is), t.hand) == t.then,
+                 qPrintable(QString("%1 to %2, %3: %4").arg(t.was, t.is).arg(t.hand)
+                                .arg(LayerItems::followed(listOf(t.was), listOf(t.is),
+                                                          t.hand))));
 }
 
 /* ---- The recipe, continued ---- */

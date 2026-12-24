@@ -15,11 +15,13 @@
     gesture STARTED from. The rectangle's own arithmetic is the Marquee's
     (SelectionMask::Box).
 
+    ONE SHAPE, AS IF IT HAD THE LAYER TO ITSELF: that is what "the layer" is here. On the
+    real one there may be others, and the shape has an angle of its own (LayerItems).
+
     WHERE THE ANGLE IS. A drawing has none: a turned shape is an upright one on a turned
-    layer, so Move, the Rotation field and the handles all turn the same thing. A LINE
-    LIES LEVEL on its layer for the same reason: which way it runs is the layer's
-    rotation, an arrow at 0 degrees pointing right. One that is bent (LayerDrawing::Bow)
-    has its ends level.
+    layer, so the Rotation field and the handles turn the same thing. A LINE LIES LEVEL
+    for the same reason: which way it runs is the rotation, an arrow at 0 degrees pointing
+    right. One that is bent (LayerDrawing::Bow) has its ends level.
 
     SIZING A BOX CHANGES THE DRAWING and leaves the layer where it is, so its outline
     keeps its width and what was erased stays put. The Move tool scales the layer, all of

@@ -14,7 +14,10 @@
 #include <QSignalSpy>
 #include <cmath>
 
+#include "Develop/Layers/layeritems.h"
+#include "Develop/Layers/layerrows.h"
 #include "Develop/Layers/layertool.h"
+#include "Develop/Layers/panelparts.h"
 #include "Develop/Layers/shapepanel.h"             // its fields
 #include "Develop/Layers/shapetool.h"
 
@@ -153,6 +156,23 @@ struct Hand {
     }
 };
 
+/* Several on a layer that Move put somewhere else, scaled and turned: a box, the one
+   given, and a line on top. */
+PixelContent among(const PixelContent &one, double rotation, double scale)
+{
+    PixelContent c = freshPaint(kFrame);
+    c = moved(turnedTo(scaledTo(c, scale, kFrame), rotation, kFrame), QPointF(310, -120),
+              false, kFrame);
+    c = *LayerItems::put(c, 0, boxAt(12.0), kFrame);
+    c = *LayerItems::put(c, 1, one, kFrame);
+    return *LayerItems::put(c, 2, lineAt(QPointF(300, 2500), QPointF(900, 2200)), kFrame);
+}
+
+LayerDrawing::Items itemsOf(const PixelContent &c)
+{
+    return *LayerDrawing::ReadItems(c.drawing);
+}
+
 } // namespace
 
 class TstShapeTool : public QObject
@@ -200,6 +220,10 @@ private slots:
     void aFilledBoxBecomesALineThatShows();
     void aLevelLineBecomesABoxThatIsNotFlat();
     void theEdgeOfEachShape();
+    void oneOfSeveral_data();
+    void oneOfSeveral();
+    void rowsOfSeveral();
+    void aMixedNumber();
 };
 
 void TstShapeTool::aBoxIsWhereItIsDrawn_data()
@@ -658,7 +682,9 @@ void TstShapeTool::shadowSliders()
     }
     /* ...also after it went through the recipe, which keeps six decimals. */
     QVERIFY(LayerDrawing::FromJson(LayerDrawing::ToJson(d), d));
-    const State s = stateOf(d, 2.0, next);
+    LayerRows::Values rows;
+    LayerRows::addShadow(rows, d, 2.0);
+    const State s = LayerRows::shadowOf(rows, next);
     QVERIFY(s.on);
     QCOMPARE(s.strength, double(Strength - 60));
     QVERIFY(std::abs(s.softness - (Softness - 60)) < 0.1);
@@ -691,7 +717,9 @@ void TstShapeTool::aShadowTurnedOffAndOn()
     QVERIFY(!next.shaded);
     QVERIFY(LayerDrawing::FromJson(LayerDrawing::ToJson(d), d));
     QVERIFY(!LayerDrawing::ToJson(d).contains("softness"));
-    const State s = stateOf(d, 1.6, next);
+    LayerRows::Values rows;
+    LayerRows::addShadow(rows, d, 1.6);
+    const State s = LayerRows::shadowOf(rows, next);
     QVERIFY(!s.on);
     QCOMPARE(s.strength, 80.0);
     QVERIFY(std::abs(s.distance - 44.0) < 1e-6);
@@ -921,6 +949,166 @@ void TstShapeTool::theEdgeOfEachShape()
     QVERIFY(std::abs(away(QPointF(1150, 1200))) < 0.05);
     QVERIFY(std::abs(away(QPointF(1150 + 40, 1200 - 30)) - 50.0) < 0.05);
     QVERIFY(std::abs(away(QPointF(1300 + 30, 1400 + 40)) - 50.0) < 0.05);
+}
+
+/* ---- Several on a layer ---- */
+
+void TstShapeTool::oneOfSeveral_data()
+{
+    QTest::addColumn<double>("rotation");
+    QTest::addColumn<double>("scale");
+    QTest::newRow("as made") << 0.0 << 1.0;
+    QTest::newRow("scaled") << 0.0 << 1.7;
+    QTest::newRow("turned") << -118.0 << 1.0;
+    QTest::newRow("both") << 33.0 << 0.45;
+}
+
+void TstShapeTool::oneOfSeveral()
+{
+    /* The same handles, on the one that is in hand, and the others are not touched. */
+    QFETCH(double, rotation);
+    QFETCH(double, scale);
+    const PixelContent layer = among(boxAt(25.0), rotation, scale);
+    const LayerDrawing::Items had = itemsOf(layer);
+    const PixelContent was = LayerItems::alone(layer, had[1], kFrame);
+    QVERIFY(std::abs(outlinePx(was) - 20.0) < 0.01);
+    QVERIFY(close(handleOf(was, SelectionMask::TopLeft),
+                  handleOf(boxAt(25.0), SelectionMask::TopLeft)));
+
+    Hand h(was);
+    PixelContent now = layer;
+    auto put = [&] {
+        const auto with = LayerItems::put(now, 1, h.last(), kFrame);
+        QVERIFY(with);
+        now = *with;
+        const LayerDrawing::Items is = itemsOf(now);
+        QCOMPARE(is.size(), had.size());
+        QCOMPARE(is[0].json, had[0].json);
+        QCOMPARE(is[2].json, had[2].json);
+        QCOMPARE(now.rotation, layer.rotation);
+        QCOMPARE(now.size, layer.size);
+        QCOMPARE(QPointF(now.cx, now.cy), QPointF(layer.cx, layer.cy));
+        h.tool.begin(LayerTool::Shape, LayerItems::alone(now, is[1], kFrame));
+    };
+    auto shown = [&] { return LayerItems::alone(now, itemsOf(now)[1], kFrame); };
+
+    /* Sized by a corner. */
+    const QPointF at = handleOf(was, SelectionMask::BottomRight);
+    const QPointF stays = handleOf(was, SelectionMask::TopLeft);
+    h.drag(at, at + QPointF(180, 140));
+    put();
+    QVERIFY(close(handleOf(shown(), SelectionMask::BottomRight), at + QPointF(180, 140)));
+    QVERIFY(close(handleOf(shown(), SelectionMask::TopLeft), stays));
+    QVERIFY(std::abs(outlinePx(shown()) - 20.0) < 0.05);
+
+    /* Turned about its own middle. */
+    const QPointF mid = centerOf(shown(), kFrame);
+    std::array<QPointF, 4> q;
+    for (int i = 0; i < 4; ++i) q[size_t(i)] = viewOf(handleOf(shown(), i));
+    h.drag(viewMap().inverted().map(ToolBox::turnHandle(q)), mid + QPointF(500, 0));
+    put();
+    QVERIFY(std::abs(shown().rotation - 90.0) < 0.01);
+    QVERIFY(close(centerOf(shown(), kFrame), mid));
+
+    /* Moved by its outline, and with the keys: photo pixels, whatever its layer's are. */
+    const QPointF edge = handleOf(shown(), SelectionMask::Top) + QPointF(0, 60);
+    h.drag(edge, edge + QPointF(-240, 90));
+    put();
+    QVERIFY(close(centerOf(shown(), kFrame), mid + QPointF(-240, 90)));
+    QVERIFY(h.key(Qt::Key_Right, Qt::ShiftModifier));
+    put();
+    QVERIFY(close(centerOf(shown(), kFrame), mid + QPointF(-230, 90)));
+
+    /* The line on top is held by its end. */
+    const auto line = [&] { return LayerItems::alone(now, itemsOf(now)[2], kFrame); };
+    const auto [a, b] = ShapeEdit::endsOf(line(), drawingOf(line()), kFrame);
+    QVERIFY(close(a, QPointF(300, 2500)) && close(b, QPointF(900, 2200)));
+    h.tool.begin(LayerTool::Shape, line());
+    h.drag(b, QPointF(1200, 2700));
+    now = *LayerItems::put(now, 2, h.last(), kFrame);
+    const auto [c, d] = ShapeEdit::endsOf(line(), drawingOf(line()), kFrame);
+    QVERIFY(close(c, a) && close(d, QPointF(1200, 2700)));
+}
+
+void TstShapeTool::rowsOfSeveral()
+{
+    using P = ShapePanel;
+    const double px = 4000.0;
+    Drawing box = look(ShapeEdit::Rectangle), line = look(ShapeEdit::Line);
+    LayerRows::Values v;
+    LayerRows::addShape(v, box, px);
+    LayerRows::addShape(v, line, px);
+    /* As wide and in the same color, though one is a line; a line has no fill. */
+    QCOMPARE(v.mixed, QSet<int>{P::Type});
+    QCOMPARE(v.value(P::Width, 0.0), 20.0);
+    QVERIFY(v.has(P::Filled) && !v.has(P::Fill) && !v.has(P::Heads));
+    QCOMPARE(v.value(P::Heads, 2), 2);                  // what an arrow would come with
+
+    /* A box that is filled beside one that is not: its color is not mixed with none. */
+    Drawing filled = box;
+    filled.filled = true;
+    filled.fill = qRgb(200, 10, 10);
+    filled.width = 0.0050001;                           // to a hair the same: 20 px
+    LayerRows::addShape(v, filled, px);
+    QCOMPARE(v.mixed, (QSet<int>{P::Type, P::Filled}));
+    QCOMPARE(v.value(P::Fill, QColor()), QColor(200, 10, 10));
+    filled.fill = qRgb(10, 200, 10);
+    filled.width = 0.01;
+    filled.corner = 30.0;
+    LayerRows::addShape(v, filled, px);
+    QCOMPARE(v.mixed, (QSet<int>{P::Type, P::Filled, P::Fill, P::Width, P::Corner}));
+
+    /* The shadow: one that is off has no strength to differ in. */
+    LayerRows::Values s;
+    Drawing shaded = box, next = box;
+    shaded.shaded = true;
+    shaded.strength = 70.0;
+    LayerRows::addShadow(s, box, 1.0);
+    LayerRows::addShadow(s, shaded, 1.0);
+    ShadowEdit::State st = LayerRows::shadowOf(s, next);
+    QCOMPARE(st.mixed, QSet<int>{ShadowEdit::On});
+    QCOMPARE(st.strength, 70.0);
+    shaded.strength = 20.0;
+    LayerRows::addShadow(s, shaded, 1.0);
+    QCOMPARE(LayerRows::shadowOf(s, next).mixed,
+             (QSet<int>{ShadowEdit::On, ShadowEdit::Strength}));
+}
+
+void TstShapeTool::aMixedNumber()
+{
+    /* It says so, and is silent until something else is typed, which is for all. */
+    QWidget window;
+    PanelParts::NumberBox *n = PanelParts::Number(&window, 0.1, 9999, 1, " px", {},
+                                                  "9999.9 px");
+    n->setNumber(12.0, false);
+    QCOMPARE(n->text(), QString("12.0 px"));
+    QSignalSpy changed(n, &QDoubleSpinBox::valueChanged);
+    n->setNumber(12.0, true);
+    QCOMPARE(n->text(), PanelParts::Mixed());
+    QVERIFY(n->isMixed());
+    changed.clear();                                // the panel does not listen meanwhile
+    QTest::keyClick(n, Qt::Key_Return);
+    QTest::keyClick(n, Qt::Key_Up);
+    QVERIFY(n->isMixed() && changed.isEmpty());
+    QTest::keyClicks(n, "7.5");
+    QVERIFY(changed.isEmpty());                     // not at every digit
+    QTest::keyClick(n, Qt::Key_Return);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.first().at(0).toDouble(), 7.5);
+    QVERIFY(!n->isMixed());
+    /* Deleted and nothing typed: still mixed. */
+    n->setNumber(12.0, true);
+    changed.clear();
+    QTest::keyClick(n, Qt::Key_Backspace);
+    QTest::keyClick(n, Qt::Key_Return);
+    QVERIFY(n->isMixed());
+    QCOMPARE(n->text(), PanelParts::Mixed());
+    /* Back to one number, the smallest among them. */
+    n->setNumber(0.1, false);
+    QCOMPARE(n->text(), QString("0.1 px"));
+    QVERIFY(!n->isMixed());
+    QTest::keyClick(n, Qt::Key_Down);
+    QCOMPARE(n->value(), 0.1);
 }
 
 QTEST_MAIN(TstShapeTool)

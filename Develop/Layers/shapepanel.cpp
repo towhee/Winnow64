@@ -56,6 +56,9 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
         connect(b, &ColorSwatch::edited, this, [this, field](const QColor &c) {
             emit styleEdited(field, c);
         });
+        connect(b, &ColorSwatch::canceled, this, [this, field] {
+            emit styleEdited(field, QVariant());
+        });
         return b;
     };
 
@@ -64,7 +67,7 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     for (int t = 0; t < ShapeEdit::TypeCount; ++t) typeCombo->addItem(ShapeEdit::nameOf(t));
     typeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     typeCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    typeCombo->setToolTip(tr("What the shape is. A selected one is turned into another."));
+    typeCombo->setPlaceholderText(PanelParts::Mixed());
     connect(typeCombo, &QComboBox::activated, this, [this](int t) {
         if (!populating) emit styleEdited(Type, t);
     });
@@ -99,7 +102,7 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     widthLbl = Caption(tr("Width"), this);
     widthField = PanelParts::Number(this, 0.1, 9999, 1, tr(" px"), QString(), "9999.9 px");
     connect(widthField, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        if (!populating) emit styleEdited(Width, v);
+        if (!populating && !widthField->isMixed()) emit styleEdited(Width, v);
     });
     l->addWidget(outlineOn);
     l->addWidget(outlineBtn);
@@ -123,6 +126,8 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     }
     headBtns[0]->setToolTip(tr("It points to where the drag ended."));
     headBtns[1]->setToolTip(tr("It points both ways."));
+    headsMixed = Caption(PanelParts::Mixed(), this);
+    l->addWidget(headsMixed);
     l->addStretch(1);
 
     /* ---- How round a rectangle's corners are. Drawn by the tree's delegate. ---- */
@@ -144,55 +149,74 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
 void ShapePanel::setState(const State &st, bool editing)
 {
     populating = true;
-    const bool line = st.type == ShapeEdit::Line || st.type == ShapeEdit::Arrow;
-    const bool arrow = st.type == ShapeEdit::Arrow;
-    typeCombo->setCurrentIndex(st.type);
+    const int types = st.types ? st.types : 1 << st.type;
+    const bool rects = types & 1 << ShapeEdit::Rectangle;
+    const bool boxes = rects || types & 1 << ShapeEdit::Ellipse;
+    const bool arrows = types & 1 << ShapeEdit::Arrow;
+    const bool lines = arrows || types & 1 << ShapeEdit::Line;
+    auto mixed = [&st](Field f) { return st.mixed.contains(f); };
+    typeCombo->setCurrentIndex(mixed(Type) ? -1 : st.type);
+    typeCombo->setToolTip(mixed(Type)
+        ? tr("There are several kinds of shape on this layer. Choose one to turn them all "
+             "into that.")
+        : tr("What the shape is. A selected one is turned into another."));
     editBtn->setChecked(editing);
 
-    fillLbl->setVisible(!line);
-    fillOn->setVisible(!line);
-    fillBtn->setVisible(!line);
-    fillOn->setChecked(st.filled);
-    fillBtn->setColor(st.fill);
-    fillBtn->setEnabled(st.filled);
-    outlineLbl->setText(line ? tr("Color") : tr("Outline"));
-    outlineOn->setVisible(!line);
-    outlineOn->setChecked(st.outlined);
-    outlineBtn->setColor(st.outline);
-    const bool outlined = line || st.outlined;
+    fillLbl->setVisible(boxes);
+    fillOn->setVisible(boxes);
+    fillBtn->setVisible(boxes);
+    const bool filled = st.filled || mixed(Filled);
+    PanelParts::SetTick(fillOn, st.filled, mixed(Filled));
+    fillBtn->setColor(st.fill, mixed(Fill));
+    fillBtn->setEnabled(filled);
+    outlineLbl->setText(boxes ? tr("Outline") : tr("Color"));
+    outlineOn->setVisible(boxes);
+    PanelParts::SetTick(outlineOn, st.outlined, mixed(Outlined));
+    outlineBtn->setColor(st.outline, mixed(Outline));
+    const bool outlined = lines || st.outlined || mixed(Outlined);
     outlineBtn->setEnabled(outlined);
     widthLbl->setEnabled(outlined);
     widthField->setEnabled(outlined);
-    widthField->setValue(st.width);
+    widthField->setNumber(st.width, mixed(Width));
 
-    /* With neither it could not be seen, so the last one stays on. */
+    /* With neither it could not be seen, so the last one stays on. A dash is turned on
+       first, which is always possible. */
     const QString last = tr("A shape needs a fill or an outline. Turn the other on first.");
-    fillOn->setEnabled(!st.filled || st.outlined);
-    fillOn->setToolTip(fillOn->isEnabled() ? tr("Fill the shape with a color.") : last);
-    outlineOn->setEnabled(!st.outlined || st.filled);
-    outlineOn->setToolTip(outlineOn->isEnabled() ? tr("Draw a line round the shape.")
-                                                 : last);
-    fillBtn->setToolTip(st.filled ? tr("The color inside. Click to choose another.")
-                                  : tr("Tick Fill first."));
+    fillOn->setEnabled(!st.fillStays || !st.filled || mixed(Filled));
+    fillOn->setToolTip(!fillOn->isEnabled() ? last
+                       : mixed(Filled) ? tr("Some of the shapes are filled. Click to fill "
+                                            "them all.")
+                                       : tr("Fill the shape with a color."));
+    outlineOn->setEnabled(!st.outlineStays || !st.outlined || mixed(Outlined));
+    outlineOn->setToolTip(!outlineOn->isEnabled() ? last
+                          : mixed(Outlined) ? tr("Some of the shapes have an outline. "
+                                                 "Click to give them all one.")
+                                            : tr("Draw a line round the shape."));
+    const QString several = tr("They have different colors. Click to choose one for all.");
+    fillBtn->setToolTip(!filled ? tr("Tick Fill first.") : mixed(Fill) ? several
+                                : tr("The color inside. Click to choose another."));
     const QString off = tr("Tick Outline first.");
-    outlineBtn->setToolTip(!outlined ? off
-                           : line ? tr("The line's color. Click to choose another.")
-                                  : tr("The color of the outline. Click to choose "
-                                       "another."));
+    outlineBtn->setToolTip(!outlined ? off : mixed(Outline) ? several
+                           : !boxes ? tr("The line's color. Click to choose another.")
+                                    : tr("The color of the outline. Click to choose "
+                                         "another."));
     widthField->setToolTip(!outlined ? off
-                           : arrow ? tr("How wide the line is, in photo pixels. The "
-                                        "arrowhead follows it.")
-                           : line ? tr("How wide the line is, in photo pixels.")
-                                  : tr("How wide the outline is, in photo pixels. Half of "
-                                       "it is outside the shape's edge."));
+        : mixed(Width) ? tr("The lines have different widths. Type one for all, in photo "
+                            "pixels.")
+        : boxes ? tr("How wide the outline is, in photo pixels. Half of it is outside the "
+                     "shape's edge.")
+        : arrows ? tr("How wide the line is, in photo pixels. The arrowhead follows it.")
+                 : tr("How wide the line is, in photo pixels."));
 
-    headsLbl->setVisible(arrow);
+    headsLbl->setVisible(arrows);
     for (int i = 0; i < 2; ++i) {
-        headBtns[i]->setVisible(arrow);
-        headBtns[i]->setChecked(st.heads == i + 1);
+        headBtns[i]->setVisible(arrows);
+        headBtns[i]->setChecked(!mixed(Heads) && st.heads == i + 1);
     }
-    cornerRow->setVisible(st.type == ShapeEdit::Rectangle);
+    headsMixed->setVisible(arrows && mixed(Heads));
+    cornerRow->setVisible(rects);
     cornerRow->setSliderReal("shapeCorner", st.corner);
+    cornerRow->setMixed("shapeCorner", mixed(Corner));
     populating = false;
 }
 

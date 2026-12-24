@@ -21,13 +21,14 @@ class QPainter;
 
     CLICK IN THE TEXT = the caret there, with Shift = select up to there, drag = select,
     double-click = a word. CLICK ANYWHERE ELSE = pressedAway: DevelopProperties picks up
-    another text layer that is there, or starts a new text, and if that put a text under
-    the pointer the press goes on in it. Beside the picture none starts: it could not be
-    seen, so such a click only finishes the one in hand. Return or Esc puts the tool down (while typing
-    they are the box's: a new line, and the same).
+    another text that is there, or starts a new one, and if that put a text under the
+    pointer the press goes on in it. Beside the picture none starts: it could not be seen,
+    so such a click only finishes the one in hand. Return or Esc puts the tool down (while
+    typing they are the box's: a new line, and the same).
 
-    The layer may be one that is not there yet: a content whose text is empty has a caret,
-    at the place it will start, and one with no drawing has none.
+    It has the text in hand as if that had the layer to itself (LayerItems::alone). It may
+    be one that is not there yet: a content whose text is empty has a caret, at the place
+    it will start, and one with no drawing has none.
 */
 class TextTool : public QObject
 {

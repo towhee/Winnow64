@@ -1948,7 +1948,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             emit panel->shadowEdited(ShadowEdit::Strength, 90.0);
             emit panel->shadowEdited(ShadowEdit::Softness, 40.0);
             emit panel->shadowEdited(ShadowEdit::Distance, 60.0);
-            const auto d = LayerDrawing::Read(developProperties->activePixels().drawing);
+            const auto d = LayerDrawing::Read(developProperties->selfTestItem().drawing);
             return d && d->shaded && d->strength == 90.0 && d->distance > d->softness;
         };
 
@@ -1984,7 +1984,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 return devTestKey(imageView, Qt::Key_T, Qt::ShiftModifier);
             };
             auto drawn = [dev]() -> QString {
-                const auto d = LayerDrawing::Read(dev->activePixels().drawing);
+                const auto d = LayerDrawing::Read(dev->selfTestItem().drawing);
                 return d ? d->text : QString();
             };
             const bool settled = !layerPlacing && !developProxyInFlight &&
@@ -2003,6 +2003,15 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 reached->wait = 0;
                 if (!textTool() || dev->layerTool() != LayerTool::Text)
                     return wrong("Shift+T did not");
+                /* Whatever the last run left in the settings: small white letters. */
+                dev->onTextStyle(DrawingPanel::Font, LayerDrawing::FirstFamily());
+                dev->onTextStyle(DrawingPanel::Size, 20.0);
+                dev->onTextStyle(DrawingPanel::Color, QColor(Qt::white));
+                dev->onTextStyle(DrawingPanel::AlignTo, 0);
+                dev->onTextStyle(DrawingPanel::Outlined, false);
+                dev->onTextStyle(DrawingPanel::Lines, 120.0);
+                dev->onTextStyle(DrawingPanel::Spacing, 0.0);
+                dev->onTextStyle(ShadowEdit::On, false);
                 if (dev->pixelLayers().size() != layers) return wrong("a layer, no text");
                 shot("text-ready");
                 /* Beside the photo is no place for one. */
@@ -2066,6 +2075,21 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 devTestDrag(imageView, {{-50, -4}});
                 if (!drawn().startsWith("Old Quail") || !box->toPlainText().startsWith("Old"))
                     return wrong("a click on it did not pick it up");
+                /* A click beside it starts another on the same layer, as one step. */
+                devTestDrag(imageView, {{-60, 90}});
+                if (!box->toPlainText().isEmpty()) return wrong("another one has words");
+                type("Marsh");
+                if (dev->pixelLayers().size() != layers || dev->selfTestItemCount() != 2 ||
+                    drawn() != "Marsh")
+                    return wrong("another one did not go on the same layer");
+                shot("text-two");
+                devTestDrag(imageView, {{-50, -4}});
+                if (!drawn().startsWith("Old Quail") || !box->toPlainText().startsWith("Old"))
+                    return wrong("a click on the first did not go back to it");
+                if (dev->historyStepText(-1) != "New text")
+                    return wrong("History says " + dev->historyStepText(-1));
+                if (!dev->activeLayerName().startsWith("Old Quail"))
+                    return wrong("with two the layer is called " + dev->activeLayerName());
                 press(Qt::Key_End, QString(), Qt::NoModifier);
                 type("xO");
                 if (!castShadow()) return wrong("no shadow under it");
@@ -2101,9 +2125,47 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (!dev->selfTestActivateLayer(/*pixelLayer=*/true) ||
                     !drawn().endsWith("xO"))
                     return wrong("after another photo it says: " + drawn());
+                if (dev->selfTestItemCount() != 2) return wrong("one of the two did not");
+                shot("text-both");                      // no tool: the rows are of both
                 dev->onTextStyle(ShadowEdit::On, false);
                 if (dev->activePixels().drawing.contains("shadow"))
                     return wrong("its shadow did not go");
+                {
+                    /* Both of them, in one step. */
+                    const QString was = dev->activePixels().drawing;
+                    dev->onTextStyle(DrawingPanel::Color, QColor(230, 40, 40));
+                    if (dev->activePixels().drawing.count("#e62828") != 2)
+                        return wrong("a color for both did not reach both");
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != was)
+                        return wrong("one Undo did not take it off both");
+                    /* The second one made to look different, as one visit. */
+                    textTool();
+                    devTestDrag(imageView, {{-50, 86}});
+                    dev->onTextStyle(DrawingPanel::Size, 34.0);
+                    dev->onTextStyle(DrawingPanel::Color, QColor(240, 200, 40));
+                    dev->onTextStyle(DrawingPanel::AlignTo, 1);
+                    dev->onTextStyle(DrawingPanel::Lines, 150.0);
+                    if (QFontDatabase::hasFamily("Courier New"))
+                        dev->onTextStyle(DrawingPanel::Font, "Courier New");
+                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    shot("text-mixed");
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != was)
+                        return wrong("one Undo did not take a visit's rows back");
+                    /* The second one emptied goes, and the layer stays. */
+                    textTool();
+                    devTestDrag(imageView, {{-50, 86}});
+                    if (drawn() != "Marsh") return wrong("a click did not take the second");
+                    press(Qt::Key_End, QString(), Qt::NoModifier);
+                    for (int i = 0; i < 5; ++i) press(Qt::Key_Backspace, "\b", Qt::NoModifier);
+                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    if (dev->pixelLayers().size() != 1 || dev->selfTestItemCount() != 1 ||
+                        !drawn().endsWith("xO"))
+                        return wrong("an empty one did not go by itself");
+                    dev->stepHistory(-1);
+                    if (dev->activePixels().drawing != was) return wrong("nor come back");
+                }
                 dev->deleteScope();             // the turns after this start without it
                 if (!dev->pixelLayers().isEmpty()) return wrong("the layer is still there");
                 break;
@@ -2114,8 +2176,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         };
 
         /* Shapes by hand: Shift+U and drags, over the photo while it renders. Each is one
-           layer and one step, the handles size it, one can be drawn inside another, a
-           click picks one up, and Delete takes the shape and never the photo. */
+           step, on a layer of its own when a new one was asked for and else on the selected
+           one. The handles size it, one can be drawn inside another, a click picks one up,
+           and Delete takes the shape and never the photo. */
         auto shapeTurn = [this, reached, shot, render, changes, castShadow]() -> bool {
             if (reached->rendering) return false;
             DevelopProperties *dev = developProperties;
@@ -2124,7 +2187,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 return true;
             };
             auto shape = [dev] {
-                const auto d = LayerDrawing::Read(dev->activePixels().drawing);
+                const auto d = LayerDrawing::Read(dev->selfTestItem().drawing);
                 return d ? *d : LayerDrawing::Drawing();
             };
             const bool settled = !layerPlacing && !developProxyInFlight &&
@@ -2145,8 +2208,12 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     dev->layerTool() != LayerTool::Shape)
                     return wrong("Shift+U did not");
                 dev->newShape(ShapeEdit::Rectangle);
-                /* Whatever the last run left in the settings: an outline, no shadow. */
+                /* Whatever the last run left in the settings: a thin white outline, no
+                   shadow. */
                 dev->onShapeStyle(ShapePanel::Outlined, true);
+                dev->onShapeStyle(ShapePanel::Outline, QColor(Qt::white));
+                dev->onShapeStyle(ShapePanel::Width, 1.6);
+                dev->onShapeStyle(ShapePanel::Heads, 1);
                 dev->onShapeStyle(ShapePanel::Filled, false);
                 dev->onShapeStyle(ShadowEdit::On, false);
                 if (dev->pixelLayers().size() != layers) return wrong("a layer, no shape");
@@ -2169,9 +2236,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 devTestDrag(imageView, {{-50, -20}, {40, 30}});
                 if (dev->pixelLayers().size() != layers + 2 || shape().heads != 1)
                     return wrong("no arrow inside it");
-                const double x = dev->activePixels().cx;
+                const QRectF at = LayerTransform::bounds(dev->selfTestItem(), layerFrameSize());
                 devTestKey(imageView, Qt::Key_Right);
-                if (dev->activePixels().cx <= x) return wrong("an arrow key did not nudge it");
+                if (LayerTransform::bounds(dev->selfTestItem(), layerFrameSize()).x() < at.x() + 0.9)
+                    return wrong("an arrow key did not nudge it");
                 devTestDrag(imageView, {{-5, 5}, {5, -13}});            // its middle
                 if (dev->pixelLayers().size() != layers + 2 || !(shape().bend.y() < -0.1))
                     return wrong("its middle did not bend it");
@@ -2230,7 +2298,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     return wrong("a click on it did not pick it up");
                 const QSizeF frame = layerFrameSize();
                 dev->onLayerField(LayerPanel::Width, frame.width() / 4.0);
-                const double w = ShapeEdit::sizeOf(dev->activePixels(), shape(), frame).width();
+                const double w = ShapeEdit::sizeOf(dev->selfTestItem(), shape(), frame).width();
                 if (std::abs(w - frame.width() / 4.0) > 0.5) return wrong("W did not size it");
                 dev->onShapeStyle(ShapePanel::Type, int(ShapeEdit::Ellipse));
                 if (shape().kind != LayerDrawing::Kind::Ellipse ||
@@ -2249,9 +2317,148 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 dev->stepHistory(-1);
                 if (shape().kind != LayerDrawing::Kind::Rect)
                     return wrong("Undo did not make it a rectangle again");
+                /* Several on this layer: an arrow in it from the menu, and another like it
+                   below with one more drag. */
+                dev->drawShape(ShapeEdit::Arrow);
+                shot("shape-adding");
+                devTestDrag(imageView, {{-60, -30}, {-10, 10}});
+                devTestDrag(imageView, {{-70, 85}, {50, 100}});
+                if (dev->pixelLayers().size() != 1 || dev->selfTestItemCount() != 3 ||
+                    shape().heads != 1)
+                    return wrong(QString("%1 on %2 layers and not 3 on one")
+                                     .arg(dev->selfTestItemCount())
+                                     .arg(dev->pixelLayers().size()));
+                if (dev->activeLayerName() != "Shapes")
+                    return wrong("of several it is called " + dev->activeLayerName());
+                render(&Reached::after);
+                break;
+            }
+            case 3: {
+                if (!settled) return false;
+                int most = 0, past = 0;                 // the lowest is in the last fifth
+                if (!changes(most, past)) return wrong("no render");
+                if (most < 8 || past < 8) return wrong("the photo does not show them all");
+                shot("shape-several");
+                auto item = [dev](int i) {
+                    const auto all = LayerDrawing::ReadItems(dev->activePixels().drawing);
+                    return all && i < int(all->size()) ? all->at(size_t(i)).json : QString();
+                };
+                /* One of them, taken by a click: moved, deleted, and brought back. */
+                const QString had = dev->activePixels().drawing;
+                const QString first = item(0), second = item(1), third = item(2);
+                devTestDrag(imageView, {{-90, 5}});
+                if (shape().kind != LayerDrawing::Kind::Rect || dev->activePixels().drawing != had)
+                    return wrong("a click did not take one of several");
+                devTestKey(imageView, Qt::Key_Right);
+                if (item(0) == first || item(1) != second || item(2) != third)
+                    return wrong("an arrow key did not move only the one");
+                if (dev->historyStepText(-1) != "Move shape")
+                    return wrong("History calls that " + dev->historyStepText(-1));
+                devTestKey(imageView, Qt::Key_Delete);
+                if (dev->selfTestItemCount() != 2 || item(0) != second || item(1) != third ||
+                    dev->historyStepText(-1) != "Delete shape")
+                    return wrong("Delete did not take only the one");
+                devTestKey(imageView, Qt::Key_Delete);
+                if (dev->selfTestItemCount() != 2 || dm->sf->rowCount() != photos)
+                    return wrong("Delete with none in hand took something");
+                dev->stepHistory(-1);
+                if (dev->selfTestItemCount() != 3 || shape().kind != LayerDrawing::Kind::Rect)
+                    return wrong("Undo did not put it back in hand");
+                dev->stepHistory(-1);
+                if (dev->activePixels().drawing != had) return wrong("nor back where it was");
+                /* The lowest one made to look different: only that one. Then with no tool the
+                   rows say so, and what is typed over that is for all of them. */
+                devTestDrag(imageView, {{-10, 92}});
+                dev->onShapeStyle(ShapePanel::Width, 5.0);
+                dev->onShapeStyle(ShapePanel::Outline, QColor(240, 200, 40));
+                dev->onShapeStyle(ShapePanel::Heads, 2);
+                dev->onShapeStyle(ShadowEdit::Strength, 30.0);
+                if (item(0) != first || item(1) != second || item(2) == third)
+                    return wrong("a row did not change only the one in hand");
+                devTestKey(imageView, Qt::Key_Escape);
+                shot("shape-mixed");
+                {
+                    auto type = [](QWidget *into, const QString &digits) {
+                        for (const QChar c : digits) {
+                            QKeyEvent e(QEvent::KeyPress, c.unicode(), Qt::NoModifier, c);
+                            QApplication::sendEvent(into, &e);
+                        }
+                        QKeyEvent e(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+                        QApplication::sendEvent(into, &e);
+                    };
+                    auto *panel = developDock->findChild<LayerPanel *>();
+                    QDoubleSpinBox *width = nullptr;
+                    QLineEdit *strength = nullptr;
+                    for (auto *b : panel->findChildren<QDoubleSpinBox *>())
+                        if (b->isVisible() && b->text() == "Mixed") width = b;
+                    if (!width) return wrong("no number says Mixed");
+                    type(width, "4");
+                    for (auto *e : panel->findChildren<QLineEdit *>())
+                        if (e->isVisible() && e->text() == "Mixed") strength = e;
+                    if (!strength) return wrong("no slider says Mixed");
+                    strength->selectAll();
+                    type(strength, "45");
+                    const auto all = LayerDrawing::ReadItems(dev->activePixels().drawing);
+                    const double unit = LayerTransform::unitOf(dev->activePixels(),
+                                                               layerFrameSize());
+                    int wide = 0, strong = 0;
+                    for (const LayerDrawing::Item &i : *all) {
+                        wide += std::abs(i.drawing->width * unit - 4.0) < 0.01;
+                        strong += i.drawing->shaded && i.drawing->strength == 45.0;
+                    }
+                    if (wide != 3 || strong != 2)
+                        return wrong(QString("typed over Mixed: %1 wide, %2 strong")
+                                         .arg(wide).arg(strong));
+                }
+                for (int i = 0; i < 6; ++i) dev->stepHistory(-1);
+                if (dev->activePixels().drawing != had) return wrong("six Undos did not undo it");
+                imageView->setFocus();      // the slider has it, and Esc would be the slider's
+                devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier);
                 if (!devTestKey(imageView, Qt::Key_Escape) ||
                     dev->layerTool() != LayerTool::Off)
                     return wrong("Esc did not put the tool away");
+                /* With no tool a row is for them all, in one step, and Move takes the
+                   layer. */
+                shot("shape-all");
+                dev->onShapeStyle(ShapePanel::Outline, QColor(230, 40, 40));
+                if (dev->activePixels().drawing.count("#e62828") != 3)
+                    return wrong("a color for all did not reach them all");
+                dev->stepHistory(-1);
+                if (dev->activePixels().drawing != had) return wrong("Undo did not take it off");
+                dev->onLayerField(LayerPanel::Rotation, 20.0);
+                if (dev->activePixels().drawing != had || dev->activePixels().rotation != 20.0)
+                    return wrong("Rotation did not turn the layer");
+                shot("shape-turned");
+                /* On the turned layer, still by hand: the line below, whose middle is where
+                   the layer took it. */
+                dev->stepHistory(-1);
+                devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier);
+                devTestDrag(imageView, {{-10, 92}});
+                if (shape().heads != 1 || item(2) != third)
+                    return wrong("a click did not take the arrow below");
+                /* An Undo in the middle of a drag: it is over, and nothing goes on. */
+                {
+                    QWidget *port = imageView->viewport();
+                    const QPointF mid = QRectF(port->rect()).center() + QPointF(-10, 92);
+                    auto mouse = [&](QEvent::Type type, QPointF by, Qt::MouseButtons held) {
+                        QMouseEvent e(type, mid + by, port->mapToGlobal(mid + by),
+                                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                                      held, Qt::NoModifier);
+                        QApplication::sendEvent(port, &e);
+                    };
+                    mouse(QEvent::MouseButtonPress, {}, Qt::LeftButton);
+                    mouse(QEvent::MouseMove, {0, -20}, Qt::LeftButton);
+                    mouse(QEvent::MouseMove, {0, -30}, Qt::LeftButton);
+                    dev->stepHistory(-1);
+                    const QString then = dev->activePixels().drawing;
+                    mouse(QEvent::MouseMove, {0, -40}, Qt::LeftButton);
+                    mouse(QEvent::MouseButtonRelease, {0, -40}, Qt::NoButton);
+                    if (dev->activePixels().drawing != then)
+                        return wrong("a drag went on after an Undo");
+                }
+                devTestKey(imageView, Qt::Key_Escape);
+                if (!dev->selfTestActivateLayer(/*pixelLayer=*/true))
+                    return wrong("the layer went with it");
                 dev->onShapeStyle(ShadowEdit::On, true);        // the next ones have none
                 dev->onShapeStyle(ShadowEdit::On, false);
                 dev->deleteScope();             // the turns after this start without it
@@ -2261,7 +2468,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             default: return true;
             }
             ++reached->shapePhase;
-            return reached->shapePhase > 2;
+            return reached->shapePhase > 3;
         };
 
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
@@ -2302,7 +2509,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (!textTurn()) return;
                 reached->wait = 0;
             }
-            if (reached->shapePhase < 3 && reached->wrong.isEmpty()) {
+            if (reached->shapePhase < 4 && reached->wrong.isEmpty()) {
                 if (!shapeTurn()) return;
                 reached->wait = 0;
             }

@@ -13,10 +13,11 @@ class QPainter;
     Shapes" under "Layers in Develop" in notes/Documentation.md. LayerTool has one, as it
     has the TextTool, and hands it the mouse and keys while it is on.
 
-    IT HOLDS NO RECIPE. It is given the selected shape, or one with nothing drawn yet that
-    says what the next is to look like (ShapeEdit::freshLike), and every gesture goes out
-    as `shaped`. fresh = it is a new one: DevelopProperties makes a layer for it at the
-    first of them.
+    IT HOLDS NO RECIPE. It is given the shape in hand, as if that had the layer to itself
+    (LayerItems::alone), or one with nothing drawn yet that says what the next is to look
+    like (ShapeEdit::freshLike), and every gesture goes out as `shaped`. fresh = it is a
+    new one: at the first of them DevelopProperties adds it to the selected layer, or makes
+    one for it.
 
     DRAG = draw a new shape, just like the one selected. Shift = a square or a circle, or
         a line in steps of 45 degrees; Opt = from the middle.

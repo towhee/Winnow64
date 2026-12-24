@@ -27,6 +27,7 @@
 #include <QVBoxLayout>
 #include <cmath>
 
+#include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/textbox.h"
 #include "Develop/Layers/texttool.h"
@@ -188,6 +189,8 @@ private slots:
     void onAPhotoOfAnotherShape_data();
     void onAPhotoOfAnotherShape();
     void tooMuchTextIsRefused();
+    void oneOfSeveral_data();
+    void oneOfSeveral();
 };
 
 void TstTextTool::initTestCase()
@@ -699,6 +702,64 @@ void TstTextTool::tooMuchTextIsRefused()
     QVERIFY(!LayerDrawing::MakeLetters(d));
     d.text = "Heron";
     QCOMPARE(LayerDrawing::ToJson(d), before);
+}
+
+/* ---- Several on a layer ---- */
+
+void TstTextTool::oneOfSeveral_data()
+{
+    aClickPutsTheCaretThere_data();
+}
+
+void TstTextTool::oneOfSeveral()
+{
+    /* The tool has the second of two, on a layer that Move scaled and turned. */
+    using namespace LayerTransform;
+    QFETCH(double, scale);
+    QFETCH(double, turn);
+    Drawing first = textOf("Marsh"), second = textOf("Great Blue\nHeron", 0.04);
+    first.at = QPointF(0.1, 0.1);
+    second.at = QPointF(0.4, 0.4);
+    PixelContent layer = freshPaint(kFrame);
+    layer = turnedTo(scaledTo(layer, scale, kFrame), turn, kFrame);
+    layer = *LayerItems::put(layer, 0, layerOf(first), kFrame);
+    layer = *LayerItems::put(layer, 1, turnedTo(layerOf(second), 20.0, kFrame), kFrame);
+    const auto had = *LayerDrawing::ReadItems(layer.drawing);
+    const auto one = [&](size_t i) {
+        return LayerItems::alone(layer, (*LayerDrawing::ReadItems(layer.drawing))[i], kFrame);
+    };
+
+    Session s("Great Blue\nHeron");
+    s.content = one(1);
+    s.tool.setContent(s.content);
+    for (int position : {0, 3, 10, 11, 16}) {
+        s.tool.press(s.at(position), Qt::NoModifier);
+        s.tool.release();
+        QCOMPARE(s.box.textCursor().position(), position);
+    }
+    /* A press in the other one is not in this one, and the other is there. */
+    const QPointF there = bounds(one(0), kFrame).center();
+    s.tool.press(viewOf(there), Qt::NoModifier);
+    s.tool.release();
+    QCOMPARE(s.away.size(), 1);
+    QVERIFY(holds(one(0), s.away.first(), kFrame));
+    QVERIFY(!holds(one(1), s.away.first(), kFrame));
+
+    /* What is typed changes only the one, which starts where it did. */
+    const QRectF was = bounds(one(1), kFrame);
+    s.tool.press(s.at(16), Qt::NoModifier);
+    s.tool.release();
+    QTest::keyClicks(&s.box, "s");
+    const auto with = LayerItems::put(layer, 1, s.content, kFrame);
+    QVERIFY(with);
+    layer = *with;
+    const auto now = *LayerDrawing::ReadItems(layer.drawing);
+    QCOMPARE(now.size(), had.size());
+    QCOMPARE(now[0].json, had[0].json);
+    QCOMPARE(now[1].drawing->text, QString("Great Blue\nHerons"));
+    QVERIFY(std::abs(now[1].turn - had[1].turn) < 1e-5);
+    const QRectF is = bounds(one(1), kFrame);
+    QVERIFY(QLineF(is.topLeft(), was.topLeft()).length() < 2.0);
 }
 
 QTEST_MAIN(TstTextTool)
