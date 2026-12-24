@@ -7,6 +7,7 @@
 #include <QFontMetricsF>
 #include <QGlyphRun>
 #include <QImage>
+#include <QLineF>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -232,14 +233,172 @@ const char *AlignName(Align a)
 
 /* ---- What there is to fill ---- */
 
+constexpr double kHeadLong = 4.0, kHeadWide = 1.9;          // widths; the second a half
+
+/*
+    One edge of a bent line, `off` to the side of it, from t0 to t1: on from where the
+    path is, or as a start.
+
+    In steps of 5 degrees of turn, wherever on the line those are: where it doubles back
+    it turns half way round in next to no length, and the outer edge goes round that end.
+*/
+void AlongBow(QPainterPath &path, const LayerDrawing::Bow &bow, double t0, double t1,
+              double off, bool start)
+{
+    auto cross = [](QPointF a, QPointF b) { return a.x() * b.y() - a.y() * b.x(); };
+    auto angleOf = [](QPointF p) { return std::atan2(p.y(), p.x()); };
+    auto unit = [](double a) { return QPointF(std::cos(a), std::sin(a)); };
+    const QPointF first = bow.way(0.0), last = bow.way(1.0);
+    const double turn = bow.turn();
+    /* The way at t, as how far it has turned since the start of the line. */
+    auto turned = [&](double t) {
+        if (turn == 0.0 || t <= 0.0) return 0.0;
+        if (t >= 1.0) return turn;
+        const QPointF w = bow.way(t);
+        const double a = std::atan2(cross(first, w), QPointF::dotProduct(first, w));
+        /* Half way round may come out as the other way round, and none as a hair less. */
+        constexpr double kRight = 1.5707963267948966;
+        return turn > 0.0 ? std::clamp(a < -kRight ? turn : a, 0.0, turn)
+                          : std::clamp(a > kRight ? turn : a, turn, 0.0);
+    };
+    /* With `pull` on an end there is no way to go by at that end. */
+    const double base = angleOf(first.isNull() ? last : first);
+    const double a0 = turned(t0), a1 = turned(t1);
+    const int n = std::max(1, int(std::ceil(std::abs(a1 - a0) / 0.0873)));
+    const double step = (a1 - a0) / n, k = 4.0 / 3.0 * std::tan(step / 4.0) * off;
+    auto when = [&](int i) {
+        if (i == 0) return t0;
+        if (i == n) return t1;
+        const QPointF u = unit(base + a0 + step * i);
+        const double x = cross(first, u), y = cross(last, u);
+        const double t = x == y ? t0 : x / (x - y);
+        return t0 < t1 ? std::clamp(t, t0, t1) : std::clamp(t, t1, t0);
+    };
+    auto edge = [&](double t, double a) {
+        const QPointF u = unit(base + a);
+        return bow.at(t) + QPointF(-u.y(), u.x()) * off;
+    };
+    double t = t0;
+    if (start) path.moveTo(edge(t0, a0));
+    else path.lineTo(edge(t0, a0));
+    for (int i = 0; i < n; ++i) {
+        const double next = when(i + 1), a = a0 + step * i, b = a + step;
+        const double third = (next - t) / 3.0;
+        path.cubicTo(edge(t, a) + bow.way(t) * third - unit(base + a) * k,
+                     edge(next, b) - bow.way(next) * third + unit(base + b) * k,
+                     edge(next, b));
+        t = next;
+    }
+}
+
+/*
+    A line that is bent, and its heads. Each is a piece of its own, all going round the
+    same way, and they lie over one another: the line ends inside its head.
+
+    A HEAD IS NOT BENT, and is as large as on a straight line. It points the way the line
+    goes to its end from as far off as the head is long, or from where the line has
+    turned 60 degrees if that is nearer: a head on a tight bend would otherwise point
+    across it. Nor from any farther back than where the line begins to come nearer to its
+    end again.
+*/
+QPainterPath BentPath(const Drawing &d)
+{
+    const LayerDrawing::Bow bow(d);
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    const double half = d.width / 2.0;
+    const double head = d.heads > 0
+        ? std::min(kHeadLong * d.width, bow.length() / std::min(d.heads, 2)) : 0.0;
+    const double wide = std::max(half, kHeadWide * head / kHeadLong);
+    double ends[2] = {0.0, 1.0};                    // of the line itself
+    struct Head { QPointF tip, base, side; };
+    std::vector<Head> heads;
+    for (int i = 0; i < std::min(d.heads, 2) && head > 0.0; ++i) {
+        const double tipAt = i == 0 ? 1.0 : 0.0, farthest = d.heads > 1 ? 0.5 : 1.0;
+        auto at = [&](double s) { return i == 0 ? 1.0 - s : s; };      // s = back from it
+        const QPointF tip = bow.at(tipAt), way = bow.way(tipAt);
+        auto off = [&](double s) { return QLineF(tip, bow.at(at(s))).length(); };
+        auto turned = [&](double s) {
+            const QPointF w = bow.way(at(s));
+            return std::abs(std::atan2(way.x() * w.y() - way.y() * w.x(),
+                                       QPointF::dotProduct(way, w)));
+        };
+        /* The first s from the tip where that holds, or as far as there is. */
+        auto back = [&](auto holds) {
+            constexpr int kSteps = 256;
+            for (int k = 1; k <= kSteps; ++k) {
+                double hi = farthest * k / kSteps, lo = farthest * (k - 1) / kSteps;
+                if (!holds(hi)) continue;
+                for (int j = 0; j < 24; ++j) (holds((lo + hi) / 2) ? hi : lo) = (lo + hi) / 2;
+                return hi;
+            }
+            return farthest;
+        };
+        /* A turn within the last width and a half is under the head. */
+        const double from = back([&](double s) {
+            const double r = off(s);
+            return r >= head ||
+                   (r >= 1.5 * d.width &&
+                    (turned(s) >= 1.0472 || (s < farthest && off(s + 1e-4) < r)));
+        });
+        QPointF u = tip - bow.at(at(from));
+        if (u.isNull()) u = i == 0 ? d.to - d.from : d.from - d.to;
+        u /= std::hypot(u.x(), u.y());
+        heads.push_back({tip, tip - u * head, QPointF(-u.y(), u.x()) * wide});
+        /* Far enough into the head to be under all of its base, and not so far that it
+           is wider than the head is there. */
+        const double in = head * std::clamp(1.2 * half / wide, 0.75, 1.0);
+        const double most = std::min(off(from), in);
+        ends[1 - i] = at(std::min(from, back([&](double s) { return off(s) >= most; })));
+    }
+    AlongBow(path, bow, ends[0], ends[1], -half, true);
+    AlongBow(path, bow, ends[1], ends[0], half, false);
+    path.closeSubpath();
+    /* Where it turns more sharply than it is wide its inner edge goes round backward, and
+       takes away what lies under that. The rest of the line makes up for it, except right
+       at an end, where there is no more of it: there the turn is filled in. */
+    const double turn = bow.turn();
+    const QPointF first = bow.at(ends[0]), last = bow.at(ends[1]), a = bow.way(0.0);
+    const int steps = int(std::abs(turn) / 0.0873);
+    for (int i = 1; i <= steps; ++i) {
+        const double angle = std::atan2(a.y(), a.x()) + turn * i / (steps + 1);
+        const QPointF u(std::cos(angle), std::sin(angle)), z = bow.way(1.0);
+        const double x = a.x() * u.y() - a.y() * u.x(), y = z.x() * u.y() - z.y() * u.x();
+        const double t = x == y ? 0.5 : x / (x - y);
+        if (t < ends[0] || t > ends[1]) continue;
+        const QPointF p = bow.at(t), w = bow.way(t), more = z - a;
+        const double speed = std::hypot(w.x(), w.y());
+        const double bends = std::abs(w.x() * more.y() - w.y() * more.x());
+        if (speed * speed * speed > bends * half ||
+            std::min(QLineF(p, first).length(), QLineF(p, last).length()) > d.width)
+            continue;
+        constexpr double kRound = 0.5522847498;         // a quarter circle as a cubic
+        path.moveTo(p + QPointF(half, 0));
+        QPointF e(half, 0);
+        for (int q = 0; q < 4; ++q) {
+            const QPointF n(-e.y(), e.x());
+            path.cubicTo(p + e + n * kRound, p + n + e * kRound, p + n);
+            e = n;
+        }
+        path.closeSubpath();
+    }
+    for (const Head &h : heads) {
+        path.moveTo(h.base - h.side);
+        path.lineTo(h.tip);
+        path.lineTo(h.base + h.side);
+        path.closeSubpath();
+    }
+    return path;
+}
+
 /* A line and its heads in one piece, so nothing shows where they meet. */
 QPainterPath LinePath(const Drawing &d)
 {
-    constexpr double kHeadLong = 4.0, kHeadWide = 1.9;      // widths; the second a half
     QPainterPath path;
     const QPointF way = d.to - d.from;
     const double len = std::hypot(way.x(), way.y());
     if (!(len > 0.0) || !(d.width > 0.0)) return path;
+    if (!d.bend.isNull()) return BentPath(d);
     const QPointF u = way / len, v(-u.y(), u.x());
     auto at = [&](double along, double across) { return d.from + u * along + v * across; };
     /* Heads as long as the line leaves room for, narrower in step, but never narrower
@@ -515,6 +674,65 @@ void Lay(quint16 *o, const std::vector<uchar> &cover, const quint16 color[3])
 
 namespace LayerDrawing {
 
+/* ---- A bent line ---- */
+
+Bow::Bow(const Drawing &d)
+    : from(d.from), pull(2.0 * MiddleOf(d) - (d.from + d.to) / 2.0), to(d.to)
+{
+}
+
+QPointF Bow::at(double t) const
+{
+    const double m = 1.0 - t;
+    return from * (m * m) + pull * (2.0 * m * t) + to * (t * t);
+}
+
+QPointF Bow::way(double t) const
+{
+    return ((pull - from) * (1.0 - t) + (to - pull) * t) * 2.0;
+}
+
+double Bow::away(QPointF p) const
+{
+    constexpr int kSteps = 64;
+    auto off = [&](double t) { return QLineF(p, at(t)).length(); };
+    int best = 0;
+    double least = off(0.0);
+    for (int i = 1; i <= kSteps; ++i)
+        if (const double r = off(double(i) / kSteps); r < least) { best = i; least = r; }
+    double lo = std::max(0, best - 1) / double(kSteps);
+    double hi = std::min(kSteps, best + 1) / double(kSteps);
+    for (int i = 0; i < 40; ++i) {
+        const double a = lo + (hi - lo) / 3.0, b = hi - (hi - lo) / 3.0;
+        (off(a) < off(b) ? hi : lo) = off(a) < off(b) ? b : a;
+    }
+    return std::min(least, off((lo + hi) / 2.0));
+}
+
+double Bow::length() const
+{
+    constexpr int kSteps = 256;
+    double sum = 0.0;
+    for (int i = 0; i < kSteps; ++i)
+        sum += QLineF(at(double(i) / kSteps), at(double(i + 1) / kSteps)).length();
+    return sum;
+}
+
+double Bow::turn() const
+{
+    const QPointF a = pull - from, b = to - pull;
+    /* None where one of them has no length: that is a straight line. */
+    const double least = 1e-9 * std::hypot(a.x() + b.x(), a.y() + b.y());
+    if (std::hypot(a.x(), a.y()) <= least || std::hypot(b.x(), b.y()) <= least) return 0.0;
+    return std::atan2(a.x() * b.y() - a.y() * b.x(), QPointF::dotProduct(a, b));
+}
+
+QPointF MiddleOf(const Drawing &d)
+{
+    const QPointF way = d.to - d.from;
+    return (d.from + d.to) / 2.0 + way * d.bend.x() + QPointF(-way.y(), way.x()) * d.bend.y();
+}
+
 /* ---- In the recipe ---- */
 
 QString ToJson(const Drawing &d)
@@ -546,6 +764,8 @@ QString ToJson(const Drawing &d)
         o["from"] = QJsonArray{n(d.from.x()), n(d.from.y())};
         o["to"] = QJsonArray{n(d.to.x()), n(d.to.y())};
         o["heads"] = d.heads;
+        if (const QPointF b(n(d.bend.x()), n(d.bend.y())); !b.isNull())
+            o["bend"] = QJsonArray{b.x(), b.y()};
         break;
     case Kind::None:
         return QString();
@@ -612,6 +832,9 @@ bool FromJson(const QString &json, Drawing &d, QString *err)
         if (!Nums(o, "to", 2, v)) return no(damaged);
         d.to = QPointF(v[0], v[1]);
         d.heads = int(Num(o, "heads", 0, 0, 2));
+        if (Nums(o, "bend", 2, v))
+            d.bend = QPointF(std::clamp(v[0], -kMostBend, kMostBend),
+                             std::clamp(v[1], -kMostBend, kMostBend));
     }
     else return no(QObject::tr("This layer was made by a newer version of Winnow."));
     d.filled = ColorIn(o, "fill", d.fill) || d.kind == Kind::Text;

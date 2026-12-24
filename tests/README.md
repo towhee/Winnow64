@@ -124,11 +124,12 @@ undo does not take it back.
 baked layer is out of date.
 
 **Paint, Blur, Text and Shapes** are worked by hand in the same way. Text is typed with
-letters that are Develop's keys, undone, picked up again with a click, and left for another
-photo in the middle of a word. A rectangle and an arrow in it are drawn, sized and nudged, the
-arrow is deleted (and only that, not the photo), and the rectangle picked up with a click and
-turned into an ellipse and back. The text and the arrow get a shadow from the panel's rows: the
-photo must be darker for it, and it must go along to another photo.
+letters that are Develop's keys, undone, picked up again with a click, and left for
+another photo in the middle of a word. A rectangle and an arrow in it are drawn, sized and
+nudged, the arrow is curved by its middle and deleted (and only that, not the photo), and
+the rectangle picked up with a click and turned into an ellipse and back. The text and the
+arrow get a shadow from the panel's rows: the photo must be darker for it, and it must go
+along to another photo.
 
 Then **Bake Layers**, once: the photo must look the same from the baked picture, an edit
 under it must not show until it is baked again, and with its picture gone the layers must be

@@ -176,6 +176,13 @@ private slots:
     void sizingLeavesTheLayerWhereItIs();
     void turningIsAboutTheMiddle();
     void aLineIsHeldByItsEnds();
+    void itsMiddleBendsALine_data();
+    void itsMiddleBendsALine();
+    void aBentLineGoesStraightAgain();
+    void aBentLineKeepsItsForm();
+    void aBentLineIsHeldWhereItIs();
+    void aShortLineHasNoMiddle();
+    void theNextLineIsStraight();
     void whatIsTakenHoldOf();
     void anOutlineCanBeDrawnIn();
     void theNextOneLooksTheSameOnThePhoto();
@@ -424,9 +431,9 @@ void TstShapeTool::aLineIsHeldByItsEnds()
     QVERIFY(close(ends.first, QPointF(1300, 500)));
     QVERIFY(close(ends.second, b));
 
-    /* By the middle it moves whole. */
+    /* Between the handles it moves whole. */
     h.tool.begin(LayerTool::Shape, was);
-    h.drag((a + b) / 2.0, (a + b) / 2.0 + QPointF(100, -40));
+    h.drag(a + (b - a) / 4.0, a + (b - a) / 4.0 + QPointF(100, -40));
     ends = ShapeEdit::endsOf(h.last(), drawingOf(h.last()), kFrame);
     QVERIFY(close(ends.first, a + QPointF(100, -40)));
     QVERIFY(close(ends.second, b + QPointF(100, -40)));
@@ -436,6 +443,154 @@ void TstShapeTool::aLineIsHeldByItsEnds()
     h.tool.begin(LayerTool::Shape, was);
     h.drag(b, a);
     QVERIFY(ShapeEdit::isDrawn(drawingOf(h.last())));
+}
+
+void TstShapeTool::itsMiddleBendsALine_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<QPointF>("to");
+    QTest::addColumn<QPointF>("off");
+    for (int t : {int(ShapeEdit::Line), int(ShapeEdit::Arrow)})
+        for (const QPointF &to : {QPointF(1800, 1400), QPointF(200, 1000), QPointF(1100, 200)})
+            for (const QPointF &off : {QPointF(0, -900), QPointF(250, 200), QPointF(-200, 60),
+                                       QPointF(900, 30), QPointF(-700, -1500)})
+                QTest::addRow("%d to %g,%g by %g,%g", t, to.x(), to.y(), off.x(), off.y())
+                    << t << to << off;
+}
+
+void TstShapeTool::itsMiddleBendsALine()
+{
+    QFETCH(int, type);
+    QFETCH(QPointF, to);
+    QFETCH(QPointF, off);
+    const QPointF from(1000, 800), mid = (from + to) / 2.0, way = to - from;
+    const QPointF u = way / std::hypot(way.x(), way.y()), v(-u.y(), u.x());
+    const PixelContent was = lineAt(from, to, type);
+    Hand h(was);
+    QCOMPARE(h.shape->handleAt(viewOf(mid)), int(ShapeEdit::Bend));
+    /* Along the line as well as away from it: the handle is where it is dragged. */
+    const QPointF press = mid + QPointF(8, -6), by = u * off.x() + v * off.y();
+    h.drag(press, press + by);
+    const PixelContent c = h.last();
+    const Drawing d = drawingOf(c);
+    QVERIFY(!h.fresh());
+    QCOMPARE(h.steps(), 1);
+    QVERIFY(close(ShapeEdit::middleOf(c, d, kFrame), mid + by));
+    QCOMPARE(h.shape->handleAt(viewOf(mid + by)), int(ShapeEdit::Bend));
+    const auto [a, b] = ShapeEdit::endsOf(c, d, kFrame);
+    QVERIFY(close(a, from));
+    QVERIFY(close(b, to));
+    QCOMPARE(int(ShapeEdit::typeOf(d)), type);
+    QCOMPARE(c.rotation, was.rotation);
+    QCOMPARE(c.cx, was.cx);                         // what was erased stays where it was
+    QCOMPARE(c.cy, was.cy);
+    QVERIFY(std::abs(outlinePx(c) - 20.0) < 0.01);
+
+    /* Shift: evenly, straight away from the line. */
+    h.tool.begin(LayerTool::Shape, was);
+    h.drag(press, press + by, Qt::ShiftModifier);
+    if (std::abs(off.y()) > 50.0)
+        QVERIFY(close(ShapeEdit::middleOf(h.last(), drawingOf(h.last()), kFrame),
+                      mid + v * off.y()));
+}
+
+void TstShapeTool::aBentLineGoesStraightAgain()
+{
+    const QPointF a(1000, 800), b(1800, 1400), mid = (a + b) / 2.0;
+    const PixelContent was = lineAt(a, b, ShapeEdit::Arrow);
+    Hand h(was);
+    h.drag(mid, mid + QPointF(-180, 240));
+    const PixelContent bent = h.last();
+    QVERIFY(!drawingOf(bent).bend.isNull());
+    QVERIFY(bent.drawing.contains("bend"));
+    /* Within a few pixels of the straight line, anywhere on it, it is as it was. */
+    for (const QPointF &to : {mid + QPointF(-6, 8), a + (b - a) * 0.8 + QPointF(6, -8)}) {
+        h.tool.begin(LayerTool::Shape, bent);
+        h.drag(ShapeEdit::middleOf(bent, drawingOf(bent), kFrame), to);
+        QCOMPARE(h.last().drawing, was.drawing);
+    }
+}
+
+void TstShapeTool::aBentLineKeepsItsForm()
+{
+    /* A quarter as far off as it is long, and a tenth nearer to its end, whichever way it
+       is made longer. */
+    const QPointF a(1000, 800), b(1800, 1400), mid = (a + b) / 2.0;
+    Hand h(lineAt(a, b, ShapeEdit::Arrow));
+    h.drag(mid, mid + QPointF(-150, 200) + (b - a) / 10.0);
+    const PixelContent bent = h.last();
+    auto formed = [](const PixelContent &c, QPointF from, QPointF to) {
+        const Drawing d = drawingOf(c);
+        const QPointF way = to - from;
+        const auto ends = ShapeEdit::endsOf(c, d, kFrame);
+        return close(ends.first, from) && close(ends.second, to) &&
+               close(ShapeEdit::middleOf(c, d, kFrame),
+                     (from + to) / 2.0 + way / 10.0 + QPointF(-way.y(), way.x()) / 4.0);
+    };
+    QVERIFY(formed(bent, a, b));
+    h.tool.begin(LayerTool::Shape, bent);
+    h.drag(b, QPointF(900, 2000));
+    QVERIFY(formed(h.last(), a, QPointF(900, 2000)));
+    h.tool.begin(LayerTool::Shape, bent);
+    h.drag(a, QPointF(2400, 1500));
+    QVERIFY(formed(h.last(), QPointF(2400, 1500), b));
+    QVERIFY(std::abs(ShapeEdit::sizeOf(bent, drawingOf(bent), kFrame).width() - 1000) < 0.05);
+    QVERIFY(formed(ShapeEdit::sizedTo(bent, drawingOf(bent), 500, 0, kFrame), a, mid));
+    /* A line of it is bent alike; a box is not, and nor is the line made of that. */
+    PixelContent c = ShapeEdit::madeInto(bent, drawingOf(bent), ShapeEdit::Line, 1, kFrame);
+    QVERIFY(formed(c, a, b));
+    c = ShapeEdit::madeInto(bent, drawingOf(bent), ShapeEdit::Rectangle, 1, kFrame);
+    QVERIFY(!c.drawing.contains("bend"));
+    c = ShapeEdit::madeInto(c, drawingOf(c), ShapeEdit::Arrow, 1, kFrame);
+    QVERIFY(drawingOf(c).bend.isNull());
+}
+
+void TstShapeTool::aBentLineIsHeldWhereItIs()
+{
+    /* From (1000, 1000) to (2000, 1000) by way of (1500, 500): evenly, so a parabola. */
+    PixelContent c = lineAt(QPointF(1000, 1000), QPointF(2000, 1000), ShapeEdit::Arrow);
+    c = ShapeEdit::bentTo(c, drawingOf(c), QPointF(1500, 500), false, 1.0, kFrame);
+    auto away = [&c](QPointF p) { return ShapeEdit::outside(c, drawingOf(c), p, kFrame); };
+    const QPointF on(1250, 625);
+    QVERIFY(std::abs(away(QPointF(1500, 500))) < 0.05);
+    QVERIFY(std::abs(away(on)) < 0.05);
+    QVERIFY(std::abs(away(QPointF(1500, 440)) - 60.0) < 0.05);
+    QVERIFY(std::abs(away(QPointF(1500, 1000)) - 433.01) < 0.05);   // the straight way
+    QVERIFY(std::abs(away(QPointF(2030, 1040)) - 50.0) < 0.05);     // past its point
+    Hand h(c);
+    QCOMPARE(h.shape->handleAt(viewOf(on)), int(ShapeEdit::Inside));
+    QCOMPARE(h.shape->handleAt(viewOf(QPointF(1500, 1000))), int(ShapeEdit::None));
+    h.drag(on, on + QPointF(40, 80));
+    QVERIFY(close(ShapeEdit::middleOf(h.last(), drawingOf(h.last()), kFrame),
+                  QPointF(1540, 580)));
+    /* Move's box is round all of it: its start is cut off square, 20 px wide. */
+    const QRectF b = bounds(c, kFrame);
+    QVERIFY(std::abs(b.top() - 490.0) < 0.1);
+    QVERIFY(std::abs(b.left() - (1000.0 - 10.0 * 2.0 / std::sqrt(5.0))) < 0.1);
+    QVERIFY(std::abs(b.bottom() - (1000.0 + 10.0 / std::sqrt(5.0))) < 0.1);
+}
+
+void TstShapeTool::aShortLineHasNoMiddle()
+{
+    /* 40 px of the view: its ends could not be told from its middle. */
+    const QPointF a(1000, 800), b(1160, 800);
+    PixelContent c = lineAt(a, b);
+    Hand h(c);
+    QVERIFY(h.shape->handleAt(viewOf((a + b) / 2.0)) != int(ShapeEdit::Bend));
+    /* Bent far enough it is clear of them. */
+    c = ShapeEdit::bentTo(c, drawingOf(c), QPointF(1080, 1100), false, 1.0, kFrame);
+    h.tool.setContent(c);
+    QCOMPARE(h.shape->handleAt(viewOf(QPointF(1080, 1100))), int(ShapeEdit::Bend));
+}
+
+void TstShapeTool::theNextLineIsStraight()
+{
+    PixelContent c = lineAt(QPointF(1000, 1000), QPointF(2000, 1000), ShapeEdit::Arrow);
+    c = ShapeEdit::bentTo(c, drawingOf(c), QPointF(1500, 700), false, 1.0, kFrame);
+    Hand h(c);
+    h.drag(QPointF(2500, 2000), QPointF(3000, 2500));
+    QVERIFY(h.fresh());
+    QVERIFY(drawingOf(h.last()).bend.isNull());
 }
 
 void TstShapeTool::whatIsTakenHoldOf()

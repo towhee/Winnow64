@@ -2172,6 +2172,12 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 const double x = dev->activePixels().cx;
                 devTestKey(imageView, Qt::Key_Right);
                 if (dev->activePixels().cx <= x) return wrong("an arrow key did not nudge it");
+                devTestDrag(imageView, {{-5, 5}, {5, -13}});            // its middle
+                if (dev->pixelLayers().size() != layers + 2 || !(shape().bend.y() < -0.1))
+                    return wrong("its middle did not bend it");
+                dev->stepHistory(-1);
+                if (!shape().bend.isNull()) return wrong("Undo did not make it straight");
+                dev->stepHistory(1);
                 shot("shape-arrow");
                 if (!castShadow()) return wrong("no shadow under it");
                 shot("shape-shadow");

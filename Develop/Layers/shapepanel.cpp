@@ -70,7 +70,8 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     });
     editBtn = button(tr("Edit"));
     editBtn->setToolTip(tr("Show the shape's handles on the photo, to move, size and turn "
-                           "it. Drag beside it to draw another.  (%1)")
+                           "it, and to curve a line or an arrow. Drag beside it to draw "
+                           "another.  (%1)")
                             .arg(QKeySequence("Shift+U").toString(
                                 QKeySequence::NativeText)));
     connect(editBtn, &QPushButton::clicked, this, &ShapePanel::editToggled);

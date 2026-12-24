@@ -170,8 +170,12 @@ void DevelopProperties::beginShape()
     if (scopeHeader) scopeHeader->setCollapsed(false);      // its panel is in there
     if (shapeInHand()) {
         rememberActiveShape();
-        hintToolUse(tr("Drag the handles to size and turn the shape. Drag beside it to draw "
-                       "another."), "Develop/shapeEditHintCount");
+        if (shapeInHand()->kind == LayerDrawing::Kind::Line)
+            hintToolUse(tr("Drag an end to size and turn it, or the middle to curve it. Drag "
+                           "beside it to draw another."), "Develop/lineEditHintCount");
+        else
+            hintToolUse(tr("Drag the handles to size and turn the shape. Drag beside it to "
+                           "draw another."), "Develop/shapeEditHintCount");
         return;
     }
     const int type = ShapeEdit::typeOf(shapeStyle);
@@ -273,6 +277,13 @@ QString DevelopProperties::shapeChangeName(const PixelContent &was, const PixelC
     const auto a = LayerDrawing::Read(was.drawing), b = LayerDrawing::Read(is.drawing);
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (was == is || !a || !b || frame.isEmpty()) return QString();
+    if (was.drawing != is.drawing && a->bend != b->bend) {
+        /* How far it turns from one end to the other. */
+        const double turn = std::abs(LayerDrawing::Bow(*b).turn()) * 57.29577951308232;
+        value = b->bend.isNull() ? tr("Straight")
+                                 : QString::number(qRound(turn)) + QChar(0x00B0);
+        return tr("Curve shape");
+    }
     if (was.drawing != is.drawing) {
         const QSizeF s = ShapeEdit::sizeOf(is, *b, frame);
         value = b->kind == LayerDrawing::Kind::Line

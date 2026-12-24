@@ -308,13 +308,17 @@ QList<QPair<QString, LayerDrawing::Drawing>> someDrawings()
     LayerDrawing::Drawing round = shapeOf(Kind::Rect), arrow = shapeOf(Kind::Line);
     round.corner = 40.0;
     arrow.heads = 2;
+    LayerDrawing::Drawing bent = shapeOf(Kind::Line), hook = arrow;
+    bent.bend = QPointF(0.0, -0.3);
+    hook.bend = QPointF(0.35, -0.3);
     /* One shadow so wide that it is worked out in blocks at every size drawn here, one a
        few pixels soft, and one with a hard edge. */
     LayerDrawing::Drawing wide = shaded(ringed, 0.05, 0.03), close = shaded(round, 0.004, 0.01);
     LayerDrawing::Drawing hard = shaded(arrow, 0.0, 0.0125);
     return {{"text", text}, {"outlined text", ringed}, {"box", shapeOf(Kind::Rect)},
             {"round box", round}, {"ellipse", shapeOf(Kind::Ellipse)},
-            {"line", shapeOf(Kind::Line)}, {"arrow", arrow},
+            {"line", shapeOf(Kind::Line)}, {"arrow", arrow}, {"bent line", bent},
+            {"bent arrow", hook},
             {"text with a wide shadow", wide}, {"box with a shadow", close},
             {"arrow with a hard shadow", hard}};
 }
@@ -400,6 +404,9 @@ private slots:
     void drawingIsTheSameOnAnyThreads();
     void nothingIsDrawnPastItsBounds();
     void outlineIsAsWideAsAsked();
+    void aBentLineIsAsWideAsAsked();
+    void aBentLineIsOnePiece();
+    void aLineBendsWithoutAJump();
     void textIsSetAsAsked();
     void textNeedsNoFontToBeDrawn();
     void strokesStayWhenTheWordsChange();
@@ -1915,6 +1922,159 @@ void TstLayers::outlineIsAsWideAsAsked()
     }
 }
 
+/* Checked against the plain meaning of it, counted at eight times the size: what lies
+   within half its width of the curve, and a head as large as a straight arrow's, its
+   point on the line's end and the middle of its base on the line. */
+void TstLayers::aBentLineIsAsWideAsAsked()
+{
+    const int side = 210, k = 8;
+    const double scale = 200.0;
+    for (int heads : {0, 1, 2})
+        for (const QPointF &bend : {QPointF(0, 0.05), QPointF(0, -0.5), QPointF(0, 1.2),
+                                    QPointF(0.3, -0.3), QPointF(-0.4, 0.5)})
+            for (double width : {0.01, 0.025}) {
+                LayerDrawing::Drawing d;
+                d.kind = LayerDrawing::Kind::Line;
+                d.outlined = true;
+                d.width = width;
+                d.heads = heads;
+                d.bend = bend;
+                d.from = QPointF(0.2, 0.5 - bend.y() * 0.3);
+                d.to = QPointF(0.8, 0.5 - bend.y() * 0.3);
+                const LayerDrawing::Bow bow(d);
+                QVERIFY(QLineF(bow.at(0.5), LayerDrawing::MiddleOf(d)).length() < 1e-9);
+
+                cv::Mat line(side * k, side * k, CV_8U, cv::Scalar(1)), away;
+                cv::Mat head(side * k, side * k, CV_8U, cv::Scalar(0));
+                auto at = [&](QPointF p) {                  // in 1/256 of a small pixel
+                    return cv::Point(qRound((p.x() * scale * k - 0.5) * 256),
+                                     qRound((p.y() * scale * k - 0.5) * 256));
+                };
+                /* The line up to where its heads begin. */
+                double t0 = 0.0, t1 = 1.0;
+                auto cut = [&](double &t, double step) {
+                    const QPointF tip = bow.at(t);
+                    while (QLineF(tip, bow.at(t)).length() < 4.0 * width) t += step;
+                    const QPointF u = (tip - bow.at(t)) / (4.0 * width), v(-u.y(), u.x());
+                    const std::vector<cv::Point> corners{at(tip),
+                        at(bow.at(t) + v * 1.9 * width), at(bow.at(t) - v * 1.9 * width)};
+                    cv::fillConvexPoly(head, corners, cv::Scalar(1), cv::LINE_8, 8);
+                };
+                if (heads > 0) cut(t1, -1e-4);
+                if (heads > 1) cut(t0, 1e-4);
+                for (int i = 0; i < 2000; ++i)
+                    cv::line(line, at(bow.at(t0 + (t1 - t0) * i / 2000)),
+                             at(bow.at(t0 + (t1 - t0) * (i + 1) / 2000)), cv::Scalar(0), 1,
+                             cv::LINE_8, 8);
+                cv::distanceTransform(line, away, cv::DIST_L2, cv::DIST_MASK_PRECISE);
+
+                std::vector<quint16> px(size_t(side) * side * 4, 0);
+                LayerDrawing::Draw(px.data(), side, side, d,
+                                   QTransform::fromScale(scale, scale));
+                double worst = 0.0;
+                QPoint where;
+                for (int y = 0; y < side; ++y)
+                    for (int x = 0; x < side; ++x) {
+                        /* An end without a head is cut off square, not round. */
+                        const QPointF m((x + 0.5) / scale, (y + 0.5) / scale);
+                        const double end = width / 2.0 + 1.5 / scale;
+                        if ((heads < 2 && QLineF(m, d.from).length() < end) ||
+                            (heads < 1 && QLineF(m, d.to).length() < end))
+                            continue;
+                        int in = 0;
+                        for (int j = 0; j < k * k; ++j)
+                            in += head.at<uchar>(y * k + j / k, x * k + j % k) ||
+                                  away.at<float>(y * k + j / k, x * k + j % k) <=
+                                      width / 2.0 * scale * k;
+                        const double off = std::abs(double(in) / (k * k) -
+                            px[(size_t(y) * side + x) * 4 + 3] / 65535.0);
+                        if (off > worst) { worst = off; where = QPoint(x, y); }
+                    }
+                QVERIFY2(worst < 0.2, qPrintable(
+                    QString("%1 heads, bent %2,%3, %4 wide: %5 at %6,%7").arg(heads)
+                        .arg(bend.x()).arg(bend.y()).arg(width).arg(worst).arg(where.x())
+                        .arg(where.y())));
+            }
+}
+
+/* Wherever its middle is dragged, right past an end too, where it doubles back within its
+   own width: nothing is missing from it, and a head is joined to it. */
+void TstLayers::aBentLineIsOnePiece()
+{
+    const int side = 240;
+    for (int heads : {0, 1, 2})
+        for (double width : {0.01, 0.04})
+            for (double x = -0.9; x < 0.95; x += 0.1)
+                for (double y : {-0.6, -0.2, -0.03, 0.001, 0.0, 0.01, 0.1, 0.4}) {
+                    LayerDrawing::Drawing d;
+                    d.kind = LayerDrawing::Kind::Line;
+                    d.outlined = true;
+                    d.width = width;
+                    d.heads = heads;
+                    d.bend = QPointF(x, y);
+                    d.from = QPointF(0.35, 0.55);
+                    d.to = QPointF(0.65, 0.45);
+                    std::vector<quint16> px(size_t(side) * side * 4, 0);
+                    LayerDrawing::Draw(px.data(), side, side, d,
+                                       QTransform::fromScale(side, side));
+                    cv::Mat solid(side, side, CV_8U), labels;
+                    for (int i = 0; i < side * side; ++i)
+                        solid.data[i] = px[size_t(i) * 4 + 3] > 20000 ? 255 : 0;
+                    const QString what = QString("%1 heads, %2 wide, bent %3,%4")
+                                             .arg(heads).arg(width).arg(x).arg(y);
+                    QVERIFY2(cv::connectedComponents(solid, labels, 8) == 2,
+                             qPrintable(what + ": in pieces"));
+                    /* Every place on it is in it, but for the last pixels of an end, and
+                       what is under a head: that is straight, and the line is not. */
+                    const double last = heads > 0 ? 3.0 * width * side + 1.0 : 3.0;
+                    const LayerDrawing::Bow bow(d);
+                    for (int i = 0; i <= 400; ++i) {
+                        const QPointF p = bow.at(i / 400.0);
+                        if (QLineF(p, d.from).length() * side < last ||
+                            QLineF(p, d.to).length() * side < last)
+                            continue;
+                        const QPoint at(int(p.x() * side), int(p.y() * side));
+                        if (!QRect(0, 0, side, side).contains(at)) continue;
+                        QVERIFY2(px[(size_t(at.y()) * side + at.x()) * 4 + 3] > 50000,
+                                 qPrintable(what + QString(": a gap at %1").arg(i)));
+                    }
+                }
+}
+
+/* Dragging the middle of one: straight and nearly straight look alike, and so do any two
+   that are bent nearly alike, also where it is no longer than its head. */
+void TstLayers::aLineBendsWithoutAJump()
+{
+    const int w = 120, h = 100;
+    auto covered = [&](const LayerDrawing::Drawing &d) {
+        std::vector<quint16> px(size_t(w) * h * 4, 0);
+        LayerDrawing::Draw(px.data(), w, h, d, QTransform::fromScale(300, 300));
+        double sum = 0.0;
+        for (size_t i = 3; i < px.size(); i += 4) sum += px[i] / 65535.0;
+        return sum;
+    };
+    for (int heads : {0, 1, 2})
+        for (double len : {0.08, 0.2}) {
+            LayerDrawing::Drawing d;
+            d.kind = LayerDrawing::Kind::Line;
+            d.outlined = true;
+            d.width = 0.02;                                 // 6 px
+            d.heads = heads;
+            d.from = QPointF(0.2 - len / 2.0, 0.05);
+            d.to = QPointF(0.2 + len / 2.0, 0.05);
+            double was = covered(d);
+            QVERIFY(was > 5.0);
+            for (double bend = 0.0; bend < 1.2; bend += 0.002) {
+                d.bend = QPointF(bend / 5.0, bend);
+                const double now = covered(d);
+                QVERIFY2(std::abs(now - was) < 0.015 * was + 1.0, qPrintable(
+                    QString("%1 heads, %2 long, bent %3: %4 after %5").arg(heads).arg(len)
+                        .arg(bend).arg(now).arg(was)));
+                was = now;
+            }
+        }
+}
+
 void TstLayers::textIsSetAsAsked()
 {
     using LayerDrawing::Align;
@@ -2077,9 +2237,15 @@ void TstLayers::damagedDrawingsAreRefused()
                             R"({"type":"rect","box":[0,0,1]})",
                             R"({"type":"rect","box":[0,0,1,1e99]})",
                             R"({"type":"line","from":[0,0],"to":["a",1]})",
+                            R"({"type":"line","from":[0,0],"bend":1})",
                             R"({"type":"text","text":"a"})",
                             R"({"type":"text","text":"a","at":[0,0],"letters":"?!"})"})
         QVERIFY2(refused(bad), bad);
+    QVERIFY(!refused(R"({"type":"line","from":[0,0],"to":[1,0],"bend":[900,-900]})"));
+    QCOMPARE(out.bend, QPointF(LayerDrawing::kMostBend, -LayerDrawing::kMostBend));
+    QVERIFY(LayerDrawing::Bounds(out).width() < 20.0);
+    QVERIFY(!refused(R"({"type":"line","from":[0,0],"to":[1,0],"bend":[1]})"));
+    QVERIFY(out.bend.isNull());                             // straight
     auto letters = [&refused](const QByteArray &bytes) {
         return refused(QString(R"({"type":"text","text":"a","at":[0,0],"letters":"%1"})")
                            .arg(QString::fromLatin1(bytes.toBase64())));

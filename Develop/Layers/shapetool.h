@@ -21,9 +21,10 @@ class QPainter;
     DRAG = draw a new shape, just like the one selected. Shift = a square or a circle, or
         a line in steps of 45 degrees; Opt = from the middle.
     THE SELECTED ONE has handles: drag inside = move, a corner or side = size, the round
-        one = turn, and a line has its two ends. Shift = straight, in proportion, 15 or 45
-        degrees; Opt while sizing = about the middle. One that is not filled is taken hold
-        of by its outline, so that something can be drawn inside a frame.
+        one = turn. A line has its two ends, and a handle in the middle that bends it.
+        Shift = straight, in proportion, 15 or 45 degrees, or bent evenly; Opt while
+        sizing = about the middle. One that is not filled is taken hold of by its outline,
+        so that something can be drawn inside a frame.
     CLICK = `clicked`: DevelopProperties selects the shape that is there, or none.
     KEYS  Arrows nudge it one photo pixel, ten with Shift. Delete or Backspace deletes it,
         and is the tool's even with none selected: it must not delete the photo.
@@ -65,6 +66,8 @@ private:
     QPointF viewAt(QPointF photo) const;
     double photoPerPixel(QPointF view) const;
     std::array<QPointF, 4> viewCorners() const;
+    struct ViewLine { QPointF from, to, middle; bool room; };   // room for the middle one
+    ViewLine viewLine() const;
     void read();
 
     ToolCanvas canvas;

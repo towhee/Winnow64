@@ -35,7 +35,8 @@
          "align": "left" | "center" | "right", "leading": (% of the size, line to line),
          "spacing": (% of the size, added between letters), "fill", "letters": (outlines)}
         {"type": "rect" | "ellipse", "box": [x0,y0,x1,y1], "corner": (0 to 100), "fill"}
-        {"type": "line", "from": [x,y], "to": [x,y], "heads": 0 | 1 | 2}
+        {"type": "line", "from": [x,y], "to": [x,y], "heads": 0 | 1 | 2,
+         "bend": [x,y] (where its middle is; absent = straight)}
 
     and on each, when it has one, "outline" (a color) and "width". No "fill" = not filled.
     A shadow is "shadow" (its strength, 0 to 100), "softness" (the sigma of a Gaussian)
@@ -88,6 +89,7 @@ struct Drawing {
 
     QPointF from, to;                           // Line
     int     heads = 0;                          // arrowheads: 1 = at `to`, 2 = both ends
+    QPointF bend;                               // see Bow; null = straight
 
     QString text;                               // Text; lines end with \n
     QString font, style;                        // a family, and its "Medium Italic"
@@ -98,6 +100,30 @@ struct Drawing {
     double  leading = 120.0, spacing = 0.0;
     Letters letters;
 };
+
+/*
+    THE WAY A BENT LINE RUNS: a curve (a quadratic Bezier) from end to end through its
+    middle, the point that is dragged to bend it. That may be anywhere: off to one side
+    the curve is even, and nearer to an end it turns more sharply there.
+
+    Drawing::bend is where the middle is, from the point half way between the ends: x
+    along the way from `from` to `to` and y to the right of it, in lengths of that way.
+    So a line keeps its form when it is scaled or an end is dragged.
+*/
+struct Bow {
+    QPointF from, pull, to;                     // pull = the Bezier's middle point, which
+                                                // is not on the curve
+    explicit Bow(const Drawing &d);
+    QPointF at(double t) const;                 // 0 = from, 0.5 = the middle, 1 = to
+    QPointF way(double t) const;                // which way it goes there, of any length
+    double  away(QPointF p) const;              // how far a point is from it
+    double  length() const;
+    double  turn() const;                       // from end to end, in radians, -pi to pi
+};
+/* As far off as the middle may be, each way. */
+constexpr double kMostBend = 8.0;
+/* The middle of a line, on it. */
+QPointF MiddleOf(const Drawing &d);
 
 /* ---- In the recipe ---- */
 

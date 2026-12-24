@@ -2,6 +2,7 @@
 #include "Main/global.h"
 #include <QLineF>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygonF>
 
 using namespace LayerTransform;
@@ -14,6 +15,7 @@ constexpr double kEdgeReach = 7.0;          // ...and to an outline or a line
 constexpr double kHandleHalf = 4.5;
 constexpr double kClickSlop = 4.0;          // less than this is a click
 constexpr double kSideRoom = 44.0;          // a side this long has a handle of its own
+constexpr double kStraight = 4.0;           // a line bent less than this is straight
 
 } // namespace
 
@@ -98,6 +100,17 @@ bool HasRoom(const std::array<QPointF, 4> &q, int k)
 }
 } // namespace
 
+ShapeTool::ViewLine ShapeTool::viewLine() const
+{
+    const QSizeF frame = canvas.frame();
+    const auto [a, b] = ShapeEdit::endsOf(content, *shape, frame);
+    ViewLine l{viewAt(a), viewAt(b), viewAt(ShapeEdit::middleOf(content, *shape, frame)),
+               false};
+    /* One that is bent has it always, or it could not be made straight again. */
+    l.room = !shape->bend.isNull() || QLineF(l.from, l.to).length() >= kSideRoom;
+    return l;
+}
+
 int ShapeTool::handleAt(QPointF at) const
 {
     const QSizeF frame = canvas.frame();
@@ -109,9 +122,10 @@ int ShapeTool::handleAt(QPointF at) const
         if (d <= bestDist) { best = h; bestDist = d; }
     };
     if (shape->kind == LayerDrawing::Kind::Line) {
-        const auto [a, b] = ShapeEdit::endsOf(content, *shape, frame);
-        tryOne(ShapeEdit::From, viewAt(a));
-        tryOne(ShapeEdit::To, viewAt(b));            // of two on one spot, the head
+        const ViewLine l = viewLine();
+        if (l.room) tryOne(ShapeEdit::Bend, l.middle);
+        tryOne(ShapeEdit::From, l.from);
+        tryOne(ShapeEdit::To, l.to);                 // of two on one spot, the head
     }
     else {
         /* Handles first: on a shape a few pixels across they cover its inside. */
@@ -131,12 +145,12 @@ QCursor ShapeTool::cursor() const
     const int h = down ? handle : hover;
     if (h == ShapeEdit::None || drawing) return Qt::CrossCursor;
     if (h == ShapeEdit::Inside) return Qt::SizeAllCursor;
-    if (h == ShapeEdit::Turn)
+    if (h == ShapeEdit::Turn || h == ShapeEdit::Bend)
         return down ? Qt::ClosedHandCursor : Qt::PointingHandCursor;
     if (!hasShape()) return Qt::CrossCursor;
     if (h == ShapeEdit::From || h == ShapeEdit::To) {
-        const auto [a, b] = ShapeEdit::endsOf(content, *shape, canvas.frame());
-        return ToolBox::resizeCursor(viewAt(b) - viewAt(a));
+        const ViewLine l = viewLine();
+        return ToolBox::resizeCursor(l.to - l.from);
     }
     /* Along the diagonal or across the side as drawn, whatever way it is turned. */
     const auto q = viewCorners();
@@ -197,6 +211,9 @@ void ShapeTool::move(QPointF at, Qt::KeyboardModifiers mods)
         c = LayerTransform::moved(grabbed, to - from, shift, frame);
     else if (handle == ShapeEdit::Turn)
         c = rotated(grabbed, from, to, shift, frame);
+    else if (handle == ShapeEdit::Bend)
+        c = ShapeEdit::bentTo(grabbed, d, ShapeEdit::middleOf(grabbed, d, frame) + to - from,
+                              shift, kStraight * photoPerPixel(at), frame);
     else if (line) {
         /* From where the handle IS, not where the press landed near it. */
         const auto [a, b] = ShapeEdit::endsOf(grabbed, d, frame);
@@ -294,12 +311,15 @@ void ShapeTool::paint(QPainter *p)
         else p->drawRect(QRectF(at - QPointF(r, r), QSizeF(r * 2, r * 2)));
     };
     if (shape->kind == LayerDrawing::Kind::Line) {
-        const auto [a, b] = ShapeEdit::endsOf(content, *shape, canvas.frame());
-        const QPointF from = viewAt(a), to = viewAt(b);
-        both([&] { p->drawLine(from, to); });
+        const ViewLine l = viewLine();
+        QPainterPath way(l.from);
+        way.quadTo(viewAt(ShapeEdit::toPhoto(content, canvas.frame())
+                              .map(LayerDrawing::Bow(*shape).pull)), l.to);
+        both([&] { p->drawPath(way); });
         if (!drawing) {
-            knob(ShapeEdit::From, from, true);
-            knob(ShapeEdit::To, to, true);
+            if (l.room) knob(ShapeEdit::Bend, l.middle, true);
+            knob(ShapeEdit::From, l.from, true);
+            knob(ShapeEdit::To, l.to, true);
         }
     }
     else {

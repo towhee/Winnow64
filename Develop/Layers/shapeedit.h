@@ -18,7 +18,8 @@
     WHERE THE ANGLE IS. A drawing has none: a turned shape is an upright one on a turned
     layer, so Move, the Rotation field and the handles all turn the same thing. A LINE
     LIES LEVEL on its layer for the same reason: which way it runs is the layer's
-    rotation, an arrow at 0 degrees pointing right.
+    rotation, an arrow at 0 degrees pointing right. One that is bent (LayerDrawing::Bow)
+    has its ends level.
 
     SIZING A BOX CHANGES THE DRAWING and leaves the layer where it is, so its outline
     keeps its width and what was erased stays put. The Move tool scales the layer, all of
@@ -32,9 +33,9 @@ using LayerDrawing::Kind;
 /* What the user calls them. An arrow is a line with heads. */
 enum Type { Rectangle, Ellipse, Line, Arrow, TypeCount };
 
-/* SelectionMask's for a box, and a line's two ends. */
+/* SelectionMask's for a box, and a line's two ends and its middle, which bends it. */
 enum Handle { None = SelectionMask::None, Turn = SelectionMask::Turn,
-              Inside = SelectionMask::Inside, From, To };
+              Inside = SelectionMask::Inside, From, To, Bend };
 
 inline bool isShape(const Drawing &d)
 {
@@ -89,6 +90,7 @@ inline PixelContent freshLike(const PixelContent &c, Drawing d, const QSizeF &fr
     ShadowEdit::rescale(d, unitOf(c, frame) / unit);
     d.box = QRectF();
     d.from = d.to = QPointF(n.w, n.h) / (2.0 * unit);
+    d.bend = QPointF();                             // where it goes, not how it looks
     n.drawing = LayerDrawing::ToJson(d);
     return n;
 }
@@ -102,7 +104,12 @@ inline std::pair<QPointF, QPointF> endsOf(const PixelContent &c, const Drawing &
     return {t.map(d.from), t.map(d.to)};
 }
 
-/* The line, on its own layer, from a to b. */
+inline QPointF middleOf(const PixelContent &c, const Drawing &d, const QSizeF &frame)
+{
+    return toPhoto(c, frame).map(LayerDrawing::MiddleOf(d));
+}
+
+/* The line, on its own layer, from a to b. One that is bent keeps its form. */
 inline PixelContent lineTo(PixelContent c, Drawing d, QPointF a, QPointF b,
                            const QSizeF &frame)
 {
@@ -114,8 +121,33 @@ inline PixelContent lineTo(PixelContent c, Drawing d, QPointF a, QPointF b,
     d.to = mid + QPointF(half, 0);
     c.drawing = LayerDrawing::ToJson(d);
     c.rotation = std::atan2(way.y(), way.x()) * 57.29577951308232;
-    LayerTransform::centerAt(c, (a + b) / 2.0, frame);
+    /* By the middle between its ends, which is not the middle of a bent one's box. */
+    const QPointF off = (a + b) / 2.0 - toPhoto(c, frame).map(mid);
+    c.cx += off.x() / frame.width();
+    c.cy += off.y() / frame.height();
     return LayerTransform::settled(c, frame);
+}
+
+/* Bent so that its middle is at `to`, its ends staying where they are; even = only
+   straight away from half way between them (Shift). Less than `least` photo pixels from
+   the line between its ends is straight, and then the middle is half way again. */
+inline PixelContent bentTo(PixelContent c, Drawing d, QPointF to, bool even, double least,
+                           const QSizeF &frame)
+{
+    bool ok = false;
+    const QPointF p = toPhoto(c, frame).inverted(&ok).map(to) - (d.from + d.to) / 2.0;
+    const QPointF way = d.to - d.from;
+    const double len2 = QPointF::dotProduct(way, way);
+    if (!ok || !(len2 > 0.0)) return c;
+    const double x = even ? 0.0 : QPointF::dotProduct(p, way) / len2;
+    const double y = QPointF::dotProduct(p, QPointF(-way.y(), way.x())) / len2;
+    const double past = std::max(0.0, std::abs(x) - 0.5);           // beyond an end
+    constexpr double kMost = LayerDrawing::kMostBend;
+    d.bend = std::hypot(past, y) * std::sqrt(len2) * unitOf(c, frame) < least
+        ? QPointF()
+        : QPointF(std::clamp(x, -kMost, kMost), std::clamp(y, -kMost, kMost));
+    c.drawing = LayerDrawing::ToJson(d);
+    return c;
 }
 
 /* Shift: `to` moved to the nearest 45 degrees round `from`, from `across`, the screen's
@@ -191,7 +223,7 @@ inline PixelContent resized(PixelContent c, Drawing d, int h, QPointF to, bool k
 
 /* ---- The panel's numbers ---- */
 
-/* As large as Move's box shows it: with its outline. Of a line, its length. */
+/* As large as Move's box shows it: with its outline. Of a line, from end to end. */
 inline QSizeF sizeOf(const PixelContent &c, const Drawing &d, const QSizeF &frame)
 {
     const double unit = unitOf(c, frame);
@@ -266,6 +298,8 @@ inline double outside(const PixelContent &c, const Drawing &d, QPointF photo,
     bool ok = false;
     const QPointF at = toPhoto(c, frame).inverted(&ok).map(photo) * unit;
     if (!ok || !(unit > 0.0) || !isDrawn(d)) return 1e9;
+    if (d.kind == Kind::Line && !d.bend.isNull())
+        return LayerDrawing::Bow(d).away(at / unit) * unit;
     if (d.kind == Kind::Line) {
         const QPointF a = d.from * unit, way = d.to * unit - a, p = at - a;
         const double len2 = QPointF::dotProduct(way, way);
