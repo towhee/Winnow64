@@ -2,8 +2,11 @@
 #include "Main/global.h"
 #include "Utilities/textentry.h"
 #include <QKeyEvent>
+#include <QTextBlock>
 #include <QTextCursor>
+#include <QTextLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -25,7 +28,9 @@ TextBox::TextBox(QWidget *parent) : QPlainTextEdit(parent)
 {
     setTabChangesFocus(true);
     setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     connect(this, &QPlainTextEdit::textChanged, this, [this] {
+        fitLines();
         /* Composing a character comes here too, with the words still the same. */
         const QString now = toPlainText();
         if (setting || now == words) return;
@@ -34,6 +39,60 @@ TextBox::TextBox(QWidget *parent) : QPlainTextEdit(parent)
     });
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &TextBox::reportCaret);
     connect(this, &QPlainTextEdit::selectionChanged, this, &TextBox::reportCaret);
+}
+
+int TextBox::heightFor(double text) const
+{
+    /* With the border and padding there are round the page, and a pixel to spare: a line
+       that is not all in view counts as one to scroll to. */
+    const int round = height() - viewport()->height();
+    return int(std::ceil(text + 2.0 * document()->documentMargin())) + round + 1;
+}
+
+int TextBox::heightOf(int lines) const
+{
+    /* Each line is laid out a whole number of pixels high. */
+    return heightFor(lines * std::ceil(QFontMetricsF(font()).lineSpacing()));
+}
+
+void TextBox::fitLines()
+{
+/*
+    As high as its words, up to kMostLines. Asking for a paragraph's rectangle lays it
+    out, and only then are its lines known: after a change of width they are not. The
+    height is that of the lines themselves: one with an emoji is higher than the font says.
+*/
+    int lines = 0;
+    double text = 0.0;
+    for (QTextBlock b = document()->firstBlock(); b.isValid() && lines <= kMostLines;
+         b = b.next()) {
+        blockBoundingRect(b);
+        const QTextLayout *laid = b.layout();
+        const int shown = std::min(laid->lineCount(), kMostLines - lines);
+        if (shown > 0) {
+            const QTextLine last = laid->lineAt(shown - 1);
+            text += last.y() + last.height();
+        }
+        lines += std::max(1, laid->lineCount());
+    }
+    /* No scroll bar while they all show: it would take room and make them wrap. */
+    setVerticalScrollBarPolicy(lines > kMostLines ? Qt::ScrollBarAsNeeded
+                                                  : Qt::ScrollBarAlwaysOff);
+    const int high = std::max(heightFor(text), heightOf(1));
+    if (minimumHeight() != high || maximumHeight() != high) setFixedHeight(high);
+}
+
+void TextBox::resizeEvent(QResizeEvent *event)
+{
+    QPlainTextEdit::resizeEvent(event);
+    fitLines();
+}
+
+void TextBox::changeEvent(QEvent *event)
+{
+    QPlainTextEdit::changeEvent(event);
+    if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+        fitLines();
 }
 
 void TextBox::setWords(const QString &text)

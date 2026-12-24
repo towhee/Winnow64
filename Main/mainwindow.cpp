@@ -2412,15 +2412,19 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                         QApplication::sendEvent(into, &e);
                     };
                     auto *panel = developDock->findChild<LayerPanel *>();
-                    QDoubleSpinBox *width = nullptr;
-                    QLineEdit *strength = nullptr;
-                    for (auto *b : panel->findChildren<QDoubleSpinBox *>())
-                        if (b->isVisible() && b->text() == "Mixed") width = b;
-                    if (!width) return wrong("no number says Mixed");
+                    /* The number box of the last slider that says so. */
+                    auto mixed = [](QWidget *in) {
+                        QLineEdit *found = nullptr;
+                        for (auto *e : in->findChildren<QLineEdit *>())
+                            if (e->isVisible() && e->text() == "Mixed") found = e;
+                        return found;
+                    };
+                    QLineEdit *width = mixed(panel->shapeRows());
+                    if (!width) return wrong("no line width says Mixed");
+                    width->selectAll();
                     type(width, "4");
-                    for (auto *e : panel->findChildren<QLineEdit *>())
-                        if (e->isVisible() && e->text() == "Mixed") strength = e;
-                    if (!strength) return wrong("no slider says Mixed");
+                    QLineEdit *strength = mixed(panel);
+                    if (!strength) return wrong("no shadow says Mixed");
                     strength->selectAll();
                     type(strength, "45");
                     const auto all = LayerDrawing::ReadItems(dev->activePixels().drawing);

@@ -9,28 +9,29 @@
 
 class ColorSwatch;
 class PanelEditor;
-namespace PanelParts { class NumberBox; }
+namespace PanelParts { class Radios; }
 class QCheckBox;
 class QComboBox;
 class QFontComboBox;
-class QGridLayout;
+class QHBoxLayout;
 class QLabel;
-class QPushButton;
 class TextBox;
 
 /*
     WHAT A TEXT LAYER SAYS AND HOW IT LOOKS: the rows in the LayerPanel, under its tools,
     while one is selected or the Text tool is in hand.
 
-        Text      [ Great Blue Heron           ]
-                  [ Fraser River               ]
-        Font      [ Avenir Next               v]
-        Style     [ Medium                    v]
-        Size      [ 420 px ]   Color [ color ]
-        Align     [ Left ] [ Center ] [ Right ]
-        Outline   [x] [ color ]   Width [ 8 px ]
-        Lines     --------o--------  120
-        Letters   --------o--------    0
+        Text            [ Great Blue Heron           ]   (1 to 3 lines, then it scrolls)
+        Font            [ Avenir Next               v]
+        Style           [ Medium                    v]
+        Size            --------o--------  420
+        Color           [ color ]
+        Opacity         ----------------o  100              (the layer's)
+        Align           (o) Left  ( ) Center  ( ) Right
+        Outline         [x] [ color ]
+        Width           --------o--------  8.0
+        Lines           --------o--------  120
+        Letters         --------o--------    0
         why the words cannot be changed, or what was left out
 
     With no tool in hand the box has the first text on the layer and the other rows are
@@ -67,6 +68,9 @@ public:
     explicit DrawingPanel(QWidget *parent = nullptr);
 
     void setState(const State &state);
+    /* The layer's opacity, with no row for it while there is no layer yet. Silent. */
+    void setOpacity(int percent, bool shown);
+    void setLongEdge(double px);                // the photo's, for the sliders' ends
     TextBox *words() const { return box; }
     void setCaptionWidth(int w);
     /* After a pick from a list the keys go back to the words, when they were there. */
@@ -75,26 +79,23 @@ public:
 signals:
     /* No value at all: the colors dialog was canceled, each has its own again. */
     void styleEdited(int field, const QVariant &value);
+    void opacityEdited(int percent);
 
 private:
     void makeFontList();
     void pickFont();
     void backToWords();
-    PanelParts::NumberBox *makeField(Field field, double min, double max, int decimals);
 
-    QGridLayout    *grid       = nullptr;
     TextBox        *box        = nullptr;
+    QLabel         *wordsLbl   = nullptr;
+    PanelEditor    *rows       = nullptr;
+    QWidget        *fontRow    = nullptr;       // the list goes in here
     QFontComboBox  *fontCombo  = nullptr;       // null until first shown
     QComboBox      *styleCombo = nullptr;
-    PanelParts::NumberBox *sizeField = nullptr;
     ColorSwatch    *colorBtn   = nullptr;
-    QPushButton    *alignBtns[3] = {};
-    QLabel         *alignMixed = nullptr;
+    PanelParts::Radios *align  = nullptr;
     QCheckBox      *outlineOn  = nullptr;
     ColorSwatch    *outlineBtn = nullptr;
-    QLabel         *widthLbl   = nullptr;
-    PanelParts::NumberBox *widthField = nullptr;
-    PanelEditor    *spaceRows  = nullptr;
     QLabel         *lockedLbl  = nullptr;
     QLabel         *noteLbl    = nullptr;
     QString family;                             // as last set

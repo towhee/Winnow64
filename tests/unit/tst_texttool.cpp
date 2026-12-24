@@ -19,6 +19,7 @@
 #include <QKeyEvent>
 #include <QRegularExpression>
 #include <QShortcut>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QPushButton>
 #include <QSlider>
@@ -174,6 +175,7 @@ private slots:
     void keysThatAreNotTyping();
     void arrowsStayInTheBox();
     void theBoxHasItsOwnUndo();
+    void theBoxGrowsToThreeLines();
     void wordsSetFromOutsideAreNotEdits();
     void carets_data();
     void carets();
@@ -374,6 +376,55 @@ void TstTextTool::arrowsStayInTheBox()
                   Qt::Key_PageDown, Qt::Key_Home, Qt::Key_End})
         QTest::keyClick(&box, Qt::Key(k));
     QCOMPARE(window.keys, 0);
+}
+
+void TstTextTool::theBoxGrowsToThreeLines()
+{
+    Session s("Heron");
+    auto fits = [&s](int lines) {
+        QCoreApplication::processEvents();
+        /* All of them in view, from the first, and no bar that takes room. */
+        return s.box.height() == s.box.heightOf(lines) &&
+               s.box.verticalScrollBar()->value() == 0 &&
+               !s.box.verticalScrollBar()->isVisible() &&
+               s.box.verticalScrollBar()->maximum() == 0;
+    };
+    QVERIFY(fits(1));
+    const int one = s.box.height();
+    QTest::keyClick(&s.box, Qt::Key_Return);
+    QVERIFY(fits(2));
+    QTest::keyClicks(&s.box, "a");
+    QTest::keyClick(&s.box, Qt::Key_Return);
+    QVERIFY(fits(3));
+    const int three = s.box.height();
+    QVERIFY(three > one * 2);
+    /* The fourth is scrolled to. */
+    QTest::keyClick(&s.box, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QCOMPARE(s.box.height(), three);
+    QVERIFY(s.box.verticalScrollBar()->maximum() > 0);
+    QVERIFY(s.box.viewport()->rect().contains(s.box.cursorRect().center()));
+    for (int i = 0; i < 3; ++i) QTest::keyClick(&s.box, Qt::Key_Backspace);
+    QVERIFY(fits(2));
+
+    /* Words that wrap count as Return does, and a wider panel takes the lines back. */
+    s.box.setWords("Great Blue Heron at the mouth of the river in December");
+    QCoreApplication::processEvents();
+    const int wide = s.box.height();
+    s.window.resize(200, 200);
+    QCoreApplication::processEvents();
+    QVERIFY(s.box.height() > wide);
+    s.window.resize(900, 200);
+    QVERIFY(fits(1));
+    s.box.setWords("");
+    QVERIFY(fits(1));
+
+    /* Lines higher than the font's own are still all in view. */
+    s.box.setWords(QString::fromUtf8("\xF0\x9F\xA6\x85\n\xF0\x9F\xA6\x85\n"
+                                     "\xF0\x9F\xA6\x85"));
+    QCoreApplication::processEvents();
+    QVERIFY(s.box.height() >= s.box.heightOf(3));
+    QCOMPARE(s.box.verticalScrollBar()->maximum(), 0);
 }
 
 void TstTextTool::theBoxHasItsOwnUndo()

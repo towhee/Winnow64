@@ -199,11 +199,12 @@ SliderEditor::SliderEditor(const QModelIndex &idx, QWidget *parent) : QWidget(pa
     if (div == 0) div = 1;
     source = idx.data(UR_Source).toString();
 
-    /* Log scale: UR_Min/UR_Max are the VALUE range and the slider runs over kLogSteps
+    /* Log scale: UR_Min/UR_Max are the VALUE range and the slider runs over kSteps
        positions along a logarithmic ramp between them (see the header). */
-    logScale = idx.data(UR_LogScale).toBool() && min > 0 && max > min;
-    logMin = logScale ? std::log(double(min)) : 0.0;
-    logMax = logScale ? std::log(double(max)) : 1.0;
+    exact = idx.data(UR_ExactValue).toBool() && min > 0 && max > min;
+    logScale = exact || (idx.data(UR_LogScale).toBool() && min > 0 && max > min);
+    const double unit = exact ? div : 1.0;
+    if (logScale) ramp = SliderRamp(min / unit, max / unit);
 
     auto *s = new Slider(Qt::Horizontal, div);
     connect(s, &Slider::grabbed, this, &SliderEditor::grabbed);
@@ -211,12 +212,12 @@ SliderEditor::SliderEditor(const QModelIndex &idx, QWidget *parent) : QWidget(pa
     slider = s;
     slider->setObjectName("DisableGoActions");  // used in MW::focusChange
     slider->setMinimum(logScale ? 0 : min);
-    slider->setMaximum(logScale ? kLogSteps : max);
+    slider->setMaximum(logScale ? SliderRamp::kSteps : max);
     if (logScale) {
         /* One step ~ 0.4% of the value, so an arrow-key nudge is a fine adjustment at
            any temperature rather than a fixed number of Kelvin. */
         slider->setSingleStep(1);
-        slider->setPageStep(kLogSteps / 20);
+        slider->setPageStep(SliderRamp::kSteps / 20);
     } else {
         slider->setSingleStep(step);
         slider->setPageStep(step * 10);
@@ -307,7 +308,7 @@ SliderEditor::SliderEditor(const QModelIndex &idx, QWidget *parent) : QWidget(pa
 
     outOfRange = false;
     const double initial = idx.data(Qt::EditRole).toDouble();
-    int sliderValue = logScale ? posFromValue(initial)
+    int sliderValue = logScale ? ramp.posOf(initial)
                                : static_cast<int>(initial * div);
     slider->setValue(sliderValue);
     emit slider->valueChanged(sliderValue);
@@ -378,7 +379,7 @@ int SliderEditor::valueTextInset() const
 QString SliderEditor::textOf(double v) const
 {
     if (isInt) return QString::number(v);
-    return QString::number(v, 'f', div == 10 ? 1 : 2);
+    return QString::number(v, 'f', decimals());
 }
 
 void SliderEditor::fitValue()
@@ -391,7 +392,7 @@ void SliderEditor::fitValue()
     const QFontMetrics fm(lineEdit->font());
     int w = 0;
     for (int end : {valueMin, valueMax})
-        w = qMax(w, fm.horizontalAdvance(logScale ? QString::number(end)
+        w = qMax(w, fm.horizontalAdvance(logScale && !exact ? QString::number(end)
                                                   : textOf(double(end) / div)));
     if (mixed) w = qMax(w, fm.horizontalAdvance(tr("Mixed")));
     w = qMax(idx.data(UR_FixedWidth).toInt(), w + 2 * valueTextInset() + 2);
@@ -407,29 +408,45 @@ void SliderEditor::resizeEvent(QResizeEvent *event)
     if (stacked) layoutStacked();
 }
 
-double SliderEditor::valueFromPos(int pos) const
+void SliderEditor::setRamp(double least, double most)
 {
-    const double f = double(pos) / kLogSteps;
-    return std::exp(logMin + f * (logMax - logMin));
+    if (!exact || !(least > 0.0) || !(most > least)) return;
+    const SliderRamp to(least, most);
+    if (to == ramp) return;
+    ramp = to;
+    const QSignalBlocker block(slider);
+    slider->setValue(ramp.posOf(number));
 }
 
-int SliderEditor::posFromValue(double v) const
+void SliderEditor::take(double v)
 {
-    if (v <= 0.0) return 0;
-    const double f = (std::log(v) - logMin) / (logMax - logMin);
-    return std::clamp(static_cast<int>(f * kLogSteps + 0.5), 0, kLogSteps);
+    /* Exact mode: the number is v now, and the same for all it stands for. */
+    lineEdit->setText(textOf(v));
+    if (v == number && !mixed) return;
+    number = v;
+    mixed = false;
+    emit editorValueChanged(this);
 }
 
 double SliderEditor::value()
 {
     if (G::isLogger) G::log("SliderEditor::value");
-    return lineEdit->text().toDouble();
+    return exact ? number : lineEdit->text().toDouble();
 }
 
 void SliderEditor::setValue(QVariant value)
 {
     if (G::isLogger) G::log("SliderEditor::setValue");
-    slider->setValue(logScale ? posFromValue(value.toDouble()) : value.toInt());
+    if (exact) {
+        /* Set to what it is, a handle being dragged stays where the mouse has it. */
+        const double v = value.toDouble() / div;
+        if (v == number) return;
+        const QSignalBlocker block(slider);
+        slider->setValue(ramp.posOf(v));
+        take(v);
+        return;
+    }
+    slider->setValue(logScale ? ramp.posOf(value.toDouble()) : value.toInt());
 }
 
 void SliderEditor::focusSlider()
@@ -457,12 +474,16 @@ void SliderEditor::sliderMoved()
 void SliderEditor::change(double value)
 {
     if (G::isLogger) G::log("SliderEditor::change");
+    if (exact) {
+        take(SliderRamp::tidy(ramp.at(int(value)), decimals()));
+        return;
+    }
     if (outOfRange) return;
     mixed = false;
     if (logScale) {
         /* Round to 10 K: the ramp gives far finer resolution than is meaningful, and an
            unrounded 5487 K reads as noise next to Lightroom's tidy numbers. */
-        const double v = std::round(valueFromPos(static_cast<int>(value)) / 10.0) * 10.0;
+        const double v = std::round(ramp.at(static_cast<int>(value)) / 10.0) * 10.0;
         lineEdit->setText(QString::number(v, 'f', 0));
         emit editorValueChanged(this);
         return;
@@ -476,7 +497,8 @@ void SliderEditor::setMixed(bool on)
     if (mixed == on) return;
     mixed = on;
     lineEdit->setText(on ? tr("Mixed")
-                      : logScale ? QString::number(valueFromPos(slider->value()), 'f', 0)
+                      : exact ? textOf(number)
+                      : logScale ? QString::number(ramp.at(slider->value()), 'f', 0)
                                  : textOf(double(slider->value()) / div));
     fitValue();
     if (stacked) layoutStacked();
@@ -485,6 +507,20 @@ void SliderEditor::setMixed(bool on)
 void SliderEditor::updateSliderWhenLineEdited()
 {
     if (G::isLogger) G::log("SliderEditor::updateSliderWhenLineEdited");
+    if (exact) {
+        bool isNumber = false;
+        const double typed = lineEdit->text().toDouble(&isNumber);
+        if (!isNumber) {
+            lineEdit->setText(mixed ? tr("Mixed") : textOf(number));
+            return;
+        }
+        const double v = textOf(qBound(double(valueMin) / div, typed,
+                                       double(valueMax) / div)).toDouble();
+        const QSignalBlocker block(slider);
+        slider->setValue(ramp.posOf(v));
+        take(v);
+        return;
+    }
     if (mixed) {
         /* Left as it was, or a number for all of them. The slider may stand there
            already, and would then not say that anything changed. */
@@ -500,7 +536,7 @@ void SliderEditor::updateSliderWhenLineEdited()
     if (logScale) {
         /* Typed values are clamped into range rather than allowed out of it: there is no
            meaningful temperature beyond the ramp's ends. */
-        slider->setValue(posFromValue(lineEdit->text().toDouble()));
+        slider->setValue(ramp.posOf(lineEdit->text().toDouble()));
         return;
     }
     int sliderValue = static_cast<int>(lineEdit->text().toDouble() * div);

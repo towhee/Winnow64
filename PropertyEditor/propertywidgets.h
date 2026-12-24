@@ -1,6 +1,7 @@
 #ifndef PROPERTYWIDGETS_H
 #define PROPERTYWIDGETS_H
 
+#include "PropertyEditor/sliderramp.h"
 #include <QtWidgets>
 #include <Main/dockwidget.h>
 #include "Main/widgetcss.h"
@@ -65,6 +66,7 @@ enum UserRole
     UR_DividerLineHeight,               // divider: line thickness in px (0 = gap only)
     UR_DividerColor,                    // divider: line QColor (alpha 0 = gap only)
     UR_LogScale,                        // Slider: UR_Min/UR_Max are a LOG value range
+    UR_ExactValue,                      // Slider: any number can be typed, Min to Max
     UR_FlashLevel,                      // caption: 0..1 flash tint feedback
     UR_CaptionColor                     // header caption: override pen QColor (mask role)
 };
@@ -137,6 +139,11 @@ public:
     /* The row stands for several things that differ: it says so in place of a number, until
        it is changed. Silent. */
     void setMixed(bool on);
+    /* EXACT MODE (UR_ExactValue, PanelEditor::addLength), for lengths: the number is what
+       counts, and the handle shows about where it is. The slider is logarithmic and runs
+       from least to most; a number typed past those, but within UR_Min to UR_Max, is kept
+       as typed, with the handle at the end. */
+    void setRamp(double least, double most);
 
 protected:
     void paintEvent(QPaintEvent *event);
@@ -167,13 +174,14 @@ private:
     /* Log-scale mode (UR_LogScale): the slider's integer position is a point on a
        LOGARITHMIC ramp between UR_Min and UR_Max, not the value itself. Needed by the
        white-balance Temp slider, whose 2000..50000 K range would otherwise cram every
-       useful temperature into the first sixth of the track. valueFromPos/posFromValue
-       convert; everything outside this class still sees the real value. */
+       useful temperature into the first sixth of the track. The ramp converts;
+       everything outside this class still sees the real value. */
     bool logScale;
-    double valueFromPos(int pos) const;
-    int    posFromValue(double v) const;
-    double logMin, logMax;
-    static constexpr int kLogSteps = 1000;
+    SliderRamp ramp;
+    bool exact;                 // setRamp
+    double number = 0.0;        // ...as set or typed
+    void take(double v);
+    int decimals() const { return isInt ? 0 : div == 10 ? 1 : 2; }
     bool outOfRange;
     bool isInt;
     int div;

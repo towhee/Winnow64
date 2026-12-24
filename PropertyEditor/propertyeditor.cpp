@@ -383,6 +383,7 @@ QWidget*  PropertyEditor::addItem(ItemInfo &i)
     model->setData(valIdx, i.div, UR_Div);
     model->setData(valIdx, i.step, UR_DivPx);
     model->setData(valIdx, i.logScale, UR_LogScale);
+    model->setData(valIdx, i.exact, UR_ExactValue);
     model->setData(valIdx, i.fixedWidth, UR_FixedWidth);
     model->setData(valIdx, i.color, UR_Color);
     model->setData(valIdx, i.color1, UR_Color1);
@@ -465,6 +466,7 @@ void PropertyEditor::clearItemInfo(ItemInfo &i)
     i.max = 0;                      // DT_Spinbox, DT_Slider
     i.div = 1;                      // DT_Slider (zero == int, nonzero = double)
     i.logScale = false;             // DT_Slider (min/max a log range)
+    i.exact = false;                // DT_Slider (any number typed)
     i.step = 1;                    // DT_Slider
     i.fixedWidth = 50;              // DT_Slider
     i.dropList.clear();             // DT_Combo
@@ -662,6 +664,7 @@ void PropertyEditor::mouseDoubleClickEvent(QMouseEvent *event)
     QModelIndex idx = indexAt(event->pos());
     idx = model->index(idx.row(), ValColumn, idx.parent());
     QVariant value = idx.data(UR_DefaultValue);
+    if (value.toString() == "__Ignore__") return;           // it has none to go back to
     if (idx.data(UR_DelegateType).toInt() == DT_Slider) {
         /* setItemValue sets the slider POSITION, which is the real value times div.
            Integer sliders carry div == 0 (see SliderEditor, which treats it as 1), so

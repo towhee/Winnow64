@@ -581,6 +581,8 @@ void DevelopProperties::syncLayerPanel()
     st.name = activeScopeIndex > 0 && activeScope() ? activeScope()->name
                                                     : ScopeHeader::baseName();
     st.tool = layerToolMode;
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    st.longEdge = std::max(frame.width(), frame.height());
     if (!l) {
         layerPanel->setCaptionWidth(maskPanelCaptionWidth());
         layerPanel->setState(st);
@@ -589,7 +591,6 @@ void DevelopProperties::syncLayerPanel()
     }
     st.hasSource = !l->pixels.asset.isEmpty();
     st.source = l->pixels.source;
-    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     const PixelContent c = placedContent();
     st.rotation = c.rotation;
     if (!frame.isEmpty()) {
@@ -761,7 +762,7 @@ void DevelopProperties::onLayerPlaced(const PixelContent &content, bool done)
 void DevelopProperties::onLayerField(int field, double value)
 {
 /*
-    A number typed in the panel. With the Text or Shape tool it is the one in hand that
+    A number set in the panel. With the Text or Shape tool it is the one in hand that
     changes, else the layer, with what is brushed on it; but the size of a shape, which
     Move does not change either, is always the shape's.
 */

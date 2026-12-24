@@ -31,6 +31,16 @@ public:
        max 1000, div 10 = 0.1 .. 100.0), matching DevelopProperties::addSlider. */
     void addSlider(const QString &key, const QString &caption, const QString &tooltip,
                    int min, int max, int div = 0);
+    /* A length: any number from min to max can be typed, to one decimal or none, and the
+       slider runs over the part of it setRamp gives, in steps that grow with the number
+       (SliderEditor's exact mode). A double click leaves it as it is. */
+    void addLength(const QString &key, const QString &caption, const QString &tooltip,
+                   double min, double max, bool decimal);
+    void setRamp(const QString &key, double least, double most);
+    /* A row of the owner's own: the widgets, side by side from the left of the value
+       column. One that expands takes what room there is. */
+    void addRow(const QString &key, const QString &caption, const QString &tooltip,
+                const QList<QWidget*> &widgets);
     void addCheckbox(const QString &key, const QString &caption, const QString &tooltip);
     /* A drop-down of `items`; settingChanged reports the chosen item's TEXT. */
     void addCombo(const QString &key, const QString &caption, const QString &tooltip,
@@ -45,7 +55,12 @@ public:
     void setMixed(const QString &key, bool on);
     void setComboValue(const QString &key, const QString &item);
     void setLineEditValue(const QString &key, const QString &text);
-    void setRowEnabled(const QString &key, bool on);   // grey / enable a row
+    /* Grey / enable a row; of addRow's only the caption, the widgets are the owner's. */
+    void setRowEnabled(const QString &key, bool on);
+    void setRowShown(const QString &key, bool on);      // and fit the view to the rest
+    void setRowToolTip(const QString &key, const QString &tooltip);
+    void setCaption(const QString &key, const QString &caption);
+    void setDefault(const QString &key, double real);       // what a double click sets
     int  sliderInt(const QString &key) const;          // current int value of a row
     class SliderEditor *sliderEditor(const QString &key) const;     // a slider row's, or null
     void setCaptionWidth(int w);   // align the value column to the main tree

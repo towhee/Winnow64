@@ -14,10 +14,10 @@
 #include <QSignalSpy>
 #include <cmath>
 
+#include "PropertyEditor/sliderramp.h"
 #include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/layerrows.h"
 #include "Develop/Layers/layertool.h"
-#include "Develop/Layers/panelparts.h"
 #include "Develop/Layers/shapepanel.h"             // its fields
 #include "Develop/Layers/shapetool.h"
 
@@ -223,7 +223,7 @@ private slots:
     void oneOfSeveral_data();
     void oneOfSeveral();
     void rowsOfSeveral();
-    void aMixedNumber();
+    void aSliderOfLengths();
 };
 
 void TstShapeTool::aBoxIsWhereItIsDrawn_data()
@@ -1084,41 +1084,29 @@ void TstShapeTool::rowsOfSeveral()
              (QSet<int>{ShadowEdit::On, ShadowEdit::Strength}));
 }
 
-void TstShapeTool::aMixedNumber()
+void TstShapeTool::aSliderOfLengths()
 {
-    /* It says so, and is silent until something else is typed, which is for all. */
-    QWidget window;
-    PanelParts::NumberBox *n = PanelParts::Number(&window, 0.1, 9999, 1, " px", {},
-                                                  "9999.9 px");
-    n->setNumber(12.0, false);
-    QCOMPARE(n->text(), QString("12.0 px"));
-    QSignalSpy changed(n, &QDoubleSpinBox::valueChanged);
-    n->setNumber(12.0, true);
-    QCOMPARE(n->text(), PanelParts::Mixed());
-    QVERIFY(n->isMixed());
-    changed.clear();                                // the panel does not listen meanwhile
-    QTest::keyClick(n, Qt::Key_Return);
-    QTest::keyClick(n, Qt::Key_Up);
-    QVERIFY(n->isMixed() && changed.isEmpty());
-    QTest::keyClicks(n, "7.5");
-    QVERIFY(changed.isEmpty());                     // not at every digit
-    QTest::keyClick(n, Qt::Key_Return);
-    QCOMPARE(changed.count(), 1);
-    QCOMPARE(changed.first().at(0).toDouble(), 7.5);
-    QVERIFY(!n->isMixed());
-    /* Deleted and nothing typed: still mixed. */
-    n->setNumber(12.0, true);
-    changed.clear();
-    QTest::keyClick(n, Qt::Key_Backspace);
-    QTest::keyClick(n, Qt::Key_Return);
-    QVERIFY(n->isMixed());
-    QCOMPARE(n->text(), PanelParts::Mixed());
-    /* Back to one number, the smallest among them. */
-    n->setNumber(0.1, false);
-    QCOMPARE(n->text(), QString("0.1 px"));
-    QVERIFY(!n->isMixed());
-    QTest::keyClick(n, Qt::Key_Down);
-    QCOMPARE(n->value(), 0.1);
+    /* 40 to 8000 photo pixels: the same share of the number at each step. */
+    const SliderRamp r(40.0, 8000.0);
+    QCOMPARE(r.posOf(40.0), 0);
+    QCOMPARE(r.posOf(8000.0), SliderRamp::kSteps);
+    QCOMPARE(r.posOf(std::sqrt(40.0 * 8000.0)), SliderRamp::kSteps / 2);
+    QVERIFY(std::abs(r.at(501) / r.at(500) - r.at(101) / r.at(100)) < 1e-9);
+    /* A number past an end has the handle there. */
+    QCOMPARE(r.posOf(1.0), 0);
+    QCOMPARE(r.posOf(0.0), 0);
+    QCOMPARE(r.posOf(99999.0), SliderRamp::kSteps);
+    for (int pos : {0, 1, 250, 999, 1000}) QCOMPARE(r.posOf(r.at(pos)), pos);
+    /* What a drag gives. */
+    QCOMPARE(SliderRamp::tidy(1238.4, 0), 1240.0);
+    QCOMPARE(SliderRamp::tidy(423.4, 0), 423.0);
+    QCOMPARE(SliderRamp::tidy(8.237, 1), 8.2);
+    QCOMPARE(SliderRamp::tidy(8.237, 0), 8.0);
+    QCOMPARE(SliderRamp::tidy(0.0, 1), 0.0);
+    /* The Temp slider's ramp, as it has always been. */
+    const SliderRamp temp(2000, 50000);
+    QCOMPARE(temp.posOf(5500), int((std::log(5500.0) - std::log(2000.0)) /
+                                   (std::log(50000.0) - std::log(2000.0)) * 1000 + 0.5));
 }
 
 QTEST_MAIN(TstShapeTool)

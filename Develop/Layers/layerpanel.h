@@ -13,7 +13,6 @@ class BarBtn;
 class ColorSwatch;
 class PanelEditor;
 class QDoubleSpinBox;
-class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -27,25 +26,31 @@ class QPushButton;
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will; or what
                                          the rows are about, and where the next one goes)
+        Color      [ color ]             (while Paint is on)
+        Recent     [][][][][][][][]
+        Opacity    -----------------o  100
+        Amount                           (while Blur is on)
+        Size / Feather / Flow            (while the eraser, Paint or Blur is on)
         Text, Font, Style, Size ...      (of text: DrawingPanel)
         Shape, Fill, Outline ...         (of a shape: ShapePanel)
         ----------------------------------
-        Shadow    [x]                    (of either)
+        Shadow     [x]                   (of either)
         Strength / Softness / Distance   (while it is ticked)
-        Color     [ color ]              (while Paint is on)
-        Recent    [][][][][][][][]
-        Amount                           (while Blur is on)
-        Size / Feather / Flow            (while the eraser, Paint or Blur is on)
         ----------------------------------
-        X      [ 1840 px ]    Y         [ 960 px ]
-        Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]     (a shape: W and H, or Length)
-        Opacity   ------------------o  100
+        X [ 1840 px ]    Y [ 960 px ]    (not of paint, text or a shape)
+        Scale      --------o--------  100.0             (a shape: Width and Height, or
+        Rotation   --------o--------  0.0                Length)
+        Opacity    -----------------o  100
         a picture of everything under it (a baked layer)
         why its pixels cannot be drawn   (when they cannot)
 
-    Paint, text and shapes have no Source, and the [?] is then beside the tools. Text has
-    no Scale either: its Size says it. The adjustment sections below the panel are the
-    layer's own, as they are a mask's.
+    PAINT, TEXT AND SHAPES (annotations) have no Source, and the [?] is then beside the
+    tools. They have no X and Y either: they are dragged to where they go. Text has no
+    Scale: its Size says it. Where there is a color, Opacity is right below it (in their
+    own panels, or the paint's rows), and not at the end.
+
+    A PARAMETER HAS ONE ROW, and all rows start at the same two edges (panelparts.h). The
+    adjustment sections below the panel are the layer's own, as they are a mask's.
 
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as MaskPanel and ReplacePanel work.
@@ -53,11 +58,12 @@ class QPushButton;
     SELECT lists the texts or shapes on the layer, or its paint, with All above them.
 
     A LAYER OF SEVERAL TEXTS OR SHAPES: with the Text or Shape tool in hand the rows are
-    about the one that is in hand, and X, Y, its size and Rotation too. With neither, the
-    rows are about those selected on the photo, or every one when none is, a row they
-    differ in saying "Mixed". X, Y and the size are then the one's that is selected, or
-    the layer's when none is; with more selected they are not shown, since they would be
-    of neither. A line under the tools says which it is (newLayerLbl).
+    about the one that is in hand, and its size and Rotation too. With neither, the rows
+    are about those selected on the photo, or every one when none is, a row they differ in
+    saying "Mixed". The size and Rotation are then the one's that is selected, or the
+    layer's when none is; with more selected they are not shown, since they would be of
+    neither. Opacity is always the layer's. A line under the tools says which it is
+    (newLayerLbl).
 
     WITH PAINT, TEXT OR A SHAPE IN HAND it is up whatever layer is selected, because the
     first stroke or letter makes a layer where there is none for it. Of a photo or a mask
@@ -98,6 +104,7 @@ public:
         ShadowEdit::State   shadow;     // when either
         QString name;                   // of what is selected
         QString source;
+        double  longEdge = 0;           // the photo's, px; 0 = not known yet
         double  x = 0, y = 0;           // photo px
         double  scale = 100.0;          // % of the photo's pixels
         double  width = 0, height = 0;  // a shape's, photo px; a line's length
@@ -144,9 +151,9 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    QDoubleSpinBox *makeField(Field field, double min, double max, int decimals,
-                              const QString &suffix, const QString &tip);
-    void placeFields(const QVector<Field> &wanted);
+    PanelEditor *makeRows();
+    QDoubleSpinBox *makeCorner(Field field);
+    void showSizes(const QVector<Field> &wanted);
     void showSelectMenu();
 
     QWidget        *sourceRow   = nullptr;
@@ -167,20 +174,21 @@ private:
     ShapePanel     *shape       = nullptr;
     PanelEditor    *shadowOn    = nullptr;
     PanelEditor    *shadowRows  = nullptr;
-    QWidget        *place       = nullptr;      // the fields
-    QGridLayout    *placeGrid   = nullptr;
-    QLabel         *captions[FieldCount] = {};  // not of X and Y, always there
-    QVector<Field>  placed;                     // below X and Y
+    QWidget        *corner      = nullptr;      // X and Y
+    QDoubleSpinBox *cornerX     = nullptr;
+    QDoubleSpinBox *cornerY     = nullptr;
+    PanelEditor    *sizeRows    = nullptr;      // Scale to Rotation
     QWidget        *paintRows   = nullptr;
+    PanelEditor    *paintColor  = nullptr;
+    PanelEditor    *paintOpacity = nullptr;
     ColorSwatch    *colorBtn    = nullptr;
-    QLabel         *recentLbl   = nullptr;
     ColorSwatch    *recentBtns[kRecentColors] = {};
-    QDoubleSpinBox *fields[FieldCount] = {};
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *blurRows    = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *bakedLbl    = nullptr;
     QLabel         *problemLbl  = nullptr;
+    QVector<PanelEditor *> everyRows;           // for the caption's width
     QVector<Item>   items;
     int             tool        = 0;
     bool            ofText      = false;

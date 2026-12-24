@@ -2,6 +2,7 @@
 #include "PropertyEditor/propertywidgets.h"     // SliderEditor
 #include "Main/global.h"
 
+#include <QHBoxLayout>
 #include <QScrollBar>
 #include <QMouseEvent>
 #include <QVariantAnimation>
@@ -41,7 +42,9 @@ PanelEditor::PanelEditor(QWidget *parent) : PropertyEditor(parent)
 
 void PanelEditor::setCaptionWidth(int w)
 {
-    if (w > 0) setColumnWidth(CapColumn, w);
+    if (w <= 0 || w == columnWidth(CapColumn)) return;
+    setColumnWidth(CapColumn, w);
+    if (fitSlack >= 0) fitHeight(fitSlack);     // a caption may wrap now, or no longer
 }
 
 void PanelEditor::clearRows()
@@ -80,6 +83,82 @@ void PanelEditor::addSlider(const QString &key, const QString &caption,
     i.color1 = G::lightgray;
     i.fixedWidth = 50;
     addItem(i);
+}
+
+void PanelEditor::addLength(const QString &key, const QString &caption,
+                            const QString &tooltip, double min, double max, bool decimal)
+{
+    const int unit = decimal ? 10 : 1;
+    clearItemInfo(i);
+    i.name = key;
+    i.parIdx = QModelIndex();
+    i.parentName = "";
+    i.captionText = caption;
+    i.tooltip = tooltip;
+    i.isIndent = true;
+    i.hasValue = true;
+    i.captionIsEditable = false;
+    i.key = key;
+    i.defaultValue = "__Ignore__";
+    i.path = "";
+    i.value = min;
+    i.delegateType = DT_Slider;
+    i.type = decimal ? "double" : "int";
+    i.min = qRound(min * unit);
+    i.max = qRound(max * unit);
+    i.div = decimal ? unit : 0;
+    i.exact = true;
+    i.step = 1;
+    i.color = G::darkgray;
+    i.color1 = G::lightgray;
+    i.fixedWidth = 50;
+    addItem(i);
+}
+
+void PanelEditor::setRamp(const QString &key, double least, double most)
+{
+    if (SliderEditor *slider = sliderEditor(key)) slider->setRamp(least, most);
+}
+
+void PanelEditor::addRow(const QString &key, const QString &caption, const QString &tooltip,
+                         const QList<QWidget*> &widgets)
+{
+    clearItemInfo(i);
+    i.name = key;
+    i.parIdx = QModelIndex();
+    i.parentName = "";
+    i.captionText = caption;
+    i.tooltip = tooltip;
+    i.isIndent = true;
+    i.hasValue = false;
+    i.captionIsEditable = false;
+    addItem(i);
+    sourceIdx[key] = valIdx;            // addItem keeps it only of its own editors
+
+    QWidget *row = new QWidget;
+    row->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout *l = new QHBoxLayout(row);
+    l->setContentsMargins(G::propertyWidgetMarginLeft, 0, G::propertyWidgetMarginRight, 0);
+    l->setSpacing(10);
+    int most = 0;
+    bool expands = false;
+    for (QWidget *w : widgets) {
+        /* The style sheet says how large they are, and is not applied until they show. */
+        w->ensurePolished();
+        for (QWidget *part : w->findChildren<QWidget*>()) part->ensurePolished();
+        const bool wide = w->sizePolicy().expandingDirections() & Qt::Horizontal;
+        l->addWidget(w, wide ? 1 : 0);
+        most = qMax(most, w->sizeHint().height());
+        expands |= wide;
+    }
+    if (!expands) l->addStretch(1);
+    /* Taller than the text rows, with room round it. The view asks a row's widget how
+       high it is, and an unplaced one is higher than any row. */
+    constexpr int kRoom = 10;
+    model->setData(capIdx, qMax(0, most + kRoom - G::propertyRowHeight()),
+                   UR_ExtraRowHeight);
+    row->resize(row->width(), G::propertyRowHeight());
+    setIndexWidget(valIdx, row);
 }
 
 void PanelEditor::addCheckbox(const QString &key, const QString &caption, const QString &tooltip)
@@ -211,6 +290,36 @@ void PanelEditor::setRowEnabled(const QString &key, bool on)
     setItemEnabled(key, on);
 }
 
+void PanelEditor::setRowShown(const QString &key, bool on)
+{
+    const QModelIndex idx = sourceIdx.value(key);
+    if (!idx.isValid() || isRowHidden(idx.row(), QModelIndex()) != on) return;
+    setRowHidden(idx.row(), QModelIndex(), !on);
+    if (fitSlack >= 0) fitHeight(fitSlack);
+}
+
+void PanelEditor::setRowToolTip(const QString &key, const QString &tooltip)
+{
+    const QModelIndex idx = sourceIdx.value(key);
+    if (!idx.isValid() || idx.data(Qt::ToolTipRole).toString() == tooltip) return;
+    model->setData(idx, tooltip, Qt::ToolTipRole);
+    model->setData(idx.siblingAtColumn(CapColumn), tooltip, Qt::ToolTipRole);
+}
+
+void PanelEditor::setCaption(const QString &key, const QString &caption)
+{
+    const QModelIndex idx = sourceIdx.value(key);
+    if (!idx.isValid()) return;
+    const QModelIndex cap = idx.siblingAtColumn(CapColumn);
+    if (cap.data().toString() != caption) model->setData(cap, caption);
+}
+
+void PanelEditor::setDefault(const QString &key, double real)
+{
+    const QModelIndex idx = sourceIdx.value(key);
+    if (idx.isValid()) model->setData(idx, real, UR_DefaultValue);
+}
+
 int PanelEditor::sliderInt(const QString &key) const
 {
     const QModelIndex vIdx = sourceIdx.value(key);
@@ -229,7 +338,12 @@ void PanelEditor::fitHeight(int slack)
     fitSlack = slack;
     int h = slack;
     for (int r = 0; r < model->rowCount(); ++r)
-        h += sizeHintForRow(r);
+        if (!isRowHidden(r, QModelIndex())) {
+            /* The view goes by what an addRow widget asks for, sizeHintForRow by what it
+               has now. */
+            const QWidget *own = indexWidget(model->index(r, ValColumn));
+            h += qMax(sizeHintForRow(r), own ? own->sizeHint().height() : 0);
+        }
     setFixedHeight(h);
 }
 

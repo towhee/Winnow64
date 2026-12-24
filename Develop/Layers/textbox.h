@@ -12,6 +12,9 @@
     IT TAKES EVERY KEY THAT TYPES, ahead of the shortcuts (TextEntry::types). Three are not
     typing: Esc and Cmd+Return end it, and Cmd+T goes on to the Move tool.
 
+    IT IS ONE LINE HIGH, grows to three as the words fill it, whether they wrap or Return
+    was pressed, and then scrolls (fitLines). The panel's layout follows it.
+
     UNDO IS ITS OWN while there is typing to take back. After the text was sized or turned
     on the photo it is then the photo's (passUndoOn).
 */
@@ -20,6 +23,8 @@ class TextBox : public QPlainTextEdit
     Q_OBJECT
 public:
     explicit TextBox(QWidget *parent = nullptr);
+    static constexpr int kMostLines = 3;
+    int heightOf(int lines) const;                  // of plain letters
 
     void setWords(const QString &text);             // silent; the caret goes to the end
     void setCaret(int anchor, int position);
@@ -44,8 +49,12 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
+    void fitLines();
+    int heightFor(double text) const;
     QString words;                                  // as last set or reported
     bool setting = false;
     bool undoGoesOn = false;                        // passUndoOn, for these words

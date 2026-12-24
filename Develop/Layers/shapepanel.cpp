@@ -7,44 +7,21 @@
 #include "Main/global.h"
 #include <QCheckBox>
 #include <QComboBox>
-#include <QGridLayout>
-#include <QHBoxLayout>
 #include <QPushButton>
 #include <QVBoxLayout>
-
-using PanelParts::Caption;
 
 ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
 {
     if (G::isLogger) G::log("ShapePanel::ShapePanel");
     setAttribute(Qt::WA_TranslucentBackground);
     QVBoxLayout *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 2, 0, 0);
-    outer->setSpacing(8);
-    QGridLayout *grid = new QGridLayout;
-    grid->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
-    grid->setHorizontalSpacing(10);
-    grid->setVerticalSpacing(8);
-    grid->setColumnStretch(1, 1);
-    outer->addLayout(grid);
+    outer->setContentsMargins(0, 2, 10, 0);
+    outer->setSpacing(0);
 
-    auto row = [grid](int r) {
-        QHBoxLayout *l = new QHBoxLayout;
-        l->setSpacing(10);
-        grid->addLayout(l, r, 1);
-        return l;
-    };
-    auto button = [this](const QString &text) {
-        QPushButton *b = new QPushButton(text, this);
-        b->setStyleSheet(LayerPanel::buttonCss());
-        b->setCheckable(true);
-        b->setFocusPolicy(Qt::NoFocus);         // Return and Esc stay the tool's
-        return b;
-    };
     auto tick = [this](Field field) {
         QCheckBox *b = new QCheckBox(this);
         b->setStyleSheet("QCheckBox { background: transparent; }");
-        b->setFocusPolicy(Qt::NoFocus);
+        b->setFocusPolicy(Qt::NoFocus);         // Return and Esc stay the tool's
         connect(b, &QCheckBox::clicked, this, [this, field](bool on) {
             emit styleEdited(field, on);
         });
@@ -62,6 +39,8 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
         return b;
     };
 
+    rows = PanelParts::Rows(this);
+
     /* ---- What it is ---- */
     typeCombo = new QComboBox(this);
     for (int t = 0; t < ShapeEdit::TypeCount; ++t) typeCombo->addItem(ShapeEdit::nameOf(t));
@@ -71,79 +50,47 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     connect(typeCombo, &QComboBox::activated, this, [this](int t) {
         if (!populating) emit styleEdited(Type, t);
     });
-    editBtn = button(tr("Edit"));
+    editBtn = new QPushButton(tr("Edit"), this);
+    editBtn->setStyleSheet(LayerPanel::buttonCss());
+    editBtn->setCheckable(true);
+    editBtn->setFocusPolicy(Qt::NoFocus);
     editBtn->setToolTip(tr("Show the shape's handles on the photo, to move, size and turn "
                            "it, and to curve a line or an arrow. Drag beside it to draw "
                            "another.  (%1)")
                             .arg(QKeySequence("Shift+U").toString(
                                 QKeySequence::NativeText)));
     connect(editBtn, &QPushButton::clicked, this, &ShapePanel::editToggled);
-    grid->addWidget(Caption(tr("Shape"), this), 0, 0);
-    QHBoxLayout *l = row(0);
-    l->addWidget(typeCombo, 1);
-    l->addWidget(editBtn);
+    rows->addRow("shapeType", tr("Shape"), QString(), {typeCombo, editBtn});
 
-    /* ---- Its inside ---- */
-    fillLbl = Caption(tr("Fill"), this);
-    grid->addWidget(fillLbl, 1, 0);
-    l = row(1);
+    /* ---- Its colors, and how much of them covers the photo ---- */
     fillOn = tick(Filled);
     fillBtn = swatch(Fill, tr("Fill Color"));
-    l->addWidget(fillOn);
-    l->addWidget(fillBtn);
-    l->addStretch(1);
-
-    /* ---- Its outline, or the line it is ---- */
-    outlineLbl = Caption(tr("Outline"), this);
-    grid->addWidget(outlineLbl, 2, 0);
-    l = row(2);
+    rows->addRow("shapeFill", tr("Fill"), QString(), {fillOn, fillBtn});
     outlineOn = tick(Outlined);
     outlineBtn = swatch(Outline, tr("Line Color"));
-    widthLbl = Caption(tr("Width"), this);
-    widthField = PanelParts::Number(this, 0.1, 9999, 1, tr(" px"), QString(), "9999.9 px");
-    connect(widthField, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        if (!populating && !widthField->isMixed()) emit styleEdited(Width, v);
-    });
-    l->addWidget(outlineOn);
-    l->addWidget(outlineBtn);
-    l->addWidget(widthLbl);
-    l->addWidget(widthField, 1);
+    rows->addRow("shapeOutline", tr("Outline"), QString(), {outlineOn, outlineBtn});
+    PanelParts::AddOpacity(rows, tr("How solid the shape and its shadow are. It is the "
+                                    "layer's, so it is for every shape on the layer."));
+    rows->addLength("shapeWidth", tr("Line width"), QString(), 0.1, 9999, true);
 
     /* ---- An arrow's heads ---- */
-    headsLbl = Caption(tr("Heads"), this);
-    grid->addWidget(headsLbl, 3, 0);
-    l = row(3);
-    l->setSpacing(6);
-    const QString ends[2] = {tr("One end"), tr("Both ends")};
-    for (int i = 0; i < 2; ++i) {
-        QPushButton *b = headBtns[i] = button(ends[i]);
-        /* clicked, not toggled: the checked state follows the layer through setState. */
-        connect(b, &QPushButton::clicked, this, [this, i] {
-            for (int k = 0; k < 2; ++k) headBtns[k]->setChecked(k == i);
-            emit styleEdited(Heads, i + 1);
-        });
-        l->addWidget(b);
-    }
-    headBtns[0]->setToolTip(tr("It points to where the drag ended."));
-    headBtns[1]->setToolTip(tr("It points both ways."));
-    headsMixed = Caption(PanelParts::Mixed(), this);
-    l->addWidget(headsMixed);
-    l->addStretch(1);
-
-    /* ---- How round a rectangle's corners are. Drawn by the tree's delegate. ---- */
-    cornerRow = new PanelEditor(this);
-    cornerRow->addSlider("shapeCorner", tr("Corners"),
-                         tr("How round the corners are. 100 is as round as they can be: a "
-                            "square is then a circle."), 0, 100);
-    cornerRow->fitHeight(0);
-    connect(cornerRow, &PanelEditor::settingChanged, this,
-            [this](const QString &, const QVariant &v) {
-        emit styleEdited(Corner, v.toDouble());
+    heads = new PanelParts::Radios({tr("One end"), tr("Both ends")}, [this](int i) {
+        emit styleEdited(Heads, i + 1);
     });
-    QVBoxLayout *corners = new QVBoxLayout;
-    corners->setContentsMargins(0, 0, 10, 0);
-    corners->addWidget(cornerRow);
-    outer->addLayout(corners);
+    rows->addRow("shapeHeads", tr("Heads"), QString(), {heads});
+
+    /* ---- How round a rectangle's corners are ---- */
+    rows->addSlider("shapeCorner", tr("Corners"),
+                    tr("How round the corners are. 100 is as round as they can be: a "
+                       "square is then a circle."), 0, 100);
+    rows->fitHeight(0);
+    connect(rows, &PanelEditor::settingChanged, this,
+            [this](const QString &key, const QVariant &v) {
+        if (key == QLatin1String("layerOpacity")) emit opacityEdited(v.toInt());
+        else emit styleEdited(key == QLatin1String("shapeWidth") ? Width : Corner,
+                              v.toDouble());
+    });
+    outer->addWidget(rows);
 }
 
 void ShapePanel::setState(const State &st, bool editing)
@@ -162,22 +109,20 @@ void ShapePanel::setState(const State &st, bool editing)
         : tr("What the shape is. A selected one is turned into another."));
     editBtn->setChecked(editing);
 
-    fillLbl->setVisible(boxes);
-    fillOn->setVisible(boxes);
-    fillBtn->setVisible(boxes);
+    rows->setRowShown("shapeFill", boxes);
     const bool filled = st.filled || mixed(Filled);
     PanelParts::SetTick(fillOn, st.filled, mixed(Filled));
     fillBtn->setColor(st.fill, mixed(Fill));
     fillBtn->setEnabled(filled);
-    outlineLbl->setText(boxes ? tr("Outline") : tr("Color"));
+    rows->setCaption("shapeOutline", boxes ? tr("Outline") : tr("Color"));
     outlineOn->setVisible(boxes);
     PanelParts::SetTick(outlineOn, st.outlined, mixed(Outlined));
     outlineBtn->setColor(st.outline, mixed(Outline));
     const bool outlined = lines || st.outlined || mixed(Outlined);
     outlineBtn->setEnabled(outlined);
-    widthLbl->setEnabled(outlined);
-    widthField->setEnabled(outlined);
-    widthField->setNumber(st.width, mixed(Width));
+    rows->setRowEnabled("shapeWidth", outlined);
+    rows->setSliderReal("shapeWidth", st.width);
+    rows->setMixed("shapeWidth", mixed(Width));
 
     /* With neither it could not be seen, so the last one stays on. A dash is turned on
        first, which is always possible. */
@@ -200,27 +145,39 @@ void ShapePanel::setState(const State &st, bool editing)
                            : !boxes ? tr("The line's color. Click to choose another.")
                                     : tr("The color of the outline. Click to choose "
                                          "another."));
-    widthField->setToolTip(!outlined ? off
-        : mixed(Width) ? tr("The lines have different widths. Type one for all, in photo "
-                            "pixels.")
+    rows->setRowToolTip("shapeWidth", !outlined ? off
+        : mixed(Width) ? tr("The lines have different widths. Type or drag to one for all, "
+                            "in photo pixels.")
         : boxes ? tr("How wide the outline is, in photo pixels. Half of it is outside the "
                      "shape's edge.")
         : arrows ? tr("How wide the line is, in photo pixels. The arrowhead follows it.")
                  : tr("How wide the line is, in photo pixels."));
 
-    headsLbl->setVisible(arrows);
-    for (int i = 0; i < 2; ++i) {
-        headBtns[i]->setVisible(arrows);
-        headBtns[i]->setChecked(!mixed(Heads) && st.heads == i + 1);
-    }
-    headsMixed->setVisible(arrows && mixed(Heads));
-    cornerRow->setVisible(rects);
-    cornerRow->setSliderReal("shapeCorner", st.corner);
-    cornerRow->setMixed("shapeCorner", mixed(Corner));
+    rows->setRowShown("shapeHeads", arrows);
+    heads->setCurrent(st.heads - 1, mixed(Heads));
+    const QString ends = tr("Some of the arrows have one head and some have two. Click to "
+                            "make them all like this.");
+    heads->button(0)->setToolTip(mixed(Heads) ? ends
+                                 : tr("It points to where the drag ended."));
+    heads->button(1)->setToolTip(mixed(Heads) ? ends : tr("It points both ways."));
+    rows->setRowShown("shapeCorner", rects);
+    rows->setSliderReal("shapeCorner", st.corner);
+    rows->setMixed("shapeCorner", mixed(Corner));
     populating = false;
+}
+
+void ShapePanel::setOpacity(int percent, bool shown)
+{
+    rows->setSliderReal("layerOpacity", percent);
+    rows->setRowShown("layerOpacity", shown);
+}
+
+void ShapePanel::setLongEdge(double px)
+{
+    if (px > 0.0) PanelParts::SetLineRamp(rows, "shapeWidth", px);
 }
 
 void ShapePanel::setCaptionWidth(int w)
 {
-    cornerRow->setCaptionWidth(w);
+    rows->setCaptionWidth(w);
 }

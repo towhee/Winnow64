@@ -954,6 +954,7 @@ set(WINNOW_HEADERS
     PropertyEditor/propertydelegate.h
     PropertyEditor/propertyeditor.h
     PropertyEditor/propertywidgets.h
+    PropertyEditor/sliderramp.h
 
     Utilities/bit.h
     Utilities/classificationlabel.h
