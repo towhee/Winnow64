@@ -2301,7 +2301,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     if (!shots.isEmpty()) menu->grab().save(shots + "/shape-menu.png");
                     menu->close();
                 });
-                showDevelopDrawMenu();
+                showDevelopShapeMenu();
                 reached->rendering = false;
                 if (dev->layerTool() != LayerTool::Shape) return wrong("the menu took the tool");
                 if (!devTestKey(imageView, Qt::Key_Delete) ||

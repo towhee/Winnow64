@@ -10435,7 +10435,6 @@ void DevelopProperties::itemChange(QModelIndex idx)
         /* A Blur mask's: what the next one starts with. */
         if (source == "blurAmount" && blurBrushIn(activeScope()) >= 0)
             setBlurAmount(v.toDouble());
-        syncBlurInHand();
         /* The Curves panel's Parametric view DRAWS Basic's tone sliders, so any of them
            moving has to redraw the plot. Cheap (a copy + an update), and it keeps the two
            views of the same params from disagreeing. */

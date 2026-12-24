@@ -728,73 +728,59 @@ bool MW::readyToDraw()
     return true;
 }
 
-void MW::showDevelopDrawMenu()
+void MW::showDevelopShapeMenu()
 {
 /*
-    The action row's Text and shapes button pops what there is to draw, as Replace pops
-    its tools. The one in use carries the check, and choosing it again puts it away. A
-    shape is always a new one, even with another in hand: that one is turned into another
-    in the Layer panel. Text picks up the text in hand, as Shift+T does. Both add to the
-    selected layer when it is one of theirs; with Base selected they make a new one.
+    The action row's Shapes button pops the shapes there are, as Replace pops its tools.
+    The one in use carries the check, and choosing it again puts it away. It is always a
+    new one, even with another in hand: that one is turned into another in the Layer
+    panel. It goes on the selected layer when that is one of shapes; with Base selected it
+    makes a new one.
 */
-    if (G::isLogger) G::log("MW::showDevelopDrawMenu");
-    if (!developMode()) { toggleLayerTool(LayerTool::Text); return; }       // says why
+    if (G::isLogger) G::log("MW::showDevelopShapeMenu");
+    if (!developMode()) { toggleLayerTool(LayerTool::Shape); return; }      // says why
     if (!developProperties) return;
-    const int tool = developProperties->layerTool();
+    const bool shaping = developProperties->layerTool() == LayerTool::Shape;
     const int last = developProperties->nextShapeType();
-    const bool drawing = tool == LayerTool::Text || tool == LayerTool::Shape;
-    const QString again = tr("In use. Choose it again to put it away.");
-    auto key = [](const char *k) {
-        return "\t" + QKeySequence(k).toString(QKeySequence::NativeText);
-    };
     /* Which layer it goes on. */
-    const QString layer = developProperties->activeLayerName();
-    auto goes = [&layer](bool here) {
-        return here ? tr(" It goes on the selected layer, \"%1\". For a layer of its own, "
-                         "select Base first.").arg(layer)
-                    : tr(" It makes a new layer.");
-    };
+    const QString goes = developProperties->drawsOnActive()
+        ? tr(" It goes on the selected layer, \"%1\". For a layer of its own, select Base "
+             "first.").arg(developProperties->activeLayerName())
+        : tr(" It makes a new layer.");
     QMenu menu(this);
     menu.setToolTipsVisible(true);
-    QAction *aText = menu.addAction(tr("Text") + key("Shift+T"));
-    aText->setCheckable(true);
-    aText->setChecked(tool == LayerTool::Text);
-    aText->setToolTip(aText->isChecked() ? again
-        : tr("Click the photo and type. You can change the words, the font and the color at "
-             "any time.") + goes(developProperties->addsTextToActive()));
-    menu.addSeparator();
     QVector<QAction *> shapes;                          // by ShapeEdit::Type
     for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
         /* Shift+U is the last one used. */
-        QAction *a = menu.addAction(ShapeEdit::nameOf(t) +
-                                    (t == last ? key("Shift+U") : QString()));
+        QAction *a = menu.addAction(ShapeEdit::nameOf(t) + (t == last
+            ? "\t" + QKeySequence("Shift+U").toString(QKeySequence::NativeText)
+            : QString()));
         a->setCheckable(true);
-        a->setChecked(tool == LayerTool::Shape && t == last);
-        a->setToolTip(a->isChecked() ? again
+        a->setChecked(shaping && t == last);
+        a->setToolTip(a->isChecked() ? tr("In use. Choose it again to put it away.")
             : tr("Drag on the photo to draw it. You can change its size and colors at any "
-                 "time.") + goes(developProperties->drawsOnActive()));
+                 "time.") + goes);
         shapes << a;
     }
     menu.addSeparator();
-    QAction *aOff = drawing ? menu.addAction(tr("Put the tool away\tEsc")) : nullptr;
+    QAction *aOff = shaping ? menu.addAction(tr("Put the tool away\tEsc")) : nullptr;
     QAction *aHelp = menu.addAction(tr("Help"));
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return;
     if (chosen == aHelp) { developProperties->layersHelp(); return; }
     const int type = int(shapes.indexOf(chosen));
-    if (chosen == aOff || (type >= 0 && tool == LayerTool::Shape && type == last)) {
+    if (chosen == aOff || (shaping && type == last)) {
         developProperties->setLayerTool(LayerTool::Off);
         return;
     }
-    if (chosen == aText) toggleLayerTool(LayerTool::Text);
-    else if (readyToDraw()) developProperties->drawShape(type);
+    if (readyToDraw()) developProperties->drawShape(type);
 }
 
 void MW::toggleBlur()
 {
 /*
-    Opt+B, the Develop menu and the action row. DevelopProperties decides which Blur fits
-    the selected layer: a brush on its pixels, or a mask that blurs the photo.
+    Opt+B and the Develop menu. DevelopProperties decides which Blur fits the selected
+    layer: a brush on its pixels, or a mask that blurs the photo.
 */
     if (!developMode()) {
         if (G::popup)

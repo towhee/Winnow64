@@ -4018,9 +4018,9 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developReplaceBtn);
     developActionLayout->addSpacing(10);
 
-    /* Paint and Blur, lit while in hand. Blur is either of its two kinds: a brush on a
-       pasted layer, or a mask on the photo (DevelopProperties::toggleBlurTool). */
-    auto brushBtn = [&](BarBtn *&b, const QString &glyph, const QString &tip) {
+    /* Paint, Text and Shapes, lit while in hand. Blur has no button here: it is in the
+       layer's panel, the Develop menu and on Opt+B. */
+    auto toolBtn = [&](BarBtn *&b, const QString &glyph, const QString &tip) {
         b = new BarBtn();
         b->setSide(devActSide);
         b->setIcon(devActIcons + glyph, G::iconOpacity);
@@ -4032,34 +4032,37 @@ void MW::createDevelopDock()
         b->setIcon(devActIcons + glyph, on ? 1.0 : G::iconOpacity);
         b->setActive(on);
     };
-    brushBtn(developPaintBtn, "brush.png",
-             tr("Paint on the photo with a color, on a layer of its own  (%1)")
-                 .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText)));
+    toolBtn(developPaintBtn, "brush.png",
+            tr("Paint on the photo with a color, on a layer of its own  (%1)")
+                .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText)));
     connect(developPaintBtn, &BarBtn::clicked, this,
             [this] { toggleLayerTool(LayerTool::Paint); });
     connect(developProperties, &DevelopProperties::layerToolChanged, developPaintBtn,
             [this, lit](int mode, const PixelContent &) {
         lit(developPaintBtn, "brush.png", mode == LayerTool::Paint);
     });
-    brushBtn(developBlurBtn, "blur.png",
-             tr("Paint on the photo, or on the selected pasted layer, to blur it  (%1)")
-                 .arg(QKeySequence("Alt+B").toString(QKeySequence::NativeText)));
-    connect(developBlurBtn, &BarBtn::clicked, this, &MW::toggleBlur);
-    connect(developProperties, &DevelopProperties::blurInHandChanged, developBlurBtn,
-            [this, lit](bool on) { lit(developBlurBtn, "blur.png", on); });
 
-    /* Text and shapes: one button and a menu, as Replace, or the row would take two more
-       buttons' width from the dock. */
-    brushBtn(developDrawBtn, "textshape.png",
-             tr("Put text, a rectangle, an ellipse, a line or an arrow on the photo  "
-                "(%1, %2)")
-                 .arg(QKeySequence("Shift+T").toString(QKeySequence::NativeText),
-                      QKeySequence("Shift+U").toString(QKeySequence::NativeText)));
-    connect(developDrawBtn, &BarBtn::clicked, this, &MW::showDevelopDrawMenu);
-    connect(developProperties, &DevelopProperties::layerToolChanged, developDrawBtn,
+    /* Text takes the tool at a click, as Paint does. Shapes pops a menu of them, as
+       Replace pops its tools. */
+    toolBtn(developTextBtn, "layertext.png",
+            tr("Text: click the photo and type, or click a text to change it. With a "
+               "text layer selected, a new text goes on that layer. For a layer of its "
+               "own, select Base first.  (%1)")
+                .arg(QKeySequence("Shift+T").toString(QKeySequence::NativeText)));
+    connect(developTextBtn, &BarBtn::clicked, this,
+            [this] { toggleLayerTool(LayerTool::Text); });
+    connect(developProperties, &DevelopProperties::layerToolChanged, developTextBtn,
             [this, lit](int mode, const PixelContent &) {
-        lit(developDrawBtn, "textshape.png",
-            mode == LayerTool::Text || mode == LayerTool::Shape);
+        lit(developTextBtn, "layertext.png", mode == LayerTool::Text);
+    });
+    toolBtn(developShapeBtn, "layershape.png",
+            tr("Shapes: draw a rectangle, an ellipse, a line or an arrow on the photo. "
+               "%1 takes the last one used.")
+                .arg(QKeySequence("Shift+U").toString(QKeySequence::NativeText)));
+    connect(developShapeBtn, &BarBtn::clicked, this, &MW::showDevelopShapeMenu);
+    connect(developProperties, &DevelopProperties::layerToolChanged, developShapeBtn,
+            [this, lit](int mode, const PixelContent &) {
+        lit(developShapeBtn, "layershape.png", mode == LayerTool::Shape);
     });
 
     /* Screen Sampler: a 5x5 color average from ANYWHERE on screen -- another app's

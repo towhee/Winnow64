@@ -1163,7 +1163,6 @@ signals:
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
     void layerBlurChanged(double sigma);        // a percentage of the photo's long edge
-    void blurInHandChanged(bool on);
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
@@ -2089,7 +2088,6 @@ private:
     bool blurMissed(const EditScope &l, const QJsonObject &stroke) const;
     void showBlurEffect();                                  // choose Blur under Effects
     void openEffects();                                     // unfold the section
-    void syncBlurInHand();
     QString layerBrushKey() const;
     PixelContent toolContent() const;
     bool insertPaintLayer();
@@ -2200,7 +2198,6 @@ private:
     double blurAmount = 3.0;                  // on the scale of Effects > Blur > Amount
     bool blurFresh = false;                   // the pending brush is a new Blur mask's
     int  blurFrom = 0;                        // the layer that was active before it
-    bool blurShownInHand = false;             // as last sent (blurInHandChanged)
     LayerBrush &layerBrush();                 // the one in hand
     QColor paintColor = Qt::black;
     QVector<QColor> paintRecent;              // latest first

@@ -535,7 +535,6 @@ void DevelopProperties::syncLayerPanel()
         else emit layerContentChanged(toolContent());
     }
     syncLayerNotice();
-    syncBlurInHand();
     if (!layerPanel) return;
     const bool texting = layerToolMode == LayerTool::Text;
     const bool shaping = layerToolMode == LayerTool::Shape;
@@ -950,14 +949,6 @@ bool DevelopProperties::blurInHand() const
         activeScopeIndex >= it->scopes.size())
         return false;
     return blurBrushIn(&it->scopes.at(activeScopeIndex)) == selectedMaskIndex;
-}
-
-void DevelopProperties::syncBlurInHand()
-{
-    const bool on = blurInHand();
-    if (on == blurShownInHand) return;
-    blurShownInHand = on;
-    emit blurInHandChanged(on);
 }
 
 void DevelopProperties::toggleBlurTool()
