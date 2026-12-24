@@ -23,10 +23,10 @@
     render draws its own pixels untouched (PixelLayer::draw). Half a pixel off, the same
     layer would be resampled and go slightly soft for no reason anyone asked for.
 
-    A PAINT LAYER, TEXT OR A SHAPE is as large as the photo and mostly empty, so what has
-    handles, a size and a position is the box round its paint (PixelContent::paintBox) or
-    round what is drawn (LayerDrawing::Bounds), and it is scaled and turned about the
-    middle of that. It has no pixels of its own to keep whole.
+    A LAYER OF PAINT, TEXT OR SHAPES is as large as the photo and mostly empty, so what
+    has handles, a size and a position is the box round its paint (PixelContent::paintBox)
+    or round all that is drawn on it (LayerDrawing::Bounds), and it is scaled and turned
+    about the middle of that. It has no pixels of its own to keep whole.
 */
 namespace LayerTransform {
 
@@ -42,6 +42,20 @@ inline double scaleOf(const PixelContent &c, const QSizeF &frame)
     return PixelLayer::scaleIn(c, std::max(frame.width(), frame.height()));
 }
 
+/* Photo pixels in one of the units text and shapes are in: the layer's long edge. */
+inline double unitOf(const PixelContent &c, const QSizeF &frame)
+{
+    return std::max(c.w, c.h) * scaleOf(c, frame);
+}
+
+/* From those units on the layer to the photo. */
+inline QTransform toPhoto(const PixelContent &c, const QSizeF &frame)
+{
+    const double unit = std::max(c.w, c.h);
+    return QTransform::fromScale(unit, unit) *
+           PixelLayer::toOriented(c, frame.width(), frame.height());
+}
+
 /* The part of the layer that is taken hold of, in its own pixels: all of it, or of one
    without pixels what is on it. As on a pasted layer, paint past a drawing's edge does
    not count. */
@@ -49,8 +63,8 @@ inline QRectF boxOf(const PixelContent &c)
 {
     const QRectF all(0, 0, c.w, c.h);
     if (c.isDrawing()) {
-        const auto d = LayerDrawing::Read(c.drawing);
-        const QRectF b = d ? LayerDrawing::Bounds(*d) : QRectF();
+        const auto items = LayerDrawing::ReadItems(c.drawing);
+        const QRectF b = items ? LayerDrawing::Bounds(*items) : QRectF();
         const double unit = std::max(c.w, c.h);
         return b.isEmpty() ? all : QRectF(b.topLeft() * unit, b.size() * unit);
     }

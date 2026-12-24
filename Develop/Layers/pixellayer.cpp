@@ -67,7 +67,7 @@ struct DrawnCache {
     static constexpr qint64 kMaxBytes = 256LL * 1024 * 1024;
     static constexpr qint64 kMaxOne = kMaxBytes / 4;
     static constexpr qint64 kMinOne = 32 * 1024;
-    static constexpr int kMaxEntries = 64;
+    static constexpr int kMaxEntries = 256;         // a layer can have 200 shapes on it
 
     static qint64 BytesOf(const PixelLayer::Raster &r)
     {
@@ -587,34 +587,110 @@ static void Shade(Raster &out, const Shadow &s, const LayerDrawing::Drawing &d,
     });
 }
 
-/* Text or a shape as it lands, before any stroke. */
-static Raster DrawDrawing(const LayerDrawing::Drawing &d, const PixelContent &c, int ww,
-                          int wh, int degrees, const QRect &window)
+/* A text or a shape on its way to the frame. */
+struct Landing {
+    const LayerDrawing::Drawing *drawing = nullptr;
+    QTransform toFrame;                         // from the drawing's own coordinates
+    Shadow shadow;
+    QRect  box;                                 // what it covers of the window, if any
+};
+
+static Landing LandingOf(const LayerDrawing::Item &item, const PixelContent &c, int ww,
+                         int wh, int degrees, const QRect &window)
 {
-    Raster out;
+    Landing l;
     const double unit = std::max(c.w, c.h);
-    const QTransform t = QTransform::fromScale(unit, unit) * toWork(c, ww, wh, degrees);
+    l.drawing = item.drawing.get();
+    if (!l.drawing) return l;
+    l.toFrame = LayerDrawing::PlaceOf(item) * QTransform::fromScale(unit, unit) *
+                toWork(c, ww, wh, degrees);
     /* In doubles until it is cut to the window: it may be placed far off the photo, or
        scaled past what an int can hold. */
-    const QRectF bounds = LayerDrawing::Bounds(d);
-    if (bounds.isEmpty()) return out;
-    const QRectF body = t.mapRect(bounds).adjusted(-1, -1, 1, 1), part(window);
+    const QRectF bounds = LayerDrawing::Bounds(*l.drawing);
+    if (bounds.isEmpty()) return l;
+    const QRectF body = l.toFrame.mapRect(bounds).adjusted(-1, -1, 1, 1), part(window);
     QRectF box = body & part;
-    const Shadow shadow = ShadowOf(d, c, ww, wh, degrees);
-    if (shadow.strength > 0.0) {
-        const double r = shadow.reach();
-        box |= body.translated(shadow.way).adjusted(-r, -r, r, r) & part;
+    l.shadow = ShadowOf(*l.drawing, c, ww, wh, degrees);
+    if (l.shadow.strength > 0.0) {
+        const double r = l.shadow.reach();
+        box |= body.translated(l.shadow.way).adjusted(-r, -r, r, r) & part;
     }
-    if (box.isEmpty()) return out;
-    const QRect r = box.toAlignedRect();
-    out.x = r.x() - window.x();
-    out.y = r.y() - window.y();
-    out.w = r.width();
-    out.h = r.height();
+    if (!box.isEmpty()) l.box = box.toAlignedRect();
+    return l;
+}
+
+/* Clear, over that part of the frame; x and y are in the window. */
+static Raster ClearRaster(const QRect &box, const QRect &window)
+{
+    Raster out;
+    out.x = box.x() - window.x();
+    out.y = box.y() - window.y();
+    out.w = box.width();
+    out.h = box.height();
     out.px.assign(size_t(out.w) * size_t(out.h) * 4, 0);
-    LayerDrawing::Draw(out.px.data(), out.w, out.h, d,
-                       t * QTransform::fromTranslate(-r.x(), -r.y()));
-    if (shadow.strength > 0.0) Shade(out, shadow, d, t, r.topLeft());
+    return out;
+}
+
+static Raster DrawLanding(const Landing &l, const QRect &window)
+{
+    if (l.box.isEmpty()) return Raster();
+    Raster out = ClearRaster(l.box, window);
+    LayerDrawing::Draw(out.px.data(), out.w, out.h, *l.drawing,
+                       l.toFrame * QTransform::fromTranslate(-l.box.x(), -l.box.y()));
+    if (l.shadow.strength > 0.0)
+        Shade(out, l.shadow, *l.drawing, l.toFrame, l.box.topLeft());
+    return out;
+}
+
+/* One raster over another that is large enough for it. */
+static void LayOver(Raster &on, const Raster &r)
+{
+    ParallelRows(r.h, qint64(r.w) * r.h, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const quint16 *s = r.px.data() + size_t(y) * size_t(r.w) * 4;
+            quint16 *o = on.px.data() + (size_t(y + r.y - on.y) * size_t(on.w) +
+                                         size_t(r.x - on.x)) * 4;
+            for (int x = 0; x < r.w; ++x, s += 4, o += 4) {
+                const quint32 under = 65535u - s[3];
+                if (under == 65535u) continue;
+                for (int k = 0; k < 4; ++k)
+                    o[k] = quint16(s[k] + (o[k] * under + 32767u) / 65535u);
+            }
+        }
+    });
+}
+
+/*
+    The texts or shapes of a layer as they land, before any stroke: each with its shadow
+    over those before it, as if they had a layer each.
+
+    where says how the layer lands and in which window, whatever is on it. By that and its
+    own text each of several is remembered: a drag changes one, and the others are only
+    laid down again.
+*/
+static Raster DrawItems(const LayerDrawing::Items &items, const PixelContent &c, int ww,
+                        int wh, int degrees, const QRect &window, const QByteArray &where)
+{
+    if (items.size() == 1)
+        return DrawLanding(LandingOf(items[0], c, ww, wh, degrees, window), window);
+    std::vector<Landing> landings;
+    QRect all;
+    for (const LayerDrawing::Item &i : items) {
+        landings.push_back(LandingOf(i, c, ww, wh, degrees, window));
+        all |= landings.back().box;
+    }
+    if (all.isEmpty()) return Raster();
+    Raster out = ClearRaster(all, window);
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (landings[i].box.isEmpty()) continue;
+        const QByteArray key = where + "one" + HashOf(items[i].json.toUtf8());
+        std::shared_ptr<const Raster> r = Drawn().get(key);
+        if (!r) {
+            r = std::make_shared<Raster>(DrawLanding(landings[i], window));
+            Drawn().put(key, r);
+        }
+        LayOver(out, *r);
+    }
     return out;
 }
 
@@ -632,8 +708,8 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
     if (src ? c.w != src->width() || c.h != src->height() : !c.asset.isEmpty())
         return none();                          // not its pixels, or they are missing
     const QRect window = windowIn.isNull() ? QRect(0, 0, ww, wh) : windowIn;
-    std::shared_ptr<const LayerDrawing::Drawing> drawing;
-    if (c.isDrawing()) drawing = LayerDrawing::Read(c.drawing);
+    std::shared_ptr<const LayerDrawing::Items> drawing;
+    if (c.isDrawing()) drawing = LayerDrawing::ReadItems(c.drawing);
     LayerStrokes::List strokes;
     if (packed) strokes = *packed;
     const LayerStrokes::List last = LayerStrokes::FromJson(c.strokes);
@@ -654,13 +730,14 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
     where += packed ? "|k" : "|-";              // its strokes could be read
     where += c.fromPhoto ? 'p' : '-';
     where += c.beforeLook ? "b|" : "-|";
+    const QByteArray place = where;
     if (drawing) where += HashOf(c.drawing.toUtf8()) + '|';
     if (n == 0) {
         /* Drawing it costs more than laying it down, and it is laid down at every tick
            of whatever is being dragged under or over it. */
         if (auto hit = Drawn().get(where + "bare")) return hit;
         auto out = std::make_shared<Raster>(
-            DrawDrawing(*drawing, c, ww, wh, degrees, window));
+            DrawItems(*drawing, c, ww, wh, degrees, window, place));
         Drawn().put(where + "bare", out);
         return out;
     }
@@ -685,7 +762,9 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
         if (!src && !drawing) return Raster(*none());
         const QRect part = about.translated(window.topLeft());
         Raster r = src ? DrawPlain(*src, c, ww, wh, degrees, part)
-                       : DrawDrawing(*drawing, c, ww, wh, degrees, part);
+                       : DrawItems(*drawing, c, ww, wh, degrees, part,
+                                   margin ? place + "|r" + QByteArray::number(margin)
+                                          : place);
         if (!r.isEmpty()) { r.x -= margin; r.y -= margin; }
         return r;
     };

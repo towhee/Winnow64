@@ -311,7 +311,8 @@ bool DevelopProperties::blursOnActive() const
 QString DevelopProperties::layerProblem(const PixelContent &c) const
 {
     QString why;
-    if (c.isDrawing() && !LayerDrawing::Read(c.drawing, &why)) return why;
+    if (c.isDrawing()) LayerDrawing::ReadItems(c.drawing, &why);
+    if (!why.isEmpty()) return why;
     return layerProblems.value(c.storedAs());
 }
 

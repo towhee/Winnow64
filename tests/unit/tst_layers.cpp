@@ -12,7 +12,8 @@
       THE STROKES   What is seen follows from their order alone, at any size and from any
                     cache, and packing them into the file must not move a pixel.
       THE DRAWINGS  Text and shapes are the same picture at any size, in any part of the
-                    frame, on any number of threads, and without the font.
+                    frame, on any number of threads, and without the font; and several on
+                    a layer look as they do on a layer each.
       THE BAKE      A render that starts from a baked picture of the layers below must be
                     the render that starts from the photo.
       THE FILE      These pixels exist nowhere else. A damaged file must be told apart
@@ -30,6 +31,7 @@
 
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/layertransform.h"
 #include "Develop/Layers/pixellayer.h"
 #include "Develop/brushstamp.h"
@@ -331,6 +333,40 @@ PixelContent drawingLayer(const LayerDrawing::Drawing &d, int w, int h)
     return c;
 }
 
+/* As the recipe has one of several. */
+LayerDrawing::Item itemOf(const LayerDrawing::Drawing &d, double turn = 0.0)
+{
+    LayerDrawing::Item i;
+    i.json = LayerDrawing::ToJson(d, turn);
+    i.drawing = LayerDrawing::Read(i.json);
+    i.turn = turn;
+    return i;
+}
+
+/* Moved on its layer. */
+LayerDrawing::Drawing movedBy(LayerDrawing::Drawing d, QPointF by)
+{
+    d.box.translate(by);
+    d.from += by;
+    d.to += by;
+    d.at += by;
+    return d;
+}
+
+/* One of each on a layer, over and beside one another, no two turned alike. */
+LayerDrawing::Items someItems()
+{
+    LayerDrawing::Items items;
+    int k = 0;
+    for (const auto &[name, d] : someDrawings()) {
+        if (LayerDrawing::Bounds(d).isEmpty()) continue;            // no fonts here
+        items.push_back(itemOf(movedBy(d, QPointF(0.07 * (k % 4) - 0.1, 0.05 * (k % 3))),
+                               k % 5 == 0 ? 0.0 : 37.0 * k - 170.0));
+        ++k;
+    }
+    return items;
+}
+
 /* The worst difference between a raster of a part of the frame and one of it all. */
 int worstInWindow(const PixelLayer::Raster &part, const PixelLayer::Raster &whole,
                   const QRect &window)
@@ -417,6 +453,15 @@ private slots:
     void shadowIsAsSoftAndFarAsAsked();
     void shadowFallsDownToTheRight();
     void shadowLeavesTheDrawingAlone();
+
+    void severalLookAsOnALayerEach();
+    void oneByItselfIsAListOfOne();
+    void severalInAWindowMatchTheWhole();
+    void changingOneDrawsWhatAColdRenderDoes();
+    void anObjectGoesInAndOutOfALayer();
+    void changingOneLeavesTheOthers();
+    void someOfSeveralCannotBeRead();
+    void aLayerHoldsOnlySoMuch();
 
     void stackRoundTrip();
     void stackRepairsLayers();
@@ -2406,6 +2451,306 @@ void TstLayers::shadowLeavesTheDrawingAlone()
         s.drawing = LayerDrawing::ToJson(none);
         QCOMPARE(PixelLayer::draw(nullptr, s, nullptr, 600, 400, 0).px, bare.px);
     }
+}
+
+/* ---- Several on a layer ---- */
+
+/* As the user sees them, on the photo: soft edges, shadows and what lies under them. */
+void TstLayers::severalLookAsOnALayerEach()
+{
+    const LayerDrawing::Items items = someItems();
+    QVERIFY(items.size() > 5);
+    const QSizeF frame(6000, 4000);
+    const int w = 600, h = 400;
+    const WorkingImage photo = makePhoto(w, h, true);
+    for (double rotation : {0.0, -23.0}) {
+        PixelContent c = paintLayer(6000, 4000);
+        c.rotation = rotation;
+        c.size *= 0.9;
+        c.drawing = LayerDrawing::ToJson(items);
+        auto layerOf = [&](const PixelContent &p) {
+            WorkingImageCache::StackScope s;
+            s.pixels = PixelLayer::drawShared(nullptr, p, nullptr, w, h, 0);
+            return s;
+        };
+        std::vector<WorkingImageCache::StackScope> each;
+        QRectF box;
+        for (const LayerDrawing::Item &i : items) {
+            const PixelContent one = LayerItems::alone(c, i, frame);
+            each.push_back(layerOf(one));
+            box |= LayerTransform::bounds(one, frame);
+        }
+        QImage together, apart;
+        QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), {layerOf(c)}, together));
+        QVERIFY(WorkingImageCache::renderStack(photo, EditParams(), each, apart));
+        const double worst = worstShown(together.convertToFormat(QImage::Format_RGB888),
+                                        apart.convertToFormat(QImage::Format_RGB888));
+        QVERIFY2(worst <= 3.0, qPrintable(QString("turned %1: %2").arg(rotation).arg(worst)));
+        /* The handles go round them all. */
+        const QRectF b = LayerTransform::bounds(c, frame);
+        QVERIFY2(b.adjusted(-1, -1, 1, 1).contains(box), qPrintable(QString::number(rotation)));
+    }
+}
+
+/* What was written before there could be several. */
+void TstLayers::oneByItselfIsAListOfOne()
+{
+    for (const auto &[name, d] : someDrawings()) {
+        PixelContent c = drawingLayer(d, 600, 400);
+        c.rotation = 31.0;
+        PixelContent list = c;
+        list.drawing = LayerDrawing::ToJson(LayerDrawing::Items{itemOf(d)});
+        QVERIFY(list.drawing != c.drawing);
+        const auto a = LayerDrawing::ReadItems(c.drawing);
+        const auto b = LayerDrawing::ReadItems(list.drawing);
+        QVERIFY2(a && b && a->size() == 1 && b->size() == 1, qPrintable(name));
+        QCOMPARE((*a)[0].json, (*b)[0].json);
+        QCOMPARE(LayerTransform::boxOf(c), LayerTransform::boxOf(list));
+        QCOMPARE(PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0).px,
+                 PixelLayer::draw(nullptr, list, nullptr, 600, 400, 0).px);
+        QCOMPARE(LayerDrawing::HasText(c.drawing), d.kind == LayerDrawing::Kind::Text);
+        QCOMPARE(LayerDrawing::HasText(list.drawing), d.kind == LayerDrawing::Kind::Text);
+    }
+}
+
+void TstLayers::severalInAWindowMatchTheWhole()
+{
+    PixelContent c = paintLayer(900, 600);
+    c.drawing = LayerDrawing::ToJson(someItems());
+    c.rotation = -21.0;
+    const QRect window(137, 91, 230, 301);
+    for (int degrees : {0, 90, 180, 270})
+        for (bool brushed : {false, true}) {
+            c.strokes = brushed
+                ? recipe({someStroke(0), painted(someStroke(1), qRgb(9, 90, 200)),
+                          blurred(someStroke(2), 0.5), someStroke(3)})
+                : QString();
+            const auto whole = PixelLayer::draw(nullptr, c, nullptr, 900, 600, degrees);
+            const auto part = PixelLayer::draw(nullptr, c, nullptr, 900, 600, degrees, window);
+            QVERIFY(!part.isEmpty());
+            /* One shadow over another may each be one off. */
+            const int worst = worstInWindow(part, whole, window);
+            QVERIFY2(worst <= (brushed ? 40 : 8), qPrintable(QString::number(worst)));
+        }
+}
+
+/* The others are laid down as they were kept, which must not show. */
+void TstLayers::changingOneDrawsWhatAColdRenderDoes()
+{
+    const LayerDrawing::Items items = someItems();
+    PixelContent c = paintLayer(1200, 800);
+    for (int k = 0; k < 6; ++k) {
+        LayerDrawing::Items now = items;
+        const size_t which = size_t(k) % now.size();
+        now[which] = itemOf(movedBy(*items[which].drawing, QPointF(0.01 * k, 0.013)), 9.0 * k);
+        c.drawing = LayerDrawing::ToJson(now);
+        const auto warm = PixelLayer::draw(nullptr, c, nullptr, 1200, 800, 0);
+        /* The same recipe by another name for its (absent) strokes: nothing is known of
+           it. */
+        PixelContent other = c;
+        other.strokeAsset = QString("cold%1").arg(k);
+        QCOMPARE(warm.px, PixelLayer::draw(nullptr, other, nullptr, 1200, 800, 0).px);
+    }
+}
+
+/* Out of its layer, changed as if it had it to itself, and back: it looks the same to a
+   fraction of a pixel, and is not worn down by being taken out again and again. */
+void TstLayers::anObjectGoesInAndOutOfALayer()
+{
+    const QSizeF frame(8640, 5760);
+    auto corners = [&frame](const PixelContent &one) {
+        const LayerDrawing::Drawing d = *LayerDrawing::Read(one.drawing);
+        const QTransform t = LayerTransform::toPhoto(one, frame);
+        const QRectF b = LayerDrawing::Bounds(d);
+        return QList<QPointF>{t.map(b.topLeft()), t.map(b.topRight()), t.map(b.bottomRight()),
+                              t.map(b.bottomLeft())};
+    };
+    auto apart = [](const QList<QPointF> &a, const QList<QPointF> &b) {
+        double worst = 0.0;
+        for (int i = 0; i < a.size(); ++i)
+            worst = qMax(worst, QLineF(a.at(i), b.at(i)).length());
+        return worst;
+    };
+    int k = 0;
+    for (const auto &[name, d] : someDrawings()) {
+        if (LayerDrawing::Bounds(d).isEmpty()) continue;
+        ++k;
+        PixelContent layer = LayerTransform::freshPaint(frame);
+        layer.rotation = 29.0 * k - 170.0;
+        layer.size *= 0.4 + 0.25 * k;
+        layer.cx += 0.03 * k;
+        layer.cy -= 0.02 * k;
+        layer.drawing = LayerDrawing::ToJson(LayerDrawing::Items{itemOf(shapeOf(
+            LayerDrawing::Kind::Rect), 12.0)});
+        layer.strokes = recipe({someStroke(k)});
+
+        /* A new one, drawn as the tools draw it: on a layer as large as the photo. */
+        PixelContent one = LayerTransform::freshPaint(frame);
+        one.drawing = LayerDrawing::ToJson(d);
+        one = LayerTransform::turnedTo(one, 163.0 - 41.0 * k, frame);
+        const auto with = LayerItems::put(layer, 1, one, frame);
+        QVERIFY2(with, qPrintable(name));
+        QCOMPARE(with->strokes, layer.strokes);
+        QCOMPARE(with->rotation, layer.rotation);
+        auto items = LayerDrawing::ReadItems(with->drawing);
+        QCOMPARE(int(items->size()), 2);
+        const PixelContent out = LayerItems::alone(*with, (*items)[1], frame);
+        QVERIFY(!out.hasStrokes());
+        const double off = apart(corners(out), corners(one));
+        QVERIFY2(off < 0.1, qPrintable(QString("%1: %2 px").arg(name).arg(off)));
+
+        /* Taken hold of and let go: the recipe is the same, letter for letter. */
+        QVERIFY(LayerItems::put(*with, 1, out, frame) == with);
+
+        /* Moved there and back fifty times. */
+        PixelContent on = *with;
+        for (int n = 0; n < 50; ++n) {
+            items = LayerDrawing::ReadItems(on.drawing);
+            const QPointF by = n % 2 ? QPointF(-13.7, 8.3) : QPointF(13.7, -8.3);
+            const auto next = LayerItems::put(
+                on, 1, LayerTransform::moved(LayerItems::alone(on, (*items)[1], frame), by,
+                                             false, frame), frame);
+            QVERIFY(next && *next != on);
+            on = *next;
+        }
+        items = LayerDrawing::ReadItems(on.drawing);
+        const double worn = apart(corners(LayerItems::alone(on, (*items)[1], frame)),
+                                  corners(out));
+        QVERIFY2(worn < 0.1, qPrintable(QString("%1: %2 px").arg(name).arg(worn)));
+        QCOMPARE((*items)[1].turn, (*LayerDrawing::ReadItems(with->drawing))[1].turn);
+    }
+}
+
+void TstLayers::changingOneLeavesTheOthers()
+{
+    const QSizeF frame(6000, 4000);
+    const LayerDrawing::Items items = someItems();
+    PixelContent c = paintLayer(6000, 4000);
+    c.drawing = LayerDrawing::ToJson(items);
+    const int which = 3, n = int(items.size());
+    const auto moved = LayerItems::put(
+        c, which, LayerTransform::moved(LayerItems::alone(c, items[which], frame),
+                                        QPointF(40, 9), false, frame), frame);
+    QVERIFY(moved);
+    auto now = LayerDrawing::ReadItems(moved->drawing);
+    QCOMPARE(int(now->size()), n);
+    for (int i = 0; i < n; ++i) {
+        QCOMPARE((*now)[size_t(i)].json == items[size_t(i)].json, i != which);
+        QCOMPARE((*now)[size_t(i)].turn, items[size_t(i)].turn);
+    }
+    now = LayerDrawing::ReadItems(LayerItems::without(c, which).drawing);
+    QCOMPARE(int(now->size()), n - 1);
+    for (int i = 0; i < n - 1; ++i)
+        QCOMPARE((*now)[size_t(i)].json, items[size_t(i < which ? i : i + 1)].json);
+    /* The last one leaves nothing, and what is not there is not taken away. */
+    PixelContent one = drawingLayer(shapeOf(LayerDrawing::Kind::Rect), 600, 400);
+    QVERIFY(LayerItems::without(one, 1) == one);
+    QVERIFY(LayerItems::without(one, 0).drawing.isEmpty());
+    /* A layer with nothing on it yet takes its first. */
+    PixelContent none = one;
+    none.drawing.clear();
+    const auto first = LayerItems::put(none, 0, one, QSizeF(600, 400));
+    QVERIFY(first && LayerDrawing::ReadItems(first->drawing)->size() == 1);
+    QVERIFY(!LayerItems::put(none, 1, one, QSizeF(600, 400)));
+}
+
+/* From a newer Winnow, or damaged: it stays as it is, the rest are drawn and can be
+   changed, and the user is told. */
+void TstLayers::someOfSeveralCannotBeRead()
+{
+    using LayerDrawing::Kind;
+    const QString star = R"({"points":5,"turn":3,"type":"star"})";
+    const QString box = LayerDrawing::ToJson(shapeOf(Kind::Rect), 20.0);
+    const QString arrow = LayerDrawing::ToJson(shapeOf(Kind::Line));
+    auto listOf = [](const QStringList &all) {
+        return QString(R"({"items":[%1]})").arg(all.join(','));
+    };
+    QString why;
+    auto items = LayerDrawing::ReadItems(listOf({box, star, arrow}), &why);
+    QVERIFY(items && items->size() == 3 && !(*items)[1].drawing);
+    QVERIFY2(why.startsWith("One object"), qPrintable(why));
+    QCOMPARE((*items)[1].json, star);
+    QCOMPARE((*items)[0].turn, 20.0);
+    QVERIFY(LayerDrawing::ReadItems(listOf({box, star, star}), &why));
+    QVERIFY2(why.startsWith("2 objects"), qPrintable(why));
+    QVERIFY(LayerDrawing::ReadItems(listOf({box, arrow}), &why) && why.isEmpty());
+
+    const QSizeF frame(600, 400);
+    PixelContent c = paintLayer(600, 400), good = c;
+    c.drawing = listOf({box, star, arrow});
+    good.drawing = listOf({box, arrow});
+    QCOMPARE(PixelLayer::draw(nullptr, c, nullptr, 600, 400, 0).px,
+             PixelLayer::draw(nullptr, good, nullptr, 600, 400, 0).px);
+    const auto moved = LayerItems::put(
+        c, 0, LayerTransform::moved(LayerItems::alone(c, (*items)[0], frame), QPointF(9, 9),
+                                    false, frame), frame);
+    QVERIFY(moved && moved->drawing != c.drawing);
+    QCOMPARE((*LayerDrawing::ReadItems(moved->drawing))[1].json, star);
+
+    /* Through the recipe and back. */
+    EditStack s = stackWithLayer();
+    s.scopes[1].pixels = c;
+    QCOMPARE(s.toJson().value("version").toInt(), 6);
+    QStringList issues;
+    const EditStack t = EditStack::fromBase64(s.toBase64(), nullptr, &issues);
+    QVERIFY2(issues.isEmpty(), qPrintable(issues.join('\n')));
+    QVERIFY(t.scopes[1].pixels == c);
+
+    /* Nothing that can be drawn: refused with a reason, and never added to, which would
+       lose what is there. */
+    for (const QString &bad : {listOf({star}), listOf({star, star}), listOf({}),
+                               QString(R"({"items":7})"), QString(R"({"items":[7,"a",[]]})"),
+                               QString("{\"items\":["), QString()}) {
+        why.clear();
+        QVERIFY2(!LayerDrawing::ReadItems(bad, &why) && !why.isEmpty(), qPrintable(bad));
+        c.drawing = bad;
+        QVERIFY(PixelLayer::draw(nullptr, c, nullptr, 60, 40, 0).isEmpty());
+        if (!bad.isEmpty()) QVERIFY(!LayerItems::put(c, 0, good, frame));
+    }
+}
+
+void TstLayers::aLayerHoldsOnlySoMuch()
+{
+    const QSizeF frame(600, 400);
+    const LayerDrawing::Drawing box = shapeOf(LayerDrawing::Kind::Rect);
+    LayerDrawing::Items items(size_t(LayerDrawing::kMostItems - 1), itemOf(box));
+    PixelContent c = paintLayer(600, 400);
+    c.drawing = LayerDrawing::ToJson(items);
+    const PixelContent one = drawingLayer(box, 600, 400);
+    const auto full = LayerItems::put(c, LayerDrawing::kMostItems - 1, one, frame);
+    QVERIFY(full);
+    QVERIFY(!LayerItems::put(*full, LayerDrawing::kMostItems, one, frame));
+    items.resize(size_t(LayerDrawing::kMostItems) + 1, itemOf(box));
+    QString why;
+    QVERIFY(!LayerDrawing::ReadItems(LayerDrawing::ToJson(items), &why) && !why.isEmpty());
+
+    /* On a layer scaled down to next to nothing its numbers would be past what is read
+       back: it is refused, and does not come back as something else. */
+    c = drawingLayer(box, 600, 400);
+    c.size = 0.0005;
+    QVERIFY(!LayerItems::put(c, 1, one, frame));
+    /* At a thirtieth of its size all of them are still in range, a wide shadow's too. */
+    c.size = 1.0 / 30.0;
+    const auto small30 = LayerItems::put(
+        c, 1, drawingLayer(shaded(box, 0.05, 0.05), 600, 400), frame);
+    QVERIFY(small30);
+    const LayerDrawing::Drawing in = *(*LayerDrawing::ReadItems(small30->drawing))[1].drawing;
+    QVERIFY(std::abs(in.softness - 1.5) < 1e-5 && std::abs(in.distance - 1.5) < 1e-5);
+
+    if (someFont().isEmpty()) return;
+    /* Each text could be drawn, but not all of them. */
+    const LayerDrawing::Drawing page =
+        textOf((QString(100, QChar('g')) + '\n').repeated(60), 0.001);
+    QVERIFY(!page.letters.places.empty());
+    qint64 points = 0;
+    for (const auto &a : page.letters.places)
+        points += qint64(page.letters.shapes[size_t(a.shape)].pts.size());
+    const int fit = int(1'000'000 / points);
+    QVERIFY(fit >= 1 && fit < LayerDrawing::kMostItems);
+    items.assign(size_t(fit), itemOf(page));
+    QVERIFY(LayerDrawing::ReadItems(LayerDrawing::ToJson(items)));
+    items.push_back(itemOf(page));
+    QVERIFY(!LayerDrawing::ReadItems(LayerDrawing::ToJson(items), &why) && !why.isEmpty());
 }
 
 /* ---- The recipe, continued ---- */

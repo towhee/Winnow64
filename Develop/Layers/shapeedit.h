@@ -29,6 +29,8 @@ namespace ShapeEdit {
 
 using LayerDrawing::Drawing;
 using LayerDrawing::Kind;
+using LayerTransform::toPhoto;
+using LayerTransform::unitOf;
 
 /* What the user calls them. An arrow is a line with heads. */
 enum Type { Rectangle, Ellipse, Line, Arrow, TypeCount };
@@ -62,19 +64,6 @@ inline QString nameOf(int type)
 inline bool isDrawn(const Drawing &d)
 {
     return d.kind == Kind::Line ? d.from != d.to : isShape(d) && !d.box.isEmpty();
-}
-
-/* Photo pixels in one of the drawing's units. */
-inline double unitOf(const PixelContent &c, const QSizeF &frame)
-{
-    return std::max(c.w, c.h) * LayerTransform::scaleOf(c, frame);
-}
-
-inline QTransform toPhoto(const PixelContent &c, const QSizeF &frame)
-{
-    const double unit = std::max(c.w, c.h);
-    return QTransform::fromScale(unit, unit) *
-           PixelLayer::toOriented(c, frame.width(), frame.height());
 }
 
 /*

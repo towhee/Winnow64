@@ -150,11 +150,13 @@ int levelFor(double scale);
     pixels, and a paint layer has none (src null): the raster is as large as it takes.
 
     TEXT AND SHAPES have none either (PixelContent::drawing, src null). They are drawn at
-    the frame's resolution as the strokes are, and the strokes go on them.
+    the frame's resolution as the strokes are, one over the other, and the strokes go on
+    them.
 
     WHAT A DRAG REPEATS IS REMEMBERED: the layer before its last stroke, and with none.
     While a brush is dragged only the last stroke changes, so a tick costs one stroke
-    and a copy, not the whole list.
+    and a copy, not the whole list. Of several shapes on a layer each is remembered too: a
+    drag changes one.
 */
 std::shared_ptr<const Raster>
 drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *packed,

@@ -15,7 +15,8 @@
     (PixelContent::drawing). "Text and Shapes" under "Layers in Develop" in
     notes/Documentation.md. Qt only, no widgets, so tst_layers can pin it.
 
-    ONE LAYER, ONE DRAWING: a block of text, a rectangle, an ellipse or a line.
+    A LAYER HAS ANY NUMBER OF THEM (Items), each a block of text, a rectangle, an ellipse
+    or a line, turned as it likes and laid over those before it.
 
     IT IS NEVER PIXELS. The recipe says what it is, and it is drawn afresh for each render
     at that render's own size, so it is as sharp at 400 % as at 100 %.
@@ -29,7 +30,11 @@
     left: one scale both ways, so a circle is round and a corner is square. (The strokes
     on a layer use its width and its height.)
 
-    IN THE RECIPE, as JSON, colors being #rrggbb in sRGB, shown as picked:
+    IN THE RECIPE, as JSON, the one at the bottom first:
+
+        {"items": [ ... ]}
+
+    and each of those, colors being #rrggbb in sRGB, shown as picked:
 
         {"type": "text", "text", "font", "style", "size": (of the em), "at": [x,y],
          "align": "left" | "center" | "right", "leading": (% of the size, line to line),
@@ -40,9 +45,13 @@
 
     and on each, when it has one, "outline" (a color) and "width". No "fill" = not filled.
     A shadow is "shadow" (its strength, 0 to 100), "softness" (the sigma of a Gaussian)
-    and "distance"; no "shadow" = none.
-    A type this build does not know is kept in the recipe, and the panel says why it is
-    not drawn.
+    and "distance"; no "shadow" = none. "turn" is how far it is turned on the layer, in
+    degrees clockwise (PlaceOf); absent = upright.
+    One that this build cannot read, its type being unknown or its numbers damaged, is
+    kept in the recipe as it is, and the panel says why it is not drawn. The rest are.
+
+    A single one by itself, without the list round it, is a list of one: that is how it
+    was written before there could be several.
 */
 namespace LayerDrawing {
 
@@ -127,12 +136,44 @@ QPointF MiddleOf(const Drawing &d);
 
 /* ---- In the recipe ---- */
 
-QString ToJson(const Drawing &d);
+/* One of them; turn = Item::turn. */
+QString ToJson(const Drawing &d, double turn = 0.0);
 /* False with *err, a sentence for the user, when it is not a drawing this build can
    draw. */
 bool FromJson(const QString &json, Drawing &d, QString *err = nullptr);
 /* The same, remembered: a render, the handles and the panel all ask, over and over. */
 std::shared_ptr<const Drawing> Read(const QString &json, QString *err = nullptr);
+
+/* ---- Several on a layer ---- */
+
+struct Item {
+    QString json;                               // as the recipe has it
+    std::shared_ptr<const Drawing> drawing;     // null = this build cannot read it
+    double  turn = 0.0;                         // degrees clockwise, on the layer
+};
+using Items = std::vector<Item>;                // the one at the bottom first
+
+/* The most a layer may have. ReadItems also refuses more than can be drawn in a time
+   anyone would wait. */
+constexpr int kMostItems = 200;
+
+/*
+    What is on a layer (PixelContent::drawing), remembered as Read's are. Null when
+    nothing of it can be drawn. *err says why that is, or that some of it cannot be and
+    why; empty when all is well.
+*/
+std::shared_ptr<const Items> ReadItems(const QString &json, QString *err = nullptr);
+/* Is it a layer of text, and not of shapes? By the first one that can be read. */
+bool HasText(const QString &json);
+/* The recipe's text for them. Each goes in as its own json says, so changing one leaves
+   the others exactly as they were, those that could not be read among them. */
+QString ToJson(const Items &items);
+
+/* The point of a drawing it is turned about, which stays where it is when it is sized
+   about its middle, or typed on. */
+QPointF PivotOf(const Drawing &d);
+/* From the drawing's own coordinates to its layer's: turned about that point. */
+QTransform PlaceOf(const Item &item);
 
 /* ---- The letters ---- */
 
@@ -187,6 +228,8 @@ Carets CaretsOf(const Drawing &d);
 /* Everything it covers, its outline too, but not its shadow: that is only how it looks,
    and the handles go round the thing itself. */
 QRectF Bounds(const Drawing &d);
+/* The upright box round all of them, on their layer. */
+QRectF Bounds(const Items &items);
 
 /* Lay it on premultiplied RGBA of 16 bits, w x h, in the layers' own encoding
    (PixelLayer). toRaster takes the drawing's units to those pixels. */

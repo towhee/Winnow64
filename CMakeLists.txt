@@ -733,6 +733,7 @@ set(WINNOW_HEADERS
     Develop/Layers/shapetool.h
     Develop/Layers/texttool.h
     Develop/Layers/layertransform.h
+    Develop/Layers/layeritems.h
     Develop/Layers/layerdrawing.h
     Develop/Layers/layersoft.h
     Develop/Layers/shadowedit.h

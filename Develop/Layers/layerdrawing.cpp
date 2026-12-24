@@ -6,6 +6,7 @@
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QGlyphRun>
+#include <QHash>
 #include <QImage>
 #include <QLineF>
 #include <QJsonArray>
@@ -18,6 +19,7 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QRawFont>
+#include <QStringList>
 #include <QTextLayout>
 #include <QTextOption>
 #include <algorithm>
@@ -230,6 +232,68 @@ const char *AlignName(Align a)
 {
     return a == Align::Center ? "center" : a == Align::Right ? "right" : "left";
 }
+
+/* How many points of outline it takes to draw: a shape has next to none. */
+qint64 PointsOf(const Drawing &d)
+{
+    qint64 n = 0;
+    for (const Letters::At &a : d.letters.places)
+        n += qint64(d.letters.shapes[size_t(a.shape)].pts.size());
+    return n;
+}
+
+/*
+    WHAT WAS READ LAST, by its text: a render, the handles and the panel all ask for the
+    same, over and over. Up to a budget of that text, since each letter typed makes a new
+    one; one larger than the budget is kept by itself. Any thread.
+*/
+template <class T>
+class Kept
+{
+public:
+    /* make(QString *err) works it out when it is not here; null is an answer too. */
+    template <class Make>
+    std::shared_ptr<const T> get(const QString &text, QString *err, Make make)
+    {
+        {
+            QMutexLocker lk(&mutex);
+            if (auto it = entries.find(text); it != entries.end()) {
+                it->used = ++clock;
+                if (err) *err = it->err;
+                return it->value;
+            }
+        }
+        Entry e;
+        e.value = make(&e.err);
+        if (err) *err = e.err;
+        const std::shared_ptr<const T> out = e.value;
+        QMutexLocker lk(&mutex);
+        if (entries.contains(text)) return out;         // another thread was as quick
+        e.used = ++clock;
+        entries.insert(text, std::move(e));
+        size += text.size();
+        while (entries.size() > 1 && (size > kBudget || entries.size() > kMostKept)) {
+            auto oldest = entries.begin();
+            for (auto it = entries.begin(); it != entries.end(); ++it)
+                if (it->used < oldest->used) oldest = it;
+            size -= oldest.key().size();
+            entries.erase(oldest);
+        }
+        return out;
+    }
+
+private:
+    struct Entry {
+        std::shared_ptr<const T> value;
+        QString err;
+        quint64 used = 0;
+    };
+    static constexpr qsizetype kBudget = 4 * 1024 * 1024, kMostKept = 1024;
+    QMutex mutex;
+    QHash<QString, Entry> entries;
+    qsizetype size = 0;
+    quint64 clock = 0;
+};
 
 /* ---- What there is to fill ---- */
 
@@ -735,7 +799,7 @@ QPointF MiddleOf(const Drawing &d)
 
 /* ---- In the recipe ---- */
 
-QString ToJson(const Drawing &d)
+QString ToJson(const Drawing &d, double turn)
 {
     auto n = [](double v) { return LayerStrokes::Settled(v); };
     QJsonObject o;
@@ -781,6 +845,7 @@ QString ToJson(const Drawing &d)
         o["softness"] = n(d.softness);
         o["distance"] = n(d.distance);
     }
+    if (n(turn) != 0.0) o["turn"] = n(turn);
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -842,37 +907,102 @@ bool FromJson(const QString &json, Drawing &d, QString *err)
     d.width = Num(o, "width", d.width, 0.0, 16.0);
     d.shaded = o.value("shadow").isDouble();
     d.strength = Num(o, "shadow", d.strength, 0.0, 100.0);
-    d.softness = Num(o, "softness", d.softness, 0.0, 1.0);
+    d.softness = Num(o, "softness", d.softness, 0.0, 16.0);
     d.distance = Num(o, "distance", d.distance, 0.0, 16.0);
     return true;
 }
 
 std::shared_ptr<const Drawing> Read(const QString &json, QString *err)
 {
-    struct Entry { QString json, err; std::shared_ptr<const Drawing> drawing; };
-    static QMutex mutex;
-    static std::vector<Entry> kept;                 // the most recently used last
-    constexpr size_t kMost = 32;
-    {
-        QMutexLocker lk(&mutex);
-        for (size_t i = kept.size(); i-- > 0;) {
-            if (kept[i].json != json) continue;
-            std::rotate(kept.begin() + qptrdiff(i), kept.begin() + qptrdiff(i) + 1,
-                        kept.end());
-            if (err) *err = kept.back().err;
-            return kept.back().drawing;
+    static Kept<Drawing> kept;
+    return kept.get(json, err, [&json](QString *why) -> std::shared_ptr<const Drawing> {
+        Drawing d;
+        if (!FromJson(json, d, why)) return nullptr;
+        return std::make_shared<const Drawing>(std::move(d));
+    });
+}
+
+/* ---- Several on a layer ---- */
+
+std::shared_ptr<const Items> ReadItems(const QString &json, QString *err)
+{
+    static Kept<Items> kept;
+    return kept.get(json, err, [&json](QString *why) -> std::shared_ptr<const Items> {
+        const QString tooMuch =
+            QObject::tr("There is more on this layer than Winnow can draw.");
+        if (json.size() > kMostJson) { *why = tooMuch; return nullptr; }
+        const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+        const QJsonValue list = o.value("items");
+        auto items = std::make_shared<Items>();
+        int bad = 0;
+        qint64 points = 0;
+        auto add = [&](const QString &text, const QJsonObject &from) {
+            QString reason;
+            Item i;
+            i.json = text;
+            i.drawing = Read(text, &reason);
+            i.turn = Num(from, "turn", 0.0, -360.0, 360.0);
+            if (i.drawing) points += PointsOf(*i.drawing);
+            else if (++bad == 1) *why = reason;
+            items->push_back(std::move(i));
+        };
+        if (!list.isArray()) add(json, o);              // one by itself
+        else {
+            const QJsonArray all = list.toArray();
+            if (all.size() > kMostItems) { *why = tooMuch; return nullptr; }
+            for (const QJsonValue &v : all) {
+                const QJsonObject one = v.toObject();
+                add(QString::fromUtf8(QJsonDocument(one).toJson(QJsonDocument::Compact)),
+                    one);
+            }
+            if (all.isEmpty()) *why = QObject::tr("There is nothing on this layer.");
         }
+        if (points > kMostPoints) { *why = tooMuch; return nullptr; }
+        if (bad == int(items->size())) return nullptr;
+        if (bad == 1)
+            *why = QObject::tr("One object on this layer is not drawn. %1").arg(*why);
+        else if (bad > 1)
+            *why = QObject::tr("%1 objects on this layer are not drawn. %2").arg(bad)
+                       .arg(*why);
+        return items;
+    });
+}
+
+bool HasText(const QString &json)
+{
+    if (const auto items = ReadItems(json))
+        for (const Item &i : *items)
+            if (i.drawing) return i.drawing->kind == Kind::Text;
+    return false;
+}
+
+QString ToJson(const Items &items)
+{
+    if (items.empty()) return QString();
+    QStringList all;
+    for (const Item &i : items) all << i.json;
+    return QLatin1String("{\"items\":[") + all.join(QLatin1Char(',')) +
+           QLatin1String("]}");
+}
+
+QPointF PivotOf(const Drawing &d)
+{
+    switch (d.kind) {
+    case Kind::Text: return d.at;
+    case Kind::Line: return (d.from + d.to) / 2.0;
+    default:         return d.box.center();
     }
-    Entry e;
-    e.json = json;
-    Drawing d;
-    if (FromJson(json, d, &e.err)) e.drawing = std::make_shared<const Drawing>(std::move(d));
-    if (err) *err = e.err;
-    const std::shared_ptr<const Drawing> out = e.drawing;
-    QMutexLocker lk(&mutex);
-    if (kept.size() >= kMost) kept.erase(kept.begin());
-    kept.push_back(std::move(e));
-    return out;
+}
+
+QTransform PlaceOf(const Item &item)
+{
+    if (!item.drawing || item.turn == 0.0) return QTransform();
+    const QPointF p = PivotOf(*item.drawing);
+    QTransform t;
+    t.translate(p.x(), p.y());
+    t.rotate(item.turn);
+    t.translate(-p.x(), -p.y());
+    return t;
 }
 
 /* ---- The letters ---- */
@@ -1116,6 +1246,14 @@ QRectF Bounds(const Drawing &d)
     if (b.isEmpty() || d.kind == Kind::Line || !d.outlined) return b;
     const double r = d.width / 2.0;
     return b.adjusted(-r, -r, r, r);
+}
+
+QRectF Bounds(const Items &items)
+{
+    QRectF all;
+    for (const Item &i : items)
+        if (i.drawing) all |= PlaceOf(i).mapRect(Bounds(*i.drawing));
+    return all;
 }
 
 template <int kChannels>

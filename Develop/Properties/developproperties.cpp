@@ -10818,8 +10818,7 @@ void DevelopProperties::refreshScopeList()
                 r.isBaked = s.scopes.at(i).pixels.isBaked();
                 r.isPaint = s.scopes.at(i).pixels.isPaint();
                 if (s.scopes.at(i).pixels.isDrawing()) {
-                    const auto d = LayerDrawing::Read(s.scopes.at(i).pixels.drawing);
-                    r.isText = d && d->kind == LayerDrawing::Kind::Text;
+                    r.isText = LayerDrawing::HasText(s.scopes.at(i).pixels.drawing);
                     r.isShape = !r.isText;
                 }
                 r.source = s.scopes.at(i).pixels.source;

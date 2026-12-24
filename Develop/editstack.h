@@ -153,9 +153,10 @@ struct PixelContent {
        the panel need the box at once. */
     QRectF paintBox;
     bool isPaint() const { return asset.isEmpty() && drawing.isEmpty() && hasStrokes(); }
-    /* TEXT OR A SHAPE (Develop/Layers/layerdrawing.h has the format), drawn afresh for
-       each render. Like a paint layer it has no pixels, and w x h is the size of the
-       photo it was made on, so what is brushed on it stays put when the words change. */
+    /* TEXT OR SHAPES, any number of them (Develop/Layers/layerdrawing.h has the format),
+       drawn afresh for each render. Like a paint layer it has no pixels, and w x h is the
+       size of the photo it was made on, so what is brushed on it stays put when the words
+       change. */
     QString drawing;
     bool isDrawing() const { return asset.isEmpty() && !drawing.isEmpty(); }
     /* What it has in the file that it cannot do without; empty = nothing. */

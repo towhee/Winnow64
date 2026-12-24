@@ -15413,14 +15413,17 @@ static QImage layerMaskThumb(const std::vector<float> &mask, int w, int h, int d
 /* A layer that cannot be drawn is told to the user, wherever the render was for (the
    loupe, an export, a thumbnail): once a session for each layer and reason, since a drag
    renders it many times a second. Any thread. */
+enum class LayerLacks { All, SomeObjects, Strokes };
 static void noteLayerMissing(const QString &fPath, const QString &layer, const QString &why,
-                             bool strokesOnly)
+                             LayerLacks what)
 {
     static QMutex lock;
     static QSet<QString> said;
     const QString file = VersionKey::displayName(fPath);
-    const QString msg = (strokesOnly
+    const QString msg = (what == LayerLacks::Strokes
         ? QObject::tr("The brush strokes on layer \"%1\" of %2 are missing. %3")
+        : what == LayerLacks::SomeObjects
+        ? QObject::tr("Part of layer \"%1\" of %2 cannot be shown. %3")
         : QObject::tr("Layer \"%1\" of %2 cannot be shown. %3")).arg(layer, file, why);
     {
         QMutexLocker lk(&lock);
@@ -15443,7 +15446,7 @@ static WorkingImageCache::Floor floorOf(const DevelopProperties::StackRenderJob 
     const PixelContent c = job.floor;
     const auto pixels = LayerAssets::Pixels(fPath, c.asset, &why);
     if (!pixels) {
-        noteLayerMissing(fPath, job.floorName, why, false);
+        noteLayerMissing(fPath, job.floorName, why, LayerLacks::All);
         return WorkingImageCache::Floor();
     }
     WorkingImageCache::Floor floor;
@@ -15697,10 +15700,15 @@ QImage developCompositeStack(const WorkingImage &src,
                     ? LayerAssets::Pixels(fPath, L.pixels.asset, &why) : nullptr;
                 const bool drawn = stored ? bool(pixels)
                     : !L.pixels.isDrawing() ||
-                      bool(LayerDrawing::Read(L.pixels.drawing, &why));
+                      bool(LayerDrawing::ReadItems(L.pixels.drawing, &why));
+                if (!why.isEmpty())
+                    noteLayerMissing(fPath, L.name, why,
+                                     drawn ? LayerLacks::SomeObjects : LayerLacks::All);
                 std::shared_ptr<const LayerStrokes::List> packed;
+                why.clear();
                 if (drawn) packed = LayerAssets::Strokes(fPath, L.pixels.strokeAsset, &why);
-                if (!why.isEmpty()) noteLayerMissing(fPath, L.name, why, drawn);
+                if (!why.isEmpty())
+                    noteLayerMissing(fPath, L.name, why, LayerLacks::Strokes);
                 if (drawn) {
                     layered = true;
                     s.params = L.params;

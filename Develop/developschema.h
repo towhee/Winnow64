@@ -114,8 +114,10 @@ inline const QVector<Step> &releasedSteps()
         */
         { 5, "2026-12-23", "Brush strokes on pixel layers", nullptr, nullptr },
         /*
-            6: TEXT AND SHAPES (PixelContent::drawing). Converts nothing: a build that
-            stops at 5 finds a layer with no pixels, and drops it.
+            6: TEXT AND SHAPES (PixelContent::drawing), one or several on a layer.
+            Converts nothing: a build that stops at 5 finds a layer with no pixels, and
+            drops it. One by itself, without the list round it, was never in a release
+            but is read.
         */
         { 6, "2026-12-23", "Text and shape layers", nullptr, nullptr },
     };
