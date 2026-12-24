@@ -1,8 +1,10 @@
 #include "Develop/Properties/developproperties.h"
+#include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shapeedit.h"
+#include "Develop/Layers/textbox.h"
 #include <algorithm>
 #include <functional>
 #include <QHash>
@@ -17,8 +19,8 @@
     those, and with one X, Y, its size and Rotation are that one's too. With none all of
     it is about the whole layer.
 
-    A SELECTED TEXT HAS HANDLES to size and turn it (ItemPicker, TextHandles), of several
-    each its own. What they do goes to onTextPlaced. A shape has its handles in its tool.
+    A SELECTED TEXT OR SHAPE HAS HANDLES (ItemPicker, ItemHandles), of several each its
+    own. What they do goes to onItemPlaced, one drag being one History step.
 
     IT IS NOT THE TOOLS'. They have one in hand (inHand), and while one of them is up
     nothing is selected here. The Text tool starts on the one selected last, and the Shape
@@ -114,9 +116,9 @@ void DevelopProperties::onItemClicked(int i, bool toggle)
                        "Cmd/Ctrl + click selects more, and %1 edits the words.").arg(key),
                     "Develop/textSelectHintCount");
     else
-        hintToolUse(tr("The panel changes the selected shape. Cmd/Ctrl + click selects "
-                       "more, and %1 shows the handles to move and size it.").arg(key),
-                    "Develop/itemSelectHintCount");
+        hintToolUse(tr("Drag a handle to change the shape. Cmd/Ctrl + click selects more, "
+                       "and %1 moves it or draws another.").arg(key),
+                    "Develop/shapeSelectHintCount");
 }
 
 void DevelopProperties::selectNoItems()
@@ -160,6 +162,68 @@ void DevelopProperties::deleteItems(QVector<int> of)
     refreshScopeList();
     syncLayerPanel();
     emit paramsChanged();
+}
+
+/* ---- The handles ---- */
+
+void DevelopProperties::onItemPlaced(int i, const PixelContent &content, bool done)
+{
+/*
+    A text or a shape as the drag of its handle has it, on a layer of its own (LayerItems).
+    i is its place on the layer, or -1 for the text the Text tool has. The Shape tool, which
+    draws as well, has onShaped.
+*/
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    if (i < 0) i = itemInHand();
+    auto there = [this, i]() -> std::shared_ptr<const LayerDrawing::Drawing> {
+        const auto items = activeItems();
+        return items && i >= 0 && i < int(items->size()) ? items->at(size_t(i)).drawing
+                                                         : nullptr;
+    };
+    const auto now = LayerDrawing::Read(content.drawing);
+    if (currentImagePath.isEmpty() || frame.isEmpty() || !now || !there()) return;
+    if (itemDrag.at != i) {
+        endText();                              // what was typed is a step of its own
+        itemDrag = {i, activePixels()};
+    }
+    /* Typed on while it was dragged: the words stay, and the drag goes no further. */
+    EditScope *l = activeScope();
+    if (const auto d = there(); l && d && d->kind == now->kind && d->text == now->text)
+        if (const auto with = LayerItems::put(l->pixels, i, content, frame))
+            l->pixels = *with;
+    if (done) endItemDrag();
+    else syncLayerPanel();                      // its numbers run along
+    emit paramsChanged();
+}
+
+void DevelopProperties::endItemDrag()
+{
+    /* The drag is over, or something else needs the recipe settled: it stays as it is. */
+    if (itemDrag.at < 0) return;
+    if (G::isLogger) G::log("DevelopProperties::endItemDrag");
+    const int i = itemDrag.at;
+    const PixelContent before = itemDrag.before;
+    itemDrag = {};
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    const auto had = LayerDrawing::ReadItems(before.drawing);
+    const auto items = activeItems();
+    if (!had || !items || frame.isEmpty() || i >= int(had->size()) ||
+        i >= int(items->size()))
+        return;
+    const PixelContent was = LayerItems::alone(before, had->at(size_t(i)), frame);
+    const PixelContent is = oneItem(i);
+    QString value;
+    if (const QString name = itemChangeName(was, is, value); !name.isEmpty())
+        noteEdit(name, value);
+    /* The next text starts as large, as after the Size row. A shape's size is its own. */
+    const auto a = LayerDrawing::Read(was.drawing), b = LayerDrawing::Read(is.drawing);
+    if (a && b && b->kind == LayerDrawing::Kind::Text && std::abs(a->size - b->size) > 1e-9)
+        rememberTextStyle(*b, LayerTransform::unitOf(is, frame) /
+                                  std::max(frame.width(), frame.height()));
+    if (layerToolMode == LayerTool::Text && layerPanel)
+        layerPanel->textRows()->words()->passUndoOn();
+    syncLayerPanel();
+    showPaintThumbs();
 }
 
 /* ---- Several in the Shape tool ---- */
@@ -249,9 +313,9 @@ void DevelopProperties::fillItemList(LayerPanel::State &st) const
 void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
 {
 /*
-    From the Select menu: those are selected, and open for editing. Shapes show their
-    handles, all of them at once, and one text its caret and its handles. Several texts
-    have their handles without the tool, and paint has none and shows its border.
+    From the Select menu: those are selected, and open for editing. Shapes are in the Shape
+    tool, all of them at once, where they can be moved too, and one text has its caret.
+    Several texts have their handles without the tool, and paint shows its border.
 */
     if (G::isLogger) G::log("DevelopProperties::onItemsChosen");
     const auto listed = activeItems();

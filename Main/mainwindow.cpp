@@ -2480,7 +2480,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     for (int x = -200; x <= 200 && beside.isNull(); x += 20)
                         for (int y = -100; y <= 60 && beside.isNull(); y += 20)
                             if (port.contains(port.center() + QPointF(x, y)) &&
-                                imageView->itemPicker()->itemAt(port.center() + QPointF(x, y)) < 0)
+                                !imageView->itemPicker()->isOn(port.center() + QPointF(x, y)))
                                 beside = QPointF(x, y);
                     devTestDrag(imageView, {beside});
                     if (imageView->isFit == fit)
@@ -3908,7 +3908,7 @@ bool MW::developShortcutIntercept(QEvent *event)
     /* Texts, shapes or paint selected on the photo: Delete deletes those and not the
        photo, and Esc selects none. Only while their borders show: not in Before, in the
        grid, or under another tool. A Delete that is held down stays theirs to the end:
-       its repeats come when they are gone, and would go on to the photo. While a text's
+       its repeats come when they are gone, and would go on to the photo. While a
        handle is dragged neither means anything yet. */
     const bool isDelete = e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace;
     static bool deletedItems = false;

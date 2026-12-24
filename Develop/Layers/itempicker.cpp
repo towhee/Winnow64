@@ -9,7 +9,7 @@
 namespace {
 
 /* Viewport pixels. */
-constexpr double kOut = TextHandles::kOut;  // the border is this far outside the item
+constexpr double kOut = ItemHandles::kOut;  // the border is this far outside the item
 constexpr double kReach = 4.0;              // ...and a click this far off it is on it
 
 double Dot(QPointF a, QPointF b) { return QPointF::dotProduct(a, b); }
@@ -42,7 +42,7 @@ void ItemPicker::setContent(const PixelContent &c, const QVector<int> &now)
     content = c;
     frame = f;
     selected = now;
-    const bool over = hover >= 0 || knob != LayerTransform::None;
+    const bool over = hover >= 0 || knob != ShapeEdit::None;
     if (!same) layOut();
     /* What was being dragged is not selected any more: another photo, or another layer. */
     if (drag.isOn() && !selected.contains(dragged)) drag = {};
@@ -65,8 +65,7 @@ void ItemPicker::layOut()
                         continue;                   // one that cannot be read
                     const PixelContent alone = LayerItems::alone(content, item, frame);
                     items.push_back({i, LayerTransform::corners(alone, frame), alone,
-                                     item.drawing->kind == LayerDrawing::Kind::Text
-                                         ? item.drawing->letters.box : QRectF()});
+                                     item.drawing});
                 }
         }
         else if (content.isPaint() && !content.paintBox.isEmpty())
@@ -110,25 +109,50 @@ const ItemPicker::One *ItemPicker::oneAt(int index) const
     return nullptr;
 }
 
+bool ItemPicker::isOn(QPointF at) const
+{
+    int item = -1;
+    return itemAt(at) >= 0 || handleAt(at, &item) != ShapeEdit::None;
+}
+
+/* ---- The handles ---- */
+
+bool ItemPicker::hasHandles(const One &one) const
+{
+    return one.drawing && selected.contains(one.index) &&
+           (one.drawing->kind != LayerDrawing::Kind::Text ||
+            !one.drawing->letters.box.isEmpty());
+}
+
+ItemHandles::Place ItemPicker::placeOf(const One &one) const
+{
+    switch (one.drawing->kind) {
+    case LayerDrawing::Kind::Text: return ItemHandles::ofText(border(one));
+    case LayerDrawing::Kind::Line: return ItemHandles::ofLine(one.alone, *one.drawing, canvas);
+    default:                       return ItemHandles::ofBox(border(one));
+    }
+}
+
 int ItemPicker::handleAt(QPointF at, int *item) const
 {
-    /* The upper ones first. Beside the picture too: a text at its edge has some there. */
+    /* The upper ones first. Beside the picture too: an item at its edge has some there. */
     for (auto one = items.rbegin(); one != items.rend(); ++one) {
-        if (one->letters.isEmpty() || !selected.contains(one->index)) continue;
-        const int h = TextHandles::at(border(*one), at);
-        if (h == LayerTransform::None) continue;
+        if (!hasHandles(*one)) continue;
+        const int h = ItemHandles::at(placeOf(*one), at);
+        if (h == ShapeEdit::None) continue;
         *item = one->index;
         return h;
     }
-    return LayerTransform::None;
+    return ShapeEdit::None;
 }
 
 QCursor ItemPicker::cursor() const
 {
     const int h = drag.isOn() ? drag.handle : knob;
-    const One *one = h == LayerTransform::None ? nullptr
+    const One *one = h == ShapeEdit::None ? nullptr
                                                : oneAt(drag.isOn() ? dragged : knobOf);
-    return one ? TextHandles::cursor(border(*one), h, drag.isOn()) : Qt::PointingHandCursor;
+    return one && one->drawing ? ItemHandles::cursor(placeOf(*one), h, drag.isOn())
+                               : Qt::PointingHandCursor;
 }
 
 /* ---- Mouse ---- */
@@ -136,7 +160,7 @@ QCursor ItemPicker::cursor() const
 void ItemPicker::lookAt(QPointF at)
 {
     knob = handleAt(at, &knobOf);
-    hover = knob == LayerTransform::None ? itemAt(at) : -1;
+    hover = knob == ShapeEdit::None ? itemAt(at) : -1;
 }
 
 void ItemPicker::hoverAt(QPointF at)
@@ -149,16 +173,10 @@ void ItemPicker::hoverAt(QPointF at)
 
 void ItemPicker::leave()
 {
-    if (hover < 0 && knob == LayerTransform::None) return;
+    if (hover < 0 && knob == ShapeEdit::None) return;
     hover = -1;
-    knob = LayerTransform::None;
+    knob = ShapeEdit::None;
     canvas.update();
-}
-
-QPointF ItemPicker::photoAt(QPointF view) const
-{
-    const QPointF n = canvas.toNorm(view);
-    return QPointF(n.x() * frame.width(), n.y() * frame.height());
 }
 
 bool ItemPicker::grab(QPointF at)
@@ -166,12 +184,12 @@ bool ItemPicker::grab(QPointF at)
     pointer = at;
     int item = -1;
     const int h = handleAt(at, &item);
-    const One *one = h == LayerTransform::None ? nullptr : oneAt(item);
+    const One *one = h == ShapeEdit::None ? nullptr : oneAt(item);
     if (!one) return false;
     dragged = item;
-    drag = TextHandles::grab(h, one->alone, one->letters, at, photoAt(at));
+    drag = ItemHandles::grab(h, one->alone, one->drawing->letters.box, at);
     pressed = hover = -1;
-    knob = LayerTransform::None;
+    knob = ShapeEdit::None;
     canvas.update();
     return true;
 }
@@ -180,14 +198,14 @@ void ItemPicker::dragTo(QPointF at, Qt::KeyboardModifiers mods)
 {
     pointer = at;
     /* What comes back through setContent moves the border and its handles. */
-    if (!drag.to(at, photoAt(at), mods, frame)) return;
+    if (!drag.to(at, mods, canvas)) return;
     const PixelContent now = drag.now;              // setContent may end the drag
     emit placed(dragged, now, false);
 }
 
 void ItemPicker::drop(bool toggle)
 {
-    const TextHandles::Drag was = std::exchange(drag, {});
+    const ItemHandles::Drag was = std::exchange(drag, {});
     if (!was.isOn()) return;
     if (was.moved) emit placed(dragged, was.now, true);
     else if (itemAt(was.pressed) == dragged) emit clicked(dragged, toggle);
@@ -227,10 +245,10 @@ void ItemPicker::paint(QPainter *p)
         p->drawPolygon(box);
         p->setPen(QPen(on ? G::appleBlue : QColor(255, 255, 255, 220), on ? 2.0 : 1.2));
         p->drawPolygon(box);
-        if (!on || one.letters.isEmpty()) continue;
-        TextHandles::paint(p, q, drag.isOn() ? dragged == one.index ? drag.handle
-                                                                    : LayerTransform::None
-                               : knobOf == one.index ? knob : LayerTransform::None);
+        if (!hasHandles(one)) continue;
+        ItemHandles::paint(p, placeOf(one), drag.isOn() ? dragged == one.index ? drag.handle
+                                                                    : ShapeEdit::None
+                               : knobOf == one.index ? knob : ShapeEdit::None);
     }
     p->restore();
 }

@@ -878,6 +878,9 @@ public slots:
     void onLayerToolFinished(bool revert, const PixelContent &start);
     void onItemClicked(int i, bool toggle);       // developselect.cpp
     void onItemsChosen(const QVector<int> &at);   // the panel's Select menu
+    /* A text or shape changed by its handles; i = its place on the layer, -1 = the text
+       in hand. */
+    void onItemPlaced(int i, const PixelContent &content, bool done);
     void onShapeTaken(int i);                     // one of several in the Shape tool
     void onShapesNudged(QPointF by);              // all of those, photo pixels
     /* developtext.cpp */
@@ -887,8 +890,6 @@ public slots:
     void onTextBoxEntered();
     void onTextEdited(const QString &words);
     void onTextStyle(int field, const QVariant &value);     // DrawingPanel::Field
-    /* Sized or turned by its handles; i = its place on the layer, -1 = the one in hand. */
-    void onTextPlaced(int i, const PixelContent &content, bool done);
     /* developshapes.cpp */
     void onShaped(const PixelContent &content, bool fresh, bool done);
     void onShapeClicked(QPointF photo, double reach);
@@ -2147,6 +2148,8 @@ private:
     QString rowsKey() const;
     void syncItemPicker();
     struct { QString path, layer; QVector<int> at; } selection;
+    void endItemDrag();
+    struct { int at = -1; PixelContent before; } itemDrag;  // by a handle; -1 = none
     bool selectionHeld = false;               // the tool that is on began with one
     /* THE SHAPE TOOL CAN HAVE SEVERAL, with one of them in hand: heldShapes, empty when
        it has only that one. */
@@ -2172,7 +2175,6 @@ private:
     void touchLayer();
     void openText();
     void endText();
-    void endTextDrag();
     void absorbText();
     bool nameText();
     void flushDirty();
@@ -2188,7 +2190,6 @@ private:
     bool textFromNew = false;                 // textNew, then
     bool textNamesLayer = false;              // it is called after its first words
     PixelContent textBefore;                  // the layer at that step
-    struct { int at = -1; PixelContent before; } textDrag;  // by a handle; -1 = none
     QString textCounted;                      // the drawing textLeftOut is about
     int  textLeftOut = 0;                     // its characters that cannot be drawn
 

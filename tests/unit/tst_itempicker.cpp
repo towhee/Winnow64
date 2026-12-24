@@ -6,9 +6,11 @@
     What has to hold: a click on an item's border or inside it is that item's, however its
     layer and it are turned; where borders overlap the smallest one is reached; beside
     them all, and beside the picture, the press is left to the view, which zooms; and
-    after an Undo what is selected is still the same shapes. A selected text has handles: a
-    corner makes its letters larger with the far corner staying put, the round one turns it
-    about its middle, and neither touches the other texts or the outline's width.
+    after an Undo what is selected is still the same shapes. What is selected has handles:
+    a text's corner makes its letters larger with the far corner staying put, a shape's
+    handle goes where the pointer takes it with the far side staying put, a line's middle
+    bends it, and the round one turns it about its middle. None of them touches the other
+    items or the outline's width.
 */
 
 #include <QtTest>
@@ -118,14 +120,14 @@ PixelContent wordsAt(const QString &words, QPointF at, double rotation = 0.0)
 }
 
 /* The picker and a recipe, joined as DevelopProperties joins them. */
-struct Texts {
+struct Joined {
     PixelContent layer;
     QVector<int> selected;
     ItemPicker picker{makeCanvas()};
     QSignalSpy clicked{&picker, &ItemPicker::clicked};
     int steps = 0;                                      // drags that ended
 
-    Texts(const PixelContent &c, const QVector<int> &of) : layer(c), selected(of)
+    Joined(const PixelContent &c, const QVector<int> &of) : layer(c), selected(of)
     {
         picker.setContent(layer, selected);
         QObject::connect(&picker, &ItemPicker::placed, &picker,
@@ -145,7 +147,7 @@ struct Texts {
     {
         auto q = corners(one(i), kFrame);
         for (QPointF &p : q) p = viewOf(p);
-        return ToolBox::grown(q, TextHandles::kOut);
+        return ToolBox::grown(q, ItemHandles::kOut);
     }
     double size(int i) const
     {
@@ -188,7 +190,11 @@ private slots:
     void aTextIsSizedByItsCorners_data();
     void aTextIsSizedByItsCorners();
     void aTextIsTurnedByTheRoundOne();
-    void onlySelectedTextsHaveHandles();
+    void aShapeIsSizedByItsHandles_data();
+    void aShapeIsSizedByItsHandles();
+    void aShapeIsTurnedByTheRoundOne();
+    void aLineIsHeldByItsEndsAndMiddle();
+    void onlySelectedOnesHaveHandles();
     void aHandleTakenFromIt();
     void itIsDrawn();
 };
@@ -369,7 +375,7 @@ void TstItemPicker::aTextIsSizedByItsCorners()
     layer = *LayerItems::put(layer, 0, wordsAt("Marsh", {600, 700}), kFrame);
     layer = *LayerItems::put(layer, 1, wordsAt("Great Blue\nHeron", {1500, 1500}, 20.0),
                              kFrame);
-    Texts t(layer, {0, 1});
+    Joined t(layer, {0, 1});
     const auto had = itemsOf(t.layer);
     for (int corner = TopLeft; corner <= BottomLeft; ++corner) {
         const auto q = t.box(1);
@@ -409,7 +415,7 @@ void TstItemPicker::aTextIsSizedByItsCorners()
 
 void TstItemPicker::aTextIsTurnedByTheRoundOne()
 {
-    Texts t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
+    Joined t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
     const auto q = t.box(1);
     const QPointF middle = (q[0] + q[2]) / 2.0, knob = ToolBox::turnHandle(q);
     const double size = t.size(1);
@@ -427,9 +433,110 @@ void TstItemPicker::aTextIsTurnedByTheRoundOne()
     QCOMPARE(t.steps, 2);
 }
 
-void TstItemPicker::onlySelectedTextsHaveHandles()
+void TstItemPicker::aShapeIsSizedByItsHandles_data()
 {
-    Texts t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
+    onTheBorderAndInside_data();
+}
+
+void TstItemPicker::aShapeIsSizedByItsHandles()
+{
+    /* A turned rectangle, of two on the layer. */
+    QFETCH(double, rotation);
+    const PixelContent layer = layerOf({boxAt({300, 300}, {700, 600}),
+                                        boxAt({1500, 1200}, {2500, 1800}, 25.0)}, rotation);
+    const QString other = itemsOf(layer)[0].json;
+    /* Its own corners and sides, without the outline, on the photo. */
+    auto points = [](const PixelContent &c) {
+        const LayerDrawing::Drawing d = *LayerDrawing::Read(c.drawing);
+        SelectionMask::Box b;
+        b.c = d.box.center();
+        b.hw = d.box.width() / 2.0;
+        b.hh = d.box.height() / 2.0;
+        std::array<QPointF, 8> at;
+        for (int h = 0; h < 8; ++h)
+            at[size_t(h)] = ShapeEdit::toPhoto(c, kFrame).map(SelectionMask::handlePoint(b, h));
+        return at;
+    };
+    const QTransform own = QTransform().rotate(25.0);       // its own axes on the photo
+    for (int h = SelectionMask::TopLeft; h <= SelectionMask::Left; ++h) {
+        Joined t(layer, {1});
+        const auto q = t.box(1);
+        const bool corner = h <= SelectionMask::BottomLeft;
+        const int side = h - SelectionMask::Top;
+        const int far = corner ? h ^ 2 : SelectionMask::Top + (side ^ 2);
+        const QPointF from = corner ? q[size_t(h)]
+                                    : (q[size_t(side)] + q[size_t((side + 1) % 4)]) / 2.0;
+        const auto had = points(t.one(1));
+        const double wide = LayerDrawing::Read(t.one(1).drawing)->width;
+        /* Outward, by 60 and 40 photo pixels along its own sides. */
+        const QPointF s = SelectionMask::handleSign(h);
+        const QPointF by = own.map(QPointF(s.x() * 60.0, s.y() * 40.0));
+        QVERIFY2(t.pull(from, from + by * kZoom), qPrintable(QString::number(h)));
+        QCOMPARE(t.steps, 1);
+        const auto now = points(t.one(1));
+        QVERIFY(QLineF(now[size_t(h)], had[size_t(h)] + by).length() < 0.5);
+        QVERIFY(QLineF(now[size_t(far)], had[size_t(far)]).length() < 0.5);
+        QVERIFY(std::abs(LayerDrawing::Read(t.one(1).drawing)->width - wide) < 1e-6);
+        QCOMPARE(itemsOf(t.layer)[0].json, other);
+        /* The border goes along, so the next drag begins where this one ended. */
+        QVERIFY(t.picker.grab(from + by * kZoom));
+        t.picker.drop(false);
+    }
+    /* Shift keeps the proportions, 10 to 6; Opt the middle. */
+    Joined t(layer, {1});
+    const QPointF from = t.box(1)[2], middle = centerOf(t.one(1), kFrame);
+    QVERIFY(t.pull(from, from + own.map(QPointF(50, 5)),
+                   Qt::ShiftModifier | Qt::AltModifier));
+    const QSizeF size = LayerDrawing::Read(t.one(1).drawing)->box.size();
+    QVERIFY(size.width() * ShapeEdit::unitOf(t.one(1), kFrame) > 1100.0);
+    QVERIFY(std::abs(size.width() / size.height() - 10.0 / 6.0) < 1e-3);
+    QVERIFY(QLineF(centerOf(t.one(1), kFrame), middle).length() < 0.5);
+}
+
+void TstItemPicker::aShapeIsTurnedByTheRoundOne()
+{
+    Joined t(layerOf({boxAt({300, 300}, {700, 600}), boxAt({1500, 1200}, {2500, 1800})}),
+             {0, 1});
+    const QString other = itemsOf(t.layer)[0].json;
+    const auto q = t.box(1);
+    const QPointF middle = (q[0] + q[2]) / 2.0, knob = ToolBox::turnHandle(q);
+    QVERIFY(t.pull(knob, middle + QTransform().rotate(40.0).map(knob - middle)));
+    QVERIFY(std::abs(t.one(1).rotation - 40.0) < 0.1);
+    QVERIFY(QLineF(centerOf(t.one(1), kFrame), QPointF(2000, 1500)).length() < 0.5);
+    /* Of several that are selected only the one whose handle it is. */
+    QCOMPARE(itemsOf(t.layer)[0].json, other);
+    QCOMPARE(t.steps, 1);
+}
+
+void TstItemPicker::aLineIsHeldByItsEndsAndMiddle()
+{
+    const QPointF a(1000, 1000), b(2200, 1300);
+    Joined t(layerOf({boxAt({300, 300}, {700, 600}), lineAt(a, b)}), {1});
+    auto line = [&t] { return *LayerDrawing::Read(t.one(1).drawing); };
+    auto near = [](QPointF p, QPointF to) { return QLineF(p, to).length() < 0.5; };
+    /* Its ends, on the line itself and not on the border round it. */
+    const QPointF to(2400, 1700);
+    QVERIFY(t.pull(viewOf(b), viewOf(to)));
+    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, a));
+    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
+    const QPointF from(900, 1200);
+    QVERIFY(t.pull(viewOf(a), viewOf(from)));
+    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, from));
+    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
+    /* Its middle bends it, and the ends stay. */
+    const QPointF middle = (from + to) / 2.0, up = middle + QPointF(60, -300);
+    QVERIFY(line().bend.isNull());
+    QVERIFY(t.pull(viewOf(middle), viewOf(up)));
+    QVERIFY(!line().bend.isNull());
+    QVERIFY(near(ShapeEdit::middleOf(t.one(1), line(), kFrame), up));
+    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, from));
+    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
+    QCOMPARE(t.steps, 3);
+}
+
+void TstItemPicker::onlySelectedOnesHaveHandles()
+{
+    Joined t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
     QVERIFY(!t.picker.grab(t.box(0)[2]));
     /* A press that does not move is a click on the text, and changes nothing. */
     const QString had = t.layer.drawing;
@@ -441,15 +548,29 @@ void TstItemPicker::onlySelectedTextsHaveHandles()
     QCOMPARE(t.clicked.last().at(0).toInt(), 1);
     QCOMPARE(t.layer.drawing, had);
     QCOMPARE(t.steps, 0);
-    /* The shapes have theirs in the Shape tool. */
-    Texts shape(layerOf({boxAt({1000, 1000}, {2000, 1500})}), {0});
+    /* Nor has paint any, which is one item and has no size of its own. */
+    PixelContent c = freshPaint(kFrame);
+    c.strokes = "[{}]";
+    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    ItemPicker paint(makeCanvas());
+    paint.setContent(c, {0});
+    QVERIFY(!paint.grab(viewOf({1000, 750})) && !paint.grab(viewOf({2000, 1500})));
+    /* A shape that is not selected has none, and a click on a handle is one on the
+       shape. */
+    Joined shape(layerOf({boxAt({300, 300}, {700, 600}), boxAt({1000, 1000}, {2000, 1500})}),
+                 {1});
     QVERIFY(!shape.picker.grab(shape.box(0)[2]));
+    QVERIFY(shape.picker.grab(shape.box(1)[2]));
+    shape.picker.drop(false);
+    QCOMPARE(shape.clicked.count(), 1);
+    QCOMPARE(shape.clicked.last().at(0).toInt(), 1);
+    QCOMPARE(shape.steps, 0);
 }
 
 void TstItemPicker::aHandleTakenFromIt()
 {
     /* Another photo in the middle of a drag: the rest of it is nobody's. */
-    Texts t(layerOf({wordsAt("Heron", {1500, 1500})}), {0});
+    Joined t(layerOf({wordsAt("Heron", {1500, 1500})}), {0});
     const QPointF from = t.box(0)[2];
     QVERIFY(t.picker.grab(from));
     t.picker.dragTo(from + QPointF(40, 40), Qt::NoModifier);

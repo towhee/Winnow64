@@ -1,7 +1,7 @@
 #ifndef SHAPETOOL_H
 #define SHAPETOOL_H
 
-#include "Develop/Layers/shapeedit.h"
+#include "Develop/Layers/itemhandles.h"
 #include "Develop/toolcanvas.h"
 #include <QCursor>
 #include <QObject>
@@ -22,7 +22,7 @@ class QPainter;
 
     DRAG = draw a new shape, just like the one selected. Shift = a square or a circle, or
         a line in steps of 45 degrees; Opt = from the middle.
-    THE SELECTED ONE has handles: drag inside = move, a corner or side = size, the round
+    THE SELECTED ONE has handles (ItemHandles): drag inside = move, a corner or side = size, the round
         one = turn. A line has its two ends, and a handle in the middle that bends it.
         Shift = straight, in proportion, 15 or 45 degrees, or bent evenly; Opt while
         sizing = about the middle. One that is not filled is taken hold of by its outline,
@@ -81,9 +81,7 @@ private:
     QPointF photoAt(QPointF view) const;
     QPointF viewAt(QPointF photo) const;
     double photoPerPixel(QPointF view) const;
-    std::array<QPointF, 4> viewCorners(const PixelContent &c, const Drawing &d) const;
-    struct ViewLine { QPointF from, to, middle; bool room; };   // room for the middle one
-    ViewLine viewLine(const PixelContent &c, const Drawing &d) const;
+    ItemHandles::Place placeOf(const PixelContent &c, const Drawing &d) const;
     int handleOf(const PixelContent &c, const Drawing &d, QPointF view) const;
     int otherAt(QPointF view, int *handle) const;           // -1 = none of them
     void paintOne(QPainter *p, const PixelContent &c, const Drawing &d, int lit) const;

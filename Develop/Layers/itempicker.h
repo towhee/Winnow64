@@ -1,7 +1,7 @@
 #ifndef ITEMPICKER_H
 #define ITEMPICKER_H
 
-#include "Develop/Layers/texthandles.h"
+#include "Develop/Layers/itemhandles.h"
 #include "Develop/toolcanvas.h"
 #include <QCursor>
 #include <QObject>
@@ -20,9 +20,9 @@ class QPainter;
     selects that one, with Cmd/Ctrl adds it to the selected ones or takes it out. Where
     borders overlap it is the smallest one, so that what is inside a frame can be reached.
 
-    A SELECTED TEXT HAS HANDLES (TextHandles): a corner sizes it, the round one turns it.
-    Of several each has its own, and a drag changes the one it began on. Shapes have theirs
-    in the Shape tool.
+    A SELECTED TEXT OR SHAPE HAS HANDLES (ItemHandles), as in its tool: they size it, turn
+    it, and bend a line. Of several each has its own, and a drag changes the one it began
+    on. They are on the border, a line's on the line. Paint has none.
 
     A PRESS BESIDE EVERY ITEM IS NOT ITS BUSINESS, and neither is a drag that began on
     one and not on a handle: ImageView zooms and pans as if this were not there.
@@ -46,7 +46,7 @@ public:
     void leave();
     bool isOver() const                     // an item, or a handle
     {
-        return hover >= 0 || knob != LayerTransform::None || drag.isOn();
+        return hover >= 0 || knob != ShapeEdit::None || drag.isOn();
     }
     QCursor cursor() const;                 // while isOver
     bool press(QPointF at);                 // true = on an item
@@ -61,11 +61,12 @@ public:
     void drop(bool toggle);                 // one that did not move is a click
 
     int  itemAt(QPointF at) const;          // -1 = none
+    bool isOn(QPointF at) const;            // is a press there not the view's?
     void paint(QPainter *painter);          // viewport coordinates
 
 signals:
     void clicked(int item, bool toggle);
-    /* The text as it is now, on a layer of its own (LayerItems). done = the drag is over
+    /* The item as it is now, on a layer of its own (LayerItems). done = the drag is over
        (one undo step). */
     void placed(int item, const PixelContent &one, bool done);
 
@@ -75,14 +76,15 @@ private:
         int index;
         Quad corners;                               // in photo pixels
         PixelContent alone;                         // a text or shape, on its own
-        QRectF letters;                             // a text's, in ems; else empty
+        std::shared_ptr<const LayerDrawing::Drawing> drawing;       // null = paint
     };
     Quad border(const One &one) const;              // on screen, a little outside it
     void layOut();
     const One *oneAt(int index) const;
-    int  handleAt(QPointF at, int *item) const;     // LayerTransform::Handle
+    bool hasHandles(const One &one) const;
+    ItemHandles::Place placeOf(const One &one) const;
+    int  handleAt(QPointF at, int *item) const;     // ShapeEdit::Handle
     void lookAt(QPointF at);
-    QPointF photoAt(QPointF view) const;
 
     ToolCanvas canvas;
     PixelContent content;
@@ -90,8 +92,8 @@ private:
     std::vector<One> items;
     QVector<int> selected;
     int hover = -1, pressed = -1;
-    int knob = LayerTransform::None, knobOf = -1;   // the handle under the pointer
-    TextHandles::Drag drag;
+    int knob = ShapeEdit::None, knobOf = -1;        // the handle under the pointer
+    ItemHandles::Drag drag;
     int dragged = -1;                               // whose handle that is
     QPointF pointer;                                // where it was last, for hover
 };

@@ -775,7 +775,7 @@ static std::array<QPointF, 4> handlesOf(const Session &s)
     return ToolBox::grown({viewOf(s.content, d, b.topLeft()),
                            viewOf(s.content, d, b.topRight()),
                            viewOf(s.content, d, b.bottomRight()),
-                           viewOf(s.content, d, b.bottomLeft())}, TextHandles::kOut);
+                           viewOf(s.content, d, b.bottomLeft())}, ItemHandles::kOut);
 }
 
 void TstTextTool::theHandlesSizeAndTurn()
@@ -827,7 +827,7 @@ void TstTextTool::aSmallTextCanStillBeClicked()
     s.content = layerOf(textOf(""));
     s.tool.setContent(s.content);
     QCOMPARE(s.tool.textTool()->handleAt(viewOf(QPointF(1000, 1000))),
-             int(LayerTransform::None));
+             int(ShapeEdit::None));
 }
 
 void TstTextTool::undoAfterAHandleIsThePhotos()

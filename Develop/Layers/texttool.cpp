@@ -26,7 +26,7 @@ void TextTool::begin(const PixelContent &c)
     on = true;
     selecting = typing = false;
     drag = {};
-    hover = LayerTransform::None;
+    hover = ShapeEdit::None;
     anchor = position = 0;
     setContent(c);
 }
@@ -127,30 +127,31 @@ bool TextTool::hasHandles() const
     return text && !carets.isEmpty() && !text->letters.box.isEmpty();
 }
 
-TextHandles::Quad TextTool::quadOf(const QRectF &r) const
+ItemHandles::Quad TextTool::quadOf(const QRectF &r) const
 {
     return {viewAt(r.topLeft()), viewAt(r.topRight()), viewAt(r.bottomRight()),
             viewAt(r.bottomLeft())};
 }
 
-TextHandles::Quad TextTool::box() const
+ItemHandles::Quad TextTool::box() const
 {
-    return ToolBox::grown(quadOf(carets.box()), TextHandles::kOut);
+    return ToolBox::grown(quadOf(carets.box()), ItemHandles::kOut);
 }
 
 int TextTool::handleAt(QPointF view) const
 {
     if (!on || !hasHandles() || canvas.frame().isEmpty() ||
         carets.box().contains(emAt(view)))
-        return LayerTransform::None;
-    return TextHandles::at(box(), view);
+        return ShapeEdit::None;
+    return ItemHandles::at(ItemHandles::ofText(box()), view);
 }
 
 QCursor TextTool::cursor() const
 {
     const int h = drag.isOn() ? drag.handle : hover;
-    return h == LayerTransform::None || !hasHandles()
-        ? Qt::IBeamCursor : TextHandles::cursor(box(), h, drag.isOn());
+    return h == ShapeEdit::None || !hasHandles()
+        ? Qt::IBeamCursor
+        : ItemHandles::cursor(ItemHandles::ofText(box()), h, drag.isOn());
 }
 
 /* ---- Mouse ---- */
@@ -159,8 +160,8 @@ void TextTool::press(QPointF at, Qt::KeyboardModifiers mods)
 {
     if (!on) return;
     pointer = at;
-    if (const int h = handleAt(at); h != LayerTransform::None) {
-        drag = TextHandles::grab(h, content, carets.box(), at, photoAt(at));
+    if (const int h = handleAt(at); h != ShapeEdit::None) {
+        drag = ItemHandles::grab(h, content, carets.box(), at);
         /* The click took the keys from the box: a Backspace now must not be the photo's. */
         emit caretWanted(anchor, position);
         canvas.update();
@@ -182,7 +183,7 @@ void TextTool::move(QPointF at, Qt::KeyboardModifiers mods)
     if (!on) return;
     pointer = at;
     if (drag.isOn()) {
-        if (!drag.to(at, photoAt(at), mods, canvas.frame())) return;
+        if (!drag.to(at, mods, canvas)) return;
         take(drag.now);
         emit placed(content, false);
         return;
@@ -201,7 +202,7 @@ void TextTool::move(QPointF at, Qt::KeyboardModifiers mods)
 void TextTool::release()
 {
     selecting = false;
-    const TextHandles::Drag was = std::exchange(drag, {});
+    const ItemHandles::Drag was = std::exchange(drag, {});
     if (!was.isOn()) return;
     if (was.moved) emit placed(was.now, true);
     else if (isOver(was.pressed)) {
@@ -214,14 +215,14 @@ void TextTool::release()
 
 void TextTool::leave()
 {
-    hover = LayerTransform::None;
+    hover = ShapeEdit::None;
 }
 
 void TextTool::doubleClick(QPointF at)
 {
     if (!on) return;
     /* Taking hold of a handle twice in a row is no double-click. */
-    if (handleAt(at) != LayerTransform::None) press(at, Qt::NoModifier);
+    if (handleAt(at) != ShapeEdit::None) press(at, Qt::NoModifier);
     else if (isOver(at)) emit wordWanted(placeAt(at));
 }
 
@@ -235,17 +236,18 @@ void TextTool::paint(QPainter *p)
 
     /* Which text it is: a faint box, as the brushes show a layer's, with its handles once
        there is a letter to size. */
-    auto polygon = [](const TextHandles::Quad &q) {
+    auto polygon = [](const ItemHandles::Quad &q) {
         return QPolygonF(QList<QPointF>{q[0], q[1], q[2], q[3]});
     };
     if (!text->text.isEmpty()) {
-        const TextHandles::Quad q = box();
+        const ItemHandles::Quad q = box();
         p->setBrush(Qt::NoBrush);
         p->setPen(QPen(QColor(0, 0, 0, 80), 3.0));
         p->drawPolygon(polygon(q));
         p->setPen(QPen(QColor(255, 255, 255, 130), 1.2));
         p->drawPolygon(polygon(q));
-        if (hasHandles()) TextHandles::paint(p, q, drag.isOn() ? drag.handle : hover);
+        if (hasHandles())
+            ItemHandles::paint(p, ItemHandles::ofText(q), drag.isOn() ? drag.handle : hover);
     }
 
     const int from = std::min(anchor, position), to = std::max(anchor, position);

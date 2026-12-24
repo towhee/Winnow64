@@ -27,6 +27,32 @@ struct ToolCanvas {
 
 namespace ToolBox {
 
+/* Between viewport pixels and photo pixels. */
+inline QPointF photoAt(const ToolCanvas &canvas, QPointF view)
+{
+    const QPointF n = canvas.toNorm(view);
+    const QSizeF f = canvas.frame();
+    return QPointF(n.x() * f.width(), n.y() * f.height());
+}
+
+inline QPointF viewAt(const ToolCanvas &canvas, QPointF photo)
+{
+    const QSizeF f = canvas.frame();
+    if (f.isEmpty()) return QPointF();
+    return canvas.toView(QPointF(photo.x() / f.width(), photo.y() / f.height()));
+}
+
+/* The screen's x axis on the photo: a box is square to the view on a straightened one. */
+inline QPointF across(const ToolCanvas &canvas, QPointF view)
+{
+    return photoAt(canvas, view + QPointF(100, 0)) - photoAt(canvas, view);
+}
+
+inline double photoPerPixel(const ToolCanvas &canvas, QPointF view)
+{
+    return QLineF(QPointF(), across(canvas, view)).length() / 100.0;
+}
+
 /* The round handle that turns a box: out from the middle of its top edge, away from the
    bottom one. q is the box in viewport pixels, from its top left, clockwise. */
 inline constexpr double kStalk = 26.0;

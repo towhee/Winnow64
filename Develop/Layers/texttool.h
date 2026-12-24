@@ -2,7 +2,7 @@
 #define TEXTTOOL_H
 
 #include "Develop/Layers/layerdrawing.h"
-#include "Develop/Layers/texthandles.h"
+#include "Develop/Layers/itemhandles.h"
 #include "Develop/toolcanvas.h"
 #include <QCursor>
 #include <QObject>
@@ -20,7 +20,7 @@ class QPainter;
     draws that box's caret and selection where the letters are on the photo. A click or a
     drag in the text only says where the caret should go (caretWanted).
 
-    THE HANDLES round the text (TextHandles) size it and turn it, once there are letters:
+    THE HANDLES round the text (ItemHandles) size it and turn it, once there are letters:
     `placed`. In the letters' own box the press is always the caret's, or a small text
     could not be clicked at its ends.
 
@@ -59,7 +59,7 @@ public:
 
     bool isOver(QPointF view) const;        // the text, or close enough to mean it
     int  placeAt(QPointF view) const;       // the caret position nearest; -1 = no text
-    int  handleAt(QPointF view) const;      // LayerTransform::Handle
+    int  handleAt(QPointF view) const;      // ShapeEdit::Handle
 
     void paint(QPainter *painter);          // viewport coordinates
 
@@ -74,8 +74,8 @@ private:
     QPointF photoAt(QPointF view) const;
     QPointF viewAt(QPointF em) const;       // a point of the text, in ems, on screen
     QPointF emAt(QPointF view) const;
-    TextHandles::Quad quadOf(const QRectF &ems) const;      // on screen
-    TextHandles::Quad box() const;          // what the handles are on, a little outside
+    ItemHandles::Quad quadOf(const QRectF &ems) const;      // on screen
+    ItemHandles::Quad box() const;          // what the handles are on, a little outside
     bool hasHandles() const;
     void take(const PixelContent &content);
     void blink();
@@ -91,8 +91,8 @@ private:
     bool typing = false;
     bool selecting = false;
     int  grabbed = 0;                       // the position the drag began at
-    TextHandles::Drag drag;                 // of a handle
-    int  hover = LayerTransform::None;
+    ItemHandles::Drag drag;                 // of a handle
+    int  hover = ShapeEdit::None;
     QPointF pointer;
     QTimer blinker;
     bool lit = true;

@@ -7701,7 +7701,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         event->accept();
         return;
     }
-    /* With no tool, a handle of a selected text. */
+    /* With no tool, a handle of a selected text or shape. */
     if (grabItemHandle(event)) return;
 
     /* Spot removal: grab a Heal / Clone source pin to move it, click a spot pin to

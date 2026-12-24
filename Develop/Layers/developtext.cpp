@@ -37,9 +37,10 @@ using LayerDrawing::Drawing;
     The next text starts out looking like the last one that was styled (textStyle), which
     is remembered from one session to the next.
 
-    ITS HANDLES (TextHandles) come here from the tool and from the selected texts alike
-    (onTextPlaced). A drag is one History step of its own, as with a shape, also in the
-    middle of a visit: what was typed before it is a step first.
+    ITS HANDLES are ItemHandles, and what they do goes to onItemPlaced (developselect.cpp)
+    from the tool and from the selected texts alike. A drag is one History step of its own,
+    as with a shape, also in the middle of a visit: what was typed before it is a step
+    first.
 */
 
 /* What a text layer is called: its first words. */
@@ -386,7 +387,7 @@ void DevelopProperties::openText()
 
 void DevelopProperties::endText()
 {
-    endTextDrag();
+    endItemDrag();
     if (!textOpen) return;
     if (G::isLogger) G::log("DevelopProperties::endText");
     textOpen = false;
@@ -674,68 +675,6 @@ void DevelopProperties::onTextStyle(int field, const QVariant &value)
     syncLayerPanel();
     showPaintThumbs();
     emit paramsChanged();
-}
-
-/* ---- The handles ---- */
-
-void DevelopProperties::onTextPlaced(int i, const PixelContent &content, bool done)
-{
-/*
-    A text as the drag of its handle has it, on a layer of its own (LayerItems). i is its
-    place on the layer, or -1 for the one the Text tool has.
-*/
-    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
-    if (i < 0) i = itemInHand();
-    auto textAtPlace = [this, i]() -> std::shared_ptr<const Drawing> {
-        const auto items = activeItems();
-        if (!items || i < 0 || i >= int(items->size())) return nullptr;
-        const auto &d = items->at(size_t(i)).drawing;
-        return d && d->kind == LayerDrawing::Kind::Text ? d : nullptr;
-    };
-    const auto now = LayerDrawing::Read(content.drawing);
-    if (currentImagePath.isEmpty() || frame.isEmpty() || !now || !textAtPlace()) return;
-    if (textDrag.at != i) {
-        endText();                              // what was typed is a step of its own
-        textDrag = {i, activePixels()};
-    }
-    /* Typed on while it was dragged: the words stay, and the drag goes no further. */
-    EditScope *l = activeScope();
-    if (const auto d = textAtPlace(); l && d && d->text == now->text)
-        if (const auto with = LayerItems::put(l->pixels, i, content, frame))
-            l->pixels = *with;
-    if (done) endTextDrag();
-    else syncLayerPanel();                      // its numbers run along
-    emit paramsChanged();
-}
-
-void DevelopProperties::endTextDrag()
-{
-    /* The drag is over, or something else needs the recipe settled: it stays as it is. */
-    if (textDrag.at < 0) return;
-    if (G::isLogger) G::log("DevelopProperties::endTextDrag");
-    const int i = textDrag.at;
-    const PixelContent before = textDrag.before;
-    textDrag = {};
-    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
-    const auto had = LayerDrawing::ReadItems(before.drawing);
-    const auto items = activeItems();
-    if (!had || !items || frame.isEmpty() || i >= int(had->size()) ||
-        i >= int(items->size()))
-        return;
-    const PixelContent was = LayerItems::alone(before, had->at(size_t(i)), frame);
-    const PixelContent is = oneItem(i);
-    QString value;
-    if (const QString name = itemChangeName(was, is, value); !name.isEmpty())
-        noteEdit(name, value);
-    /* The next one starts as large, as after the Size row. */
-    const auto a = LayerDrawing::Read(was.drawing), b = LayerDrawing::Read(is.drawing);
-    if (a && b && std::abs(a->size - b->size) > 1e-9)
-        rememberTextStyle(*b, LayerTransform::unitOf(is, frame) /
-                                  std::max(frame.width(), frame.height()));
-    if (layerToolMode == LayerTool::Text && layerPanel)
-        layerPanel->textRows()->words()->passUndoOn();
-    syncLayerPanel();
-    showPaintThumbs();
 }
 
 /* ---- On another photo ---- */

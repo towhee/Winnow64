@@ -628,7 +628,7 @@ void DevelopProperties::syncLayerPanel()
 void DevelopProperties::setLayerTool(int mode)
 {
     if (G::isLogger) G::log("DevelopProperties::setLayerTool", QString::number(mode));
-    endTextDrag();                      // a text's handles work with no tool as well
+    endItemDrag();                      // the handles work with no tool as well
     /* The words are settled first: a text left empty takes its layer with it. */
     if (mode != LayerTool::Text) endText();
     if (mode != LayerTool::Off) {
