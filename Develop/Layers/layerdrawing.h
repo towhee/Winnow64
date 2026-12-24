@@ -233,6 +233,10 @@ Carets CaretsOf(const Drawing &d);
 QRectF Bounds(const Drawing &d);
 /* The upright box round all of them, on their layer. */
 QRectF Bounds(const Items &items);
+/* The upright box round what is SEEN of it once it is put somewhere by `to`, which turns
+   and scales alike both ways. Of a turned circle or a slanted bow that is less than the
+   box round its turned Bounds: the corners of those have nothing in them. */
+QRectF BoundsOn(const Drawing &d, const QTransform &to);
 
 /* Lay it on premultiplied RGBA of 16 bits, w x h, in the layers' own encoding
    (PixelLayer). toRaster takes the drawing's units to those pixels. */

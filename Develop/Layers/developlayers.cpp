@@ -356,6 +356,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     });
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
     connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
+    connect(layerPanel, &LayerPanel::itemsAligned, this, &DevelopProperties::onItemsAligned);
     connect(layerPanel, &LayerPanel::brushEdited, this,
             [this](double size, double feather, double flow) {
         layerBrush() = {size, feather, flow};

@@ -1264,6 +1264,35 @@ QRectF Bounds(const Items &items)
     return all;
 }
 
+QRectF BoundsOn(const Drawing &d, const QTransform &to)
+{
+    const bool text = d.kind == Kind::Text, ringed = d.outlined && d.kind != Kind::Line;
+    /* The outline goes as far out all the way round... */
+    double r = ringed ? d.width * std::sqrt(std::abs(to.determinant())) : 0.0;
+    QRectF all;
+    if (text) {
+        /* Each different letter is turned once, and then only put in its places. */
+        const QTransform place = QTransform(d.size, 0, 0, d.size, d.at.x(), d.at.y()) * to;
+        const QTransform turn(place.m11(), place.m12(), place.m21(), place.m22(), 0, 0);
+        std::vector<QRectF> boxes;
+        boxes.reserve(d.letters.shapes.size());
+        for (const Outline &o : d.letters.shapes)
+            boxes.push_back(turn.map(PathOf(o)).boundingRect());
+        for (const Letters::At &a : d.letters.places)
+            all |= boxes[size_t(a.shape)].translated(place.map(a.pos));
+    }
+    else if (d.kind == Kind::Rect && !(d.corner > 0.0)) {
+        /* ...but for a square corner, which stays one (DrawOn). */
+        if (!d.box.isEmpty()) all = to.mapRect(Bounds(d));
+        r = 0.0;
+    }
+    else {
+        all = to.map(ShapePath(d)).boundingRect();
+        r /= 2.0;
+    }
+    return all.isEmpty() ? QRectF() : all.adjusted(-r, -r, r, r);
+}
+
 template <int kChannels>
 static void DrawOn(quint16 *px, int w, int h, const Drawing &d, const QTransform &toRaster)
 {

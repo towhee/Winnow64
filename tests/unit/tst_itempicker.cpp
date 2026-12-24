@@ -14,7 +14,11 @@
     and nothing else; inside one that is not, it is the view's. A double-click opens a text,
     also a small one that the first click covered with handles, and nothing else. The texts
     of the other layers are clicked and opened too, by the name of their layer, but have
-    no handles and are not dragged until theirs is the selected one.
+    no handles and are not dragged until theirs is the selected one. Lined up, those that
+    are selected and no others move, only sideways or only up and down, and by what is
+    seen of them: it is measured here on the pixels. Evenly spaced, the outer two stay and
+    the gaps are the same, or their middles are as far apart where there is no room for
+    gaps, and never do two change places.
 */
 
 #include <QtTest>
@@ -218,6 +222,11 @@ private slots:
     void aSmallTextOpensToo();
     void textsOfOtherLayers();
     void theLayersWithText();
+    void whatIsSeenOfIt();
+    void linedUp_data();
+    void linedUp();
+    void spacedEvenly_data();
+    void spacedEvenly();
     void theNextOne();
     void aZoomedViewGoesToIt();
     void itIsDrawn();
@@ -831,6 +840,203 @@ void TstItemPicker::theLayersWithText()
     QCOMPARE(names(0, true), QStringList({"words", "more"}));
     QCOMPARE(names(1, true), QStringList({"more"}));            // the selected one
     QCOMPARE(names(0, false), QStringList());
+}
+
+/* The box round what is drawn, by the pixels: of a photo at a quarter size. */
+static QRectF seen(const PixelContent &layer, int i)
+{
+    const LayerDrawing::Item item = LayerDrawing::ReadItems(layer.drawing)->at(size_t(i));
+    const int w = int(kFrame.width() * kZoom), h = int(kFrame.height() * kZoom);
+    std::vector<quint16> px(size_t(w) * size_t(h) * 4, 0);
+    LayerDrawing::Draw(px.data(), w, h, *item.drawing,
+                       toPhoto(LayerItems::alone(layer, item, kFrame), kFrame) *
+                           QTransform::fromScale(kZoom, kZoom));
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (px[(size_t(y) * size_t(w) + size_t(x)) * 4 + 3] > 0x7fff) {
+                x0 = std::min(x0, x); x1 = std::max(x1, x);
+                y0 = std::min(y0, y); y1 = std::max(y1, y);
+            }
+    return QRectF(QPointF(x0, y0) / kZoom, QPointF(x1 + 1, y1 + 1) / kZoom);
+}
+
+static QRectF boundsOn(const PixelContent &layer, int i)
+{
+    const LayerDrawing::Item item = LayerDrawing::ReadItems(layer.drawing)->at(size_t(i));
+    return LayerDrawing::BoundsOn(*item.drawing,
+                                  toPhoto(LayerItems::alone(layer, item, kFrame), kFrame));
+}
+
+/* A turned ellipse, a slanted bow, a turned rectangle, one with round corners, and an
+   upright rectangle. */
+static PixelContent slanted(double rotation = 0.0)
+{
+    auto as = [](PixelContent c, auto change) {
+        LayerDrawing::Drawing d = *LayerDrawing::Read(c.drawing);
+        change(d);
+        c.drawing = LayerDrawing::ToJson(d);
+        return c;
+    };
+    using LayerDrawing::Drawing;
+    using LayerDrawing::Kind;
+    return layerOf({as(boxAt({700, 900}, {1500, 1100}, 45),
+                       [](Drawing &d) { d.kind = Kind::Ellipse; }),
+                    as(lineAt({1800, 700}, {2500, 1500}), [](Drawing &d) {
+                        d.heads = 1;
+                        d.bend = {0.1, 0.3};
+                    }),
+                    boxAt({1200, 1700}, {1700, 1900}, 30),
+                    as(boxAt({2300, 1800}, {2800, 2100}, 20),
+                       [](Drawing &d) { d.corner = 60; }),
+                    boxAt({2900, 1000}, {3200, 1300})}, rotation);
+}
+
+void TstItemPicker::whatIsSeenOfIt()
+{
+    /* Within the pixels of the quarter size, which are 4 of the photo's. */
+    auto near = [](const QRectF &a, const QRectF &b) {
+        return std::abs(a.left() - b.left()) < 6 && std::abs(a.right() - b.right()) < 6 &&
+               std::abs(a.top() - b.top()) < 6 && std::abs(a.bottom() - b.bottom()) < 6;
+    };
+    const PixelContent texts = layerOf({wordsAt("Heron\nat dawn", {900, 900}, 35),
+                                        wordsAt("Egret", {2000, 1500})});
+    for (double turned : {0.0, 25.0}) {
+        const PixelContent shapes = slanted(turned);
+        for (int i = 0; i < 5; ++i)
+            QVERIFY2(near(boundsOn(shapes, i), seen(shapes, i)),
+                     qPrintable(QString("shape %1 at %2").arg(i).arg(turned)));
+    }
+    for (int i = 0; i < 2; ++i) QVERIFY(near(boundsOn(texts, i), seen(texts, i)));
+    /* The corners of a turned ellipse's box are well outside it. */
+    const QRectF loose = bounds(LayerItems::alone(slanted(),
+        LayerDrawing::ReadItems(slanted().drawing)->at(0), kFrame), kFrame);
+    QVERIFY(loose.left() < boundsOn(slanted(), 0).left() - 50);
+    /* Upright they are the same thing. */
+    const PixelContent up = layerOf({boxAt({2900, 1000}, {3200, 1300})});
+    QVERIFY(near(boundsOn(up, 0), bounds(up, kFrame)));
+}
+
+void TstItemPicker::linedUp_data()
+{
+    QTest::addColumn<PixelContent>("layer");
+    QTest::addColumn<QVector<int>>("of");
+    QTest::newRow("shapes") << slanted() << QVector<int>{0, 1, 2, 3, 4};
+    QTest::newRow("some of them") << slanted() << QVector<int>{4, 0, 2};
+    QTest::newRow("on a turned layer") << slanted(25) << QVector<int>{0, 1, 4};
+    QTest::newRow("texts") << layerOf({wordsAt("Heron\nat dawn", {900, 900}, 35),
+                                       wordsAt("Egret", {2000, 1500}),
+                                       wordsAt("Marsh", {1500, 2200})})
+                           << QVector<int>{0, 1};
+}
+
+void TstItemPicker::linedUp()
+{
+    using LayerItems::LineUp;
+    QFETCH(PixelContent, layer);
+    QFETCH(QVector<int>, of);
+    const auto had = LayerDrawing::ReadItems(layer.drawing);
+    QRectF all;
+    for (int i : of) all |= boundsOn(layer, i);
+    auto where = [](const QRectF &r, LineUp at) {
+        return at == LineUp::Left ? r.left() : at == LineUp::Center ? r.center().x()
+             : at == LineUp::Right ? r.right() : at == LineUp::Top ? r.top()
+             : at == LineUp::Middle ? r.center().y() : r.bottom();
+    };
+    for (LineUp at : {LineUp::Left, LineUp::Center, LineUp::Right, LineUp::Top,
+                      LineUp::Middle, LineUp::Bottom}) {
+        const auto now = LayerItems::linedUp(layer, of, at, kFrame);
+        QVERIFY(now && *now != layer);
+        const auto items = LayerDrawing::ReadItems(now->drawing);
+        QCOMPARE(items->size(), had->size());
+        const bool sideways = at <= LineUp::Right;
+        for (int i = 0; i < int(items->size()); ++i) {
+            const QRectF is = boundsOn(*now, i), was = boundsOn(layer, i);
+            if (!of.contains(i)) {
+                QVERIFY(QLineF(is.topLeft(), was.topLeft()).length() < 0.1);
+                continue;
+            }
+            QVERIFY(std::abs(where(is, at) - where(all, at)) < 0.1);
+            QVERIFY(std::abs(where(seen(*now, i), at) - where(all, at)) < 6);
+            /* Not the other way, nor made larger or turned. */
+            QVERIFY(std::abs(sideways ? is.top() - was.top() : is.left() - was.left()) < 0.1);
+            QVERIFY(std::abs(is.width() - was.width()) < 0.1);
+            QVERIFY(std::abs(is.height() - was.height()) < 0.1);
+        }
+        /* Again: they are there, and nothing is changed. */
+        const auto again = LayerItems::linedUp(*now, of, at, kFrame);
+        QVERIFY(again && *again == *now);
+    }
+    /* One is lined up with itself already. */
+    QVERIFY(*LayerItems::linedUp(layer, {of.first()}, LineUp::Left, kFrame) == layer);
+}
+
+void TstItemPicker::spacedEvenly_data()
+{
+    QTest::addColumn<PixelContent>("layer");
+    QTest::addColumn<QVector<int>>("of");
+    QTest::addColumn<bool>("down");
+    QTest::addColumn<bool>("room");                     // for gaps
+    const PixelContent row = layerOf({boxAt({3000, 500}, {3300, 900}, 20),
+                                      boxAt({300, 700}, {900, 800}),
+                                      boxAt({1000, 1500}, {1100, 2500}),
+                                      boxAt({1300, 200}, {1800, 300}, 45)}, 15);
+    const PixelContent texts = layerOf({wordsAt("Heron", {300, 300}, 20),
+                                        wordsAt("Egret", {500, 2700}),
+                                        wordsAt("Marsh", {1500, 900})});
+    /* A large one over small ones that are close together. */
+    const PixelContent heap = layerOf({boxAt({1000, 1000}, {1100, 1100}),
+                                       boxAt({1120, 1120}, {1220, 1220}),
+                                       boxAt({700, 700}, {1900, 1900}),
+                                       boxAt({1500, 1500}, {1600, 1600})});
+    QTest::newRow("across") << row << QVector<int>{0, 1, 2, 3} << false << true;
+    QTest::newRow("not all") << row << QVector<int>{3, 0, 1} << false << true;
+    QTest::newRow("texts, down") << texts << QVector<int>{0, 1, 2} << true << true;
+    QTest::newRow("no room") << heap << QVector<int>{0, 1, 2, 3} << false << false;
+    QTest::newRow("no room, down") << heap << QVector<int>{3, 2, 1, 0} << true << false;
+}
+
+void TstItemPicker::spacedEvenly()
+{
+    using LayerItems::LineUp;
+    QFETCH(PixelContent, layer);
+    QFETCH(QVector<int>, of);
+    QFETCH(bool, down);
+    QFETCH(bool, room);
+    const LineUp at = down ? LineUp::SpaceDown : LineUp::SpaceAcross;
+    auto from = [down](const QRectF &r) { return down ? r.top() : r.left(); };
+    auto to = [down](const QRectF &r) { return down ? r.bottom() : r.right(); };
+    auto middle = [down](const QRectF &r) { return down ? r.center().y() : r.center().x(); };
+    auto inOrder = [&](const PixelContent &c) {
+        QVector<int> r = of;
+        std::sort(r.begin(), r.end(), [&](int a, int b) {
+            return middle(boundsOn(c, a)) < middle(boundsOn(c, b));
+        });
+        return r;
+    };
+    const auto now = LayerItems::linedUp(layer, of, at, kFrame);
+    QVERIFY(now && *now != layer);
+    const QVector<int> order = inOrder(layer);
+    QCOMPARE(inOrder(*now), order);
+    auto apart = [&](int k) {
+        const QRectF a = boundsOn(*now, order.at(k)), b = boundsOn(*now, order.at(k + 1));
+        return room ? from(b) - to(a) : middle(b) - middle(a);
+    };
+    for (int k = 0; k + 1 < order.size(); ++k) {
+        QVERIFY(apart(k) > 0);
+        QVERIFY(std::abs(apart(k) - apart(0)) < 0.2);
+    }
+    const int n = int(LayerDrawing::ReadItems(layer.drawing)->size());
+    for (int i = 0; i < n; ++i) {
+        const QRectF is = boundsOn(*now, i), was = boundsOn(layer, i);
+        QVERIFY(std::abs(down ? is.left() - was.left() : is.top() - was.top()) < 0.1);
+        QVERIFY(std::abs(is.width() - was.width()) < 0.1);
+        if (!of.contains(i) || i == order.first() || i == order.last())
+            QVERIFY(std::abs(from(is) - from(was)) < 0.1);
+    }
+    /* Again: nothing is changed. And two have only one gap. */
+    QVERIFY(*LayerItems::linedUp(*now, of, at, kFrame) == *now);
+    QVERIFY(*LayerItems::linedUp(layer, of.first(2), at, kFrame) == layer);
 }
 
 void TstItemPicker::theNextOne()

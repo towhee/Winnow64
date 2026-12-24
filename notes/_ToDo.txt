@@ -9,6 +9,8 @@ WHAT'S NEW
 - Copy and paste image selections.
 
 BUGS / TO DO
+- Shorten Develop menu with submenus.
+- Align multiple items horizontally or vertically with align button after Eraser button.
 - In annotation layers ad Select action: All, item list.
 - In annotation layers make all options either radio or dropdown.
 - In annotation layers make all number values sliders.

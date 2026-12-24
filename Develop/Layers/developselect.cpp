@@ -25,6 +25,9 @@
     own. What they do goes to onItemPlaced. A drag inside one, or an arrow key, moves all
     that are selected (onItemsMoved, onItemsNudged). One drag is one History step.
 
+    ALIGN in the panel lines up those that are selected with each other, or spaces them
+    evenly (onItemsAligned).
+
     TAB SELECTS THE NEXT ONE, on whatever layer it is (onNextItem), and a zoomed photo is
     panned to it.
 
@@ -371,12 +374,49 @@ void DevelopProperties::onItemsMoved(QPointF by, bool done)
     emit paramsChanged();
 }
 
+QVector<int> DevelopProperties::itemsToMove() const
+{
+    /* Those that are selected, or the several that the Shape tool has. */
+    return layerToolMode == LayerTool::Shape ? heldShapes() : selectedItems();
+}
+
+void DevelopProperties::onItemsAligned(int how)
+{
+/*
+    The panel's Align menu. Each is moved by itself, as in moveItems, so what was erased
+    stays where it is.
+*/
+    if (G::isLogger) G::log("DevelopProperties::onItemsAligned", QString::number(how));
+    const QVector<int> of = itemsToMove();
+    const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    EditScope *l = activeScope();
+    if (currentImagePath.isEmpty() || frame.isEmpty() || !l || !activeItems() ||
+        of.size() < 2)
+        return;
+    using LayerItems::LineUp;
+    const bool spaces = LineUp(how) == LineUp::SpaceAcross || LineUp(how) == LineUp::SpaceDown;
+    const auto with = LayerItems::linedUp(l->pixels, of, LineUp(how), frame);
+    if (!with || *with == l->pixels) {
+        if (G::popup)
+            G::popup->showPopup(!with ? tr("They could not be moved.")
+                                : spaces ? tr("They are already evenly spaced.")
+                                         : tr("They are already lined up that way."), 2500);
+        return;
+    }
+    l->pixels = *with;
+    noteEdit(LayerDrawing::HasText(l->pixels.drawing) ? tr("Align texts")
+                                                      : tr("Align shapes"),
+             LayerPanel::alignName(how));
+    syncLayerPanel();
+    showPaintThumbs();
+    emit paramsChanged();
+}
+
 void DevelopProperties::onItemsNudged(QPointF by)
 {
     /* An arrow key. Those pressed in a row are one step. */
     if (currentImagePath.isEmpty()) return;
-    const bool tool = layerToolMode == LayerTool::Shape;
-    const QVector<int> of = tool ? heldShapes() : selectedItems();
+    const QVector<int> of = itemsToMove();
     if (!moveItems(activePixels(), of, by)) return;
     const int n = int(of.size());
     noteEdit(MoveName(activePixels(), n), n > 1 ? QString::number(n) : QString(),

@@ -1,6 +1,7 @@
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/colorswatch.h"
 #include "Develop/Layers/drawingpanel.h"
+#include "Develop/Layers/layeritems.h"          // LineUp
 #include "Develop/Layers/layertool.h"           // LayerTool::Mode
 #include "Develop/Layers/panelparts.h"
 #include "Develop/Layers/shapeedit.h"
@@ -15,6 +16,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 using PanelParts::Caption;
 
@@ -67,13 +69,20 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(sourceRow);
 
     /* ---- Tools ---- */
-    const QString btnCss = buttonCss(8);        // four of them, within the dock's width
+    /* Four at a time. They must not be narrower than their words: the dock is as wide as
+       this row at least (MW), and with buttonCss's min-width 0 the row would seem to need
+       next to nothing, and the words be cut off in a narrow dock. */
+    const QString btnCss = buttonCss(6);
     QHBoxLayout *tools = new QHBoxLayout;
     tools->setContentsMargins(G::headerBtnRightInset, 0, G::headerBtnRightInset, 0);
     tools->setSpacing(4);
     auto button = [&](const QString &text) {
         QPushButton *b = new QPushButton(text, this);
         b->setStyleSheet(btnCss);
+        b->ensurePolished();                    // the font the words are measured in
+        b->setStyleSheet(btnCss + "QPushButton { min-width: " +
+                         QString::number(b->fontMetrics().horizontalAdvance(text) + 2) +
+                         "px; }");
         b->setFocusPolicy(Qt::NoFocus);         // Return and Esc stay the tool's
         return b;
     };
@@ -90,23 +99,31 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(eraserBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Erase ? LayerTool::Off : LayerTool::Erase);
     });
+    alignBtn = button(tr("Align") + " " + QChar(0x25BE));
+    connect(alignBtn, &QPushButton::clicked, this, &LayerPanel::showAlignMenu);
     blurBtn = button(tr("Blur"));
     blurBtn->setCheckable(true);
     connect(blurBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Blur ? LayerTool::Off : LayerTool::Blur);
     });
     /* In the middle of the panel: the pad is as wide as the [?] at the other end, and is
-       there when it is. */
+       there when it is. In a narrow dock it gives way. */
     toolsHelp = help();                 // shown until setState: counts in the dock's width
     toolsPad = new QWidget(this);
     toolsPad->setAttribute(Qt::WA_TranslucentBackground);
-    toolsPad->setFixedWidth(toolsHelp->sizeHint().width());
+    toolsPad->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    QHBoxLayout *pad = new QHBoxLayout(toolsPad);
+    pad->setContentsMargins(0, 0, 0, 0);
+    pad->addSpacerItem(new QSpacerItem(toolsHelp->sizeHint().width(), 0,
+                                       QSizePolicy::Maximum));
     tools->addWidget(toolsPad);
     tools->addStretch(1);
     tools->addWidget(selectBtn);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
+    tools->addWidget(alignBtn);
     tools->addWidget(blurBtn);
+    blurBtn->hide();                    // it and Align are never both there (setState)
     tools->addStretch(1);
     tools->addWidget(toolsHelp);
     outer->addLayout(tools);
@@ -476,7 +493,26 @@ void LayerPanel::setState(const State &st)
                                       .arg(QKeySequence("Shift+E").toString(
                                           QKeySequence::NativeText))
                                 : why);
-    blurBtn->setVisible(own && st.pasted);
+    const bool aligns = drawn && casts && st.selected > 1;
+    alignBtn->setEnabled(aligns);
+    alignBtn->setToolTip(aligns
+        ? st.isText ? tr("Line up the %1 selected texts with each other, or space three or "
+                         "more evenly.").arg(st.selected)
+                    : tr("Line up the %1 selected shapes with each other, or space three or "
+                         "more evenly.").arg(st.selected)
+        : st.isLayer && !drawn ? why
+        : !casts ? tr("This lines up texts or shapes with each other. There are none on "
+                      "this layer.")
+        : st.isText ? tr("Select two or more texts on one layer to line them up. With no "
+                         "tool, Cmd/Ctrl + click each one on the photo, or choose All under "
+                         "Select.")
+                    : tr("Select two or more shapes on one layer to line them up. With no "
+                         "tool, Cmd/Ctrl + click each one on the photo, or choose All under "
+                         "Select."));
+    /* A pasted layer is one picture, with nothing on it to line up. */
+    const bool softens = own && st.pasted;
+    alignBtn->setVisible(!softens);
+    blurBtn->setVisible(softens);
     blurBtn->setEnabled(drawn);
     blurBtn->setToolTip(drawn ? tr("Paint on the layer to soften its pixels and its edge. "
                                    "The photo under it is not touched.  (%1)")
@@ -559,6 +595,59 @@ void LayerPanel::showSelectMenu()
     if (!chosen) return;
     if (chosen == all) emit itemsChosen(every);
     else if (const auto i = each.indexOf(chosen); i >= 0) emit itemsChosen({listed.at(i).at});
+}
+
+QString LayerPanel::alignName(int how)
+{
+    using LayerItems::LineUp;
+    switch (LineUp(how)) {
+    case LineUp::Left:   return tr("Left edges");
+    case LineUp::Center: return tr("Horizontal centers");
+    case LineUp::Right:  return tr("Right edges");
+    case LineUp::Top:    return tr("Top edges");
+    case LineUp::Middle: return tr("Vertical centers");
+    case LineUp::Bottom: return tr("Bottom edges");
+    case LineUp::SpaceAcross: return tr("Space evenly horizontally");
+    case LineUp::SpaceDown:   return tr("Space evenly vertically");
+    }
+    return QString();
+}
+
+void LayerPanel::showAlignMenu()
+{
+    if (G::isLogger) G::log("LayerPanel::showAlignMenu");
+    using LayerItems::LineUp;
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    auto add = [&menu](LineUp how, const QString &tip) {
+        QAction *a = menu.addAction(alignName(int(how)));
+        a->setToolTip(tip);
+        a->setData(int(how));
+        return a;
+    };
+    add(LineUp::Left, tr("Move them left, to the left edge of the one furthest left."));
+    add(LineUp::Center, tr("Move them left or right, so that their centers are one above "
+                           "the other."));
+    add(LineUp::Right, tr("Move them right, to the right edge of the one furthest right."));
+    menu.addSeparator();
+    add(LineUp::Top, tr("Move them up, to the top edge of the highest one."));
+    add(LineUp::Middle, tr("Move them up or down, so that their centers are side by side."));
+    add(LineUp::Bottom, tr("Move them down, to the bottom edge of the lowest one."));
+    menu.addSeparator();
+    const bool gaps = std::count_if(items.cbegin(), items.cend(), [](const Item &item) {
+        return item.selected;
+    }) > 2;
+    const QString few = tr("Select three or more to space them evenly. Between two there is "
+                           "only one gap.");
+    add(LineUp::SpaceAcross, gaps ? tr("Make the gaps between them the same, from left to "
+                                       "right. The first and the last stay where they are.")
+                                  : few)->setEnabled(gaps);
+    add(LineUp::SpaceDown, gaps ? tr("Make the gaps between them the same, from top to "
+                                     "bottom. The first and the last stay where they are.")
+                                : few)->setEnabled(gaps);
+    if (const QAction *chosen = menu.exec(alignBtn->mapToGlobal(
+            QPoint(0, alignBtn->height() + 2))))
+        emit itemsAligned(chosen->data().toInt());
 }
 
 void LayerPanel::setBrush(double size, double feather, double flow)

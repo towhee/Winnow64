@@ -3,7 +3,9 @@
 
 #include "Develop/Layers/layertransform.h"
 #include <QVector>
+#include <algorithm>
 #include <optional>
+#include <vector>
 
 /*
     ONE OF SEVERAL ON A LAYER: taking a text or a shape out of its layer to work on, and
@@ -165,6 +167,101 @@ std::optional<PixelContent> changed(const PixelContent &from, const QSizeF &fram
     layer.drawing = LayerDrawing::ToJson(items);
     if (!LayerDrawing::ReadItems(layer.drawing)) return std::nullopt;
     return layer;
+}
+
+/* How several are lined up with each other: the first three move them sideways, the next
+   three up and down. The last two space them evenly, sideways and up and down. */
+enum class LineUp { Left, Center, Right, Top, Middle, Bottom, SpaceAcross, SpaceDown };
+
+/*
+    How far each of several stretches of a line has to move for them to be evenly spaced.
+    The first and the last, by their middles, stay, and the gaps between them all become
+    the same. Where there is no room for gaps it is their middles that are evenly spaced:
+    the same overlap everywhere could put a large one on the wrong side of a small one.
+*/
+struct Stretch { double from = 0.0, to = 0.0; };
+inline std::vector<double> spacedOut(const std::vector<Stretch> &of)
+{
+    const size_t n = of.size();
+    std::vector<double> by(n, 0.0);
+    if (n < 3) return by;
+    auto middle = [&of](size_t i) { return (of[i].from + of[i].to) / 2.0; };
+    std::vector<size_t> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t a, size_t b) { return middle(a) < middle(b); });
+    const size_t first = order.front(), last = order.back();
+    double room = of[last].to - of[first].from;
+    for (const Stretch &s : of) room -= s.to - s.from;
+    const double gap = room / double(n - 1);
+    const double step = (middle(last) - middle(first)) / double(n - 1);
+    double next = of[first].from;
+    for (size_t k = 0; k < n; ++k) {
+        const size_t i = order[k];
+        /* Not < 0: rounding, of some that touch. */
+        by[i] = gap < -0.05 ? middle(first) + step * double(k) - middle(i)
+                            : next - of[i].from;
+        next += of[i].to - of[i].from + gap;
+    }
+    return by;
+}
+
+/*
+    The layer with its objects `of` lined up with each other on the photo, however they and
+    the layer are turned. What they are lined up with is the box round them all: at an edge
+    the one that is furthest out stays where it is. Or evenly spaced (spacedOut), which
+    takes three. It goes by what is seen of each, its outline too but not its shadow
+    (BoundsOn). One that is there already is not touched, so the layer is the same one,
+    `from`, when they all are. Nothing when it cannot be, as with put.
+*/
+inline std::optional<PixelContent> linedUp(const PixelContent &from, const QVector<int> &of,
+                                           LineUp at, const QSizeF &frame)
+{
+    const auto had = LayerDrawing::ReadItems(from.drawing);
+    if (!had || frame.isEmpty()) return std::nullopt;
+    std::vector<QRectF> boxes(had->size());
+    QRectF all;
+    for (int i : of) {
+        if (i < 0 || i >= int(had->size()) || !(*had)[size_t(i)].drawing) continue;
+        const Item &item = (*had)[size_t(i)];
+        const PixelContent one = alone(from, item, frame);
+        boxes[size_t(i)] = LayerDrawing::BoundsOn(*item.drawing,
+                                                  LayerTransform::toPhoto(one, frame));
+        all |= boxes[size_t(i)];
+    }
+    std::vector<double> spaced(boxes.size(), 0.0);
+    if (at == LineUp::SpaceAcross || at == LineUp::SpaceDown) {
+        std::vector<Stretch> each;
+        std::vector<size_t> whose;
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            const QRectF &b = boxes[i];
+            if (b.isNull()) continue;
+            each.push_back(at == LineUp::SpaceAcross ? Stretch{b.left(), b.right()}
+                                                     : Stretch{b.top(), b.bottom()});
+            whose.push_back(i);
+        }
+        const std::vector<double> by = spacedOut(each);
+        for (size_t k = 0; k < by.size(); ++k) spaced[whose[k]] = by[k];
+    }
+    return changed(from, frame, [&](PixelContent &one, int i) {
+        const QRectF &b = boxes[size_t(i)];
+        if (b.isNull()) return false;               // not one of them
+        QPointF by;
+        switch (at) {
+        case LineUp::Left:   by.setX(all.left() - b.left()); break;
+        case LineUp::Center: by.setX(all.center().x() - b.center().x()); break;
+        case LineUp::Right:  by.setX(all.right() - b.right()); break;
+        case LineUp::Top:    by.setY(all.top() - b.top()); break;
+        case LineUp::Middle: by.setY(all.center().y() - b.center().y()); break;
+        case LineUp::Bottom: by.setY(all.bottom() - b.bottom()); break;
+        case LineUp::SpaceAcross: by.setX(spaced[size_t(i)]); break;
+        case LineUp::SpaceDown:   by.setY(spaced[size_t(i)]); break;
+        }
+        /* A twentieth of a photo pixel is the rounding of numbers in the recipe. */
+        if (std::abs(by.x()) + std::abs(by.y()) < 0.05) return false;
+        one = LayerTransform::moved(one, by, false, frame);
+        return true;
+    });
 }
 
 /*

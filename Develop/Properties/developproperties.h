@@ -887,6 +887,7 @@ public slots:
     void onItemsMoved(QPointF by, bool done);     // the selected ones, from onItemsGrabbed
     void onItemsGrabbed();
     void onItemsNudged(QPointF by);               // those, or the ones in the Shape tool
+    void onItemsAligned(int how);                 // the same; LayerItems::LineUp
     void onNextItem(bool back);                   // Tab, with or without the Shape tool
     void onShapeTaken(int i);                     // one of several in the Shape tool
     /* developtext.cpp */
@@ -2169,6 +2170,7 @@ private:
     void beginItemDrag(const QVector<int> &of);
     void endItemDrag();
     bool moveItems(const PixelContent &from, const QVector<int> &of, QPointF by);
+    QVector<int> itemsToMove() const;
     struct { QVector<int> of; PixelContent before; } itemDrag;      // empty = none
     bool selectionHeld = false;               // the tool that is on began with one
     /* THE SHAPE TOOL CAN HAVE SEVERAL, with one of them in hand: heldShapes, empty when

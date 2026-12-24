@@ -22,7 +22,8 @@ class QPushButton;
     submasks:
 
         Source    [ heron_0412.NEF             ] [?]
-           [ Select v ] [ Move ] [ Eraser ] [ Blur ]    (Blur: a pasted or copied layer)
+           [ Select v ] [ Move ] [ Eraser ] [ Align v ]
+                                         (a pasted or copied layer: Blur, and no Align)
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will; or what
                                          the rows are about, and where the next one goes)
@@ -56,6 +57,10 @@ class QPushButton;
     signal, as MaskPanel and ReplacePanel work.
 
     SELECT lists the texts or shapes on the layer, or its paint, with All above them.
+
+    ALIGN lines up those that are selected, two or more, with each other, or spaces three
+    or more evenly. The Align in a text's own rows is something else: its lines, within
+    the text.
 
     PAINT HAS NO BUTTON HERE, on any layer: it is in the menu of the Develop action row's
     Annotations button, which is always in sight, and on Shift+B. BLUR has one only where it softens the layer's own pixels. The
@@ -138,6 +143,8 @@ public:
     /* A text button on this dock's panels. min-width 0: the application's 100 px minimum
        would set the dock's width (widgetcss.cpp). */
     static QString buttonCss(int padding = 14);
+    /* What a LayerItems::LineUp is called in the Align menu, and in History. */
+    static QString alignName(int how);
 
 signals:
     void sourceEdited(const QString &source);
@@ -146,6 +153,7 @@ signals:
     void shadowEdited(int field, const QVariant &value);        // ShadowEdit::Field
     void toolRequested(int mode);       // LayerTool::Mode; Off = put it down
     void itemsChosen(const QVector<int> &at);                   // from the Select menu
+    void itemsAligned(int how);         // the selected ones; LayerItems::LineUp
     void brushEdited(double size, double feather, double flow);
     void colorEdited(const QColor &color);
     void blurEdited(double amount);
@@ -159,6 +167,7 @@ private:
     QDoubleSpinBox *makeCorner(Field field);
     void showSizes(const QVector<Field> &wanted);
     void showSelectMenu();
+    void showAlignMenu();
 
     QWidget        *sourceRow   = nullptr;
     QLineEdit      *sourceEdit  = nullptr;
@@ -167,6 +176,7 @@ private:
     QPushButton    *selectBtn   = nullptr;
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
+    QPushButton    *alignBtn    = nullptr;
     QPushButton    *blurBtn     = nullptr;
     /* Lines between the groups, drawn in paintEvent: under the tools, over the shadow,
        and over where the layer sits. */
