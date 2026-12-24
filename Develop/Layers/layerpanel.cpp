@@ -107,6 +107,15 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     tools->addWidget(toolsHelp);
     outer->addLayout(tools);
 
+    auto addRule = [this, outer] {
+        QWidget *rule = new QWidget(this);
+        rule->setAttribute(Qt::WA_TranslucentBackground);
+        rule->setFixedHeight(G::groupSeparatorWidth);
+        outer->addWidget(rule);
+        return rule;
+    };
+    toolsRule = addRule();
+
     const QString noteCss = G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1));
     newLayerLbl = new QLabel(this);
     newLayerLbl->setStyleSheet(noteCss);
@@ -201,6 +210,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     shape->hide();
 
     /* ---- The shadow of either ---- */
+    shadowRule = addRule();
+    shadowRule->hide();
     shadowOn = new PanelEditor(this);
     shadowOn->addCheckbox("shadow", tr("Shadow"),
                           tr("A soft black shadow, down and to the right. It keeps text and "
@@ -234,6 +245,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     shadowRows->hide();
 
     /* ---- Where it sits, and how large it is: which of those placeFields shows ---- */
+    placeRule = addRule();
+    placeRule->hide();
     place = new QWidget(this);
     place->setAttribute(Qt::WA_TranslucentBackground);
     QGridLayout *g = placeGrid = new QGridLayout(place);
@@ -363,6 +376,7 @@ void LayerPanel::setState(const State &st)
     shadowRows->setMixed("shadowStrength", mixed.contains(ShadowEdit::Strength));
     shadowRows->setMixed("shadowSoftness", mixed.contains(ShadowEdit::Softness));
     shadowRows->setMixed("shadowDistance", mixed.contains(ShadowEdit::Distance));
+    shadowRule->setVisible(casts);
     shadowOn->setVisible(casts);
     shadowRows->setVisible(casts && (st.shadow.on || mixed.contains(ShadowEdit::On)));
     /* What they are of: the one in hand or the only one there is, or the whole layer. */
@@ -384,6 +398,9 @@ void LayerPanel::setState(const State &st)
         : tr("At 100 % one pixel of the layer covers one pixel of the photo and is shown "
              "exactly as it was pasted."));
     opacityRow->setVisible(own);
+    /* With no rows between them it would be a second line under the tools' own. */
+    placeRule->setVisible(own && (casts || tool == LayerTool::Erase ||
+                                  tool == LayerTool::Paint || tool == LayerTool::Blur));
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
         ? tr("This works on a pixel layer. Select one under Layers first.")
@@ -498,4 +515,9 @@ void LayerPanel::paintEvent(QPaintEvent *)
     /* The background every Develop panel's contents sit on (MaskPanel's). */
     QPainter p(this);
     p.fillRect(rect(), G::panelContentBg);
+    const int inset = G::groupSeparatorInset;
+    for (const QWidget *rule : {toolsRule, shadowRule, placeRule})
+        if (rule->isVisible())
+            p.fillRect(rule->geometry().adjusted(inset, 0, -inset, 0),
+                       G::groupSeparatorColor);
 }

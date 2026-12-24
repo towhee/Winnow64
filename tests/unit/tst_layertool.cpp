@@ -9,11 +9,14 @@
 */
 
 #include <QtTest>
+#include <QImage>
 #include <QKeyEvent>
+#include <QPainter>
 #include <QSignalSpy>
 #include <cmath>
 
 #include "Develop/Layers/layertool.h"
+#include "Develop/maskfalloff.h"
 
 using namespace LayerTransform;
 
@@ -85,6 +88,8 @@ private slots:
     void arrowsNudge();
     void eraserMarksTheLayerUnderThePointer();
     void altRestores();
+    void theCursorShowsTheFeather_data();
+    void theCursorShowsTheFeather();
     void paintMarksUnderThePointer();
     void altTakesAColor();
     void aPaintLayerIsHeldByItsPaint();
@@ -340,6 +345,45 @@ void TstLayerTool::altRestores()
     t.press(viewOf(QPointF(1200, 900)), Qt::NoModifier);
     t.release();
     QCOMPARE(what(), QString("erase"));
+}
+
+/* Two rings: the brush's edge, and where its feather has fallen to half. */
+void TstLayerTool::theCursorShowsTheFeather_data()
+{
+    QTest::addColumn<int>("mode");
+    QTest::newRow("eraser") << int(LayerTool::Erase);
+    QTest::newRow("paint") << int(LayerTool::Paint);
+    QTest::newRow("blur") << int(LayerTool::Blur);
+}
+
+void TstLayerTool::theCursorShowsTheFeather()
+{
+    QFETCH(int, mode);
+    LayerTool t(makeCanvas());
+    t.begin(mode, makeContent());
+    const QPointF at(700, 500);                 // clear of the layer's outline
+    const double r = 100.0;                     // 20 % of 4000 px across, at a quarter size
+    auto ringAt = [&](double feather, double radius) {
+        t.setBrush(20.0, feather, 100.0);
+        t.move(at, Qt::NoModifier);
+        QImage view(1100, 800, QImage::Format_RGB32);
+        view.fill(QColor(90, 90, 90));
+        QPainter p(&view);
+        t.paint(&p);
+        p.end();
+        int brightest = 0;                      // the line may fall between two pixels
+        for (int dx = -1; dx <= 1; ++dx)
+            brightest = qMax(brightest,
+                             qGray(view.pixel((at + QPointF(radius + dx, 0)).toPoint())));
+        return brightest > 180;
+    };
+    for (double feather : {30.0, 60.0, 100.0}) {
+        QVERIFY(ringAt(feather, r));
+        const double half = r * MaskFalloff::shapeFor(feather).h;
+        QVERIFY2(ringAt(feather, half), qPrintable(QString::number(feather)));
+        QVERIFY(!ringAt(0.0, half));            // a hard brush has the one ring
+    }
+    QVERIFY(ringAt(0.0, r));
 }
 
 /* On a layer that is not there yet a point of the stroke is a point of the photo, and on

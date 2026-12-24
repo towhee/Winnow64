@@ -190,8 +190,9 @@ void WidgetCSS::styleGlobals()
 
     /* CONTROL-GROUP SEPARATOR: the rule drawn BETWEEN groups of controls inside a
        subpanel -- the dividers between the Basic tone/WB/presence groups in the Edits
-       tree (PropertyEditor::addDivider), the Raw panel's rule under "Render using" and
-       the Mask panel's rule above Submasks. Brighter than the lifted content it sits on
+       tree (PropertyEditor::addDivider), the Raw panel's rule under "Render using", the
+       Mask panel's rule above Submasks, the Layer panel's three and the one under the
+       open layers list. Brighter than the lifted content it sits on
        (panelContentBg + 20), so a group break reads inside a panel without competing
        with the panel separator below.
          Color   line color

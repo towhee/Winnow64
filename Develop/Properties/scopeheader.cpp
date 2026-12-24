@@ -280,6 +280,12 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         });
     });
     outer->addWidget(layerList);
+
+    listRule = new QWidget(this);           // drawn in paintEvent
+    listRule->setAttribute(Qt::WA_TranslucentBackground);
+    listRule->setFixedHeight(G::groupSeparatorWidth);
+    listRule->hide();
+    outer->addWidget(listRule);
     updateEditsCollapseIcon();
 }
 
@@ -310,6 +316,15 @@ void ScopeHeader::setSingleLine(bool on)
     barFiller->setVisible(!on);
     fitLayerList();
     layerList->setVisible(!on);
+    syncListRule();
+}
+
+void ScopeHeader::syncListRule()
+{
+    /* isHidden, not isVisible: whether they are up in the dock, wherever the dock is. */
+    auto up = [this](int slot) { return rowDetail[slot] && !rowDetail[slot]->isHidden(); };
+    listRule->setVisible(!singleLine && !editsCollapsed &&
+                         (up(NoticeDetail) || up(LayerDetail)));
 }
 
 void ScopeHeader::fitLayerList()
@@ -365,6 +380,7 @@ void ScopeHeader::setEditsCollapsed(bool c)
        combo and its actions have to stay reachable to unfold them again. */
     editsCollapsed = c;
     if (rowsContainer) rowsContainer->setVisible(!editsCollapsed);
+    syncListRule();
     updateEditsCollapseIcon();
 }
 
@@ -384,6 +400,9 @@ bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
         && rowDragEvent(scopeCombo->view(), event))
         return true;
     if (layerList && obj == layerList->viewport() && listEvent(event)) return true;
+    if ((event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent)
+        && (obj == rowDetail[NoticeDetail] || obj == rowDetail[LayerDetail]))
+        syncListRule();
     /* A click on the "Layers" caption folds the details, like a band click in every other
        Develop panel. */
     /* The rename edit's Enter and Esc are handled HERE, on the COMBO, and consumed. The
@@ -644,9 +663,11 @@ void ScopeHeader::paintEvent(QPaintEvent *)
     /* The property-header gradient (G::headerGradientTop -> Bottom) behind the scope bar,
        which stands in for a panel header band. Everything below sits on the dock
        background.
-       NO containment rail and NO panel separator: the bar and the editor below it are
-       ONE BLOCK -- there is no list of scopes for a rail to pick the editor's owner out
-       of, and a rule under the bar would cut the block in two. */
+       NO containment rail and NO panel separator under the BAR: it and the editor below
+       it are ONE BLOCK, and a rule would cut the block in two. Under the open LIST there
+       is one (listRule), or its last row and the layer's settings run together. It is in
+       the group rule's color: G::panelSeparatorColor is all but the same as the surface
+       on both sides of it. */
     if (!scopeBar || !scopeBar->isVisible()) return;
     QPainter p(this);
     const QRect r = scopeBar->geometry();
@@ -654,6 +675,7 @@ void ScopeHeader::paintEvent(QPaintEvent *)
     g.setColorAt(0, G::headerGradientTop);
     g.setColorAt(1, G::headerGradientBottom);
     p.fillRect(r, g);
+    if (listRule->isVisible()) p.fillRect(listRule->geometry(), G::groupSeparatorColor);
 }
 
 void ScopeHeader::setScopes(const QStringList &n, int currentIndex)
@@ -720,6 +742,7 @@ void ScopeHeader::setRowDetail(QWidget *detail, int slot)
 {
     if (slot < 0 || slot >= RowDetailSlotCount) return;
     if (rowDetail[slot] == detail) return;
+    if (rowDetail[slot]) rowDetail[slot]->removeEventFilter(this);
     if (detailWrap[slot]) {
         /* Hand any previous detail back before the wrapper goes: re-parent it to
            rowsContainer, NOT nullptr -- a parentless QTreeView would briefly become a
@@ -729,7 +752,8 @@ void ScopeHeader::setRowDetail(QWidget *detail, int slot)
         detailWrap[slot] = nullptr;
     }
     rowDetail[slot] = detail;
-    if (!detail) return;
+    if (!detail) { syncListRule(); return; }
+    detail->installEventFilter(this);       // shown or hidden: see syncListRule
 
     /* No indent: the details start at the panel edge, so the adjustment tree's left edge
        -- and any rule it paints -- lines up with this widget's. The visible nesting comes
@@ -747,6 +771,7 @@ void ScopeHeader::setRowDetail(QWidget *detail, int slot)
     for (int i = 0; i < slot; ++i) if (detailWrap[i]) ++at;
     rowsLayout->insertWidget(at, detailWrap[slot]);
     detailWrap[slot]->show();
+    syncListRule();
 }
 
 void ScopeHeader::selectScopeDeferred(const QString &name)

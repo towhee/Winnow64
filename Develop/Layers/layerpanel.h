@@ -24,16 +24,19 @@ class QPushButton;
 
         Source    [ heron_0412.NEF             ] [?]
         [ Move ] [ Eraser ] [ Paint ] [ Blur ]
+        ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will; or what
                                          the rows are about, and where the next one goes)
         Text, Font, Style, Size ...      (of text: DrawingPanel)
         Shape, Fill, Outline ...         (of a shape: ShapePanel)
+        ----------------------------------
         Shadow    [x]                    (of either)
         Strength / Softness / Distance   (while it is ticked)
         Color     [ color ]              (while Paint is on)
         Recent    [][][][][][][][]
         Amount                           (while Blur is on)
         Size / Feather / Flow            (while the eraser, Paint or Blur is on)
+        ----------------------------------
         X      [ 1840 px ]    Y         [ 960 px ]
         Scale  [ 100.0 % ]    Rotation  [ 0.0 deg ]     (a shape: W and H, or Length)
         Opacity   ------------------o  100
@@ -138,6 +141,11 @@ private:
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *paintBtn    = nullptr;
     QPushButton    *blurBtn     = nullptr;
+    /* Lines between the groups, drawn in paintEvent: under the tools, over the shadow,
+       and over where the layer sits. */
+    QWidget        *toolsRule   = nullptr;
+    QWidget        *shadowRule  = nullptr;
+    QWidget        *placeRule   = nullptr;
     QLabel         *newLayerLbl = nullptr;
     DrawingPanel   *drawing     = nullptr;
     ShapePanel     *shape       = nullptr;

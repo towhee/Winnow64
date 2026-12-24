@@ -1,6 +1,7 @@
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shapetool.h"
 #include "Develop/Layers/texttool.h"
+#include "Develop/maskfalloff.h"
 #include "Main/global.h"
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -404,7 +405,8 @@ void LayerTool::paint(QPainter *p)
             p->restore();
             return;
         }
-        /* The ring is the brush's outer edge: feather softens inward from it. */
+        /* The outer ring is the brush's edge. Feather softens inward from it: the inner
+           ring is where it has fallen to half, as on the mask Brush. */
         const QSizeF f = canvas.frame();
         const QPointF a = photoAt(pointer);
         const double rPhoto = size / 200.0 * std::max(f.width(), f.height());
@@ -417,6 +419,7 @@ void LayerTool::paint(QPainter *p)
         };
         p->setBrush(Qt::NoBrush);
         ring(r, 235);
+        if (feather > 0.0) ring(r * MaskFalloff::shapeFor(feather).h, 235);
         if (on == Paint) {
             /* Loaded with its color. Not while it paints: the stroke shows that. */
             if (!stroking) {

@@ -43,6 +43,7 @@ struct DrawnCommands {
         | (o) [thumb] Heron            pixels    |
         | (o) [thumb] Subject          mask      |
         | (o) [thumb] Base             photo     |
+        | -------------------------------------- |   <- listRule, over a LayerPanel
 
     The combo's open list and that list are two views of ONE model drawn by one delegate
     (Develop/Layers/layerrowdelegate.h), with one drag to reorder. THE TOP ROW IS THE TOP
@@ -233,6 +234,10 @@ private:
     bool         singleLine      = true;
     QStandardItemModel *rowModel = nullptr;   // both views' rows, top of the stack first
     QListView   *layerList       = nullptr;   // the always-open list; hidden in one line
+    /* A line between that list and the panel under it: both are plain panel surface. Not
+       over a header band (Mask attributes, Basic), which shows where it starts. */
+    QWidget     *listRule        = nullptr;
+    void syncListRule();
     LayerRowDelegate *listDelegate = nullptr;
     /* The combo's line edit while a MASK scope is active (QComboBox owns it and deletes it
        when setEditable(false) runs for Global), and whether the user has typed into it
