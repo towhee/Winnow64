@@ -188,6 +188,7 @@ set(WINNOW_SOURCES
     Develop/Layers/developlayers.cpp
     Develop/Layers/colorswatch.cpp
     Develop/Layers/developbake.cpp
+    Develop/Layers/developregroup.cpp
     Develop/Layers/developshapes.cpp
     Develop/Layers/developtext.cpp
     Develop/Layers/drawingpanel.cpp

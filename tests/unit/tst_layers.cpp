@@ -465,6 +465,8 @@ private slots:
     void anOlderLayerIsMadeUpright();
     void severalChangedAtOnce();
     void theOneInHandIsFollowed();
+    void twoLayersAsOne();
+    void aSplitIsFollowed();
 
     void stackRoundTrip();
     void stackRepairsLayers();
@@ -2870,6 +2872,126 @@ void TstLayers::theOneInHandIsFollowed()
                  qPrintable(QString("%1 to %2, %3: %4").arg(t.was, t.is).arg(t.hand)
                                 .arg(LayerItems::followed(listOf(t.was), listOf(t.is),
                                                           t.hand))));
+}
+
+/* Merge with Layer Below: every object where it was, those of the upper layer on top. */
+void TstLayers::twoLayersAsOne()
+{
+    const QSizeF frame(6000, 4000);
+    const LayerDrawing::Items items = someItems();
+    LayerDrawing::Item star;
+    star.json = R"({"points":5,"type":"star"})";
+    PixelContent under = paintLayer(6000, 4000), over = under;
+    under.drawing = LayerDrawing::ToJson(LayerDrawing::Items(items.begin(), items.begin() + 2));
+    LayerDrawing::Items upper(items.begin() + 2, items.end());
+    upper.push_back(star);
+    over.drawing = LayerDrawing::ToJson(upper);
+
+    /* Lying the same way: to the letter, one that cannot be read among them. */
+    auto with = LayerItems::joined(under, over, frame);
+    QVERIFY(with && LayerItems::liesAs(*with, under));
+    LayerDrawing::Items all = items;
+    all.push_back(star);
+    QCOMPARE(with->drawing, LayerDrawing::ToJson(all));
+
+    /* Each on a layer that was moved, scaled and turned by itself. */
+    over = LayerTransform::moved(LayerTransform::turnedTo(
+        LayerTransform::scaledTo(over, 0.7, frame), 35.0, frame), QPointF(300, -200), false,
+        frame);
+    QVERIFY(!LayerItems::joined(under, over, frame));       // where is the star?
+    upper.pop_back();
+    over.drawing = LayerDrawing::ToJson(upper);
+    under = LayerTransform::turnedTo(LayerTransform::scaledTo(under, 1.6, frame), -80.0, frame);
+    with = LayerItems::joined(under, over, frame);
+    QVERIFY(with && LayerItems::liesAs(*with, under));
+    const auto now = LayerDrawing::ReadItems(with->drawing);
+    QCOMPARE(now->size(), items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+        QCOMPARE((*now)[i].json == items[i].json, i < 2);
+        const PixelContent &from = i < 2 ? under : over;
+        const auto a = LayerTransform::corners(LayerItems::alone(from, items[i], frame), frame);
+        const auto b = LayerTransform::corners(LayerItems::alone(*with, (*now)[i], frame),
+                                               frame);
+        for (size_t k = 0; k < 4; ++k)
+            QVERIFY2(QLineF(a[k], b[k]).length() < 0.05,
+                     qPrintable(QString("%1: %2").arg(i).arg(QLineF(a[k], b[k]).length())));
+    }
+
+    /* Two made before a layer could hold several: a list on an upright layer. */
+    PixelContent first = drawingLayer(*items[0].drawing, 6000, 4000);
+    PixelContent second = drawingLayer(*items[1].drawing, 6000, 4000);
+    first = LayerTransform::turnedTo(first, 20.0, frame);
+    second = LayerTransform::turnedTo(second, -50.0, frame);
+    with = LayerItems::joined(first, second, frame);
+    QVERIFY(with && with->rotation == 0.0);
+    const auto both = LayerDrawing::ReadItems(with->drawing);
+    QVERIFY(both && both->size() == 2);
+    const PixelContent olds[] = {first, second};
+    for (size_t i = 0; i < 2; ++i) {
+        const auto a = LayerTransform::corners(olds[i], frame);
+        const auto b = LayerTransform::corners(LayerItems::alone(*with, (*both)[i], frame),
+                                               frame);
+        for (size_t k = 0; k < 4; ++k) QVERIFY(QLineF(a[k], b[k]).length() < 0.05);
+    }
+
+    /* As many as a layer can hold, and one more. */
+    under = over = paintLayer(6000, 4000);
+    LayerDrawing::Items many(size_t(LayerDrawing::kMostItems - 1), items[0]);
+    under.drawing = LayerDrawing::ToJson(many);
+    over.drawing = LayerDrawing::ToJson(LayerDrawing::Items{items[1]});
+    QVERIFY(LayerItems::joined(under, over, frame));
+    over.drawing = LayerDrawing::ToJson(LayerDrawing::Items{items[1], items[1]});
+    QVERIFY(!LayerItems::joined(under, over, frame));
+    over.drawing = "{\"items\":7}";
+    QVERIFY(!LayerItems::joined(under, over, frame) && !LayerItems::joined(over, under, frame));
+}
+
+/* Undo and Redo of Move to New Layer and Merge with Layer Below. */
+void TstLayers::aSplitIsFollowed()
+{
+    const LayerDrawing::Items items = someItems();
+    auto layer = [&items](const QString &name, const QList<int> &which) {
+        EditScope l;
+        l.kind = int(LayerKind::Pixel);
+        l.name = name;
+        l.pixels = paintLayer(6000, 4000);
+        LayerDrawing::Items on;
+        for (int i : which) on.push_back(items[size_t(i)]);
+        if (which.isEmpty()) l.pixels.asset = "0123";       // a picture
+        else l.pixels.drawing = LayerDrawing::ToJson(on);
+        return l;
+    };
+    auto stack = [](const QVector<EditScope> &layers) {
+        EditStack s;
+        s.scopes.append(EditScope());
+        s.scopes += layers;
+        return s;
+    };
+    const EditScope photo = layer("Heron", {});
+    const EditStack whole = stack({photo, layer("Shapes", {0, 1, 2}), layer("Box", {3})});
+    const EditStack split = stack({photo, layer("Shapes", {0, 2}), layer("Arrow", {1}),
+                                   layer("Box", {3})});
+    auto is = [](LayerItems::Went w, int at, int item) { return w.layer == at && w.item == item; };
+    QVERIFY(is(LayerItems::regrouped(whole, split), 3, 0));
+    QVERIFY(is(LayerItems::regrouped(split, whole), 2, 1));     // back between the others
+    /* The same with another name for what is left, and nothing above it. */
+    const EditStack top = stack({layer("Shapes", {0, 1})});
+    const EditStack two = stack({layer("Box", {0}), layer("Arrow", {1})});
+    QVERIFY(is(LayerItems::regrouped(top, two), 2, 0));
+    QVERIFY(is(LayerItems::regrouped(two, top), 1, 1));
+    /* Merged, two went over. */
+    const EditStack merged = stack({photo, layer("Shapes", {0, 1, 2, 3})});
+    const EditStack apart = stack({photo, layer("Shapes", {0, 1}), layer("Shapes 2", {2, 3})});
+    QVERIFY(is(LayerItems::regrouped(apart, merged), 2, 3));
+    QVERIFY(is(LayerItems::regrouped(merged, apart), 3, 1));
+    /* Nothing of the kind: a layer that came or went, at any place, and other steps. */
+    const EditStack less = stack({photo, layer("Box", {3})});
+    for (const auto &[a, b] : {std::pair{whole, less}, {less, whole}, {split, less},
+                               {whole, whole}, {stack({photo}), stack({})},
+                               {stack({photo, photo}), stack({photo})},
+                               {stack({layer("Box", {3})}), less}})
+        QVERIFY(is(LayerItems::regrouped(a, b), -1, -1) &&
+                is(LayerItems::regrouped(b, a), -1, -1));
 }
 
 /* ---- The recipe, continued ---- */

@@ -37,10 +37,8 @@ using LayerDrawing::Drawing;
     is remembered from one session to the next.
 */
 
-namespace {
-
 /* What a text layer is called: its first words. */
-QString NameFor(const QString &words)
+QString DevelopProperties::wordsName(const QString &words)
 {
     constexpr int kMost = 24;
     QString s;
@@ -48,20 +46,18 @@ QString NameFor(const QString &words)
         s = line.simplified();
         if (!s.isEmpty()) break;
     }
-    if (s.isEmpty()) return QObject::tr("Text");
+    if (s.isEmpty()) return tr("Text");
     if (s.size() <= kMost) return s;
     const qsizetype space = s.lastIndexOf(QLatin1Char(' '), kMost);
     return s.left(space > kMost / 2 ? space : kMost).trimmed() + QChar(0x2026);
 }
 
-QString MissingFont(const Drawing &d)
+static QString MissingFont(const Drawing &d)
 {
     return QObject::tr("The font \"%1\" is not on this computer. The text looks the way it "
                        "was made, but to change the words, choose another font first.")
         .arg(d.font);
 }
-
-} // namespace
 
 /* ---- What there is ---- */
 
@@ -258,7 +254,7 @@ void DevelopProperties::fillTextState(DrawingPanel::State &st)
 
 void DevelopProperties::newText()
 {
-    /* From New layer: one of its own, even with a text layer selected. */
+    /* On a layer of its own, even with a text layer selected. */
     if (G::isLogger) G::log("DevelopProperties::newText");
     setLayerTool(LayerTool::Off);
     textNew = true;
@@ -370,7 +366,7 @@ void DevelopProperties::openText()
     textOpen = true;
     textMade = textMadeLayer = false;
     textBefore = l->pixels;
-    textNamesLayer = isNamedAs(l->name, NameFor(first->text));
+    textNamesLayer = isNamedAs(l->name, wordsName(first->text));
     if (mw) mw->refreshUndoActions();           // there is something to take back
 }
 
@@ -415,7 +411,7 @@ void DevelopProperties::endText()
     }
     if (!made && l->pixels.drawing == textBefore.drawing) return;
     nameText();
-    noteEdit(made ? tr("New text") : tr("Text"), NameFor(d->text));
+    noteEdit(made ? tr("New text") : tr("Text"), wordsName(d->text));
     refreshScopeList();                         // its name, and its thumbnail
 }
 
@@ -424,9 +420,9 @@ bool DevelopProperties::nameText()
     /* After its first words, for as long as the user has not called it something else. */
     EditScope *l = activeScope();
     const auto d = firstText();
-    if (!textNamesLayer || !l || !d || isNamedAs(l->name, NameFor(d->text)))
+    if (!textNamesLayer || !l || !d || isNamedAs(l->name, wordsName(d->text)))
         return false;
-    const QString name = NameFor(d->text);
+    const QString name = wordsName(d->text);
     renameActiveLayer(isReservedScopeName(name) ? tr("Text") : name);
     return true;
 }
@@ -477,7 +473,7 @@ void DevelopProperties::onTextEdited(const QString &words)
         one.drawing = LayerDrawing::ToJson(d);
         const auto first = firstText();
         const bool named = !first || !activeScope() ||
-                           isNamedAs(activeScope()->name, NameFor(first->text));
+                           isNamedAs(activeScope()->name, wordsName(first->text));
         textFrom = activeScopeIndex;
         textFromNew = textNew;
         textBefore = activePixels();

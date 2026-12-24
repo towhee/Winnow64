@@ -12,6 +12,7 @@ class WaveformView;
 
 class QVBoxLayout;
 class QHBoxLayout;
+class QLabel;
 class QMenu;
 class BarBtn;
 
@@ -38,7 +39,9 @@ class BarBtn;
     collapses / expands the scopes and emits expandToggled, which MW turns into the
     persisted "Develop/scopesVisible". The menu button opens the same scopes-layout menu
     a right-click does (menuRequested with an empty menu). The header stays on screen
-    while collapsed, so it is the way back to the scopes.
+    while collapsed, so it is the way back to the scopes. Ahead of the menu button it
+    holds the loupe's view toggles (Clipping, Focus peaking, Soft proof), which MW builds
+    and drives (addHeaderButton).
 */
 class ScopesView : public QWidget
 {
@@ -77,6 +80,13 @@ public:
     /* Show / hide the scopes below the header band (programmatic: no expandToggled). */
     void setExpanded(bool expanded);
     bool isExpanded() const { return expanded; }
+    /* Put a button on the header band, ahead of the menu button and after any added
+       before it. The strip takes the widget; the caller keeps its behavior. */
+    void addHeaderButton(BarBtn *btn);
+    /* Grey the scopes and the header's own controls but NOT the added buttons: they
+       only change how the loupe shows the image, so they stay live while a replace tool
+       is armed. setEnabled(false) still greys everything. */
+    void setScopesEnabled(bool on);
     ToneRegionSlider *toneRegionSlider() const { return tone; }
 
 signals:
@@ -110,7 +120,9 @@ private:
     void updateHeight();
 
     QWidget *headerBand = nullptr;
+    QHBoxLayout *headerLayout = nullptr;
     BarBtn *collapseBtn = nullptr;
+    QLabel *titleLabel = nullptr;
     BarBtn *menuBtn = nullptr;
     QWidget *body = nullptr;            // the scopes (collapse hides)
     bool expanded = true;

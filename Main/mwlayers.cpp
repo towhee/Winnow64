@@ -735,7 +735,7 @@ void MW::showDevelopDrawMenu()
     its tools. The one in use carries the check, and choosing it again puts it away. A
     shape is always a new one, even with another in hand: that one is turned into another
     in the Layer panel. Text picks up the text in hand, as Shift+T does. Both add to the
-    selected layer when it is one of theirs; New layer has them on one of their own.
+    selected layer when it is one of theirs; with Base selected they make a new one.
 */
     if (G::isLogger) G::log("MW::showDevelopDrawMenu");
     if (!developMode()) { toggleLayerTool(LayerTool::Text); return; }       // says why
@@ -751,7 +751,7 @@ void MW::showDevelopDrawMenu()
     const QString layer = developProperties->activeLayerName();
     auto goes = [&layer](bool here) {
         return here ? tr(" It goes on the selected layer, \"%1\". For a layer of its own, "
-                         "use New layer, the + on the Layers bar.").arg(layer)
+                         "select Base first.").arg(layer)
                     : tr(" It makes a new layer.");
     };
     QMenu menu(this);

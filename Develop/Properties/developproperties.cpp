@@ -43,7 +43,6 @@
 #include "Develop/outputtransform.h"
 #include "Develop/rangemask.h"
 #include "Develop/workingimagecache.h"
-#include "Develop/Layers/shapeedit.h"
 #include "ImageFormats/Raw/applerawdecode.h"
 #include "Utilities/versionkey.h"
 #include "ImageFormats/Raw/rawformat.h"   // HasSensorDecoder (defaultRenderKeyFor)
@@ -607,6 +606,11 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::renameToRequested,   this, &DevelopProperties::renameActiveScopeTo);
     connect(scopeHeader, &ScopeHeader::duplicateRequested,  this,
             &DevelopProperties::duplicateActiveScope);
+    scopeHeader->drawnCommands = [this] { return drawnCommands(); };
+    connect(scopeHeader, &ScopeHeader::moveToNewLayerRequested,
+            this, &DevelopProperties::moveToNewLayer);
+    connect(scopeHeader, &ScopeHeader::mergeDownRequested,
+            this, &DevelopProperties::mergeWithLayerBelow);
     connect(scopeHeader, &ScopeHeader::copyToLayerRequested,
             this, &DevelopProperties::layerCopyRequested);
     connect(scopeHeader, &ScopeHeader::copyPixelsRequested,
@@ -4509,35 +4513,12 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         }
     }
 
-    /* New layer (the bar's [+], M) offers the other kind of layer too: pixels, painted
-       or pasted. */
-    QAction *aPaint = nullptr, *aBlur = nullptr, *aText = nullptr, *aPaste = nullptr,
-            *aFromFile = nullptr;
-    QVector<QAction *> aShapes;                         // by ShapeEdit::Type
+    /* New layer (the bar's [+], M) offers the other kind of layer too: a picture, pasted
+       or from a file. Paint, Blur, Text and Shapes are not here: they have their own
+       buttons and keys. */
+    QAction *aPaste = nullptr, *aFromFile = nullptr;
     if (newMask) {
         menu.addSeparator();
-        aPaint = menu.addAction(tr("Paint") + "\t" +
-            QKeySequence("Shift+B").toString(QKeySequence::NativeText));
-        aPaint->setToolTip(tr("Paint on the photo with a color. The first stroke makes the "
-                              "layer."));
-        aBlur = menu.addAction(tr("Blur") + "\t" +
-            QKeySequence("Alt+B").toString(QKeySequence::NativeText));
-        aBlur->setToolTip(tr("Paint on the photo to blur it. This is a brush mask with "
-                             "Effects > Blur, so you can change how soft it is later."));
-        aText = menu.addAction(tr("Text") + "\t" +
-            QKeySequence("Shift+T").toString(QKeySequence::NativeText));
-        aText->setToolTip(tr("Click the photo and type, on a new layer. You can change the "
-                             "words, the font and the color at any time."));
-        QMenu *shapes = menu.addMenu(tr("Shape"));
-        shapes->setToolTipsVisible(true);
-        for (int t = 0; t < ShapeEdit::TypeCount; ++t) {
-            QAction *a = shapes->addAction(ShapeEdit::nameOf(t) + (t == nextShapeType()
-                ? "\t" + QKeySequence("Shift+U").toString(QKeySequence::NativeText)
-                : QString()));
-            a->setToolTip(tr("Drag on the photo to draw it, on a new layer. You can change "
-                             "its size and colors at any time."));
-            aShapes << a;
-        }
         aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
             QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
         const bool canPaste = ClipboardImage::Available();
@@ -4553,22 +4534,6 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 
     QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return -1;
-    if (chosen == aPaint) {
-        QTimer::singleShot(0, this, &DevelopProperties::paintNewLayer);
-        return -1;
-    }
-    if (chosen == aBlur) {
-        QTimer::singleShot(0, this, &DevelopProperties::addBlurMask);
-        return -1;
-    }
-    if (chosen == aText) {
-        QTimer::singleShot(0, this, &DevelopProperties::newText);
-        return -1;
-    }
-    if (const int t = int(aShapes.indexOf(chosen)); t >= 0) {
-        QTimer::singleShot(0, this, [this, t] { newShape(t); });
-        return -1;
-    }
     if (chosen == aPaste || chosen == aFromFile) {
         /* MW's to do, once this menu is gone. */
         const bool paste = chosen == aPaste;

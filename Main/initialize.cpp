@@ -1480,6 +1480,7 @@ void MW::createEmbel()
         if (!dm || !dm->sf || G::stop || dm->abort || G::isInitializing) return;
         if (CloudRoots::roots().isEmpty()) return;
         const int n = dm->sf->rowCount();
+        if (n == 0) return;         // qBound(0, x, n - 1) below asserts on an empty list
         const int first = qBound(0, dm->firstVisibleIcon, n);
         const int last = qMin(qBound(0, dm->lastVisibleIcon, n - 1), first + 500);
         QHash<QString, Catalog::Availability> changed;
@@ -4152,55 +4153,42 @@ void MW::createDevelopDock()
             &DevelopProperties::resetAllEdits);
     developActionLayout->addWidget(developResetAllBtn);
     developActionLayout->addSpacing(5);
-    const int resetAllW = developResetAllBtn->sizeHint().width() + 5;
 
-    /* Loupe view toggles, left-justified at the row's left edge: Clipping (J), Focus
-       peaking (Shift+J) and Soft proof (S). 16 px like Reset all, so they read as a
-       small utility group apart from the centered 24 px tools. Their glyphs are drawn
+    /* Keep the tool group centered: the left side is padded to match Reset all, its gap
+       from the tools and its 5 px right gap. The padding gives way in a narrow dock,
+       where the tools need the room more than the middle; the edge gap and the one that
+       keeps Reset all apart from the tools do not. */
+    const int groupGap = 14;
+    const int resetAllW = developResetAllBtn->sizeHint().width();
+    developActionLayout->insertSpacing(developActionLayout->indexOf(developResetAllBtn),
+                                       groupGap);
+    developActionLayout->insertSpacing(0, 5);
+    developActionLayout->insertItem(1, new QSpacerItem(groupGap + resetAllW, 0,
+                                                       QSizePolicy::Maximum,
+                                                       QSizePolicy::Minimum));
+
+    /* Loupe view toggles, on the Scopes header ahead of its menu button: Clipping (J),
+       Focus peaking (Shift+J) and Soft proof (S). Their glyphs are drawn
        (MW::developViewToggleIcon) and they carry the active border and full opacity
        while on, kept in sync by MW::syncDevelopViewToggleBtns from the toggle handlers
        (menu, shortcut, histogram lamp and these buttons all land there). */
-    const int viewGap = 6;
-    QWidget *developViewGroup = new QWidget(developActionRow);
-    QHBoxLayout *viewLayout = new QHBoxLayout(developViewGroup);
-    viewLayout->setContentsMargins(8, 0, 0, 0);
-    viewLayout->setSpacing(viewGap);
     developClipBtn = new BarBtn();
     developClipBtn->setToolTip("Show or hide clipping: black clipping in blue, white "
                                "clipping in red  (J)");
     connect(developClipBtn, &BarBtn::clicked, this, &MW::toggleClipOverlay);
-    viewLayout->addWidget(developClipBtn);
+    scopesView->addHeaderButton(developClipBtn);
     developPeakBtn = new BarBtn();
     developPeakBtn->setToolTip("Show or hide focus peaking: the sharpest edges are "
                                "highlighted  (Shift+J)");
     connect(developPeakBtn, &BarBtn::clicked, this, &MW::togglePeakOverlay);
-    viewLayout->addWidget(developPeakBtn);
+    scopesView->addHeaderButton(developPeakBtn);
     developProofBtn = new BarBtn();
     developProofBtn->setToolTip("Soft proof: preview the image as it will look in the "
                                 "chosen output space or printer  (S)\n"
                                 "Choose the target in Develop > Soft Proof.");
     connect(developProofBtn, &BarBtn::clicked, this, &MW::toggleSoftProof);
-    viewLayout->addWidget(developProofBtn);
+    scopesView->addHeaderButton(developProofBtn);
     syncDevelopViewToggleBtns();
-    /* Keep the tool group centered: whichever side group is narrower is padded to the
-       wider one's width. Reset all's padding goes on its LEFT (between the closing
-       stretch and the button), never after it: appended at the end it pushed the button
-       in from the right edge, out from under the title bar's X. */
-    const int viewGroupW = developViewGroup->sizeHint().width();
-    developActionLayout->insertWidget(0, developViewGroup);
-    /* The padding gives way in a narrow dock, where the tools need the room more than the
-       middle; the gap that keeps the two groups apart does not. */
-    auto padding = [](int w) {
-        return new QSpacerItem(w, 0, QSizePolicy::Maximum, QSizePolicy::Minimum);
-    };
-    const int groupGap = 14;
-    developActionLayout->insertSpacing(1, groupGap);
-    if (viewGroupW > resetAllW)
-        developActionLayout->insertItem(developActionLayout->indexOf(developResetAllBtn),
-                                        padding(viewGroupW - resetAllW));
-    else developActionLayout->insertItem(1, padding(resetAllW - viewGroupW));
-    developActionLayout->insertSpacing(developActionLayout->indexOf(developResetAllBtn),
-                                       groupGap);
     /* No narrower than this row either, or its last tool would go under the edge. */
     developDock->setMinimumWidth(qMax(developDock->minimumWidth(),
                                       developActionRow->minimumSizeHint().width()));
@@ -5130,11 +5118,15 @@ void MW::setDevelopPanelEnabled(bool visible, bool usable)
        the tool's canvas, and every other panel in the dock -- the histogram (its tone
        region slider edits), Transform, Raw and the Edits tree -- is greyed until the
        tool is turned off. The replace panel and the action row (which switches or turns
-       off the tool) stay live. spotActiveChanged re-runs this. */
+       off the tool) stay live, and so do the view toggles on the Scopes header, which
+       only change how the loupe shows the image. spotActiveChanged re-runs this. */
     const bool replaceArmed = developProperties && developProperties->isSpotActive();
     const bool editsLive = live && !developTransformVisible && !replaceArmed;
     if (developProperties) developProperties->setPanelEnabled(editsLive);
-    if (scopesView) scopesView->setEnabled(live && !replaceArmed);
+    if (scopesView) {
+        scopesView->setEnabled(live);
+        scopesView->setScopesEnabled(!replaceArmed);
+    }
     if (developActionRow) developActionRow->setEnabled(live);
     /* Transform is a SIBLING of the property panel inside the dock (a pinned strip, not
        part of the tree), so setPanelEnabled does not reach it -- it has to be greyed here

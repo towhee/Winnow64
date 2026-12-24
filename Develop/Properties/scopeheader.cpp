@@ -793,7 +793,7 @@ void ScopeHeader::showScopeMenu()
        while the menu is alive, then fire everything on the next tick (a select refills
        the combo this menu hangs off -- must not happen inside its own click handler). */
     enum { AddMask = 1, Reset, ResetPlacement, Remove, Rename, NewScope, Duplicate,
-           CopyToLayer, CopyPixels, Bake, BakeAgain };
+           CopyToLayer, CopyPixels, Bake, BakeAgain, MoveToNew, MergeDown };
     const int index = activeIndex;
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
@@ -822,6 +822,20 @@ void ScopeHeader::showScopeMenu()
             "\t" + QKeySequence("Ctrl+J").toString(QKeySequence::NativeText);
         menu.addAction(tr("Duplicate %1").arg(name) + (isPixels ? copyKey : QString()))
             ->setData(Duplicate);
+        const DrawnCommands drawn = isPixels && drawnCommands ? drawnCommands()
+                                                              : DrawnCommands();
+        if (!drawn.move.isEmpty()) {
+            menu.addSeparator();
+            auto add = [&menu](const QString &text, int code, const QString &tip,
+                               const QString &whyNot) {
+                QAction *a = menu.addAction(text);
+                a->setData(code);
+                a->setEnabled(whyNot.isEmpty());
+                a->setToolTip(whyNot.isEmpty() ? tip : whyNot);
+            };
+            add(drawn.move, MoveToNew, drawn.moveTip, drawn.moveWhyNot);
+            add(tr("Merge with layer below"), MergeDown, drawn.mergeTip, drawn.mergeWhyNot);
+        }
         if (!isPixels) {
             menu.addSeparator();
             QAction *a = menu.addAction(tr("Copy %1 to new layer").arg(name) + copyKey);
@@ -908,6 +922,8 @@ void ScopeHeader::showScopeMenu()
             case Remove:   emit removeScopeRequested();  break;
             case Rename:   emit renameRequested();      break;
             case Duplicate: emit duplicateRequested();  break;
+            case MoveToNew: emit moveToNewLayerRequested(); break;
+            case MergeDown: emit mergeDownRequested();  break;
             case CopyToLayer: emit copyToLayerRequested(); break;
             case CopyPixels:  emit copyPixelsRequested();  break;
             case Bake:        emit bakeRequested(bakeTo, false); break;

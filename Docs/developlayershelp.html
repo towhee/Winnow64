@@ -129,14 +129,14 @@ feather.  <b>Flow</b> is how much each pass removes.</p>
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
 <h2>Painting</h2>
-<p>Press <b>Shift + B</b>, choose <b>Paint</b> from the <b>[+]</b> menu on the Layers bar, or
-click <b>Paint</b> in the panel.  Then drag on the photo.</p>
+<p>Press <b>Shift + B</b>, or click <b>Paint</b> above the Layers bar or in the layer's panel.
+Then drag on the photo.</p>
 
 <p>With <b>Base</b>, a mask or a baked layer selected, the first stroke makes a new layer
 named <b>Paint</b> above it.  With a pixel layer selected, you paint on that layer, and the
 paint moves with it.  The photo itself is never painted on.</p>
 
-<p>To start another paint layer, choose <b>Paint</b> from the <b>[+]</b> menu again.</p>
+<p>To start another paint layer, select <b>Base</b> and paint again.</p>
 
 <p><b>Color</b> opens a color chooser.  To use a color from the photo, hold <b>Opt/Alt</b> and
 click it.  <b>Recent</b> holds the last eight colors you painted with.</p>
@@ -177,7 +177,8 @@ the blur.</p>
 
 <h2>Text</h2>
 <p>Press <b>Shift + T</b>, or choose <b>Text</b> from the <b>Text and shapes</b> button above
-the Layers bar or from the <b>[+]</b> menu on it.  Click the photo where the text should start, and type.  <b>Return</b> starts a new line.</p>
+the Layers bar.  Click the photo where the text should start, and type.  <b>Return</b> starts a
+new line.</p>
 
 <p>Press <b>Esc</b> when you are done, or <b>Cmd/Ctrl + Return</b>, or click beside the
 photo.  What you typed is kept.</p>
@@ -191,8 +192,8 @@ and click in the Text box.  Double-click selects a word, and a drag selects more
 <p><b>For another text</b>, click somewhere else on the photo with the Text tool.  It goes on
 the same layer.  A text with no words is not kept.</p>
 
-<p><b>To put a text on a layer of its own</b>, choose <b>Text</b> from the <b>[+]</b> menu on
-the Layers bar.  See <b>Several on one layer</b> below.</p>
+<p><b>To put a text on a layer of its own</b>, select <b>Base</b> before you start it.  See
+<b>Several on one layer</b> below.</p>
 
 <p><b>Font</b>, <b>Style</b>, <b>Size</b>, <b>Color</b> and <b>Align</b> apply to the whole
 text.  <b>Outline</b> puts a line around each letter, which helps on a busy photo.
@@ -215,8 +216,7 @@ adjust it like any other layer.</p>
 
 <h2>Shapes</h2>
 <p>You can draw a rectangle, an ellipse, a line or an arrow.  Choose one from the <b>Text and
-shapes</b> button above the Layers bar, or from <b>Shape</b> in the <b>[+]</b> menu on it, and
-drag on the photo.  <b>Shift + U</b> takes the shape you used last.</p>
+shapes</b> button above the Layers bar, and drag on the photo.  <b>Shift + U</b> takes the shape you used last.</p>
 
 <table>
 <tr><td><b>Drag</b></td><td>Draw a shape.  An arrow points to where you let go.  Drag again beside it to draw another on the same layer.</td></tr>
@@ -232,8 +232,8 @@ drag on the photo.  <b>Shift + U</b> takes the shape you used last.</p>
 <tr><td><b>Return</b> or <b>Esc</b></td><td>Put the tool away.  The shapes stay.</td></tr>
 </table>
 
-<p><b>To put a shape on a layer of its own</b>, choose it from <b>Shape</b> in the <b>[+]</b>
-menu on the Layers bar.  See <b>Several on one layer</b> below.</p>
+<p><b>To put a shape on a layer of its own</b>, select <b>Base</b> before you draw it.  See
+<b>Several on one layer</b> below.</p>
 
 <p><b>Fill</b> and <b>Outline</b> in the panel each have a color, and you can turn either one
 off.  <b>Width</b> is the width of the line in photo pixels.  <b>Corners</b> rounds the corners
@@ -273,6 +273,17 @@ not follow it.</p>
 <p>A new text or shape goes on top of the others, and its shadow falls on them.</p>
 
 <p>A layer can hold up to 200 texts or shapes.</p>
+
+<p><b>To give one a layer of its own</b>, click it with the Text or Shape tool, then choose
+<b>Move text to new layer</b> or <b>Move shape to new layer</b> in the menu on the Layers bar.
+The new layer is directly above the old one.  It has the same adjustments, opacity and erasing,
+so the text or shape looks the same.  Paint stays on the old layer.</p>
+
+<p><b>To join two layers</b>, select the upper one and choose <b>Merge with layer below</b> in
+the same menu.  Both must be text, or both shapes.  They must have the same opacity, and no
+adjustments or brush strokes.  If the command is gray, hold the pointer over it to see why.</p>
+
+<p>Both commands are also in the <b>Develop</b> menu.</p>
 
 <h2>Shadow</h2>
 <p>Tick <b>Shadow</b> in the panel to put a soft black shadow under a text or a shape.  It

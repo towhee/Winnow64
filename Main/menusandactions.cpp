@@ -1450,6 +1450,20 @@ void MW::createUtilActions()
     connect(developShapeLayerAction, &QAction::triggered, this,
             [this] { toggleLayerTool(LayerTool::Shape); });
 
+    /* Of a layer of text or shapes. They stay on when they cannot be used, unlike in the
+       layer's own menu: the macOS menu bar has no tooltips to say why, so a popup does. */
+    developMoveToLayerAction = new QAction(tr("Move to New Layer"), this);
+    developMoveToLayerAction->setObjectName("developMoveToLayer");
+    addAction(developMoveToLayerAction);
+    connect(developMoveToLayerAction, &QAction::triggered, this,
+            [this] { if (developProperties) developProperties->moveToNewLayer(); });
+
+    developMergeLayerAction = new QAction(tr("Merge with Layer Below"), this);
+    developMergeLayerAction->setObjectName("developMergeLayer");
+    addAction(developMergeLayerAction);
+    connect(developMergeLayerAction, &QAction::triggered, this,
+            [this] { if (developProperties) developProperties->mergeWithLayerBelow(); });
+
     /* What the active mask covers. Cmd+C copies files, as everywhere, unless a Lasso or
        Marquee is open (developShortcutIntercept); syncDevelopMenuEnabled shows the key
        only then. */
@@ -3548,6 +3562,8 @@ void MW::createDevelopMenu()
     developMenu->addAction(developBlurLayerAction);
     developMenu->addAction(developTextLayerAction);
     developMenu->addAction(developShapeLayerAction);
+    developMenu->addAction(developMoveToLayerAction);
+    developMenu->addAction(developMergeLayerAction);
     developMenu->addSeparator();
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
@@ -5167,6 +5183,7 @@ void MW::syncDevelopMenuEnabled()
         developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
         developEraseLayerAction, developPaintLayerAction, developBlurLayerAction,
         developTextLayerAction, developShapeLayerAction,
+        developMoveToLayerAction, developMergeLayerAction,
         developCopyToLayerAction,
         developCopyPixelsAction, developBakeLayersAction
     };

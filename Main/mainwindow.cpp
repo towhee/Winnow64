@@ -1440,6 +1440,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             QString textPath;
             int shapePhase = 0, shapeMost = 0, shapePast = 0;   // shapeTurn
             int shapeDark = 0;
+            int regroupPhase = 0, regroupWorst = 0;             // regroupTurn
+            QString regroupMenu, grouped;
             QImage screen;
             int step = 0, wait = 0;                     // devTestSelection
             QString wrong;
@@ -1485,8 +1487,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                              : what == 0 ? int(LayerTool::Paint)
                              : what == 1 && !c.isPaint() && !c.isBaked()
                              ? int(LayerTool::Blur) : int(LayerTool::Erase);
-            /* Every other time the paint makes a layer of its own, as the New layer menu
-               does, and the next gestures are on that. */
+            /* Every other time the paint makes a layer of its own, and the next gestures
+               are on that. */
             if (brush && what == 0 && step == 0 && (t / 120) % 2 == 0 &&
                 developProperties->pixelLayers().size() < 2)
                 developProperties->paintNewLayer();
@@ -2165,6 +2167,27 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                         return wrong("an empty one did not go by itself");
                     dev->stepHistory(-1);
                     if (dev->activePixels().drawing != was) return wrong("nor come back");
+                    /* It gets a layer of its own, where typing goes on; and with no tool
+                       the two are merged again. */
+                    textTool();
+                    devTestDrag(imageView, {{-50, 86}});
+                    developMoveToLayerAction->trigger();
+                    if (dev->pixelLayers().size() != 2 || drawn() != "Marsh" ||
+                        dev->activeLayerName() != "Marsh" ||
+                        dev->layerTool() != LayerTool::Text || box->toPlainText() != "Marsh")
+                        return wrong("the second did not get a layer of its own");
+                    press(Qt::Key_End, QString(), Qt::NoModifier);
+                    type("y");
+                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    if (drawn() != "Marshy") return wrong("there it says " + drawn());
+                    shot("text-moved");
+                    developMergeLayerAction->trigger();
+                    if (dev->pixelLayers().size() != 1 || dev->selfTestItemCount() != 2 ||
+                        !dev->activeLayerName().startsWith("Old Quail"))
+                        return wrong("the two were not merged");
+                    for (int i = 0; i < 3; ++i) dev->stepHistory(-1);
+                    if (dev->pixelLayers().size() != 1 || dev->activePixels().drawing != was)
+                        return wrong("three Undos did not undo that");
                 }
                 dev->deleteScope();             // the turns after this start without it
                 if (!dev->pixelLayers().isEmpty()) return wrong("the layer is still there");
@@ -2471,10 +2494,167 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             return reached->shapePhase > 3;
         };
 
+        /* Move to New Layer and Merge with Layer Below, on a rectangle with an arrow in it
+           and an eraser stroke over both: the photo must look the same after each, and
+           Undo and Redo leave the rectangle in hand. Merge is chosen in the layer's own
+           menu. */
+        auto regroupTurn = [this, reached, shot, render]() -> bool {
+            if (reached->rendering) return false;
+            DevelopProperties *dev = developProperties;
+            auto wrong = [reached](const QString &what) {
+                reached->wrong = "regroup: " + what;
+                return true;
+            };
+            /* How many layers, what is on the selected one, and is the rectangle in hand? */
+            auto are = [dev](int layers, int items) {
+                const auto d = LayerDrawing::Read(dev->selfTestItem().drawing);
+                return dev->pixelLayers().size() == layers &&
+                       dev->selfTestItemCount() == items && d &&
+                       d->kind == LayerDrawing::Kind::Rect &&
+                       dev->layerTool() == LayerTool::Shape;
+            };
+            switch (reached->regroupPhase) {
+            case 0:
+                dev->cancelCanvasTools();
+                dev->onScopeSelected("Global");
+                imageView->setFocus();
+                dev->newShape(ShapeEdit::Rectangle);
+                devTestDrag(imageView, {{-90, -50}, {60, 40}});
+                dev->drawShape(ShapeEdit::Arrow);
+                devTestDrag(imageView, {{-60, -30}, {-10, 10}});
+                if (dev->pixelLayers().size() != 1 || dev->selfTestItemCount() != 2)
+                    return wrong("not two shapes on a layer");
+                reached->grouped = dev->activePixels().drawing;
+                devTestKey(imageView, Qt::Key_E, Qt::ShiftModifier);
+                devTestDrag(imageView, {{-110, 0}, {-30, 0}});
+                if (!dev->activePixels().hasStrokes()) return wrong("nothing was erased");
+                devTestKey(imageView, Qt::Key_Escape);
+                emit developDock->findChild<LayerPanel *>()->opacityEdited(60);
+                /* With none in hand: it says so, and does nothing. */
+                developMoveToLayerAction->trigger();
+                if (dev->pixelLayers().size() != 1) return wrong("with none in hand, one went");
+                devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier);
+                devTestDrag(imageView, {{-90, -30}});
+                if (!are(1, 2)) return wrong("a click did not take the rectangle");
+                render(&Reached::before);
+                break;
+            case 1:
+                developMoveToLayerAction->trigger();
+                if (!are(2, 1)) return wrong("it did not get a layer of its own");
+                if (dev->activeLayerName() != ShapeEdit::nameOf(ShapeEdit::Rectangle) ||
+                    dev->historyStepText(-1) != "Move shape to new layer")
+                    return wrong("it is called " + dev->activeLayerName() + ", after " +
+                                 dev->historyStepText(-1));
+                if (!dev->activePixels().hasStrokes()) return wrong("what was erased is back");
+                shot("regroup-moved");
+                render(&Reached::after);
+                break;
+            case 2:
+                reached->regroupWorst = devTestWorst(reached->before, reached->after);
+                if (reached->regroupWorst > 2)
+                    return wrong(QString("moved, it looks different by %1 levels")
+                                     .arg(reached->regroupWorst));
+                developMergeLayerAction->trigger();
+                if (!are(2, 1)) return wrong("layers that were erased on were merged");
+                dev->stepHistory(-1);
+                if (!are(1, 2)) return wrong("Undo did not bring it back, in hand");
+                dev->stepHistory(1);
+                if (!are(2, 1)) return wrong("nor Redo take it away again");
+                for (int i = 0; i < 3; ++i) dev->stepHistory(-1);   // the opacity, the eraser
+                if (!are(1, 2) || dev->activePixels().hasStrokes() ||
+                    dev->activePixels().drawing != reached->grouped)
+                    return wrong("three Undos did not go back to the two shapes");
+                render(&Reached::before);
+                break;
+            case 3: {
+                developMoveToLayerAction->trigger();
+                if (!are(2, 1)) return wrong("without strokes it did not get its own layer");
+                QAbstractButton *dots = nullptr;
+                for (auto *b : developDock->findChildren<QAbstractButton *>())
+                    if (b->isVisible() && b->toolTip() == "Layer actions") dots = b;
+                if (!dots) return wrong("no layer menu");
+                reached->rendering = true;
+                reached->regroupMenu = "it did not open";
+                QTimer::singleShot(500, this, [reached] {
+                    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                    if (!menu) return;
+                    const QString shots = qEnvironmentVariable("WINNOW_DEVTEST_SHOT");
+                    if (!shots.isEmpty()) menu->grab().save(shots + "/regroup-menu.png");
+                    QAction *merge = nullptr, *move = nullptr;
+                    for (QAction *a : menu->actions()) {
+                        if (a->text() == "Merge with layer below") merge = a;
+                        if (a->text() == "Move shape to new layer") move = a;
+                    }
+                    if (!merge || !move) reached->regroupMenu = "it does not have the two";
+                    else if (move->isEnabled() || move->toolTip().isEmpty())
+                        reached->regroupMenu = "it offers to move the only shape";
+                    else if (!merge->isEnabled())
+                        reached->regroupMenu = "it cannot merge: " + merge->toolTip();
+                    else {
+                        /* With the keys: they are the menu's, and not the tool's. */
+                        QStringList went;
+                        for (int i = 0; i < 20 && menu->activeAction() != merge; ++i) {
+                            devTestKey(menu, Qt::Key_Down);
+                            went << (menu->activeAction() ? menu->activeAction()->text()
+                                                          : QString("-"));
+                        }
+                        if (menu->activeAction() != merge)
+                            reached->regroupMenu = "the arrow keys go to " + went.join(", ");
+                        else {
+                            reached->regroupMenu.clear();
+                            devTestKey(menu, Qt::Key_Return);
+                        }
+                    }
+                    if (QApplication::activePopupWidget() == menu) menu->close();
+                });
+                dots->click();
+                reached->rendering = false;
+                if (!reached->regroupMenu.isEmpty())
+                    return wrong("the menu: " + reached->regroupMenu);
+                reached->wait = 0;
+                break;                                  // it acts once this is over
+            }
+            case 4:
+                if (dev->pixelLayers().size() != 1 && ++reached->wait < 300) return false;
+                if (!are(1, 2))
+                    return wrong(QString("the menu did not merge them: %1 layers, %2 shapes, "
+                                         "tool %3").arg(dev->pixelLayers().size())
+                                     .arg(dev->selfTestItemCount()).arg(dev->layerTool()));
+                if (dev->activeLayerName() != "Shapes" ||
+                    dev->historyStepText(-1) != "Merge layers")
+                    return wrong("merged it is called " + dev->activeLayerName() + ", after " +
+                                 dev->historyStepText(-1));
+                shot("regroup-merged");
+                render(&Reached::after);
+                break;
+            case 5:
+                reached->regroupWorst = qMax(reached->regroupWorst,
+                                             devTestWorst(reached->before, reached->after));
+                if (reached->regroupWorst > 2)
+                    return wrong(QString("merged, it looks different by %1 levels")
+                                     .arg(reached->regroupWorst));
+                dev->stepHistory(-1);
+                if (!are(2, 1)) return wrong("Undo did not part them, with it in hand");
+                dev->stepHistory(1);
+                if (!are(1, 2)) return wrong("nor Redo merge them");
+                for (int i = 0; i < 2; ++i) dev->stepHistory(-1);
+                if (!are(1, 2) || dev->activePixels().drawing != reached->grouped)
+                    return wrong("two Undos did not undo both");
+                imageView->setFocus();
+                devTestKey(imageView, Qt::Key_Escape);
+                dev->deleteScope();             // the turns after this start without it
+                if (!dev->pixelLayers().isEmpty()) return wrong("the layer is still there");
+                break;
+            default: return true;
+            }
+            ++reached->regroupPhase;
+            return reached->regroupPhase > 5;
+        };
+
         connect(drag, &QTimer::timeout, this, [this, tick, rows, submasks, withLayer,
                                                reached, dragLayer, copySelection,
                                                bakeTurn, paintTurn, blurTurn,
-                                               textTurn, shapeTurn]() {
+                                               textTurn, shapeTurn, regroupTurn]() {
             /* First the Lasso and the Marquee, once each, as soon as there is a photo to
                draw on, and a copy of what they select. WINNOW_DEVTEST_SHOT=<folder> also
                saves a picture of each, a few seconds later when it has been rendered. */
@@ -2511,6 +2691,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             }
             if (reached->shapePhase < 4 && reached->wrong.isEmpty()) {
                 if (!shapeTurn()) return;
+                reached->wait = 0;
+            }
+            if (reached->regroupPhase < 6 && reached->wrong.isEmpty()) {
+                if (!regroupTurn()) return;
                 reached->wait = 0;
             }
             if (!reached->baked) {
@@ -2622,6 +2806,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
             fprintf(stderr, "DEVTEST: shape=%d changed=%d past=%d shadow=%d\n",
                     reached->shapePhase, reached->shapeMost, reached->shapePast,
                     reached->shapeDark);
+            fprintf(stderr, "DEVTEST: regroup=%d worst=%d\n", reached->regroupPhase,
+                    reached->regroupWorst);
             fprintf(stderr, "DEVTEST: done ticks=%d brush=%d layer=%d pasted=%d packs=%d\n",
                     *tick, reached->brush, reached->layer, int(reached->pasted.size()),
                     int(reached->packs.size()));
@@ -3616,6 +3802,11 @@ bool MW::developShortcutIntercept(QEvent *event)
     QWidget *fw = QApplication::focusWidget();
     const bool isOverride = event->type() == QEvent::ShortcutOverride;
 
+    /* An open menu or dropdown list has the keys: Return chooses in it, Esc closes it and
+       the arrows go through it. With a tool in hand they went to the tool instead
+       (2026-12-23). Qt lets no global shortcut have them either while one is open. */
+    if (QApplication::activePopupWidget()) return false;
+
     /* Never arbitrate a dialog's keystrokes. This mirrors the MODELESS DIALOG SHORTCUT
        GUARD below, which cannot cover these keys: it works off ownsShortcut(), and a
        Develop action has no QKeySequence for that to match. Without this a bare Q typed
@@ -4143,7 +4334,10 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
             QKeyEvent *e = static_cast<QKeyEvent *>(event);
             if (e->key() == Qt::Key_Space) {
                 QWidget *fw = QApplication::focusWidget();
-                if (!TextEntry::takesArrows(fw)) {
+                /* In an open menu Space chooses; one held from before is still let go. */
+                if (!TextEntry::takesArrows(fw)
+                    && (event->type() == QEvent::KeyRelease
+                        || !QApplication::activePopupWidget())) {
                     /* Accept frees the key from the global shortcut on the override
                        pass (so zoomToggleAction can't fire); KeyPress/Release acts. */
                     event->accept();
@@ -4222,6 +4416,7 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
                itself, its line edit being only a focus proxy, and the cast let Return
                through to land -- and, if untouched, DISCARD -- the pending submask. */
             else if (G::isEnterKey(k) && !e->isAutoRepeat()
+                     && !QApplication::activePopupWidget()      // it chooses in a menu
                      && !isTextEntryWidget(QApplication::focusWidget())) {
                 event->accept();       // frees the key on the override pass
                 if (event->type() == QEvent::KeyPress)
@@ -4992,7 +5187,9 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
         bool isTextEntry = isTextEntryWidget(fw) ||       // incl. an editable QComboBox
                            qobject_cast<QTextEdit *>(fw) ||
                            qobject_cast<QPlainTextEdit *>(fw);
-        bool inDialog = fw && qobject_cast<QDialog *>(fw->window());
+        /* Nor for an open menu's or list's: arrows and Return are how one is worked. */
+        bool inDialog = QApplication::activePopupWidget() ||
+                        (fw && qobject_cast<QDialog *>(fw->window()));
         if (!isModifierOnly && !e->isAutoRepeat() && !isTextEntry && !inDialog) {
             QKeySequence seq(e->keyCombination());
             if (QAction *a = disabledActionForShortcut(seq)) {
@@ -19808,7 +20005,7 @@ void MW::updateSoftProofBadge()
 void MW::syncDevelopViewToggleBtns()
 {
 /*
-    The Develop action row's left-hand view toggles follow the state, whichever path
+    The view toggles on the Develop Scopes header follow the state, whichever path
     flipped it (button, menu, shortcut, histogram lamp, proof badge).
 */
     const struct { BarBtn *btn; DevelopViewToggle which; bool on; } rows[] = {
@@ -19826,7 +20023,7 @@ void MW::syncDevelopViewToggleBtns()
 QIcon MW::developViewToggleIcon(DevelopViewToggle which, bool on)
 {
 /*
-    16 px glyphs for the action row's view toggles, drawn rather than shipped (as
+    16 px glyphs for the Scopes header's view toggles, drawn rather than shipped (as
     DevelopProperties::dropperIcon; the painter works in LOGICAL coordinates, dpr is
     already applied). Off sits at G::iconOpacity like the other tool buttons; on is full
     opacity, beside the active border BarBtn::setActive draws.

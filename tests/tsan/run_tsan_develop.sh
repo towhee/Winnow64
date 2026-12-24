@@ -137,14 +137,14 @@ fi
 echo "==> Running --devtest under ThreadSanitizer (log: $LOG)…"
 # report_thread_leaks=0: --devtest ends with std::_Exit, so worker threads are
 # never joined -- an expected "leak", not a concurrency bug.
-# 75 s, of which working the tools by hand takes about 40: with 60 the drag had too few
+# 90 s, of which working the tools by hand takes about 50: with 75 the drag had too few
 # ticks left (2026-12-23).
 # caffeinate: a Mac that goes to sleep mid-run stops the drag, and the few ticks left
 # look like a stalled app (it happened, 2026-12-23).
 TSAN_OPTIONS="suppressions=$ROOT/tsan.supp halt_on_error=0 history_size=7 report_thread_leaks=0" \
 WINNOW_DEVTEST_SERIAL="${WINNOW_DEVTEST_SERIAL:-1}" \
 WINNOW_DEVTEST_LAYER="$LAYER" \
-WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-75000}" \
+WINNOW_DEVTEST_MS="${WINNOW_DEVTEST_MS:-90000}" \
 WINNOW_DEVTEST_SUBMASKS="${WINNOW_DEVTEST_SUBMASKS:-8}" \
 WINNOW_DEVTEST_TICK_MS="${WINNOW_DEVTEST_TICK_MS:-10}" \
 WINNOW_DEVTEST_LOAD_MS="${WINNOW_DEVTEST_LOAD_MS:-6000}" \
@@ -287,6 +287,12 @@ if ! grep -q "DEVTEST: shape=4" "$LOG"; then
 fi
 echo "    Shapes: drawn alone and three on a layer, sized, deleted, picked up and undone, ok" \
      "($(sed -n 's/^DEVTEST: shape=4 changed=\([0-9]*\) past=\([0-9]*\) shadow=\([0-9]*\).*/\1 of 255 where they are, \2 far from them, \3 darker in the shadow/p' "$LOG" | tail -1))"
+if ! grep -q "DEVTEST: regroup=6" "$LOG"; then
+    echo "FAIL: Move to New Layer and Merge were not worked to their end — see $LOG"
+    exit 1
+fi
+echo "    Move to New Layer and Merge: a shape and a text, there and back, ok" \
+     "($(sed -n 's/^DEVTEST: regroup=6 worst=\([0-9]*\).*/\1 of 255 off at worst/p' "$LOG" | tail -1))"
 if ! grep -q "DEVTEST: baked=8" "$LOG"; then
     echo "FAIL: Bake Layers did not run to its end — see $LOG"
     exit 1

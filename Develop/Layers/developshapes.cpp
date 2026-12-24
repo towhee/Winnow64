@@ -182,7 +182,7 @@ void DevelopProperties::fillShapeState(ShapePanel::State &st)
 
 void DevelopProperties::newShape(int type)
 {
-    startShape(type, true);         // New layer: one of its own, whatever is selected
+    startShape(type, true);         // a layer of its own, whatever is selected
 }
 
 void DevelopProperties::drawShape(int type)
@@ -302,7 +302,7 @@ void DevelopProperties::endShape()
     }
     rememberActiveShape();
     if (made) {
-        if (!madeLayer) nameShapes(shapeBefore);
+        if (!madeLayer) nameDrawn(shapeBefore);
         noteEdit(tr("New shape"), ShapeEdit::nameOf(ShapeEdit::typeOf(*d)));
         refreshScopeList();
         if (madeLayer) { buildTree(); return; }     // comes to syncLayerPanel
@@ -318,30 +318,6 @@ void DevelopProperties::endShape()
     if (!name.isEmpty()) noteEdit(name, value);
     syncLayerPanel();
     showPaintThumbs();
-}
-
-/* What a layer of shapes is called: what they are, when they are all the same. */
-static QString NameFor(const PixelContent &c)
-{
-    QString name;
-    if (const auto items = LayerDrawing::ReadItems(c.drawing))
-        for (const LayerDrawing::Item &item : *items) {
-            if (!item.drawing) continue;
-            const QString own = ShapeEdit::nameOf(ShapeEdit::typeOf(*item.drawing));
-            if (!name.isEmpty() && name != own) return QObject::tr("Shapes");
-            name = own;
-        }
-    return name;
-}
-
-void DevelopProperties::nameShapes(const PixelContent &was)
-{
-    /* For as long as the user has not called it something else: it held `was`. */
-    const EditScope *l = activeScope();
-    if (!l) return;
-    const QString own = NameFor(was), now = NameFor(l->pixels);
-    if (own.isEmpty() || now.isEmpty() || own == now || !isNamedAs(l->name, own)) return;
-    renameActiveLayer(now);
 }
 
 QString DevelopProperties::itemChangeName(const PixelContent &was, const PixelContent &is,
@@ -444,7 +420,7 @@ void DevelopProperties::onShapeDelete()
     l->pixels = LayerItems::without(was, itemInHand());
     takeItem(-1);
     shapeFresh = true;
-    nameShapes(was);
+    nameDrawn(was);
     noteEdit(tr("Delete shape"), ShapeEdit::nameOf(type));
     refreshScopeList();
     syncLayerPanel();
@@ -591,7 +567,7 @@ void DevelopProperties::onShapeStyle(int field, const QVariant &value)
     if (!with || *with == before) { syncLayerPanel(); return; }
     activeScope()->pixels = *with;
     rememberActiveShape();
-    if (field == ShapePanel::Type) nameShapes(before);
+    if (field == ShapePanel::Type) nameDrawn(before);
     noteEdit(name, text, key);
     if (field == ShapePanel::Type) refreshScopeList();
     syncLayerPanel();

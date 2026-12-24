@@ -38,9 +38,9 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     headerBand = new QWidget(this);
     headerBand->setAttribute(Qt::WA_TranslucentBackground);
     headerBand->setCursor(Qt::PointingHandCursor);
-    headerBand->installEventFilter(this);        // a header click toggles collapse
     headerBand->setFixedHeight(G::propertyRowHeight());
-    QHBoxLayout *hb = new QHBoxLayout(headerBand);
+    headerLayout = new QHBoxLayout(headerBand);
+    QHBoxLayout *hb = headerLayout;
     hb->setContentsMargins(G::headerLeftInset, 0, 6, G::headerCaptionTrim);
     hb->setSpacing(0);
     collapseBtn = new BarBtn();
@@ -49,7 +49,7 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     collapseBtn->setFixedSize(9, 16);
     collapseBtn->setStyleSheet("QToolButton { border: none; padding: 0; background: transparent; }");
     connect(collapseBtn, &BarBtn::clicked, this, [this]{ toggleExpanded(); });
-    QLabel *titleLabel = new QLabel(tr("Scopes"), headerBand);
+    titleLabel = new QLabel(tr("Scopes"), headerBand);
     titleLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
     /* The menu button opens the same scopes menu as a right-click on the strip. */
     menuBtn = new BarBtn();
@@ -66,6 +66,9 @@ ScopesView::ScopesView(QWidget *parent) : QWidget(parent)
     hb->addStretch(1);
     hb->addWidget(menuBtn);
     outer->addWidget(headerBand);
+    /* A header click toggles collapse. Installed only now: the filter reads collapseBtn,
+       and building the band already sends it events (ChildAdded). */
+    headerBand->installEventFilter(this);
 
     /* Body: the scopes, hidden while collapsed. Translucent so the content background
        painted in paintEvent shows through. */
@@ -124,6 +127,22 @@ void ScopesView::setExpanded(bool isExpanded)
     updateHeight();
 }
 
+void ScopesView::addHeaderButton(BarBtn *btn)
+{
+    /* G::headerBtnGap between the buttons, as on the Layers bar and the section headers,
+       so the last one added sits in their eye column. */
+    headerLayout->insertWidget(headerLayout->indexOf(menuBtn), btn);
+    headerLayout->insertSpacing(headerLayout->indexOf(menuBtn), G::headerBtnGap);
+}
+
+void ScopesView::setScopesEnabled(bool on)
+{
+    collapseBtn->setEnabled(on);
+    titleLabel->setEnabled(on);
+    menuBtn->setEnabled(on);
+    body->setEnabled(on);
+}
+
 void ScopesView::toggleExpanded()
 {
     if (G::isLogger) G::log("ScopesView::toggleExpanded");
@@ -152,9 +171,12 @@ bool ScopesView::eventFilter(QObject *watched, QEvent *event)
 {
     /* A left click anywhere on the header band toggles collapse; the arrow and menu
        buttons consume their own clicks. MouseButtonDblClick is included because Qt sends
-       it INSTEAD of the second press (see RawPanel::eventFilter). */
-    if (watched == headerBand && (event->type() == QEvent::MouseButtonPress ||
-                                  event->type() == QEvent::MouseButtonDblClick)) {
+       it INSTEAD of the second press (see RawPanel::eventFilter). A greyed arrow means
+       a greyed band: this filter runs whether or not the band is enabled. */
+    if (watched == headerBand &&
+        (event->type() == QEvent::MouseButtonPress ||
+         event->type() == QEvent::MouseButtonDblClick) &&
+        collapseBtn->isEnabled()) {
         QMouseEvent *me = static_cast<QMouseEvent *>(event);
         if (me->button() == Qt::LeftButton) { toggleExpanded(); return true; }
     }
@@ -278,6 +300,8 @@ void ScopesView::contextMenuEvent(QContextMenuEvent *event)
     the same menu with no scope-specific items, i.e. just the scopes-layout section.
 */
     if (G::isLogger) G::log("ScopesView::contextMenuEvent");
+    /* Greyed (setScopesEnabled): the header's menu button is off, so its menu is too. */
+    if (!menuBtn->isEnabled()) { event->ignore(); return; }
     QMenu menu(this);
     event->accept();
     emit menuRequested(&menu, event->globalPos());

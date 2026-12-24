@@ -196,6 +196,72 @@ inline PixelContent without(PixelContent layer, int i)
     return layer;
 }
 
+/* Do two layers of text or shapes lie the same way, so that an object can go from one to
+   the other as it is? */
+inline bool liesAs(const PixelContent &a, const PixelContent &b)
+{
+    return a.w == b.w && a.h == b.h && a.cx == b.cx && a.cy == b.cy && a.size == b.size &&
+           a.rotation == b.rotation;
+}
+
+/*
+    Two layers as one: what is on `over`, on top of what is on `under`, all of it looking
+    the same. The place, and what is brushed on, are `under`'s. Nothing when it cannot be,
+    as with put, or when `over` has one that cannot be read and does not lie the same way:
+    where that is on the photo is not known.
+*/
+inline std::optional<PixelContent> joined(const PixelContent &under, const PixelContent &over,
+                                          const QSizeF &frame)
+{
+    const auto low = LayerDrawing::ReadItems(under.drawing);
+    const auto high = LayerDrawing::ReadItems(over.drawing);
+    if (!low || !high || frame.isEmpty()) return std::nullopt;
+    PixelContent layer = liesAs(under, over) ? under : upright(under, frame);
+    const bool same = liesAs(layer, over);
+    LayerDrawing::Items items = *LayerDrawing::ReadItems(layer.drawing);
+    for (const Item &item : *high) {
+        if (!same && !item.drawing) return std::nullopt;
+        items.push_back(same ? item : within(layer, alone(over, item, frame), frame));
+        if (!same && !items.back().drawing) return std::nullopt;
+    }
+    if (int(items.size()) > LayerDrawing::kMostItems) return std::nullopt;
+    layer.drawing = LayerDrawing::ToJson(items);
+    if (!LayerDrawing::ReadItems(layer.drawing)) return std::nullopt;
+    return layer;
+}
+
+/*
+    Which object to have in hand when a History step split a layer in two or made two one
+    (Move to New Layer, Merge with Layer Below, and Undo and Redo of either), and on which
+    layer: the one that went from one to the other, the top one of several. No layer (-1)
+    when it was some other step.
+*/
+struct Went { int layer = -1, item = -1; };
+inline Went regrouped(const EditStack &was, const EditStack &is)
+{
+    const int n = int(was.scopes.size()), m = int(is.scopes.size());
+    if (std::abs(n - m) != 1) return {};
+    const auto &one = n < m ? was.scopes : is.scopes;       // before the split
+    const auto &two = n < m ? is.scopes : was.scopes;       // and after it
+    int at = 1;
+    while (at < one.size() && one.at(at).name == two.at(at).name &&
+           one.at(at).pixels == two.at(at).pixels)
+        ++at;
+    if (at >= one.size()) return {};                        // the top one came or went
+    auto itemsOf = [](const EditScope &l) {
+        return l.isPixelLayer() && l.pixels.isDrawing()
+            ? LayerDrawing::ReadItems(l.pixels.drawing) : nullptr;
+    };
+    const auto all = itemsOf(one.at(at)), low = itemsOf(two.at(at)),
+               high = itemsOf(two.at(at + 1));
+    if (!all || !low || !high || all->size() != low->size() + high->size()) return {};
+    if (n < m) return {at + 1, int(high->size()) - 1};
+    /* It went back to where it had been, or on top. */
+    for (int i = int(all->size()) - 1; i >= 0; --i)
+        if (all->at(size_t(i)).json == high->back().json) return {at, i};
+    return {at, int(all->size()) - 1};
+}
+
 } // namespace LayerItems
 
 #endif // LAYERITEMS_H

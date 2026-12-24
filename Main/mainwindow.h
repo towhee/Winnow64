@@ -1507,7 +1507,7 @@ private slots:
     void buildDevelopSoftProofMenu();
     void chooseSoftProofProfile();
     void updateSoftProofBadge();
-    /* The action row's left-hand view toggles (Clipping, Focus peaking, Soft proof):
+    /* The Scopes header's view toggles (Clipping, Focus peaking, Soft proof):
        active border + full opacity while on. Called by the three toggle paths above. */
     void syncDevelopViewToggleBtns();
     /* Refresh the Develop scopes (histogram + vectorscope) from the image currently shown: the
@@ -2460,6 +2460,8 @@ private:
     QAction *developPaintLayerAction;   // Shift+B
     QAction *developTextLayerAction;    // Shift+T
     QAction *developShapeLayerAction;   // Shift+U
+    QAction *developMoveToLayerAction;  // the text or shape in hand, to a layer of its own
+    QAction *developMergeLayerAction;
     QAction *developBlurLayerAction;    // Opt+B
     QAction *developCopyToLayerAction = nullptr;    // Cmd+J
     QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
@@ -2486,7 +2488,7 @@ private:
     BarBtn *developBlurBtn = nullptr;
     BarBtn *developDrawBtn = nullptr;       // Text and shapes, a menu
     BarBtn *developSamplerBtn = nullptr;   // Screen Sampler (pipette)
-    BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), action row left
+    BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), Scopes header
     BarBtn *developPeakBtn = nullptr;      // Focus peaking (Shift+J)
     BarBtn *developProofBtn = nullptr;     // Soft proof (S)
     enum class DevelopViewToggle { Clip, Peak, Proof };

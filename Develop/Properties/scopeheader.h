@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>
 
 class LayerRowDelegate;
 class QAbstractItemView;
@@ -17,6 +18,13 @@ class QVBoxLayout;
 class QComboBox;
 class QLineEdit;
 class BarBtn;
+
+/* Move to New Layer and Merge with Layer Below, for a layer of text or shapes: what they
+   would do, or why they cannot now (empty = they can). move is empty on any other layer. */
+struct DrawnCommands {
+    QString move, moveTip, moveWhyNot;
+    QString mergeTip, mergeWhyNot;
+};
 
 /*
     ScopeHeader -- the Develop dock's scope control: ONE gradient-headed line naming the
@@ -97,6 +105,8 @@ public:
         QString source;             // a pixel layer's note of where it came from
         QImage  thumb;
     };
+    /* The two commands in the menu of a layer of text or shapes, asked for as it opens. */
+    std::function<DrawnCommands()> drawnCommands;
     static QString baseName();      // "Base": what index 0 is called on screen
     static QString resetPlacementName();    // the menus' second reset for a pixel layer
 
@@ -152,6 +162,8 @@ signals:
     void renameRequested();                      // menu: rename the selected scope
     void renameToRequested(const QString &name); // combo text edit: rename the active scope
     void duplicateRequested();                   // menu: copy of the scope
+    void moveToNewLayerRequested();              // menu, text or shapes: the one in hand
+    void mergeDownRequested();                   // menu, text or shapes: with the one below
     void copyToLayerRequested();                 // menu, mask: its pixels as a new layer
     void copyPixelsRequested();                  // menu, mask: its pixels, to the clipboard
     /* menu: the layers up to index (-1 = all) as one picture, or that baked one again. */

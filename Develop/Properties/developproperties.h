@@ -25,6 +25,7 @@
 class MW;
 class ToneRegionSlider;
 class ScopeHeader;
+struct DrawnCommands;
 class RawPanel;
 class MaskPanel;
 class LayerNotice;
@@ -450,13 +451,19 @@ public:
     QVector<PixelContent> pixelLayers() const;            // the current image's, hidden too
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
     void sendLayerBrush();                        // the brush in hand, to panel, canvas
-    void paintNewLayer();                         // Paint, on a layer still to be made
-    void newText();                               // Text, likewise
-    void newShape(int type);                      // a ShapeEdit::Type, likewise
+    /* On a layer still to be made, whatever is selected. No menu asks for the first two:
+       the --devtest driver does. */
+    void paintNewLayer();
+    void newText();
+    void newShape(int type);                      // a ShapeEdit::Type
     void drawShape(int type);                     // ...on the selected layer, if it can be
     /* Does the next shape, or text, go on the selected layer, or make one? */
     bool drawsOnActive() const;
     bool addsTextToActive() const;
+    /* Move to New Layer, Merge with Layer Below (developregroup.cpp). */
+    DrawnCommands drawnCommands() const;
+    void moveToNewLayer();
+    void mergeWithLayerBelow();
     int  nextShapeType();                         // what Shift+U draws: the last one
     bool blurInHand() const;                      // on a layer, or in a mask on the photo
     QColor layerPaintColor() const { return paintColor; }
@@ -2087,6 +2094,7 @@ private:
     PixelContent toolContent() const;
     bool insertPaintLayer();
     void insertAboveActive(const EditScope &l);             // and make it the active one
+    void insertLayer(int at, const EditScope &l);
     void dropActiveLayer(int select);                       // unasked, and unrecorded
     /* Is that own, or own with the number that keeps it apart from another? */
     static bool isNamedAs(const QString &name, const QString &own);
@@ -2109,6 +2117,11 @@ private:
     bool addDrawn(const PixelContent &one, bool here, const QString &name);
     void followItem(const EditStack &was, const PixelContent &had, int hand);
     void renameActiveLayer(const QString &name);
+    bool settleDrawn();
+    void resumeTool(int tool, bool held);
+    static QString drawnName(const PixelContent &c);        // what its layer is called
+    static QString wordsName(const QString &words);
+    void nameDrawn(const PixelContent &was);
     void keepColors(int field, bool several);
     bool putColorsBack(int field, bool outline);
     struct { QString path, layer; int at = -1; } inHand;
@@ -2132,7 +2145,7 @@ private:
     bool nameText();
     void flushDirty();
     LayerDrawing::Drawing textStyle;          // the next text's; see nextText
-    bool textNew = false;                     // New layer > Text: not on the selected one
+    bool textNew = false;                     // newText: not on the selected layer
     bool textFresh = false;                   // the Text tool is on one not made yet...
     bool textPlaced = false;                  // ...which will start
     QPointF textAt;                           // ...here, in photo pixels
@@ -2159,7 +2172,6 @@ private:
     void startShape(int type, bool ownLayer);
     void beginShape();
     void endShape();
-    void nameShapes(const PixelContent &was);
     QString itemChangeName(const PixelContent &was, const PixelContent &is,
                            QString &value) const;
     LayerDrawing::Drawing shapeStyle;         // the next shape's; see nextShape
@@ -2192,7 +2204,7 @@ private:
     LayerBrush &layerBrush();                 // the one in hand
     QColor paintColor = Qt::black;
     QVector<QColor> paintRecent;              // latest first
-    bool paintFresh = false;                  // New layer > Paint: not the selected one
+    bool paintFresh = false;                  // paintNewLayer: not the selected one
     bool paintInserted = false;               // the stroke under way made its layer
     int  layerToolMode = 0;                   // LayerTool::Off
     QString layerToolPath;                    // the image it was picked up on

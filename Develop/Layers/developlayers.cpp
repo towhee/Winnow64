@@ -194,6 +194,13 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
 */
     const bool shaping = layerToolMode == LayerTool::Shape;
     const EditStack now = stackCache.value(currentImagePath);
+    if (const auto went = LayerItems::regrouped(was, now); went.layer > 0) {
+        /* Moved to a layer of its own, or two layers merged: with the layer it is on. */
+        activeScopeIndex = went.layer;
+        takeItem(went.item);
+        if (shaping) shapeFresh = shapeNew = false;
+        return;
+    }
     if (shaping && now.scopes.size() > was.scopes.size())
         for (int i = 1; i < now.scopes.size(); ++i) {
             /* A shape that comes back with its layer. */
@@ -667,7 +674,7 @@ void DevelopProperties::setLayerTool(int mode)
 
 void DevelopProperties::paintNewLayer()
 {
-    /* From New layer: a layer of its own, even with a paint layer selected. */
+    /* A layer of its own, even with a paint layer selected. */
     if (G::isLogger) G::log("DevelopProperties::paintNewLayer");
     setLayerTool(LayerTool::Off);
     paintFresh = true;
@@ -896,8 +903,8 @@ bool DevelopProperties::isNamedAs(const QString &name, const QString &own)
     if (name == own) return true;
     if (!name.startsWith(own + QLatin1Char(' '))) return false;
     bool number = false;
-    QStringView(name).mid(own.size() + 1).toInt(&number);
-    return number;
+    const int n = QStringView(name).mid(own.size() + 1).toInt(&number);
+    return number && n > 1;                         // as uniqueScopeName counts
 }
 
 void DevelopProperties::insertAboveActive(const EditScope &l)
@@ -905,7 +912,12 @@ void DevelopProperties::insertAboveActive(const EditScope &l)
     EditStack &s = stackCache[currentImagePath];
     if (s.scopes.isEmpty()) s.scopes.append(EditScope());
     s.scopes[0].name = "Global";
-    const int at = aboveActive(s);
+    insertLayer(aboveActive(s), l);
+}
+
+void DevelopProperties::insertLayer(int at, const EditScope &l)
+{
+    EditStack &s = stackCache[currentImagePath];
     /* As in addPixelLayer: what diffLinkedScopes compares with gets the same change. */
     if (propagateScopesBase.size() == s.scopes.size()) propagateScopesBase.insert(at, l);
     s.scopes.insert(at, l);
