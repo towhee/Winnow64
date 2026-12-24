@@ -354,10 +354,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
         noteEdit(tr("Opacity"), QString::number(percent), "layer/opacity");
         emit paramsChanged();
     });
-    connect(layerPanel, &LayerPanel::toolRequested, this, [this](int mode) {
-        if (mode == LayerTool::Blur) toggleBlurTool();      // it may be a mask's
-        else setLayerTool(mode);
-    });
+    connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
     connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
     connect(layerPanel, &LayerPanel::brushEdited, this,
             [this](double size, double feather, double flow) {
@@ -379,9 +376,6 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(box, &TextBox::moveWanted, this, [this] { setLayerTool(LayerTool::Move); });
     ShapePanel *shapes = layerPanel->shapeRows();
     connect(shapes, &ShapePanel::styleEdited, this, &DevelopProperties::onShapeStyle);
-    connect(shapes, &ShapePanel::editToggled, this, [this](bool on) {
-        setLayerTool(on ? LayerTool::Shape : LayerTool::Off);
-    });
     connect(layerPanel, &LayerPanel::shadowEdited, this,
             [this](int field, const QVariant &value) {
         if (layerPanel->showsText()) onTextStyle(field, value);
@@ -510,6 +504,14 @@ bool DevelopProperties::blursOnActive() const
     return !c.isBaked() && !c.isPaint();
 }
 
+/* A pasted or copied layer: pixels of its own, and neither a bake nor an annotation. */
+bool DevelopProperties::activeIsPasted() const
+{
+    if (!activeIsPixelLayer()) return false;
+    const PixelContent c = activePixels();
+    return !c.asset.isEmpty() && !c.isBaked();
+}
+
 /* Why a layer cannot be drawn, or not all of it; empty = it can. */
 QString DevelopProperties::layerProblem(const PixelContent &c, bool toWorkOn) const
 {
@@ -576,8 +578,7 @@ void DevelopProperties::syncLayerPanel()
     if (st.isShape) fillShapeState(st.shape);
     if (st.isText || st.isShape) st.shadow = shadowState(st.isText);
     st.paintsHere = paintsOnActive();
-    st.blursHere = blursOnActive();
-    st.blursMore = blurBrushIn(activeScope()) >= 0;
+    st.pasted = activeIsPasted();
     st.name = activeScopeIndex > 0 && activeScope() ? activeScope()->name
                                                     : ScopeHeader::baseName();
     st.tool = layerToolMode;
@@ -1018,6 +1019,34 @@ void DevelopProperties::toggleBlurTool()
     reopenSubmask(brush);
     noteNonMaskInteraction();
     emit maskTintHideRequested();           // the blur is what to look at; O shows it
+}
+
+void DevelopProperties::syncBlurBrush()
+{
+/*
+    The Brush button in Effects > Blur, for the photo: with Base, a mask or a baked layer
+    selected it does what Opt+B does. A pasted layer has its own Blur, beside the Eraser,
+    and an annotation has none, so there it is greyed and says where to go.
+
+    Called by applyBlurTypeRows: whenever Blur's rows are built or chosen.
+*/
+    if (!blurBrushBtn) return;
+    const bool pasted = activeIsPasted();
+    const bool annotation = !pasted && activeIsPixelLayer() && !activePixels().isBaked();
+    const bool blurs = !pasted && !annotation;
+    const QString key = QKeySequence("Alt+B").toString(QKeySequence::NativeText);
+    blurBrushBtn->setEnabled(blurs);
+    blurBrushBtn->setChecked(blurs && blurInHand());
+    blurBrushBtn->setToolTip(
+        pasted ? tr("This brush blurs the photo. To soften the selected layer where you "
+                    "paint, click Blur beside Eraser under Layers.")
+        : annotation ? tr("This brush blurs the photo. Select Base or a mask under Layers "
+                          "first.")
+        : blurBrushIn(activeScope()) >= 0
+        ? tr("Paint on the photo to blur more of it, in the selected mask. Hold Opt/Alt to "
+             "take blur away.  (%1)").arg(key)
+        : tr("Paint on the photo where it should be soft. This makes a new mask with a "
+             "Gaussian blur, above the selected layer.  (%1)").arg(key));
 }
 
 void DevelopProperties::addBlurMask()

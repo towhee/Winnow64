@@ -3366,6 +3366,9 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::cancelPointColorPick);
     connect(developProperties, &DevelopProperties::detailRoiNeeded,
             this, &MW::onDetailRoiNeeded);
+    /* Queued: it rebuilds the tree the button is in. */
+    connect(developProperties, &DevelopProperties::blurBrushRequested,
+            this, &MW::toggleBlur, Qt::QueuedConnection);
     connect(developProperties, &DevelopProperties::detailPointNudged,
             this, &MW::onDetailPointNudged);
     /* The dropper / Auto WB need the pre-develop WorkingImage before the image has been
@@ -4060,7 +4063,9 @@ void MW::createDevelopDock()
         b->setActive(on);
     };
     toolBtn(developPaintBtn, "brush.png",
-            tr("Paint on the photo with a color, on a layer of its own  (%1)")
+            tr("Paint on the photo with a color. It goes on the selected pixel layer, or "
+               "on a new one with Base or a mask selected. Hold Opt/Alt and click to take "
+               "a color from the photo.  (%1)")
                 .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText)));
     connect(developPaintBtn, &BarBtn::clicked, this,
             [this] { toggleLayerTool(LayerTool::Paint); });

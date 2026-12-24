@@ -22,7 +22,7 @@ class QPushButton;
     submasks:
 
         Source    [ heron_0412.NEF             ] [?]
-        [ Select v ] [ Move ] [ Eraser ] [ Paint ] [ Blur ]
+        [ Select v ] [ Move ] [ Eraser ] [ Blur ]       (Blur: a pasted or copied layer)
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will; or what
                                          the rows are about, and where the next one goes)
@@ -57,6 +57,11 @@ class QPushButton;
 
     SELECT lists the texts or shapes on the layer, or its paint, with All above them.
 
+    PAINT HAS NO BUTTON HERE, on any layer: the one in the Develop action row is always in
+    sight and does the same. BLUR has one only where it softens the layer's own pixels. The
+    brush that blurs the photo is in Effects > Blur, beside its Amount
+    (DevelopProperties::syncBlurBrush).
+
     A LAYER OF SEVERAL TEXTS OR SHAPES: with the Text or Shape tool in hand the rows are
     about the one that is in hand, and its size and Rotation too. With neither, the rows
     are about those selected on the photo, or every one when none is, a row they differ in
@@ -89,8 +94,7 @@ public:
         bool    isLayer = true;         // a pixel layer is selected
         bool    hasSource = true;       // ...of pixels from somewhere: not paint or text
         bool    paintsHere = true;      // paint goes on it, not on a new one above
-        bool    blursHere = true;       // Blur softens it, not the photo with a mask
-        bool    blursMore = false;      // ...a mask that is there: the selected one
+        bool    pasted = false;         // a pasted or copied layer: it has Blur
         bool    isText = false;         // text is selected, or being started
         bool    isShape = false;        // ...or a shape
         bool    drawsAbove = false;     // ...a new one, above what is selected
@@ -162,7 +166,6 @@ private:
     QPushButton    *selectBtn   = nullptr;
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
-    QPushButton    *paintBtn    = nullptr;
     QPushButton    *blurBtn     = nullptr;
     /* Lines between the groups, drawn in paintEvent: under the tools, over the shadow,
        and over where the layer sits. */

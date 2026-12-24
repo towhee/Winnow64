@@ -1173,6 +1173,7 @@ signals:
        on every change, so MW redraws it at the new radius. */
     void refineBandShown(bool on);
     void detailRoiNeeded();
+    void blurBrushRequested();          // Effects > Blur > Brush, the same as Opt+B
     /* Pixel layers. layerToolChanged arms, swaps or (Off) retires ImageView's tool;
        layerContentChanged moves the handles when the recipe changed some other way. */
     void layerToolChanged(int mode, const PixelContent &content);
@@ -1363,6 +1364,7 @@ private:
     /* Effects > Blur's type picker (EditParams::blurType) and the rows each type uses
        (applyBlurTypeRows hides the rest, like applyEffectsChoice). */
     QPointer<QComboBox> blurTypeCombo;
+    QPointer<QPushButton> blurBrushBtn;    // beside it: paint a blur (syncBlurBrush)
     /* Effects > Kaleidoscope's type picker (EditParams::kaleidoType: Mirror /
        Hyperbolic); applyKaleidoTypeRows shows the type's own rows. */
     QPointer<QComboBox> kaleidoTypeCombo;
@@ -2107,12 +2109,14 @@ private:
     void resetPixelLayer();
     bool paintsOnActive() const;
     bool blursOnActive() const;
+    bool activeIsPasted() const;
     int  aboveActive(const EditStack &s) const;
     int  blurBrushIn(const EditScope *l) const;
     bool dropBlankBlur();
     bool blurMissed(const EditScope &l, const QJsonObject &stroke) const;
     void showBlurEffect();                                  // choose Blur under Effects
     void openEffects();                                     // unfold the section
+    void syncBlurBrush();                                   // its Brush button
     QString layerBrushKey() const;
     PixelContent toolContent() const;
     bool insertPaintLayer();

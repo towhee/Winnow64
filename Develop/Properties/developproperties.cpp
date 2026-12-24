@@ -9043,8 +9043,21 @@ void DevelopProperties::addEffects()
             emit kaleidoToolChanged();       // the canvas handles depend on the type
         });
         blurTypeCombo = combo;
+        /* The brush that blurs the photo, beside the Amount it is painted with. It is
+           Opt+B, which rebuilds this tree, so MW takes the signal queued. Checked by
+           syncBlurBrush and not by the click, which may be refused. */
+        QPushButton *brush = new QPushButton(tr("Brush"), rw);
+        brush->setStyleSheet(LayerPanel::buttonCss());
+        brush->setCheckable(true);
+        brush->setFocusPolicy(Qt::NoFocus);      // Return and Esc stay the brush's
+        connect(brush, &QPushButton::clicked, this, [this] {
+            syncBlurBrush();
+            emit blurBrushRequested();
+        });
+        blurBrushBtn = brush;
         hb->addWidget(lbl);
         hb->addWidget(combo);
+        hb->addWidget(brush);
         hb->addStretch(1);
         setIndexWidget(typeIdx, rw);
     }
@@ -9137,6 +9150,7 @@ void DevelopProperties::applyBlurTypeRows()
         model->setData(idx, hide, UR_isHidden);
         setRowHidden(idx.row(), idx.parent(), hide);
     }
+    syncBlurBrush();
     scheduleContentFit();
 }
 
@@ -10436,6 +10450,7 @@ void DevelopProperties::itemChange(QModelIndex idx)
         /* A Blur mask's: what the next one starts with. */
         if (source == "blurAmount" && blurBrushIn(activeScope()) >= 0)
             setBlurAmount(v.toDouble());
+        if (source == "blurAmount") syncBlurBrush();    // at 0 the mask blurs no more
         /* The Curves panel's Parametric view DRAWS Basic's tone sliders, so any of them
            moving has to redraw the plot. Cheap (a copy + an update), and it keeps the two
            views of the same params from disagreeing. */

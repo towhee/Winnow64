@@ -67,7 +67,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(sourceRow);
 
     /* ---- Tools ---- */
-    const QString btnCss = buttonCss(8);        // five of them, within the dock's width
+    const QString btnCss = buttonCss(8);        // four of them, within the dock's width
     QHBoxLayout *tools = new QHBoxLayout;
     tools->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
                               G::headerBtnRightInset, 0);
@@ -91,11 +91,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(eraserBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Erase ? LayerTool::Off : LayerTool::Erase);
     });
-    paintBtn = button(tr("Paint"));
-    paintBtn->setCheckable(true);
-    connect(paintBtn, &QPushButton::clicked, this, [this] {
-        emit toolRequested(tool == LayerTool::Paint ? LayerTool::Off : LayerTool::Paint);
-    });
     blurBtn = button(tr("Blur"));
     blurBtn->setCheckable(true);
     connect(blurBtn, &QPushButton::clicked, this, [this] {
@@ -104,7 +99,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     tools->addWidget(selectBtn);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
-    tools->addWidget(paintBtn);
     tools->addWidget(blurBtn);
     tools->addStretch(1);
     toolsHelp = help();                 // shown until setState: counts in the dock's width
@@ -385,7 +379,6 @@ void LayerPanel::setState(const State &st)
     items = st.items;
     moveBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
-    paintBtn->setChecked(tool == LayerTool::Paint);
     blurBtn->setChecked(tool == LayerTool::Blur);
     /* With a new text or shape starting, what is selected is not what the rows are
        about. */
@@ -396,7 +389,7 @@ void LayerPanel::setState(const State &st)
     if (st.isText) drawing->setState(st.text);
     drawing->setTyping(tool == LayerTool::Text);
     drawing->setVisible(st.isText);
-    if (st.isShape) shape->setState(st.shape, tool == LayerTool::Shape);
+    if (st.isShape) shape->setState(st.shape);
     shape->setVisible(st.isShape);
     ofText = st.isText;
     const bool casts = st.isText || st.isShape;
@@ -478,24 +471,13 @@ void LayerPanel::setState(const State &st)
                                       .arg(QKeySequence("Shift+E").toString(
                                           QKeySequence::NativeText))
                                 : why);
-    const bool paints = drawn || !st.paintsHere;
-    paintBtn->setEnabled(paints);
-    paintBtn->setToolTip(paints ? tr("Paint on the photo with a color. Hold Opt/Alt and "
-                                     "click to take a color from the photo.  (%1)")
-                                      .arg(QKeySequence("Shift+B").toString(
-                                          QKeySequence::NativeText))
-                                : why);
-    /* On what is not a pasted layer it makes a mask that blurs, which needs no pixels. */
-    const bool blurs = drawn || !st.blursHere;
-    const QString blurKey = QKeySequence("Alt+B").toString(QKeySequence::NativeText);
-    blurBtn->setEnabled(blurs);
-    blurBtn->setToolTip(!blurs ? why
-        : st.blursHere ? tr("Paint on the layer to soften its pixels and its edge. The "
-                            "photo under it is not touched.  (%1)").arg(blurKey)
-        : st.blursMore ? tr("Paint on the photo to blur more of it, in the mask \"%1\".  "
-                            "(%2)").arg(st.name, blurKey)
-                       : tr("Paint on the photo to blur it. This makes a new mask above "
-                            "\"%1\".  (%2)").arg(st.name, blurKey));
+    blurBtn->setVisible(own && st.pasted);
+    blurBtn->setEnabled(drawn);
+    blurBtn->setToolTip(drawn ? tr("Paint on the layer to soften its pixels and its edge. "
+                                   "The photo under it is not touched.  (%1)")
+                                    .arg(QKeySequence("Alt+B").toString(
+                                        QKeySequence::NativeText))
+                              : why);
     QString where;
     if (st.drawsAbove)
         where = (st.isText ? tr("What you type makes a new layer above \"%1\".")

@@ -1,13 +1,11 @@
 #include "Develop/Layers/shapepanel.h"
 #include "Develop/Layers/colorswatch.h"
-#include "Develop/Layers/layerpanel.h"          // buttonCss
 #include "Develop/Layers/panelparts.h"
 #include "Develop/Layers/shapeedit.h"
 #include "Develop/Properties/paneleditor.h"
 #include "Main/global.h"
 #include <QCheckBox>
 #include <QComboBox>
-#include <QPushButton>
 #include <QVBoxLayout>
 
 ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
@@ -50,17 +48,7 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     connect(typeCombo, &QComboBox::activated, this, [this](int t) {
         if (!populating) emit styleEdited(Type, t);
     });
-    editBtn = new QPushButton(tr("Edit"), this);
-    editBtn->setStyleSheet(LayerPanel::buttonCss());
-    editBtn->setCheckable(true);
-    editBtn->setFocusPolicy(Qt::NoFocus);
-    editBtn->setToolTip(tr("Show the shape's handles on the photo, to move, size and turn "
-                           "it, and to curve a line or an arrow. Drag beside it to draw "
-                           "another.  (%1)")
-                            .arg(QKeySequence("Shift+U").toString(
-                                QKeySequence::NativeText)));
-    connect(editBtn, &QPushButton::clicked, this, &ShapePanel::editToggled);
-    rows->addRow("shapeType", tr("Shape"), QString(), {typeCombo, editBtn});
+    rows->addRow("shapeType", tr("Shape"), QString(), {typeCombo});
 
     /* ---- Its colors, and how much of them covers the photo ---- */
     fillOn = tick(Filled);
@@ -93,7 +81,7 @@ ShapePanel::ShapePanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(rows);
 }
 
-void ShapePanel::setState(const State &st, bool editing)
+void ShapePanel::setState(const State &st)
 {
     populating = true;
     const int types = st.types ? st.types : 1 << st.type;
@@ -107,7 +95,6 @@ void ShapePanel::setState(const State &st, bool editing)
         ? tr("There are several kinds of shape on this layer. Choose one to turn them all "
              "into that.")
         : tr("What the shape is. A selected one is turned into another."));
-    editBtn->setChecked(editing);
 
     rows->setRowShown("shapeFill", boxes);
     const bool filled = st.filled || mixed(Filled);

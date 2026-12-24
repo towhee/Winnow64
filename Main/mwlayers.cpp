@@ -779,8 +779,8 @@ void MW::showDevelopShapeMenu()
 void MW::toggleBlur()
 {
 /*
-    Opt+B and the Develop menu. DevelopProperties decides which Blur fits the selected
-    layer: a brush on its pixels, or a mask that blurs the photo.
+    Opt+B, the Develop menu, and Brush in Effects > Blur. DevelopProperties decides which
+    Blur fits the selected layer: a brush on its pixels, or a mask that blurs the photo.
 */
     if (!developMode()) {
         if (G::popup)
