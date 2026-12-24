@@ -736,6 +736,7 @@ set(WINNOW_HEADERS
     Develop/Layers/shapepanel.h
     Develop/Layers/shapetool.h
     Develop/Layers/texttool.h
+    Develop/Layers/texthandles.h
     Develop/Layers/layertransform.h
     Develop/Layers/layeritems.h
     Develop/Layers/layerrows.h

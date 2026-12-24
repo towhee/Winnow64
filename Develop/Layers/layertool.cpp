@@ -144,7 +144,7 @@ int LayerTool::handleAt(QPointF at) const
 QCursor LayerTool::cursor() const
 {
     if (isBrush()) return Qt::BlankCursor;           // the brush ring is the cursor
-    if (on == Text) return Qt::IBeamCursor;
+    if (on == Text) return text->cursor();
     if (on == Shape) return shape->cursor();
     const int h = drag != None ? drag : hover;
     switch (h) {
@@ -192,7 +192,7 @@ void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
 {
     pointer = at;
     pointerIn = true;
-    if (on == Text) { text->move(at); return; }
+    if (on == Text) { text->move(at, mods); return; }
     if (on == Shape) { shape->move(at, mods); return; }
     const QSizeF frame = canvas.frame();
     if (on == Move && drag != None) {
@@ -253,6 +253,7 @@ void LayerTool::release()
 void LayerTool::leave()
 {
     pointerIn = false;
+    text->leave();
     shape->leave();
     if (drag == None) hover = None;
     canvas.update();

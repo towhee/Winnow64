@@ -5,6 +5,7 @@
 #include <QPolygonF>
 #include <QStyleHints>
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr double kReach = 10.0;             // viewport px round a text that still are it
@@ -24,6 +25,8 @@ void TextTool::begin(const PixelContent &c)
     if (G::isLogger) G::log("TextTool::begin");
     on = true;
     selecting = typing = false;
+    drag = {};
+    hover = LayerTransform::None;
     anchor = position = 0;
     setContent(c);
 }
@@ -33,11 +36,18 @@ void TextTool::end()
     if (!on) return;
     if (G::isLogger) G::log("TextTool::end");
     on = selecting = typing = false;
+    drag = {};
     blinker.stop();
     canvas.update();
 }
 
 void TextTool::setContent(const PixelContent &c)
+{
+    if (drag.moved) return;                 // the gesture in flight owns it
+    take(c);
+}
+
+void TextTool::take(const PixelContent &c)
 {
     content = c;
     if (shown != c.drawing) {
@@ -110,11 +120,52 @@ int TextTool::placeAt(QPointF view) const
     return text ? carets.nearest(emAt(view)) : -1;
 }
 
+/* ---- The handles ---- */
+
+bool TextTool::hasHandles() const
+{
+    return text && !carets.isEmpty() && !text->letters.box.isEmpty();
+}
+
+TextHandles::Quad TextTool::quadOf(const QRectF &r) const
+{
+    return {viewAt(r.topLeft()), viewAt(r.topRight()), viewAt(r.bottomRight()),
+            viewAt(r.bottomLeft())};
+}
+
+TextHandles::Quad TextTool::box() const
+{
+    return ToolBox::grown(quadOf(carets.box()), TextHandles::kOut);
+}
+
+int TextTool::handleAt(QPointF view) const
+{
+    if (!on || !hasHandles() || canvas.frame().isEmpty() ||
+        carets.box().contains(emAt(view)))
+        return LayerTransform::None;
+    return TextHandles::at(box(), view);
+}
+
+QCursor TextTool::cursor() const
+{
+    const int h = drag.isOn() ? drag.handle : hover;
+    return h == LayerTransform::None || !hasHandles()
+        ? Qt::IBeamCursor : TextHandles::cursor(box(), h, drag.isOn());
+}
+
 /* ---- Mouse ---- */
 
 void TextTool::press(QPointF at, Qt::KeyboardModifiers mods)
 {
     if (!on) return;
+    pointer = at;
+    if (const int h = handleAt(at); h != LayerTransform::None) {
+        drag = TextHandles::grab(h, content, carets.box(), at, photoAt(at));
+        /* The click took the keys from the box: a Backspace now must not be the photo's. */
+        emit caretWanted(anchor, position);
+        canvas.update();
+        return;
+    }
     const bool here = isOver(at);
     if (!here)                                      // comes back with what is there now
         emit pressedAway(photoAt(at), !canvas.onPicture || canvas.onPicture(at));
@@ -126,21 +177,52 @@ void TextTool::press(QPointF at, Qt::KeyboardModifiers mods)
     emit caretWanted(grabbed, place);
 }
 
-void TextTool::move(QPointF at)
+void TextTool::move(QPointF at, Qt::KeyboardModifiers mods)
 {
-    if (!selecting) return;
-    const int place = placeAt(at);
-    if (place >= 0 && place != position) emit caretWanted(grabbed, place);
+    if (!on) return;
+    pointer = at;
+    if (drag.isOn()) {
+        if (!drag.to(at, photoAt(at), mods, canvas.frame())) return;
+        take(drag.now);
+        emit placed(content, false);
+        return;
+    }
+    if (selecting) {
+        const int place = placeAt(at);
+        if (place >= 0 && place != position) emit caretWanted(grabbed, place);
+        return;
+    }
+    if (const int now = handleAt(at); now != hover) {
+        hover = now;
+        canvas.update();
+    }
 }
 
 void TextTool::release()
 {
     selecting = false;
+    const TextHandles::Drag was = std::exchange(drag, {});
+    if (!was.isOn()) return;
+    if (was.moved) emit placed(was.now, true);
+    else if (isOver(was.pressed)) {
+        const int place = placeAt(was.pressed);     // a click just beside the letters
+        emit caretWanted(place, place);
+    }
+    hover = handleAt(pointer);
+    canvas.update();
+}
+
+void TextTool::leave()
+{
+    hover = LayerTransform::None;
 }
 
 void TextTool::doubleClick(QPointF at)
 {
-    if (on && isOver(at)) emit wordWanted(placeAt(at));
+    if (!on) return;
+    /* Taking hold of a handle twice in a row is no double-click. */
+    if (handleAt(at) != LayerTransform::None) press(at, Qt::NoModifier);
+    else if (isOver(at)) emit wordWanted(placeAt(at));
 }
 
 /* ---- Drawing ---- */
@@ -151,18 +233,19 @@ void TextTool::paint(QPainter *p)
     p->save();
     p->setRenderHint(QPainter::Antialiasing, true);
 
-    /* Which text it is: a faint box, as the brushes show a layer's. */
-    auto quad = [this](const QRectF &r) {
-        return QPolygonF(QList<QPointF>{viewAt(r.topLeft()), viewAt(r.topRight()),
-                                        viewAt(r.bottomRight()), viewAt(r.bottomLeft())});
+    /* Which text it is: a faint box, as the brushes show a layer's, with its handles once
+       there is a letter to size. */
+    auto polygon = [](const TextHandles::Quad &q) {
+        return QPolygonF(QList<QPointF>{q[0], q[1], q[2], q[3]});
     };
     if (!text->text.isEmpty()) {
-        const QPolygonF box = quad(carets.box().adjusted(-0.08, 0.0, 0.08, 0.0));
+        const TextHandles::Quad q = box();
         p->setBrush(Qt::NoBrush);
         p->setPen(QPen(QColor(0, 0, 0, 80), 3.0));
-        p->drawPolygon(box);
+        p->drawPolygon(polygon(q));
         p->setPen(QPen(QColor(255, 255, 255, 130), 1.2));
-        p->drawPolygon(box);
+        p->drawPolygon(polygon(q));
+        if (hasHandles()) TextHandles::paint(p, q, drag.isOn() ? drag.handle : hover);
     }
 
     const int from = std::min(anchor, position), to = std::max(anchor, position);
@@ -185,8 +268,9 @@ void TextTool::paint(QPainter *p)
                 auto run = parts[i++];
                 while (i < parts.size() && parts[i].first <= run.second + 1e-3)
                     run.second = std::max(run.second, parts[i++].second);
-                p->drawPolygon(quad(QRectF(QPointF(run.first, r.y - carets.up),
-                                           QPointF(run.second, r.y + carets.down))));
+                p->drawPolygon(polygon(quadOf(
+                    QRectF(QPointF(run.first, r.y - carets.up),
+                           QPointF(run.second, r.y + carets.down)))));
             }
         }
     }

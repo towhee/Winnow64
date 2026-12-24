@@ -328,9 +328,10 @@ void DevelopProperties::endShape()
 QString DevelopProperties::itemChangeName(const PixelContent &was, const PixelContent &is,
                                           QString &value) const
 {
-    /* Of a shape, or of a text that was put somewhere else. Both are given with it as on
-       a layer of its own. It goes by what is seen on the photo: where an object is on its
-       layer is in its drawing, so a move changes that too, by a hair in every number. */
+    /* Of a shape, or of a text that was sized, turned or put somewhere else. Both are
+       given with it as on a layer of its own. It goes by what is seen on the photo: where
+       an object is on its layer is in its drawing, so a move changes that too, by a hair
+       in every number. */
     const auto a = LayerDrawing::Read(was.drawing), b = LayerDrawing::Read(is.drawing);
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (was == is || !a || !b || frame.isEmpty()) return QString();
@@ -350,6 +351,14 @@ QString DevelopProperties::itemChangeName(const PixelContent &was, const PixelCo
             ? tr("%1 px").arg(qRound(s.width()))
             : tr("%1 x %2 px").arg(qRound(s.width())).arg(qRound(s.height()));
         return tr("Size shape");
+    }
+    if (text) {
+        /* As the panel's Size row calls it, and says it. */
+        const double px = b->size * LayerTransform::unitOf(is, frame);
+        if (std::abs(px - a->size * LayerTransform::unitOf(was, frame)) > 0.05) {
+            value = QString::number(px, 'f', 0) + " px";
+            return tr("Text size");
+        }
     }
     if (std::abs(LayerTransform::wrapped(is.rotation - was.rotation)) > 0.005) {
         value = QString::number(is.rotation, 'f', 1) + QChar(0x00B0);

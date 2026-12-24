@@ -4,30 +4,15 @@
 #include <QPainter>
 #include <QPolygonF>
 #include <cmath>
+#include <utility>
 
 namespace {
 
 /* Viewport pixels. */
-constexpr double kOut = 5.0;        // the border is this far outside the item
-constexpr double kReach = 4.0;      // ...and a click this far outside the border is on it
+constexpr double kOut = TextHandles::kOut;  // the border is this far outside the item
+constexpr double kReach = 4.0;              // ...and a click this far off it is on it
 
 double Dot(QPointF a, QPointF b) { return QPointF::dotProduct(a, b); }
-
-/* The four corners moved outward by `by`, along the sides they are between. */
-std::array<QPointF, 4> Grown(const std::array<QPointF, 4> &q, double by)
-{
-    auto along = [](QPointF d) {
-        const double len = std::hypot(d.x(), d.y());
-        return len > 1e-9 ? d / len : QPointF();
-    };
-    QPointF x = along(q[1] - q[0]), y = along(q[3] - q[0]);
-    /* A level line has no height, and a point neither. */
-    if (x.isNull()) x = y.isNull() ? QPointF(1, 0) : QPointF(y.y(), -y.x());
-    if (y.isNull()) y = QPointF(-x.y(), x.x());
-    x *= by;
-    y *= by;
-    return {q[0] - x - y, q[1] + x - y, q[2] + x + y, q[3] - x + y};
-}
 
 /* Is p in the box with these corners? They are a rectangle's, turned any way. */
 bool Holds(const std::array<QPointF, 4> &q, QPointF p)
@@ -57,7 +42,13 @@ void ItemPicker::setContent(const PixelContent &c, const QVector<int> &now)
     content = c;
     frame = f;
     selected = now;
+    const bool over = hover >= 0 || knob != LayerTransform::None;
     if (!same) layOut();
+    /* What was being dragged is not selected any more: another photo, or another layer. */
+    if (drag.isOn() && !selected.contains(dragged)) drag = {};
+    /* The pointer may be on another one now, or on none: they changed, or it is another
+       layer. */
+    if (over && !drag.isOn()) lookAt(pointer);
     canvas.update();
 }
 
@@ -72,17 +63,18 @@ void ItemPicker::layOut()
                     const LayerDrawing::Item &item = all->at(size_t(i));
                     if (!item.drawing || LayerDrawing::Bounds(*item.drawing).isEmpty())
                         continue;                   // one that cannot be read
-                    items.push_back({i, LayerTransform::corners(
-                        LayerItems::alone(content, item, frame), frame)});
+                    const PixelContent alone = LayerItems::alone(content, item, frame);
+                    items.push_back({i, LayerTransform::corners(alone, frame), alone,
+                                     item.drawing->kind == LayerDrawing::Kind::Text
+                                         ? item.drawing->letters.box : QRectF()});
                 }
         }
         else if (content.isPaint() && !content.paintBox.isEmpty())
-            items.push_back({0, LayerTransform::corners(content, frame)});
+            items.push_back({0, LayerTransform::corners(content, frame), {}, {}});
     }
-    /* The pointer may be on another one now, or on none: they changed, or it is another
-       layer. */
-    if (hover >= 0) hover = itemAt(pointer);
-    if (items.size() != had) pressed = -1;
+    if (items.size() == had) return;
+    pressed = -1;
+    drag = {};
 }
 
 ItemPicker::Quad ItemPicker::border(const One &one) const
@@ -91,7 +83,7 @@ ItemPicker::Quad ItemPicker::border(const One &one) const
     for (size_t k = 0; k < 4; ++k)
         q[k] = canvas.toView(QPointF(one.corners[k].x() / frame.width(),
                                      one.corners[k].y() / frame.height()));
-    return Grown(q, kOut);
+    return ToolBox::grown(q, kOut);
 }
 
 int ItemPicker::itemAt(QPointF at) const
@@ -102,7 +94,7 @@ int ItemPicker::itemAt(QPointF at) const
     double least = 0.0;
     for (const One &one : items) {
         const Quad q = border(one);
-        if (!Holds(Grown(q, kReach), at)) continue;
+        if (!Holds(ToolBox::grown(q, kReach), at)) continue;
         const double area = AreaOf(q);
         if (best >= 0 && area > least) continue;    // of two as large, the upper one
         best = one.index;
@@ -111,21 +103,95 @@ int ItemPicker::itemAt(QPointF at) const
     return best;
 }
 
+const ItemPicker::One *ItemPicker::oneAt(int index) const
+{
+    for (const One &one : items)
+        if (one.index == index) return &one;
+    return nullptr;
+}
+
+int ItemPicker::handleAt(QPointF at, int *item) const
+{
+    /* The upper ones first. Beside the picture too: a text at its edge has some there. */
+    for (auto one = items.rbegin(); one != items.rend(); ++one) {
+        if (one->letters.isEmpty() || !selected.contains(one->index)) continue;
+        const int h = TextHandles::at(border(*one), at);
+        if (h == LayerTransform::None) continue;
+        *item = one->index;
+        return h;
+    }
+    return LayerTransform::None;
+}
+
+QCursor ItemPicker::cursor() const
+{
+    const int h = drag.isOn() ? drag.handle : knob;
+    const One *one = h == LayerTransform::None ? nullptr
+                                               : oneAt(drag.isOn() ? dragged : knobOf);
+    return one ? TextHandles::cursor(border(*one), h, drag.isOn()) : Qt::PointingHandCursor;
+}
+
 /* ---- Mouse ---- */
+
+void ItemPicker::lookAt(QPointF at)
+{
+    knob = handleAt(at, &knobOf);
+    hover = knob == LayerTransform::None ? itemAt(at) : -1;
+}
 
 void ItemPicker::hoverAt(QPointF at)
 {
     pointer = at;
-    const int now = itemAt(at);
-    if (now == hover) return;
-    hover = now;
-    canvas.update();
+    const int had = hover, hadKnob = knob, hadOf = knobOf;
+    lookAt(at);
+    if (hover != had || knob != hadKnob || knobOf != hadOf) canvas.update();
 }
 
 void ItemPicker::leave()
 {
-    if (hover < 0) return;
+    if (hover < 0 && knob == LayerTransform::None) return;
     hover = -1;
+    knob = LayerTransform::None;
+    canvas.update();
+}
+
+QPointF ItemPicker::photoAt(QPointF view) const
+{
+    const QPointF n = canvas.toNorm(view);
+    return QPointF(n.x() * frame.width(), n.y() * frame.height());
+}
+
+bool ItemPicker::grab(QPointF at)
+{
+    pointer = at;
+    int item = -1;
+    const int h = handleAt(at, &item);
+    const One *one = h == LayerTransform::None ? nullptr : oneAt(item);
+    if (!one) return false;
+    dragged = item;
+    drag = TextHandles::grab(h, one->alone, one->letters, at, photoAt(at));
+    pressed = hover = -1;
+    knob = LayerTransform::None;
+    canvas.update();
+    return true;
+}
+
+void ItemPicker::dragTo(QPointF at, Qt::KeyboardModifiers mods)
+{
+    pointer = at;
+    /* What comes back through setContent moves the border and its handles. */
+    if (!drag.to(at, photoAt(at), mods, frame)) return;
+    const PixelContent now = drag.now;              // setContent may end the drag
+    emit placed(dragged, now, false);
+}
+
+void ItemPicker::drop(bool toggle)
+{
+    const TextHandles::Drag was = std::exchange(drag, {});
+    if (!was.isOn()) return;
+    if (was.moved) emit placed(dragged, was.now, true);
+    else if (itemAt(was.pressed) == dragged) emit clicked(dragged, toggle);
+    lookAt(pointer);
     canvas.update();
 }
 
@@ -161,6 +227,10 @@ void ItemPicker::paint(QPainter *p)
         p->drawPolygon(box);
         p->setPen(QPen(on ? G::appleBlue : QColor(255, 255, 255, 220), on ? 2.0 : 1.2));
         p->drawPolygon(box);
+        if (!on || one.letters.isEmpty()) continue;
+        TextHandles::paint(p, q, drag.isOn() ? dragged == one.index ? drag.handle
+                                                                    : LayerTransform::None
+                               : knobOf == one.index ? knob : LayerTransform::None);
     }
     p->restore();
 }

@@ -191,6 +191,9 @@ private slots:
     void tooMuchTextIsRefused();
     void oneOfSeveral_data();
     void oneOfSeveral();
+    void theHandlesSizeAndTurn();
+    void aSmallTextCanStillBeClicked();
+    void undoAfterAHandleIsThePhotos();
 };
 
 void TstTextTool::initTestCase()
@@ -760,6 +763,93 @@ void TstTextTool::oneOfSeveral()
     QVERIFY(std::abs(now[1].turn - had[1].turn) < 1e-5);
     const QRectF is = bounds(one(1), kFrame);
     QVERIFY(QLineF(is.topLeft(), was.topLeft()).length() < 2.0);
+}
+
+/* ---- The handles ---- */
+
+/* The box the handles are on, on screen. */
+static std::array<QPointF, 4> handlesOf(const Session &s)
+{
+    const Drawing d = s.drawing();
+    const QRectF b = LayerDrawing::CaretsOf(d).box();
+    return ToolBox::grown({viewOf(s.content, d, b.topLeft()),
+                           viewOf(s.content, d, b.topRight()),
+                           viewOf(s.content, d, b.bottomRight()),
+                           viewOf(s.content, d, b.bottomLeft())}, TextHandles::kOut);
+}
+
+void TstTextTool::theHandlesSizeAndTurn()
+{
+    Session s("Great Blue\nHeron");
+    int steps = 0;
+    QObject::connect(s.tool.textTool(), &TextTool::placed, &s,
+                     [&](const PixelContent &c, bool done) { s.content = c; steps += done; });
+    s.box.setCaret(6, 10);
+    auto q = handlesOf(s);
+    const double size = s.drawing().size;
+    s.tool.move(q[2], Qt::NoModifier);
+    QCOMPARE(s.tool.cursor().shape(), Qt::SizeFDiagCursor);
+    s.tool.press(q[2], Qt::NoModifier);
+    QVERIFY(s.tool.isDragging());
+    s.tool.move(q[2] + (q[2] - q[0]) * 0.5, Qt::NoModifier);
+    s.tool.release();
+    QCOMPARE(steps, 1);
+    QVERIFY(std::abs(s.drawing().size / size - 1.5) < 0.05);
+    QVERIFY(QLineF(handlesOf(s)[0], q[0]).length() < 3.0);
+    /* What was selected still is, and typing goes on. */
+    QCOMPARE(s.selected(), QString("Blue"));
+    QTest::keyClicks(&s.box, "Night");
+    QCOMPARE(s.drawing().text, QString("Great Night\nHeron"));
+
+    q = handlesOf(s);
+    const QPointF knob = ToolBox::turnHandle(q), middle = (q[0] + q[2]) / 2.0;
+    s.tool.press(knob, Qt::NoModifier);
+    s.tool.move(middle + QPointF(300, 0), Qt::ShiftModifier);
+    s.tool.release();
+    QCOMPARE(steps, 2);
+    QCOMPARE(s.content.rotation, 90.0);
+    QVERIFY(s.away.isEmpty() && s.beside.isEmpty());
+}
+
+void TstTextTool::aSmallTextCanStillBeClicked()
+{
+    /* In the letters a press is the caret's, however near the handles are. */
+    Session s("Heron");
+    Drawing d = textOf("Heron", 0.012);                         // 12 px high on screen
+    s.content = layerOf(d);
+    s.tool.setContent(s.content);
+    for (int position = 0; position <= 5; ++position) {
+        s.tool.press(s.at(position) + QPointF(position ? -0.5 : 0.5, 0), Qt::NoModifier);
+        s.tool.release();
+        QCOMPARE(s.box.textCursor().position(), position);
+    }
+    /* A new text has none until there is a letter. */
+    s.content = layerOf(textOf(""));
+    s.tool.setContent(s.content);
+    QCOMPARE(s.tool.textTool()->handleAt(viewOf(QPointF(1000, 1000))),
+             int(LayerTransform::None));
+}
+
+void TstTextTool::undoAfterAHandleIsThePhotos()
+{
+    Session s("Heron");
+    auto claimed = [&s] {
+        QKeyEvent e(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier, "z");
+        e.ignore();
+        QApplication::sendEvent(&s.box, &e);
+        return e.isAccepted();
+    };
+    QTest::keyClicks(&s.box, "s");
+    QVERIFY(claimed());
+    s.box.passUndoOn();
+    QVERIFY(!claimed());
+    QTest::keyClicks(&s.box, "!");                              // typing has its own again
+    QVERIFY(claimed());
+    s.box.undo();
+    QCOMPARE(s.box.toPlainText(), QString("Herons"));
+    QVERIFY(!claimed());
+    s.box.setWords("Egret");
+    QVERIFY(claimed());
 }
 
 QTEST_MAIN(TstTextTool)

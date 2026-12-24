@@ -17,6 +17,9 @@
     those, and with one X, Y, its size and Rotation are that one's too. With none all of
     it is about the whole layer.
 
+    A SELECTED TEXT HAS HANDLES to size and turn it (ItemPicker, TextHandles), of several
+    each its own. What they do goes to onTextPlaced. A shape has its handles in its tool.
+
     IT IS NOT THE TOOLS'. They have one in hand (inHand), and while one of them is up
     nothing is selected here. The Text tool starts on the one selected last, and the Shape
     tool on all of them (heldShapes), each with its handles and one of them in hand. When
@@ -106,11 +109,14 @@ void DevelopProperties::onItemClicked(int i, bool toggle)
     const bool text = LayerDrawing::HasText(activePixels().drawing);
     const QString key = QKeySequence(text ? "Shift+T" : "Shift+U")
                             .toString(QKeySequence::NativeText);
-    hintToolUse(text ? tr("The panel changes the selected text. Cmd/Ctrl + click selects "
-                          "more, and %1 edits the words.").arg(key)
-                     : tr("The panel changes the selected shape. Cmd/Ctrl + click selects "
-                          "more, and %1 shows the handles to move and size it.").arg(key),
-                "Develop/itemSelectHintCount");
+    if (text)
+        hintToolUse(tr("Drag a corner to size the text, or the round handle to turn it. "
+                       "Cmd/Ctrl + click selects more, and %1 edits the words.").arg(key),
+                    "Develop/textSelectHintCount");
+    else
+        hintToolUse(tr("The panel changes the selected shape. Cmd/Ctrl + click selects "
+                       "more, and %1 shows the handles to move and size it.").arg(key),
+                    "Develop/itemSelectHintCount");
 }
 
 void DevelopProperties::selectNoItems()
@@ -244,8 +250,8 @@ void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
 {
 /*
     From the Select menu: those are selected, and open for editing. Shapes show their
-    handles, all of them at once, and one text its caret. Several texts, and paint, which
-    have nothing of the kind, show their borders.
+    handles, all of them at once, and one text its caret and its handles. Several texts
+    have their handles without the tool, and paint has none and shows its border.
 */
     if (G::isLogger) G::log("DevelopProperties::onItemsChosen");
     const auto listed = activeItems();

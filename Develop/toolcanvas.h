@@ -39,6 +39,22 @@ inline QPointF turnHandle(const std::array<QPointF, 4> &q)
     return top + (top - bottom) * (kStalk / len);
 }
 
+/* The four corners moved outward by `by`, along the sides they are between. */
+inline std::array<QPointF, 4> grown(const std::array<QPointF, 4> &q, double by)
+{
+    auto along = [](QPointF d) {
+        const double len = std::hypot(d.x(), d.y());
+        return len > 1e-9 ? d / len : QPointF();
+    };
+    QPointF x = along(q[1] - q[0]), y = along(q[3] - q[0]);
+    /* A level line has no height, and a point neither. */
+    if (x.isNull()) x = y.isNull() ? QPointF(1, 0) : QPointF(y.y(), -y.x());
+    if (y.isNull()) y = QPointF(-x.y(), x.x());
+    x *= by;
+    y *= by;
+    return {q[0] - x - y, q[1] + x - y, q[2] + x + y, q[3] - x + y};
+}
+
 /* The resize arrow pointing nearest to a direction on screen, of the four Qt has: the
    handles of a turned box keep arrows that say which way they pull. */
 inline Qt::CursorShape resizeCursor(QPointF along)

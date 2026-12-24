@@ -6,7 +6,9 @@
     What has to hold: a click on an item's border or inside it is that item's, however its
     layer and it are turned; where borders overlap the smallest one is reached; beside
     them all, and beside the picture, the press is left to the view, which zooms; and
-    after an Undo what is selected is still the same shapes.
+    after an Undo what is selected is still the same shapes. A selected text has handles: a
+    corner makes its letters larger with the far corner staying put, the round one turns it
+    about its middle, and neither touches the other texts or the outline's width.
 */
 
 #include <QtTest>
@@ -100,6 +102,65 @@ struct Hand {
     int last() const { return clicked.isEmpty() ? -1 : clicked.last().at(0).toInt(); }
 };
 
+PixelContent wordsAt(const QString &words, QPointF at, double rotation = 0.0)
+{
+    LayerDrawing::Drawing d;
+    d.kind = LayerDrawing::Kind::Text;
+    d.font = LayerDrawing::FirstFamily();
+    d.style = LayerDrawing::StyleFor(d.font, QString());
+    d.text = words;
+    d.at = at / kFrame.width();
+    d.outlined = true;
+    LayerDrawing::MakeLetters(d);
+    PixelContent c = freshPaint(kFrame);
+    c.drawing = LayerDrawing::ToJson(d);
+    return turnedTo(c, rotation, kFrame);
+}
+
+/* The picker and a recipe, joined as DevelopProperties joins them. */
+struct Texts {
+    PixelContent layer;
+    QVector<int> selected;
+    ItemPicker picker{makeCanvas()};
+    QSignalSpy clicked{&picker, &ItemPicker::clicked};
+    int steps = 0;                                      // drags that ended
+
+    Texts(const PixelContent &c, const QVector<int> &of) : layer(c), selected(of)
+    {
+        picker.setContent(layer, selected);
+        QObject::connect(&picker, &ItemPicker::placed, &picker,
+                         [this](int i, const PixelContent &one, bool done) {
+            layer = *LayerItems::put(layer, i, one, kFrame);
+            steps += done;
+            picker.setContent(layer, selected);
+        });
+    }
+    PixelContent one(int i) const
+    {
+        return LayerItems::alone(layer, (*LayerDrawing::ReadItems(layer.drawing))[size_t(i)],
+                                 kFrame);
+    }
+    /* On screen, where its handles are. */
+    std::array<QPointF, 4> box(int i) const
+    {
+        auto q = corners(one(i), kFrame);
+        for (QPointF &p : q) p = viewOf(p);
+        return ToolBox::grown(q, TextHandles::kOut);
+    }
+    double size(int i) const
+    {
+        return LayerDrawing::Read(one(i).drawing)->size * unitOf(one(i), kFrame);
+    }
+    bool pull(QPointF from, QPointF to, Qt::KeyboardModifiers mods = Qt::NoModifier)
+    {
+        if (!picker.grab(from)) return false;
+        picker.dragTo((from + to) / 2.0, mods);
+        picker.dragTo(to, mods);
+        picker.drop(false);
+        return true;
+    }
+};
+
 LayerDrawing::Items itemsOf(const PixelContent &c)
 {
     return *LayerDrawing::ReadItems(c.drawing);
@@ -124,6 +185,11 @@ private slots:
     void anUnreadableOneKeepsItsPlace();
     void theHoverGoesWithTheItem();
     void whereTheyAreAfterAnUndo();
+    void aTextIsSizedByItsCorners_data();
+    void aTextIsSizedByItsCorners();
+    void aTextIsTurnedByTheRoundOne();
+    void onlySelectedTextsHaveHandles();
+    void aHandleTakenFromIt();
     void itIsDrawn();
 };
 
@@ -289,6 +355,111 @@ void TstItemPicker::whereTheyAreAfterAnUndo()
         LayerItems::without(LayerItems::without(all, 2), 0));
     QCOMPARE(LayerItems::whereNow(was, one, V({0, 1, 2})), V({0}));
     QCOMPARE(LayerItems::whereNow(one, was, V({0})), V({1}));
+}
+
+void TstItemPicker::aTextIsSizedByItsCorners_data()
+{
+    onTheBorderAndInside_data();
+}
+
+void TstItemPicker::aTextIsSizedByItsCorners()
+{
+    QFETCH(double, rotation);
+    PixelContent layer = turnedTo(freshPaint(kFrame), rotation, kFrame);
+    layer = *LayerItems::put(layer, 0, wordsAt("Marsh", {600, 700}), kFrame);
+    layer = *LayerItems::put(layer, 1, wordsAt("Great Blue\nHeron", {1500, 1500}, 20.0),
+                             kFrame);
+    Texts t(layer, {0, 1});
+    const auto had = itemsOf(t.layer);
+    for (int corner = TopLeft; corner <= BottomLeft; ++corner) {
+        const auto q = t.box(1);
+        const double size = t.size(1), wide = LayerDrawing::Read(t.one(1).drawing)->width;
+        const QPointF still = q[size_t(corner ^ 2)], from = q[size_t(corner)];
+        /* Out by a quarter of the diagonal. */
+        QVERIFY(t.pull(from, from + (from - still) * 0.25));
+        QCOMPARE(t.steps, corner + 1);
+        const auto now = t.box(1);
+        QVERIFY(QLineF(now[size_t(corner ^ 2)], still).length() < 0.1);
+        /* The pointer goes along the border's diagonal and the corner along the letters',
+           which the outline and the room round them make a little different. */
+        const QPointF off = now[size_t(corner)] - (from + (from - still) * 0.25);
+        const QPointF way = (from - still) / QLineF(from, still).length();
+        QVERIFY2(std::abs(QPointF::dotProduct(off, way)) < 0.5 &&
+                 std::hypot(off.x(), off.y()) < 4.0,
+                 qPrintable(QString("%1, %2").arg(off.x()).arg(off.y())));
+        QVERIFY(t.size(1) > size * 1.2 && t.size(1) < size * 1.35);
+        QVERIFY(std::abs(LayerDrawing::Read(t.one(1).drawing)->width - wide) < 1e-6);
+        /* Opt = about the middle: both corners move. */
+        const QPointF middle = (now[0] + now[2]) / 2.0;
+        QVERIFY(t.pull(now[size_t(corner)], (now[size_t(corner)] + middle * 0.25) / 1.25,
+                       Qt::AltModifier));
+        const auto less = t.box(1);
+        QVERIFY(QLineF((less[0] + less[2]) / 2.0, middle).length() < 0.1);
+        QVERIFY(t.size(1) < size * 1.1);
+        t.layer = layer;
+        t.picker.setContent(t.layer, t.selected);
+        t.steps = corner + 1;
+    }
+    /* Pulled through the far corner it is small, and not inside out. */
+    const auto q = t.box(1);
+    QVERIFY(t.pull(q[2], q[0] - (q[2] - q[0])));
+    QVERIFY(std::abs(t.size(1) - 4.0) < 0.1);
+    QCOMPARE(itemsOf(t.layer)[0].json, had[0].json);
+}
+
+void TstItemPicker::aTextIsTurnedByTheRoundOne()
+{
+    Texts t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
+    const auto q = t.box(1);
+    const QPointF middle = (q[0] + q[2]) / 2.0, knob = ToolBox::turnHandle(q);
+    const double size = t.size(1);
+    auto round = [&](double degrees) {
+        return middle + QTransform().rotate(degrees).map(knob - middle);
+    };
+    QVERIFY(t.pull(knob, round(40.0)));
+    QVERIFY(std::abs(t.one(1).rotation - 40.0) < 0.1);
+    QVERIFY(QLineF(centerOf(t.one(1), kFrame), (middle - QPointF(50, 20)) / kZoom).length()
+            < 0.5);
+    QVERIFY(std::abs(t.size(1) - size) < 0.01);
+    /* Shift = steps of 15 degrees, from upright and not from where it was. */
+    QVERIFY(t.pull(ToolBox::turnHandle(t.box(1)), round(62.0), Qt::ShiftModifier));
+    QVERIFY(std::abs(t.one(1).rotation - 60.0) < 0.01);
+    QCOMPARE(t.steps, 2);
+}
+
+void TstItemPicker::onlySelectedTextsHaveHandles()
+{
+    Texts t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
+    QVERIFY(!t.picker.grab(t.box(0)[2]));
+    /* A press that does not move is a click on the text, and changes nothing. */
+    const QString had = t.layer.drawing;
+    QVERIFY(t.picker.grab(t.box(1)[2]) && t.picker.isDragging());
+    t.picker.dragTo(t.box(1)[2] + QPointF(2, 0), Qt::NoModifier);
+    t.picker.drop(true);
+    QVERIFY(!t.picker.isDragging());
+    QCOMPARE(t.clicked.count(), 1);
+    QCOMPARE(t.clicked.last().at(0).toInt(), 1);
+    QCOMPARE(t.layer.drawing, had);
+    QCOMPARE(t.steps, 0);
+    /* The shapes have theirs in the Shape tool. */
+    Texts shape(layerOf({boxAt({1000, 1000}, {2000, 1500})}), {0});
+    QVERIFY(!shape.picker.grab(shape.box(0)[2]));
+}
+
+void TstItemPicker::aHandleTakenFromIt()
+{
+    /* Another photo in the middle of a drag: the rest of it is nobody's. */
+    Texts t(layerOf({wordsAt("Heron", {1500, 1500})}), {0});
+    const QPointF from = t.box(0)[2];
+    QVERIFY(t.picker.grab(from));
+    t.picker.dragTo(from + QPointF(40, 40), Qt::NoModifier);
+    const QString had = t.layer.drawing;
+    t.picker.setContent(three(), {});
+    QVERIFY(!t.picker.isDragging());
+    t.picker.dragTo(from + QPointF(90, 90), Qt::NoModifier);
+    t.picker.drop(false);
+    QCOMPARE(t.layer.drawing, had);
+    QCOMPARE(t.steps, 0);
 }
 
 void TstItemPicker::itIsDrawn()

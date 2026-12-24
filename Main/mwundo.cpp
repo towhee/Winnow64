@@ -34,6 +34,7 @@ void MW::undoEdit()
 {
     if (G::isLogger) G::log("MW::undoEdit");
     if (imageView && (imageView->layerTool()->isDragging()
+                      || imageView->itemPicker()->isDragging()
                       || imageView->selectionTool()->isDown())) return;  // finish the gesture
     if (inDevelopMode()) {
         if (imageView && imageView->undoMaskStroke()) return;
@@ -49,6 +50,7 @@ void MW::redoEdit()
 {
     if (G::isLogger) G::log("MW::redoEdit");
     if (imageView && (imageView->layerTool()->isDragging()
+                      || imageView->itemPicker()->isDragging()
                       || imageView->selectionTool()->isDown())) return;
     if (inDevelopMode()) {
         if (developProperties) developProperties->stepHistory(+1);

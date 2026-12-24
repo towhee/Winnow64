@@ -3871,6 +3871,8 @@ void MW::createDevelopDock()
     });
     connect(imageView->itemPicker(), &ItemPicker::clicked,
             developProperties, &DevelopProperties::onItemClicked);
+    connect(imageView->itemPicker(), &ItemPicker::placed,
+            developProperties, &DevelopProperties::onTextPlaced);
     connect(developProperties, &DevelopProperties::layerBrushChanged,
             layerTool, &LayerTool::setBrush);
     connect(developProperties, &DevelopProperties::layerPaintColorChanged,
@@ -3890,6 +3892,10 @@ void MW::createDevelopDock()
     connect(textTool, &TextTool::wordWanted, developProperties, &DevelopProperties::onTextWord);
     connect(textTool, &TextTool::pressedAway,
             developProperties, &DevelopProperties::onTextPressedAway);
+    connect(textTool, &TextTool::placed, developProperties,
+            [this](const PixelContent &content, bool done) {
+        developProperties->onTextPlaced(-1, content, done);     // the one in hand
+    });
     ShapeTool *shapeTool = layerTool->shapeTool();
     connect(shapeTool, &ShapeTool::shaped, developProperties, &DevelopProperties::onShaped);
     connect(shapeTool, &ShapeTool::clicked,

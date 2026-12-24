@@ -887,6 +887,8 @@ public slots:
     void onTextBoxEntered();
     void onTextEdited(const QString &words);
     void onTextStyle(int field, const QVariant &value);     // DrawingPanel::Field
+    /* Sized or turned by its handles; i = its place on the layer, -1 = the one in hand. */
+    void onTextPlaced(int i, const PixelContent &content, bool done);
     /* developshapes.cpp */
     void onShaped(const PixelContent &content, bool fresh, bool done);
     void onShapeClicked(QPointF photo, double reach);
@@ -2170,6 +2172,7 @@ private:
     void touchLayer();
     void openText();
     void endText();
+    void endTextDrag();
     void absorbText();
     bool nameText();
     void flushDirty();
@@ -2185,6 +2188,7 @@ private:
     bool textFromNew = false;                 // textNew, then
     bool textNamesLayer = false;              // it is called after its first words
     PixelContent textBefore;                  // the layer at that step
+    struct { int at = -1; PixelContent before; } textDrag;  // by a handle; -1 = none
     QString textCounted;                      // the drawing textLeftOut is about
     int  textLeftOut = 0;                     // its characters that cannot be drawn
 

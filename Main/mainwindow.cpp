@@ -3908,7 +3908,8 @@ bool MW::developShortcutIntercept(QEvent *event)
     /* Texts, shapes or paint selected on the photo: Delete deletes those and not the
        photo, and Esc selects none. Only while their borders show: not in Before, in the
        grid, or under another tool. A Delete that is held down stays theirs to the end:
-       its repeats come when they are gone, and would go on to the photo. */
+       its repeats come when they are gone, and would go on to the photo. While a text's
+       handle is dragged neither means anything yet. */
     const bool isDelete = e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace;
     static bool deletedItems = false;
     if (isDelete && !e->isAutoRepeat()) deletedItems = false;
@@ -3921,7 +3922,7 @@ bool MW::developShortcutIntercept(QEvent *event)
         && G::bareModifiers(e) == Qt::NoModifier && !TextEntry::keepsFromTool(fw, e->key())
         && !developProperties->selectedItems().isEmpty()) {
         event->accept();
-        if (!isOverride && !e->isAutoRepeat()) {
+        if (!isOverride && !e->isAutoRepeat() && !imageView->itemPicker()->isDragging()) {
             if (isDelete) {
                 developProperties->deleteSelectedItems();
                 deletedItems = true;

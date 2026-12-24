@@ -44,7 +44,14 @@ void TextBox::setWords(const QString &text)
     moveCursor(QTextCursor::End);
     words = toPlainText();
     setting = false;
+    undoGoesOn = false;
     reportCaret();
+}
+
+void TextBox::passUndoOn()
+{
+    document()->clearUndoRedoStacks();
+    undoGoesOn = true;
 }
 
 void TextBox::setCaret(int anchor, int position)
@@ -73,6 +80,7 @@ void TextBox::type()
 
 void TextBox::leave()
 {
+    undoGoesOn = false;
     /* Not hasFocus: with another app in front it would have the keys again on return. */
     if (window()->focusWidget() == this) clearFocus();
 }
@@ -88,6 +96,11 @@ bool TextBox::event(QEvent *event)
 {
     if (event->type() == QEvent::ShortcutOverride && !isReadOnly()) {
         const auto *e = static_cast<QKeyEvent *>(event);
+        if (undoGoesOn && e->matches(QKeySequence::Undo) &&
+            !document()->isUndoAvailable()) {
+            event->ignore();                        // Edit > Undo has it
+            return true;
+        }
         if (OursIs(e) != Ours::No || TextEntry::types(e)) {
             event->accept();
             return true;

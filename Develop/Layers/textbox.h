@@ -11,6 +11,9 @@
 
     IT TAKES EVERY KEY THAT TYPES, ahead of the shortcuts (TextEntry::types). Three are not
     typing: Esc and Cmd+Return end it, and Cmd+T goes on to the Move tool.
+
+    UNDO IS ITS OWN while there is typing to take back. After the text was sized or turned
+    on the photo it is then the photo's (passUndoOn).
 */
 class TextBox : public QPlainTextEdit
 {
@@ -24,6 +27,9 @@ public:
     void type();                                    // take the keys, wherever the focus is
     void leave();                                   // ...and give them back
     void reportCaret();                             // caretMoved again
+    /* What was typed is a History step now, and the text was changed on the photo after
+       it: Undo takes that back, once what is typed from here on is. */
+    void passUndoOn();
 
 signals:
     void wordsEdited(const QString &text);
@@ -42,6 +48,7 @@ protected:
 private:
     QString words;                                  // as last set or reported
     bool setting = false;
+    bool undoGoesOn = false;                        // passUndoOn, for these words
 };
 
 #endif // TEXTBOX_H

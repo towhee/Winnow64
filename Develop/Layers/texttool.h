@@ -2,8 +2,9 @@
 #define TEXTTOOL_H
 
 #include "Develop/Layers/layerdrawing.h"
-#include "Develop/Layers/layertransform.h"
+#include "Develop/Layers/texthandles.h"
 #include "Develop/toolcanvas.h"
+#include <QCursor>
 #include <QObject>
 #include <QTimer>
 
@@ -17,7 +18,11 @@ class QPainter;
 
     IT TAKES NO TYPING. The keys go to the Text box in the Layer panel (TextBox), and this
     draws that box's caret and selection where the letters are on the photo. A click or a
-    drag here only says where the caret should go (caretWanted).
+    drag in the text only says where the caret should go (caretWanted).
+
+    THE HANDLES round the text (TextHandles) size it and turn it, once there are letters:
+    `placed`. In the letters' own box the press is always the caret's, or a small text
+    could not be clicked at its ends.
 
     CLICK IN THE TEXT = the caret there, with Shift = select up to there, drag = select,
     double-click = a word. CLICK ANYWHERE ELSE = pressedAway: DevelopProperties picks up
@@ -42,16 +47,19 @@ public:
     /* The Text box's: positions in the text, and whether it has the keys. */
     void setCaret(int anchor, int position, bool typing);
     bool isActive() const { return on; }
-    bool isDragging() const { return selecting; }
+    bool isDragging() const { return selecting || drag.isOn(); }
 
     /* Mouse, in viewport pixels. */
     void press(QPointF at, Qt::KeyboardModifiers mods);
-    void move(QPointF at);
+    void move(QPointF at, Qt::KeyboardModifiers mods);
     void release();
+    void leave();
     void doubleClick(QPointF at);
+    QCursor cursor() const;
 
     bool isOver(QPointF view) const;        // the text, or close enough to mean it
     int  placeAt(QPointF view) const;       // the caret position nearest; -1 = no text
+    int  handleAt(QPointF view) const;      // LayerTransform::Handle
 
     void paint(QPainter *painter);          // viewport coordinates
 
@@ -59,11 +67,17 @@ signals:
     void caretWanted(int anchor, int position);
     void wordWanted(int position);
     void pressedAway(QPointF photo, bool onPicture);        // photo pixels
+    /* Sized or turned. done = the drag is over (one undo step). */
+    void placed(const PixelContent &content, bool done);
 
 private:
     QPointF photoAt(QPointF view) const;
     QPointF viewAt(QPointF em) const;       // a point of the text, in ems, on screen
     QPointF emAt(QPointF view) const;
+    TextHandles::Quad quadOf(const QRectF &ems) const;      // on screen
+    TextHandles::Quad box() const;          // what the handles are on, a little outside
+    bool hasHandles() const;
+    void take(const PixelContent &content);
     void blink();
 
     ToolCanvas canvas;
@@ -77,6 +91,9 @@ private:
     bool typing = false;
     bool selecting = false;
     int  grabbed = 0;                       // the position the drag began at
+    TextHandles::Drag drag;                 // of a handle
+    int  hover = LayerTransform::None;
+    QPointF pointer;
     QTimer blinker;
     bool lit = true;
 };

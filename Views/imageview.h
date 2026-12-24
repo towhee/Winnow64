@@ -1110,6 +1110,8 @@ private:
     QPointF viewToPhotoNorm(QPointF vp) const;
     LayerTool *layerCanvas = nullptr;
     ItemPicker *itemCanvas = nullptr;
+    /* A press on a handle of a selected text begins its drag; true = it was on one. */
+    bool grabItemHandle(QMouseEvent *event);
     QSizeF     layerFrame;
     SelectionTool *selectCanvas = nullptr;
     QString        selectPath;                      // the image its submask is on

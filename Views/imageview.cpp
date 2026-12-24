@@ -2146,7 +2146,7 @@ void ImageView::setSpacePanOverride(bool on)
     const bool gestureInFlight = isLeftMouseBtnPressed || maskPainting || spotPainting
                               || maskObjDrawing || maskDrag >= 0 || cropDrag >= 0 || kaleidoDrag >= 0
                               || cropLevelDragging || layerCanvas->isDragging()
-                              || selectCanvas->isDown();
+                              || itemCanvas->isDragging() || selectCanvas->isDown();
     if (gestureInFlight) { spacePanDeferred = true; spacePanDeferredVal = on; return; }
     spacePanDeferred = false;
     spacePanOverride = on;
@@ -4150,6 +4150,18 @@ void ImageView::setLayerItems(const PixelContent &content, const QVector<int> &s
     const bool was = itemCanvas->isOver();
     itemCanvas->setContent(content, selected);
     if (was && !itemCanvas->isOver()) resetToolCursor();    // deleted, or another layer
+}
+
+bool ImageView::grabItemHandle(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton || spacePanOverride || !showsItems()) return false;
+    itemCanvas->cancel();
+    if (!itemCanvas->grab(event->position())) return false;
+    /* Should the drag be taken from it (another photo), the release is no click either. */
+    suppressClickZoom = true;
+    setCursor(itemCanvas->cursor());
+    event->accept();
+    return true;
 }
 
 bool ImageView::showsItems() const
@@ -7578,6 +7590,7 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    if (grabItemHandle(event)) return;      // twice in a row is no double-click
     if (event->button() == Qt::LeftButton) {
         isLeftMouseBtnPressed = true;
         mousePressPt.setX(event->position().toPoint().x());
@@ -7688,6 +7701,8 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    /* With no tool, a handle of a selected text. */
+    if (grabItemHandle(event)) return;
 
     /* Spot removal: grab a Heal / Clone source pin to move it, click a spot pin to
        delete that spot, else start a new stroke. In Fill / Object Opt/Alt starts an
@@ -8125,6 +8140,11 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    if (itemCanvas->isDragging()) {
+        itemCanvas->dragTo(event->position(), event->modifiers());
+        event->accept();
+        return;
+    }
 
     /* Spot removal: track the brush cursor; while painting, extend the stroke. Consume
        the move so the canvas never pans in spot mode. */
@@ -8452,7 +8472,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         const bool was = itemCanvas->isOver();
         if (!spacePanOverride && showsItems()) itemCanvas->hoverAt(event->position());
         else itemCanvas->leave();
-        if (itemCanvas->isOver()) setCursor(Qt::PointingHandCursor);
+        if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());
         else if (was) resetToolCursor();
     }
 
@@ -8494,6 +8514,13 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
     if (layerCanvas->isDragging()) {
         layerCanvas->release();
         if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());
+        event->accept();
+        return;
+    }
+    if (itemCanvas->isDragging()) {
+        itemCanvas->drop(event->modifiers() & Qt::ControlModifier);
+        if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());
+        else resetToolCursor();
         event->accept();
         return;
     }
@@ -8753,7 +8780,7 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         if (isMouseDrag && px >= 4) itemCanvas->cancel();
         else itemCanvas->release(event->position(),
                                  event->modifiers() & Qt::ControlModifier);
-        if (itemCanvas->isOver()) setCursor(Qt::PointingHandCursor);
+        if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());
         QGraphicsView::mouseReleaseEvent(event);
         return;
     }

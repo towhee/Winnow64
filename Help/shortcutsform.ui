@@ -1461,7 +1461,7 @@
          <string>Shift + T</string>
         </property>
         <property name="text">
-         <string>Click the photo and type, or click a text to change it. Esc or Cmd/Ctrl + Return when done</string>
+         <string>Click the photo and type, or click a text to change it. Drag a corner to size it, the round handle to turn it (Shift = 15 degrees, Opt/Alt = about the middle). Esc or Cmd/Ctrl + Return when done</string>
         </property>
        </item>
        <item>
@@ -1483,7 +1483,7 @@
          <string>Click, Cmd/Ctrl + Click</string>
         </property>
         <property name="text">
-         <string>With no tool: selects a text, shape or paint on the selected layer, Cmd/Ctrl adds or removes one. Delete deletes it, Esc selects none</string>
+         <string>With no tool: selects a text, shape or paint on the selected layer, Cmd/Ctrl adds or removes one. A text shows handles to size and turn it. Delete deletes it, Esc selects none</string>
         </property>
        </item>
        <item>
