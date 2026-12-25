@@ -822,6 +822,9 @@ bool MW::loadSettings()
                                           settings->value("openLibraryAtStart", false))
                               .toBool();
     settings->remove("openLibraryAtStart");
+    /*  The retired "Develop" tick in the Develop menu: off, it hid the Editor and
+        History panels in Develop mode. The mode alone shows them now. */
+    settings->remove("Develop/enabled");
     if (settings->contains("updateSkipVersion")) updateSkipVersion = settings->value("updateSkipVersion").toString();
     if (settings->contains("lastDir")) lastDir = settings->value("lastDir").toString();
 

@@ -595,10 +595,10 @@ MW::MW(const QString args, QWidget *parent) : QMainWindow(parent)
     StartupTrace::Mark("MW: actions created");
     createMenus();              // dependent on createActions and loadSettings
 
-    /* Apply the persisted Develop enabled state now that BOTH the dock (createDocks) and
-       developAction (createActions) exist -- createDocks runs first, so this cannot live in
-       createDevelopDock. */
-    syncDevelopPanelEnabled();   // gated by developAction AND Develop operation mode
+    /* Grey the Develop panel for the Preview mode Winnow starts in, now that BOTH the dock
+       (createDocks) and the panel actions (createActions) exist -- createDocks runs first,
+       so this cannot live in createDevelopDock. */
+    syncDevelopPanelEnabled();   // gated by Develop operation mode
 
     StartupTrace::Mark("MW: menus created");
     loadShortcuts(true);        // dependent on createActions

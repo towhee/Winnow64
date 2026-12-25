@@ -2436,7 +2436,6 @@ private:
     QAction *sortTitleAction;
 
     // Develop
-    QAction *developAction;
     QAction *operationModeAction;   // D shortcut: enter Develop mode
     /* Which picture is shown outside Develop. Two controls, two scopes: Y (Show Edits)
        switches EVERY image between Developed and Original; "\" compares the CURRENT
@@ -2964,14 +2963,13 @@ private:
     /* The tool button row (Scopes, Crop, Spot, Preset, Export) is a sibling of the panel
        inside the dock, so it must be greyed explicitly when the panel is unusable. */
     QWidget *developActionRow = nullptr;
-    /* Two separate states: VISIBLE = the Develop tool is in play at all (the user's
-       Develop toggle + Develop operation mode); USABLE = the current selection can
-       actually be developed. A video cannot, so it stays visible but greyed -- the
-       alert row has to remain on screen to say why. */
+    /* Two separate states: VISIBLE = the Develop tool is in play at all (Develop
+       operation mode); USABLE = the current selection can actually be developed. A video
+       cannot, so it stays visible but greyed -- the alert row has to remain on screen to
+       say why. */
     void setDevelopPanelEnabled(bool visible, bool usable);
-    /* The Develop panel is enabled only when the user's Develop toggle is on AND the
-       operation mode is Develop -- Preview mode always greys it out. Call after either
-       input changes. */
+    /* The Develop panel is enabled only in Develop operation mode -- Preview mode always
+       greys it out. Call after the mode, or whether the selection is a video, changes. */
     void syncDevelopPanelEnabled();
     /* Operation mode (G::operationMode): Preview (fast review) vs Develop (best-quality single
        image). setOperationMode applies a mode and syncs the status-bar dropdown. There is no

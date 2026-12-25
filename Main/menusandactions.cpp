@@ -1292,23 +1292,6 @@ void MW::createSortActions()
 
 void MW::createUtilActions()
 {
-    // Develop
-    developAction = new QAction(tr("Develop"), this);
-    developAction->setObjectName("develop");
-    developAction->setCheckable(true);
-    developAction->setChecked(settings->value("Develop/enabled", true).toBool());
-    /* D is reassigned to Develop mode (operationModeAction, below). developAction
-       (enable/disable the Develop panel) stays in the Utilities menu but is now shortcut-less. */
-    developAction->setShortcutVisibleInContextMenu(true);
-    addAction(developAction);
-    /* When Develop is unchecked, disable (grey out) the Develop panel. State is
-       persisted so it is restored on the next launch (applied to developDock in
-       MW::initialize, which runs after the dock is created). */
-    connect(developAction, &QAction::toggled, this, [this](bool checked) {
-        syncDevelopPanelEnabled();                  // gated by checked AND Develop operation mode
-        settings->setValue("Develop/enabled", checked);
-    });
-
     /* Enter Develop mode. D is one-way (it ENTERS Develop, it does not toggle): the way
        back to Preview is the view key for the view you want -- E (Loupe), G (Grid) or
        T (Table), each of which leaves Develop and shows that view (see asLoupeAction /
@@ -3539,7 +3522,6 @@ void MW::createDevelopMenu()
     developGroupAct = new QAction("Develop", this);
     developGroupAct->setMenu(developMenu);
 
-    developMenu->addAction(developAction);          // enable/disable the Develop panel
     developMenu->addAction(operationModeAction);    // D: enter Develop (E / G / T leave it)
     developMenu->addAction(buildDevPreviewsAction);
     developMenu->addAction(buildEditedDevPreviewsAction);
@@ -4598,7 +4580,6 @@ void MW::enableSelectionDependentMenus()
     const bool developOk = !isCacheFolder && (isDevelopNow || !currentAway);
     const QString developWhy = isCacheFolder ? needWritable : needDrive;
     if (operationModeAction) gate(operationModeAction, developOk, developWhy);
-    if (developAction) gate(developAction, developOk, developWhy);
 
     const bool canWriteSidecar = canWrite && !selNoSidecarEdit;
     const QString needSidecar = canWrite
@@ -5164,8 +5145,8 @@ void MW::syncDevelopMenuEnabled()
 /*
     Called as the Develop menu opens.  Every item below the first separator is Develop
     mode local, so outside Develop mode its key means something else entirely and the item
-    must not offer it.  developAction (enable the panel) and operationModeAction (D, enter
-    Develop mode) are meaningful in both modes and stay enabled.
+    must not offer it.  operationModeAction (D, enter Develop mode) is meaningful in both
+    modes and stays enabled.
 */
     if (G::isLogger) G::log("MW::syncDevelopMenuEnabled");
     const bool inDevelop = G::operationMode == G::OperationMode::Develop;

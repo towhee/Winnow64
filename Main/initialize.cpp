@@ -5180,11 +5180,12 @@ void MW::setDevelopPanelEnabled(bool visible, bool usable)
 void MW::syncDevelopPanelEnabled()
 {
     if (G::isLogger) G::log("MW::syncDevelopPanelEnabled");
-    /* The Develop panel is usable only when the user's Develop toggle is on AND we are
-       in Develop operation mode. Preview mode is fast, as-shot review, so the panel is
-       always greyed there. */
-    const bool visible = developAction && developAction->isChecked()
-                         && G::operationMode == G::OperationMode::Develop;
+    /* The Develop panel is usable only in Develop operation mode. Preview mode is fast,
+       as-shot review, so the panel is always greyed there. THE MODE IS THE ONLY SWITCH:
+       a second one (a persisted "Develop" tick in the Develop menu, removed 2026-12-25)
+       could be off while the mode was on, and Develop then opened with no Editor and no
+       History, in every later session, with nothing to say why. */
+    const bool visible = G::operationMode == G::OperationMode::Develop;
     /* Develop operates on decoded still frames, so a video selection greys the controls
        (see the alert rows in updateDevelopSelectionWarning) rather than leaving live-looking
        sliders that silently do nothing -- every render entry and nearly every panel

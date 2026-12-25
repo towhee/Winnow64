@@ -1601,7 +1601,7 @@ Winnow's top-level mode is G::OperationMode (global.h): Preview | Develop. MW::s
 - Preview is fast image review: embedded preview JPGs and a large forward read-ahead cache.
 - Develop views and edits a SINGLE image at best quality (scene-linear raw decode). A large forward cache is a low priority there, so Develop suspends read-ahead and, on a WorkingImage cache miss for a raw, RE-DECODES to the scene-linear image rather than falling back to the tone-mapped display image (that fallback is only correct for non-raw files).
 
-Develop is entered from the Develop workflow button in the Module dock or with D (operationModeAction); both call MW::setOperationMode. (D used to enable/disable the Develop panel via developAction; that action is now shortcut-less in the Utilities menu. An earlier Apple-blue Preview / Develop dropdown at the left of the status bar has been removed.)
+Develop is entered from the Develop workflow button in the Module dock or with D (operationModeAction); both call MW::setOperationMode. (D used to enable/disable the Develop panel via developAction. That action lived on as a "Develop" tick at the top of the Develop menu until 2026-12-25, when it was removed: see [2.7.3 What the Mode Owns](#273-what-the-mode-owns). An earlier Apple-blue Preview / Develop dropdown at the left of the status bar has been removed.)
 
 #### 2.7.1 Keys
 
@@ -1631,7 +1631,7 @@ A pending (unsettled) submask is discarded, exactly as Esc discards it.
 
 #### 2.7.3 What the Mode Owns
 
-- The Develop panel's enabled state. It is enabled only when the user's Develop toggle (developAction) is on AND the mode is Develop; Preview always greys it. MW::syncDevelopPanelEnabled computes that AND and is called on both inputs (developAction toggled, setOperationMode).
+- The Develop panel's enabled state. It is enabled when the mode is Develop; Preview always greys it (MW::syncDevelopPanelEnabled, called by setOperationMode). The mode is the only switch. There used to be a second, a persisted "Develop" tick in the Develop menu (developAction, QSettings "Develop/enabled"). With it off, entering Develop applied the Develop layout and then hid the Editor and History docks, in every later session, with no message. It sat right above Develop Mode, so it was easy to click by mistake. MW::loadSettings drops the old key. To hide the panels on purpose, use the Window menu or the show/hide bars (F5-F8).
 - Keeping the panel on the current image. In Preview the panel does not follow the selection: fileSelectionChange skips developProperties->setCurrentImage (no edits are possible, so none are pending to flush). setOperationMode re-points the panel at the current image when entering Develop and flushes edits when leaving it.
 - The raw/preview decode (G::useRaw). setOperationMode calls toggleUseRaw(on) for Develop and toggleUseRaw(off) for Preview, so Preview decodes the origPreview (the embedded JPG) and Develop decodes raw sensor data. In Preview a developed image may not be decoded at all: a matching devPreview is served in its place (see [12.6 Read Paths](#126-read-paths)). Within Develop the "Edit: Raw / Embedded Preview" selector can still override to the embedded preview (it drives the same toggleUseRaw); the override lasts until the next mode switch, which re-applies the mode default. The standalone status-bar useRawBtn is still created and wired but no longer shown.
 - Show Edits (All Images), the Original / Developed preview source. It is disabled in Develop, where it always reads Developed (MW::syncPreviewSourceEnabled, called by setPreviewSource and setOperationMode).
@@ -7939,7 +7939,7 @@ A mixed selection (a video CURRENT, stills selected) is its own case. MW empties
 
 #### 11.19.2 Greying the Panel
 
-syncDevelopPanelEnabled() greys the panel for a video, so the sliders look dead instead of live-looking and inert. setDevelopPanelEnabled takes TWO flags: VISIBLE (developAction checked AND Develop mode) and USABLE (the selection can be developed). The dock itself is NOT disabled in the unusable case (a disabled parent greys every child, and a child cannot override a disabled ancestor), so each piece is greyed individually, leaving the alert rows readable:
+syncDevelopPanelEnabled() greys the panel for a video, so the sliders look dead instead of live-looking and inert. setDevelopPanelEnabled takes TWO flags: VISIBLE (Develop mode) and USABLE (the selection can be developed). The dock itself is NOT disabled in the unusable case (a disabled parent greys every child, and a child cannot override a disabled ancestor), so each piece is greyed individually, leaving the alert rows readable:
 
 - developProperties (setPanelEnabled also reaches its sibling ScopeHeader and RawPanel);
 - the developActionRow;
