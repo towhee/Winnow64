@@ -4,17 +4,13 @@ WHAT'S NEW
 - Improved sky mask with touchup brush.
 - Refine edges and refine edges brush.
 - Layers (pixels, text, shapes).
-- Tools: move, resize, rotate, lasso, marquee, eraser, paint, blur. text, shapes.
+- Tools: move, resize, rotate, align, lasso, marquee, eraser, paint, blur. text, shapes.
 - Bake parametric edits.
 - Copy and paste image selections.
 
 BUGS / TO DO
-- Shorten Develop menu with submenus.
-- Align multiple items horizontally or vertically with align button after Eraser button.
-- In annotation layers ad Select action: All, item list.
-- In annotation layers make all options either radio or dropdown.
-- In annotation layers make all number values sliders.
 - Add annotation parameters to presets.
+- Add a 'Parameters' header for annotations so the parameters panel can be collapsed/expanded.
 - Spline curves?
 - Add caption paramter to arrow.
 - Include 'Open export folder' in export presets
