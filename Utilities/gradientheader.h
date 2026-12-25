@@ -64,6 +64,17 @@ public:
 
     void setText(const QString &text) { label->setText(text); }
 
+    /*  A band under another one, as Basic and Color are under Develop's Layers bar: as
+        high as those, with its arrow and caption in line with theirs (MaskPanel's). */
+    void setSubHeader()
+    {
+        layout()->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
+                                     G::headerBtnRightInset, G::headerCaptionTrim);
+        arrowGap->setFixedWidth(G::decorationTitleGap);
+        label->setStyleSheet(G::labelCss(G::scopeSubheaderColor, G::strFontSize.toInt()));
+        setFixedHeight(G::propertyRowHeight());
+    }
+
     /*  A widget at the band's right end (after the stretch), e.g. a count. */
     void addTrailingWidget(QWidget *w) { layout()->addWidget(w); }
     /*  Space between trailing widgets, e.g. G::headerBtnGap between header buttons. */
@@ -71,12 +82,14 @@ public:
 
     /*  Make the band fold body away. The saved state (settingsKey, default open) is
         applied now; onToggled runs after every change, this first one included, for a
-        caller that must also re-share space when the body goes. */
+        caller that must also re-share space when the body goes. With no body (nullptr)
+        it is the caller that shows and hides what is under the band. */
     void setCollapsible(QWidget *body, const QString &settingsKey,
                         std::function<void(bool expanded)> onToggled = {})
     {
         this->body = body;
         this->key = settingsKey;
+        collapsible = true;
         this->onToggled = onToggled;
         arrow->setVisible(true);
         arrowGap->setVisible(true);
@@ -87,7 +100,7 @@ public:
     }
 
     bool isExpanded() const { return expanded; }
-    bool isCollapsible() const { return body != nullptr; }
+    bool isCollapsible() const { return collapsible; }
 
     void setExpanded(bool open, bool save = true)
     {
@@ -105,7 +118,7 @@ public:
 protected:
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        if (body && event->button() == Qt::LeftButton
+        if (collapsible && event->button() == Qt::LeftButton
             && rect().contains(event->position().toPoint()))
             setExpanded(!expanded);
         else QWidget::mouseReleaseEvent(event);
@@ -127,6 +140,7 @@ private:
     QWidget *body = nullptr;
     QString key;
     std::function<void(bool)> onToggled;
+    bool collapsible = false;
     bool expanded = true;
 };
 

@@ -324,7 +324,7 @@ void ScopeHeader::syncListRule()
     /* isHidden, not isVisible: whether they are up in the dock, wherever the dock is. */
     auto up = [this](int slot) { return rowDetail[slot] && !rowDetail[slot]->isHidden(); };
     listRule->setVisible(!singleLine && !editsCollapsed &&
-                         (up(NoticeDetail) || up(LayerDetail)));
+                         (up(NoticeDetail) || (up(LayerDetail) && !layerHeaded)));
 }
 
 void ScopeHeader::fitLayerList()

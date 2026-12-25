@@ -9,7 +9,6 @@ WHAT'S NEW
 - Copy and paste image selections.
 
 BUGS / TO DO
-- Add annotation parameters to presets.
 - Add a 'Parameters' header for annotations so the parameters panel can be collapsed/expanded.
 - Spline curves?
 - Add caption paramter to arrow.

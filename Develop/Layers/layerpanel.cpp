@@ -5,9 +5,11 @@
 #include "Develop/Layers/layertool.h"           // LayerTool::Mode
 #include "Develop/Layers/panelparts.h"
 #include "Develop/Layers/shapeedit.h"
+#include "Develop/Layers/textbox.h"
 #include "Develop/Properties/paneleditor.h"
 #include "Main/dockwidget.h"                    // BarBtn
 #include "Main/global.h"
+#include "Utilities/gradientheader.h"
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -35,8 +37,39 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     setAttribute(Qt::WA_TranslucentBackground);
 
     QVBoxLayout *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 6, 0, 8);
-    outer->setSpacing(8);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);                       // the headers touch, as in the tree below
+
+    auto addRule = [this](QVBoxLayout *to) {
+        QWidget *rule = new PanelParts::Rule(this);
+        to->addWidget(rule);
+        return rule;
+    };
+    auto addRows = [](QVBoxLayout *to, PanelEditor *rows) {
+        QVBoxLayout *l = new QVBoxLayout;
+        l->setContentsMargins(0, 0, 10, 0);
+        l->addWidget(rows);
+        to->addLayout(l);
+    };
+    auto addNote = [this](QVBoxLayout *to, const QColor &color) {
+        QLabel *n = new QLabel(this);
+        n->setStyleSheet(G::labelCss(color, qMax(7, G::strFontSize.toInt() - 1)));
+        n->setWordWrap(true);
+        n->setContentsMargins(PanelParts::Inset(), 0, 10, 0);
+        to->addWidget(n);
+        n->hide();
+        return n;
+    };
+    /* What a header folds away. Its layout, to fill it: setState has the margins. */
+    auto addBody = [this, outer](QWidget *&body) {
+        body = new QWidget(this);
+        body->setAttribute(Qt::WA_TranslucentBackground);
+        QVBoxLayout *l = new QVBoxLayout(body);
+        l->setContentsMargins(0, 0, 0, kGap);
+        l->setSpacing(kGap);
+        outer->addWidget(body);
+        return l;
+    };
 
     /* The [?] sits under the bar's [:], in whichever row is the top one. */
     auto help = [this] {
@@ -52,8 +85,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     sourceRow = new QWidget(this);
     sourceRow->setAttribute(Qt::WA_TranslucentBackground);
     QHBoxLayout *src = new QHBoxLayout(sourceRow);
-    src->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0,
-                            G::headerBtnRightInset, 0);
+    src->setContentsMargins(PanelParts::Inset(), 6, G::headerBtnRightInset, 0);
     src->setSpacing(10);
     sourceEdit = new QLineEdit(sourceRow);
     sourceEdit->setPlaceholderText(tr("Image the pixels came from"));
@@ -68,7 +100,10 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     src->addWidget(help());
     outer->addWidget(sourceRow);
 
-    /* ---- Tools ---- */
+    /* ---- Tools: under the first header there is, which setState sees to ---- */
+    paintHeader = makeHeader(tr("Paint Parameters"), "PaintParameters");
+    outer->addWidget(paintHeader);
+    QVBoxLayout *toolRows = addBody(toolsBody);
     /* Four at a time. They must not be narrower than their words: the dock is as wide as
        this row at least (MW), and with buttonCss's min-width 0 the row would seem to need
        next to nothing, and the words be cut off in a narrow dock. */
@@ -126,31 +161,12 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     blurBtn->hide();                    // it and Align are never both there (setState)
     tools->addStretch(1);
     tools->addWidget(toolsHelp);
-    outer->addLayout(tools);
+    toolRows->addLayout(tools);
 
-    auto addRule = [this, outer] {
-        QWidget *rule = new PanelParts::Rule(this);
-        outer->addWidget(rule);
-        return rule;
-    };
-    addRule();
-
-    const QString noteCss = G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1));
-    newLayerLbl = new QLabel(this);
-    newLayerLbl->setStyleSheet(noteCss);
-    newLayerLbl->setWordWrap(true);
-    newLayerLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
-    outer->addWidget(newLayerLbl);
-    newLayerLbl->hide();
-
-    auto addRows = [outer](PanelEditor *rows) {
-        QVBoxLayout *l = new QVBoxLayout;
-        l->setContentsMargins(0, 0, 10, 0);
-        l->addWidget(rows);
-        outer->addLayout(l);
-    };
+    addRule(toolRows);
 
     /* ---- The paint ---- */
+    paintLbl = addNote(toolRows, G::textColor);
     paintRows = new QWidget(this);
     paintRows->setAttribute(Qt::WA_TranslucentBackground);
     QVBoxLayout *pl = new QVBoxLayout(paintRows);
@@ -181,7 +197,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     for (ColorSwatch *b : recentBtns) b->hide();        // once they have made their row
     QLabel *pickLbl = new QLabel(tr("Opt/Alt-click the photo to take a color from it."),
                                  paintRows);
-    pickLbl->setStyleSheet(noteCss);
+    pickLbl->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
     pickLbl->setWordWrap(true);
     pickLbl->setContentsMargins(PanelParts::Inset(), 0, 0, 0);
     pl->addWidget(pickLbl);
@@ -194,7 +210,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     paintOpacity->fitHeight(0);
     connect(paintOpacity, &PanelEditor::settingChanged, this, opacity);
     pl->addWidget(paintOpacity);
-    outer->addWidget(paintRows);
+    toolRows->addWidget(paintRows);
     paintRows->hide();
 
     /* ---- How soft Blur makes it ---- */
@@ -207,6 +223,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             [this](const QString &, const QVariant &) {
         emit blurEdited(blurRows->sliderInt("blurBrushAmount") / 10.0);
     });
+    addRows(toolRows, blurRows);
+    blurRows->hide();
 
     /* ---- The brush. Sliders are drawn by the tree's own delegate. ---- */
     brushRows = makeRows();
@@ -227,22 +245,30 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                          brushRows->sliderInt("brushFeather"),
                          brushRows->sliderInt("brushFlow"));
     });
-    addRows(blurRows);
-    addRows(brushRows);
-    blurRows->hide();
+    addRows(toolRows, brushRows);
     brushRows->hide();
+    brushRule = addRule(toolRows);
+    brushRule->hide();
 
+    /* ---- A text or a shape ---- */
+    textHeader = makeHeader(tr("Text Parameters"), "TextParameters");
+    outer->addWidget(textHeader);
+    shapesHeader = makeHeader(tr("Shapes Parameters"), "ShapesParameters");
+    outer->addWidget(shapesHeader);
+    QVBoxLayout *item = addBody(itemBody);
+    itemBody->hide();
+    itemLbl = addNote(item, G::textColor);
     drawing = new DrawingPanel(this);
-    outer->addWidget(drawing);
+    item->addWidget(drawing);
     drawing->hide();
     shape = new ShapePanel(this);
-    outer->addWidget(shape);
+    item->addWidget(shape);
     shape->hide();
     connect(drawing, &DrawingPanel::opacityEdited, this, &LayerPanel::opacityEdited);
     connect(shape, &ShapePanel::opacityEdited, this, &LayerPanel::opacityEdited);
 
     /* ---- The shadow of either ---- */
-    shadowRule = addRule();
+    shadowRule = addRule(item);
     shadowRule->hide();
     shadowOn = makeRows();
     shadowOn->addCheckbox("shadow", tr("Shadow"),
@@ -253,7 +279,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             [this](const QString &, const QVariant &v) {
         emit shadowEdited(ShadowEdit::On, v.toBool());
     });
-    addRows(shadowOn);
+    addRows(item, shadowOn);
     shadowRows = makeRows();
     shadowRows->addSlider("shadowStrength", tr("Strength"),
                           tr("How dark the shadow is. At 100 it is black where it is not "
@@ -272,12 +298,13 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                                                                    : ShadowEdit::Distance,
                           v.toDouble());
     });
-    addRows(shadowRows);
+    addRows(item, shadowRows);
     shadowOn->hide();
     shadowRows->hide();
 
     /* ---- Where it sits, and how large it is: which of those showSizes says ---- */
-    placeRule = addRule();
+    QVBoxLayout *place = addBody(placeBody);
+    placeRule = addRule(place);
     placeRule->hide();
     corner = new QWidget(this);
     corner->setAttribute(Qt::WA_TranslucentBackground);
@@ -289,7 +316,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     xy->addSpacing(6);
     xy->addWidget(Caption(tr("Y"), corner));
     xy->addWidget(cornerY = makeCorner(Y), 1);
-    outer->addWidget(corner);
+    place->addWidget(corner);
 
     sizeRows = makeRows();
     sizeRows->addLength("Scale", tr("Scale"), QString(), 0.1, 6400, true);
@@ -313,29 +340,48 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                          : key == QLatin1String("Length") ? Length : Rotation,
                          v.toDouble());
     });
-    addRows(sizeRows);
+    addRows(place, sizeRows);
 
     opacityRow = makeRows();
     PanelParts::AddOpacity(opacityRow,
                            tr("How much of the picture below the layer hides."));
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this, opacity);
-    addRows(opacityRow);
+    addRows(place, opacityRow);
 
     /* ---- A baked layer says what it is, and any layer what is wrong ---- */
-    bakedLbl = new QLabel(this);
-    bakedLbl->setStyleSheet(noteCss);
-    bakedLbl->setWordWrap(true);
-    bakedLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
-    outer->addWidget(bakedLbl);
-    bakedLbl->hide();
-    problemLbl = new QLabel(this);
-    problemLbl->setStyleSheet(G::labelCss(QColor(255, 92, 92),
-                                          qMax(7, G::strFontSize.toInt() - 1)));
-    problemLbl->setWordWrap(true);
-    problemLbl->setContentsMargins(G::headerLeftInset + G::subHeaderIndent, 0, 10, 0);
-    outer->addWidget(problemLbl);
-    problemLbl->hide();
+    QVBoxLayout *notes = addBody(notesBody);
+    notesBody->hide();
+    bakedLbl = addNote(notes, G::textColor);
+    foldedLbl = addNote(notes, QColor(255, 160, 70));
+    problemLbl = addNote(notes, QColor(255, 92, 92));
+}
+
+GradientHeader *LayerPanel::makeHeader(const QString &title, const QString &key)
+{
+    /* It hides nothing itself: setState does, which knows what is under it. */
+    GradientHeader *h = new GradientHeader(title, this);
+    h->setSubHeader();
+    h->setCollapsible(nullptr, "Develop/SectionExpanded/" + key,
+                      [this](bool) { settle(); emit folded(); });
+    h->hide();
+    return h;
+}
+
+void LayerPanel::settle()
+{
+    /* A number half typed is taken while its row is still there. The words have the keys
+       next, if it is words that are being typed. */
+    QWidget *w = window()->focusWidget();
+    if (!w || !isAncestorOf(w) || w == drawing->words()) return;
+    w->clearFocus();
+    drawing->backToWords();
+}
+
+void LayerPanel::setAllExpanded(bool expand)
+{
+    for (GradientHeader *h : {paintHeader, textHeader, shapesHeader})
+        if (h->isExpanded() != expand) h->setExpanded(expand);
 }
 
 PanelEditor *LayerPanel::makeRows()
@@ -408,13 +454,42 @@ void LayerPanel::setState(const State &st)
     sourceRow->setVisible(sourced);
     toolsHelp->setVisible(!sourced);
     toolsPad->setVisible(!sourced);
+    ofText = st.isText;
+    const bool casts = st.isText || st.isShape;
+    const bool painting = tool == LayerTool::Paint;
+    const bool ofPaint = painting || (st.isPaint && !casts);
+    paintHeader->setVisible(ofPaint);
+    textHeader->setVisible(st.isText);
+    shapesHeader->setVisible(st.isShape);
+    const bool paintOpen = paintHeader->isExpanded();
+    const bool itemOpen = (st.isText ? textHeader : shapesHeader)->isExpanded();
+    /* Folded while words are typed on the photo: the box they go to stays, without any
+       height. Hidden, it would lose the keys, and the letters be Develop's shortcuts. */
+    const bool keys = st.isText && !itemOpen && tool == LayerTool::Text;
     if (st.isText) drawing->setState(st.text);
     drawing->setTyping(tool == LayerTool::Text);
+    drawing->setFolded(keys);
     drawing->setVisible(st.isText);
     if (st.isShape) shape->setState(st.shape);
     shape->setVisible(st.isShape);
-    ofText = st.isText;
-    const bool casts = st.isText || st.isShape;
+    itemBody->setMaximumHeight(keys ? 0 : QWIDGETSIZE_MAX);
+    itemBody->setVisible(casts && (itemOpen || keys));
+
+    /* The tool buttons are under the first header, and go with it. */
+    const bool headed = ofPaint || casts;
+    QBoxLayout *all = static_cast<QBoxLayout *>(layout());
+    const QWidget *over = casts && !ofPaint ? shapesHeader : paintHeader;
+    if (all->indexOf(toolsBody) != all->indexOf(over) + 1) {
+        all->removeWidget(toolsBody);
+        all->insertWidget(all->indexOf(over) + 1, toolsBody);
+    }
+    toolsBody->setVisible(ofPaint ? paintOpen : !casts || itemOpen);
+    headerFirst = headed && !sourced;
+    all->setContentsMargins(0, headerFirst ? 4 : 0, 0, 0);     // a mask's has it too
+    sourceRow->layout()->setContentsMargins(PanelParts::Inset(), 6, G::headerBtnRightInset,
+                                            headed ? kGap : 0);
+    toolsBody->layout()->setContentsMargins(0, sourced && !headed ? kGap : 6, 0, kGap);
+    itemBody->layout()->setContentsMargins(0, ofPaint ? kGap : 0, 0, kGap);
     shadowOn->setCheckboxValue("shadow", st.shadow.on);
     shadowRows->setSliderReal("shadowStrength", st.shadow.strength);
     shadowRows->setSliderReal("shadowSoftness", st.shadow.softness);
@@ -424,9 +499,10 @@ void LayerPanel::setState(const State &st)
     shadowRows->setMixed("shadowStrength", mixed.contains(ShadowEdit::Strength));
     shadowRows->setMixed("shadowSoftness", mixed.contains(ShadowEdit::Softness));
     shadowRows->setMixed("shadowDistance", mixed.contains(ShadowEdit::Distance));
-    shadowRule->setVisible(casts);
-    shadowOn->setVisible(casts);
-    shadowRows->setVisible(casts && (st.shadow.on || mixed.contains(ShadowEdit::On)));
+    shadowRule->setVisible(casts && !keys);             // Tab would go to them
+    shadowOn->setVisible(casts && !keys);
+    shadowRows->setVisible(casts && !keys &&
+                           (st.shadow.on || mixed.contains(ShadowEdit::On)));
     /* What they are of: the one in hand, selected or the only one there is, or the whole
        layer. */
     using T = ShapeEdit::Type;
@@ -451,17 +527,26 @@ void LayerPanel::setState(const State &st)
              "is shown exactly as it was pasted."));
     /* Below the color, where there is one; but not below the color of a stroke that makes
        a layer of its own, since it is of the one selected. */
-    const bool painted = tool == LayerTool::Paint && st.paintsHere;
+    const bool painted = painting && st.paintsHere;
     drawing->setOpacity(st.opacity, own);
     shape->setOpacity(st.opacity, own);
     paintOpacity->setSliderReal("layerOpacity", st.opacity);
     paintOpacity->setVisible(own && painted);
     opacityRow->setSliderReal("layerOpacity", st.opacity);
-    const bool last = own && !casts && !painted;
+    /* A pasted layer's is here again when it would be folded away with the paint. */
+    const bool last = own && !casts && (!painted || (!st.isPaint && !paintOpen));
     opacityRow->setVisible(last);
-    /* With no rows between them it would be a second line under the tools' own. */
-    placeRule->setVisible((sized || last) && (casts || tool == LayerTool::Erase ||
-                                  tool == LayerTool::Paint || tool == LayerTool::Blur));
+    /* A pasted layer's are not the paint's, though Paint is in hand: they stay. */
+    const bool placed = (sized || last) &&
+                        (casts ? itemOpen : !st.isPaint || paintOpen);
+    placeBody->setVisible(placed);
+    /* With no rows between them it would be a second line under the tools' own, or one
+       under a header. */
+    const bool brushing = tool == LayerTool::Erase || tool == LayerTool::Blur;
+    const bool underHeader = casts ? !itemOpen : ofPaint && !paintOpen;
+    placeRule->setVisible(!underHeader && (casts || painting || brushing));
+    placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
+    brushRule->setVisible(brushing && casts);   // its Size is not the text's
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
         ? tr("This works on a pixel layer. Select one under Layers first.")
@@ -519,13 +604,13 @@ void LayerPanel::setState(const State &st)
                                     .arg(QKeySequence("Alt+B").toString(
                                         QKeySequence::NativeText))
                               : why);
-    QString where;
+    QString where, paintWhere;
     if (st.drawsAbove)
         where = (st.isText ? tr("What you type makes a new layer above \"%1\".")
                            : tr("What you draw makes a new layer above \"%1\"."))
                     .arg(st.name);
-    else if (tool == LayerTool::Paint && !st.paintsHere)
-        where = tr("The first stroke makes a new layer above \"%1\".").arg(st.name);
+    else if (painting && !st.paintsHere)
+        paintWhere = tr("The first stroke makes a new layer above \"%1\".").arg(st.name);
     else if (casts && drawingTool && st.selected > 1)
         where = tr("These settings change the %1 selected shapes. Drag a handle to change "
                    "only that one, or click one to select it alone.").arg(st.selected);
@@ -551,16 +636,22 @@ void LayerPanel::setState(const State &st)
                          : tr("These settings change all %1 shapes on this layer."))
                   .arg(st.count)) + ' ' + how;
     }
-    newLayerLbl->setText(where);
-    newLayerLbl->setVisible(!where.isEmpty());
-    paintRows->setVisible(tool == LayerTool::Paint);
+    auto say = [](QLabel *label, const QString &text) {
+        label->setText(text);
+        label->setVisible(!text.isEmpty());
+        return !text.isEmpty();
+    };
+    say(itemLbl, where);
+    say(paintLbl, paintWhere);
+    paintRows->setVisible(painting);
     blurRows->setVisible(tool == LayerTool::Blur);
-    brushRows->setVisible(tool == LayerTool::Erase || tool == LayerTool::Paint ||
-                          tool == LayerTool::Blur);
-    bakedLbl->setText(st.baked);
-    bakedLbl->setVisible(!st.baked.isEmpty());
-    problemLbl->setText(st.problem);
-    problemLbl->setVisible(!st.problem.isEmpty());
+    brushRows->setVisible(brushing || painting);
+    /* What could not be drawn of a text is told with its rows folded too. */
+    const bool baked = say(bakedLbl, st.baked);
+    const bool left = say(foldedLbl, st.isText && !itemOpen ? st.text.note : QString());
+    const bool wrong = say(problemLbl, st.problem);
+    notesBody->layout()->setContentsMargins(0, underHeader && !placed ? kGap : 0, 0, kGap);
+    notesBody->setVisible(baked || left || wrong);
     populating = false;
 }
 

@@ -77,6 +77,10 @@ public:
     void setCaptionWidth(int w);
     /* After a pick from a list the keys go back to the words, when they were there. */
     void setTyping(bool on) { typing = on; }
+    void backToWords();
+    /* Only the box is left, for a folded LayerPanel to keep out of sight while it is
+       typed in: hidden, it would not get the keys. */
+    void setFolded(bool on);
 
 signals:
     /* No value at all: the colors dialog was canceled, each has its own again. */
@@ -86,10 +90,10 @@ signals:
 private:
     void makeFontList();
     void pickFont();
-    void backToWords();
 
     TextBox        *box        = nullptr;
     QLabel         *wordsLbl   = nullptr;
+    QWidget        *look       = nullptr;       // everything under the box
     PanelEditor    *rows       = nullptr;       // Font to Align
     PanelEditor    *moreRows   = nullptr;       // Outline to Letters, under the line
     QWidget        *fontRow    = nullptr;       // the list goes in here

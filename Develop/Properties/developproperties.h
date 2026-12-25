@@ -2121,6 +2121,7 @@ private:
     void resetPixelLayer();
     bool paintsOnActive() const;
     bool blursOnActive() const;
+    bool toolSuitsActive(int tool);             // to go along when a layer is selected
     bool activeIsPasted() const;
     int  aboveActive(const EditStack &s) const;
     int  blurBrushIn(const EditScope *l) const;

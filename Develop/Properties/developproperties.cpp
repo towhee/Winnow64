@@ -2421,9 +2421,9 @@ void DevelopProperties::onScopeSelected(const QString &name)
     /* A submask still inside its settle window on the scope being LEFT: land it before
        the switch, so the timer cannot fire into a scope the user has moved on from. */
     flushMaskAutoCommit();
-    /* Move, Eraser or Blur in hand carries on to another pixel layer, picked up afresh
-       there, and Paint or Shape to any layer: it makes one where there is none. Text
-       does not: the next keys would be typed into the layer that was only looked at. */
+    /* The tool in hand goes along only where it suits the layer (toolSuitsActive), and is
+       picked up afresh there. Else it is put away, or its settings would stay in the
+       panel in place of the selected layer's. */
     const int canvasTool = layerToolMode;
     setLayerTool(0);
     idx = currentScopeNames().indexOf(name);    // a text left with no words went with it
@@ -2440,11 +2440,7 @@ void DevelopProperties::onScopeSelected(const QString &name)
 
     refreshScopeList();          // move checkmark + re-caption actions to new scope
     buildTree();                  // swap top items (Core/masks) + repopulate sections
-    if (canvasTool && canvasTool != LayerTool::Text && l
-        && (l->isPixelLayer() ? l->enabled : canvasTool == LayerTool::Paint ||
-                                             canvasTool == LayerTool::Shape)
-        && (canvasTool != LayerTool::Blur || blursOnActive()))
-        setLayerTool(canvasTool);
+    if (toolSuitsActive(canvasTool)) setLayerTool(canvasTool);
 
     /* Un-collapse the scope's own items (its mask rows). Bulk-guarded so setTreeCollapsed
        does not fold the adjustment sections under Solo -- those stay as the user left
@@ -4358,6 +4354,7 @@ void DevelopProperties::setAllSectionsExpanded(bool expand)
     setTreeCollapsed(!expand);                          // show/hide the scope's own items
     if (scopeHeader) scopeHeader->setCollapsed(!expand);
     if (rawPanel) rawPanel->setCollapsed(!expand);
+    if (layerPanel) layerPanel->setAllExpanded(expand);     // the annotations' headers
     isBulkExpandCollapse = false;
 }
 

@@ -366,6 +366,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(layerPanel, &LayerPanel::colorEdited, this, &DevelopProperties::setPaintColor);
     connect(layerPanel, &LayerPanel::blurEdited, this, &DevelopProperties::setBlurAmount);
     connect(layerPanel, &LayerPanel::helpRequested, this, &DevelopProperties::layersHelp);
+    connect(layerPanel, &LayerPanel::folded, this, &DevelopProperties::syncLayerPanel);
 
     DrawingPanel *rows = layerPanel->textRows();
     connect(rows, &DrawingPanel::styleEdited, this, &DevelopProperties::onTextStyle);
@@ -505,6 +506,23 @@ bool DevelopProperties::blursOnActive() const
     return !c.isBaked() && !c.isPaint();
 }
 
+/* Does this tool go along to the layer that was just selected? Paint and Shape only to
+   one of their own kind: anywhere else they would start a new layer, and the panel would be
+   about that and not about the one selected. Text never does: the next keys would be typed
+   into a layer that was only looked at. */
+bool DevelopProperties::toolSuitsActive(int tool)
+{
+    if (!activeIsPixelLayer() || !activeScope()->enabled) return false;
+    switch (tool) {
+    case LayerTool::Move:
+    case LayerTool::Erase: return true;
+    case LayerTool::Blur:  return blursOnActive();
+    case LayerTool::Paint: return activePixels().isPaint();
+    case LayerTool::Shape: return activeShape() != nullptr;
+    default:               return false;
+    }
+}
+
 /* A pasted or copied layer: pixels of its own, and neither a bake nor an annotation. */
 bool DevelopProperties::activeIsPasted() const
 {
@@ -585,13 +603,15 @@ void DevelopProperties::syncLayerPanel()
     st.tool = layerToolMode;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     st.longEdge = std::max(frame.width(), frame.height());
-    if (!l) {
+    auto show = [this, &st] {
         layerPanel->setCaptionWidth(maskPanelCaptionWidth());
         layerPanel->setState(st);
+        if (scopeHeader) scopeHeader->setLayerHeaded(layerPanel->startsWithHeader());
         layerPanel->show();
-        return;
-    }
+    };
+    if (!l) { show(); return; }
     st.hasSource = !l->pixels.asset.isEmpty();
+    st.isPaint = l->pixels.isPaint();
     st.source = l->pixels.source;
     const PixelContent c = placedContent();
     st.rotation = c.rotation;
@@ -621,9 +641,7 @@ void DevelopProperties::syncLayerPanel()
                            ? tr("A picture of everything under it, up to date.")
                            : tr("A picture of everything under it, out of date.");
     }
-    layerPanel->setCaptionWidth(maskPanelCaptionWidth());
-    layerPanel->setState(st);
-    layerPanel->show();
+    show();
 }
 
 /* ---- The tools ---- */

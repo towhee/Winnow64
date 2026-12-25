@@ -43,7 +43,8 @@ struct DrawnCommands {
         | (o) [thumb] Heron            pixels    |
         | (o) [thumb] Subject          mask      |
         | (o) [thumb] Base             photo     |
-        | -------------------------------------- |   <- listRule, over a LayerPanel
+        | -------------------------------------- |   <- listRule, over a LayerPanel with
+                                                        no header at its top
 
     The combo's open list and that list are two views of ONE model drawn by one delegate
     (Develop/Layers/layerrowdelegate.h), with one drag to reorder. THE TOP ROW IS THE TOP
@@ -131,6 +132,8 @@ public:
     enum RowDetailSlot { NoticeDetail, LayerDetail, MaskDetail, EditsDetail,
                          RowDetailSlotCount };
     void setRowDetail(QWidget *detail, int slot);
+    /* The LayerPanel has a header at its top now, or not: no listRule over one. */
+    void setLayerHeaded(bool on) { layerHeaded = on; syncListRule(); }
 
     /* Inert state-holders: this header has no preview eye, no per-scope group and no
        mask-overlay menu (see the class comment), but DevelopProperties still pushes the
@@ -236,9 +239,11 @@ private:
     QStandardItemModel *rowModel = nullptr;   // both views' rows, top of the stack first
     QListView   *layerList       = nullptr;   // the always-open list; hidden in one line
     /* A line between that list and the panel under it: both are plain panel surface. Not
-       over a header band (Mask attributes, Basic), which shows where it starts. */
+       over a header band (Mask attributes, Text Parameters, Basic), which shows where it
+       starts. */
     QWidget     *listRule        = nullptr;
     void syncListRule();
+    bool         layerHeaded     = false;
     LayerRowDelegate *listDelegate = nullptr;
     /* The combo's line edit while a MASK scope is active (QComboBox owns it and deletes it
        when setEditable(false) runs for Global), and whether the user has typed into it

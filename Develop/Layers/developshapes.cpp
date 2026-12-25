@@ -405,7 +405,7 @@ void DevelopProperties::takeShape(int scope, int item)
     together.clear();
     inHand = {currentImagePath, layer, item};
     if (scope != activeScopeIndex) {
-        onScopeSelected(layer);                     // the tool comes along
+        onScopeSelected(layer);                     // the tool goes along: it has a shape
         return;
     }
     shapeFresh = shapeNew = false;

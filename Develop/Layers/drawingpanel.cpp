@@ -67,7 +67,13 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
         return b;
     };
 
-    rows = PanelParts::Rows(this);
+    look = new QWidget(this);
+    look->setAttribute(Qt::WA_TranslucentBackground);
+    QVBoxLayout *under = new QVBoxLayout(look);
+    under->setContentsMargins(0, 0, 0, 0);
+    under->setSpacing(8);
+    outer->addWidget(look);
+    rows = PanelParts::Rows(look);
 
     /* ---- The font (its list: makeFontList) ---- */
     styleCombo = new QComboBox(this);
@@ -102,7 +108,7 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
     rows->fitHeight(0);
 
     /* ---- The outline ---- */
-    moreRows = PanelParts::Rows(this);
+    moreRows = PanelParts::Rows(look);
     outlineOn = new QCheckBox(this);
     outlineOn->setStyleSheet("QCheckBox { background: transparent; }");
     outlineOn->setFocusPolicy(Qt::NoFocus);
@@ -123,7 +129,7 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
                         -20, 100);
     moreRows->fitHeight(0);
 
-    auto addRows = [this, outer](PanelEditor *of) {
+    auto addRows = [this, under](PanelEditor *of) {
         connect(of, &PanelEditor::settingChanged, this,
                 [this](const QString &key, const QVariant &v) {
             if (key == QLatin1String("layerOpacity")) emit opacityEdited(v.toInt());
@@ -135,18 +141,18 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
         QVBoxLayout *r = new QVBoxLayout;
         r->setContentsMargins(0, 0, 10, 0);
         r->addWidget(of);
-        outer->addLayout(r);
+        under->addLayout(r);
     };
     addRows(rows);
-    outer->addWidget(new PanelParts::Rule(this));
+    under->addWidget(new PanelParts::Rule(look));
     addRows(moreRows);
 
     auto note = [&](const QColor &color) {
-        QLabel *n = new QLabel(this);
+        QLabel *n = new QLabel(look);
         n->setStyleSheet(G::labelCss(color, qMax(7, G::strFontSize.toInt() - 1)));
         n->setWordWrap(true);
         n->setContentsMargins(PanelParts::Inset(), 0, 10, 0);
-        outer->addWidget(n);
+        under->addWidget(n);
         n->hide();
         return n;
     };
@@ -301,6 +307,11 @@ void DrawingPanel::setState(const State &st)
     noteLbl->setText(st.note);
     noteLbl->setVisible(!st.note.isEmpty());
     populating = false;
+}
+
+void DrawingPanel::setFolded(bool on)
+{
+    look->setHidden(on);
 }
 
 void DrawingPanel::setOpacity(int percent, bool shown)

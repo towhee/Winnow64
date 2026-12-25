@@ -2364,8 +2364,17 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (dev->pixelLayers().size() != layers) return wrong("Undo did not restore it");
                 dev->stepHistory(1);
                 if (dev->pixelLayers().size() != layers - 1) return wrong("nor Redo delete it");
-                /* On its outline, half way down its left side. */
+                /* The tool stays in hand on another layer of shapes. Selecting Base puts it
+                   away, and the panel with it. */
+                const auto *panel = developDock->findChild<LayerPanel *>();
+                dev->onScopeSelected(ShapeEdit::nameOf(ShapeEdit::Rectangle));
+                if (dev->layerTool() != LayerTool::Shape || panel->isHidden())
+                    return wrong("the tool did not go along to the rectangle");
                 dev->onScopeSelected("Global");
+                if (dev->layerTool() != LayerTool::Off || !panel->isHidden())
+                    return wrong("the panel stayed with Base selected");
+                /* On its outline, half way down its left side. */
+                devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier);
                 devTestDrag(imageView, {{-90, 5}});
                 if (shape().kind != LayerDrawing::Kind::Rect)
                     return wrong("a click on it did not pick it up");

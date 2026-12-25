@@ -11,6 +11,7 @@
 
 class BarBtn;
 class ColorSwatch;
+class GradientHeader;
 class PanelEditor;
 class QDoubleSpinBox;
 class QLabel;
@@ -21,17 +22,19 @@ class QPushButton;
     THE SELECTED PIXEL LAYER'S SETTINGS, under the layers bar, where a mask has its
     submasks:
 
-        Source    [ heron_0412.NEF             ] [?]
+        Source    [ heron_0412.NEF             ] [?]     (a pasted or baked layer)
+        v Text Parameters                (or Shapes or Paint Parameters: an annotation)
            [ Select v ] [ Move ] [ Eraser ] [ Align v ]
                                          (a pasted or copied layer: Blur, and no Align)
         ----------------------------------
-        The first stroke makes a new layer above "Base".     (when it will; or what
-                                         the rows are about, and where the next one goes)
+        The first stroke makes a new layer above "Base".     (when it will)
         Color      [ color ]             (while Paint is on)
         Recent     [][][][][][][][]
         Opacity    -----------------o  100
         Amount                           (while Blur is on)
         Size / Feather / Flow            (while the eraser, Paint or Blur is on)
+        ----------------------------------
+        what the rows are about, and where the next one goes
         Text, Font, Style, Size ...      (of text: DrawingPanel)
         Shape, Fill, Outline ...         (of a shape: ShapePanel)
         ----------------------------------
@@ -49,6 +52,14 @@ class QPushButton;
     tools. They have no X and Y either: they are dragged to where they go. Text has no
     Scale: its Size says it. Where there is a color, Opacity is right below it (in their
     own panels, or the paint's rows), and not at the end.
+
+    EACH KIND OF ANNOTATION HAS A HEADER that folds everything else away, the tool buttons
+    too, and remembers it by itself (Develop/SectionExpanded). Expand all and Collapse all
+    have them too; Solo mode leaves them alone, as it does a mask's. Two are up when Paint
+    is on over a layer of text or shapes: the paint's and then the other, with the tool
+    buttons under the first. A pasted or baked layer has none, and when Paint is on over
+    one, folding that leaves the layer's own X to Opacity. What is wrong always shows. The
+    words can be typed on the photo with the rows folded (setState, `keys`).
 
     A PARAMETER HAS ONE ROW, and all rows start at the same two edges (panelparts.h). The
     adjustment sections below the panel are the layer's own, as they are a mask's.
@@ -73,12 +84,16 @@ class QPushButton;
     saying "Mixed". The size and Rotation are then the one's that is selected, or the
     layer's when none is; with more selected they are not shown, since they would be of
     neither. Opacity is always the layer's. A line under the tools says which it is
-    (newLayerLbl).
+    (itemLbl).
 
-    WITH PAINT, TEXT OR A SHAPE IN HAND it is up whatever layer is selected, because the
-    first stroke or letter makes a layer where there is none for it. Of a photo or a mask
-    it then has nothing to show but the tools (State::isLayer false) and what the new one
-    will look like, above the mask's own panel.
+    IT IS ABOUT THE SELECTED LAYER, and not up at all for Base or a mask. Selecting a layer
+    puts away a tool that is of another kind (DevelopProperties::toolSuitsActive).
+
+    PICKING UP PAINT, TEXT OR A SHAPE is the exception: it is then up whatever layer is
+    selected, because the first stroke or letter makes a layer where there is none for it,
+    and its color and size are chosen before that. Of a photo or a mask it has nothing to
+    show but the tools (State::isLayer false) and what the new one will look like, above
+    the mask's own panel.
 
     X and Y are the top left corner of the upright box around the layer, in photo pixels
     (LayerTransform::bounds).
@@ -98,6 +113,7 @@ public:
     struct State {
         bool    isLayer = true;         // a pixel layer is selected
         bool    hasSource = true;       // ...of pixels from somewhere: not paint or text
+        bool    isPaint = false;        // ...that is only paint
         bool    paintsHere = true;      // paint goes on it, not on a new one above
         bool    pasted = false;         // a pasted or copied layer: it has Blur
         bool    isText = false;         // text is selected, or being started
@@ -139,6 +155,8 @@ public:
     DrawingPanel *textRows() const { return drawing; }
     ShapePanel *shapeRows() const { return shape; }
     bool showsText() const { return ofText; }   // or a shape: whose shadow it is
+    void setAllExpanded(bool expand);           // the annotation headers
+    bool startsWithHeader() const { return headerFirst; }
 
     /* A text button on this dock's panels. min-width 0: the application's 100 px minimum
        would set the dock's width (widgetcss.cpp). */
@@ -158,12 +176,15 @@ signals:
     void colorEdited(const QColor &color);
     void blurEdited(double amount);
     void helpRequested();
+    void folded();                      // a header was: setState shows it
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     PanelEditor *makeRows();
+    GradientHeader *makeHeader(const QString &title, const QString &key);
+    void settle();
     QDoubleSpinBox *makeCorner(Field field);
     void showSizes(const QVector<Field> &wanted);
     void showSelectMenu();
@@ -178,11 +199,22 @@ private:
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *alignBtn    = nullptr;
     QPushButton    *blurBtn     = nullptr;
-    /* Lines between the groups, drawn in paintEvent: under the tools, over the shadow,
-       and over where the layer sits. */
+    GradientHeader *paintHeader  = nullptr;
+    GradientHeader *textHeader   = nullptr;
+    GradientHeader *shapesHeader = nullptr;
+    /* What is under the headers: the tool buttons with the rows of the tool in hand, a
+       text or a shape, and where it sits. */
+    QWidget        *toolsBody   = nullptr;
+    QWidget        *itemBody    = nullptr;
+    QWidget        *placeBody   = nullptr;
+    QWidget        *notesBody   = nullptr;      // under no header
+    /* Lines between the groups: under the eraser's rows, over the shadow, and over where
+       the layer sits. */
+    QWidget        *brushRule   = nullptr;
     QWidget        *shadowRule  = nullptr;
     QWidget        *placeRule   = nullptr;
-    QLabel         *newLayerLbl = nullptr;
+    QLabel         *paintLbl    = nullptr;
+    QLabel         *itemLbl     = nullptr;
     DrawingPanel   *drawing     = nullptr;
     ShapePanel     *shape       = nullptr;
     PanelEditor    *shadowOn    = nullptr;
@@ -200,11 +232,14 @@ private:
     PanelEditor    *blurRows    = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *bakedLbl    = nullptr;
+    QLabel         *foldedLbl   = nullptr;      // a folded text's note
     QLabel         *problemLbl  = nullptr;
     QVector<PanelEditor *> everyRows;           // for the caption's width
+    static constexpr int kGap   = 8;            // between rows, and under a header
     QVector<Item>   items;
     int             tool        = 0;
     bool            ofText      = false;
+    bool            headerFirst = false;
     bool            populating  = false;
 };
 
