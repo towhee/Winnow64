@@ -73,7 +73,7 @@ struct DrawnCommands {
                         (Enter / focus-out renames it, Escape reverts; never Base)
       - Drag a row   -> scopeMoveRequested(from, to) (Base's row does not drag and
                         nothing drops below it)
-      - [+]          -> addScopeRequested            (new mask or pixel layer)
+      - [+]          -> newLayerRequested            (Masks, Pixels or Annotations)
       - [eye]        -> scopeEnabledToggled(i, on)   (EditScope::enabled)
       - [:]          -> the active scope's actions, plus the panel-wide "Reset all edits"
                         and "Edits help" (this bar's menu is the only menu in the panel)
@@ -172,7 +172,8 @@ signals:
     void resetScopeRequested();                  // menu: reset the scope to identity
     void resetPlacementRequested();              // menu, pixel layer: size, eraser, ...
     void removeScopeRequested();                 // [-] / menu: remove the selected scope
-    void addScopeRequested();                    // [+] / menu: add a layer
+    void newLayerRequested();                    // [+]: a mask, pixels or an annotation
+    void addScopeRequested();                    // menu: add a mask
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
     void compactLayersToggled(bool on);     // menu: "Compact layers"

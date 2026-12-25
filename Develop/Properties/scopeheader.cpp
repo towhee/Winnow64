@@ -178,13 +178,13 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     barFiller->hide();
 
     barAddBtn = new BarBtn();
-    barAddBtn->setToolTip(tr("New layer: a mask  (M), or pasted pixels"));
+    barAddBtn->setToolTip(tr("New layer: a mask, pixels or an annotation"));
     /* new.png: the same [+] glyph SubmaskList's band uses for "add a submask", so the
        two "add" affordances in the Develop dock read alike. */
     barAddBtn->setIcon(":/images/icon16/new.png", G::iconOpacity);
     barAddBtn->setIconSize(QSize(16, 16));
     connect(barAddBtn, &BarBtn::clicked, this, [this]{
-        QTimer::singleShot(0, this, [this]{ emit addScopeRequested(); });
+        QTimer::singleShot(0, this, [this]{ emit newLayerRequested(); });
     });
 
     /* [-] deletes the active layer. Shown only while one is active (Base cannot be
@@ -829,7 +829,7 @@ void ScopeHeader::showScopeMenu()
     if (isGlobal) {
         /* Base is the whole image: it has no mask, cannot be renamed and cannot
            be deleted, so its menu carries only what it can actually do. */
-        menu.addAction(tr("New layer\tM"))->setData(NewScope);
+        menu.addAction(tr("New mask\tM"))->setData(NewScope);
         menu.addSeparator();
         menu.addAction(tr("Reset %1").arg(baseName()))->setData(Reset);
     }
@@ -904,7 +904,7 @@ void ScopeHeader::showScopeMenu()
     aMaskedOnly->setEnabled(haveMasks);
     aMaskedOnly->setToolTip(haveMasks
         ? tr("Show only what the masks cover; the rest is transparent")
-        : tr("No masks on this image: add one with New layer (M)"));
+        : tr("No masks on this image: add one with New mask (M)"));
     connect(aMaskedOnly, &QAction::triggered, this,
             [this](bool on){ emit maskedOnlyToggled(on); });
 

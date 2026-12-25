@@ -17,7 +17,7 @@
     COMPLETE, not partial. A develop preset is partial on purpose (an absent key means
     "don't touch this adjustment"). An export preset is the opposite: it is a whole
     ExportSettings including the DESTINATION, so "Web 2048 JPEG" always means the same
-    thing and can be run straight from Develop > Export with preset with no dialog at all.
+    thing and can be run straight from Develop > Export with Preset with no dialog at all.
     A missing key falls back to the ExportSettings default, which is what lets an old
     preset survive a new field.
 
@@ -83,7 +83,7 @@ public:
 
 signals:
     /* Any change to the NAMED presets (write / rename / remove). The Develop menu's
-       "Export with preset" submenu rebuilds on this. */
+       "Export with Preset" submenu rebuilds on this. */
     void presetsChanged();
 
 private:

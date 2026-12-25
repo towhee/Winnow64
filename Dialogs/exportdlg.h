@@ -27,7 +27,7 @@ class ImageExporter;
     and settings() to ImageExporter, whose progress shows in the status bar's "Export" row
     (Esc stops it). A batch is seconds per raw, and a modal dialog sitting over the window
     for its length blocked everything else for no reason. The no-dialog quick export
-    (Develop > Export with preset) reports through the same row.
+    (Develop > Export with Preset) reports through the same row.
 
     Mode::Preview hides the rows that only mean something for a develop render (bit depth,
     color space), so "Save Preview as" is not offering settings its pixel source cannot

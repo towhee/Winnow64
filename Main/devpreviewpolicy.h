@@ -22,7 +22,7 @@
     that are easy to get subtly wrong (prefix matching on folder paths, and what counts
     as removable media).
 
-    THIS DOES NOT GOVERN Develop > Build Developed Previews. Asking for a build
+    THIS DOES NOT GOVERN Develop > Developed Previews > Build. Asking for a build
     explicitly, on a card, means it.
 */
 namespace DevPreviewPolicy
@@ -47,8 +47,8 @@ namespace DevPreviewPolicy
     }
 
     /*  WHICH IMAGES ARE WORTH A SPECULATIVE devPreview (autoDevPreviews, the background
-        build, the harvest). Develop > Build Developed Previews is NOT governed by this --
-        asking means it. See notes/Documentation.md "autoDevPreviews".
+        build, the harvest). Develop > Developed Previews > Build is NOT governed by this
+        -- asking means it. See notes/Documentation.md "autoDevPreviews".
 
           edited             always: without one, Browse shows the image unedited
           small-preview raw  the embedded JPEG is too small for the loupe (Sony ARWs carry

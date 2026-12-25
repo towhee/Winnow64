@@ -466,7 +466,7 @@ bool MW::adviseDevPreviewCacheFull()
     Is the cache too full for speculative work? DevPreviewPolicy::nearlyFull. From there
     on, autoDevPreviews, the background build and the harvest stop rather than evict:
     they would only be trading previews the user may want for previews nobody asked for.
-    Editing (byproduct writes) and Develop > Build Developed Previews keep the LRU.
+    Editing (byproduct writes) and Develop > Developed Previews > Build keep the LRU.
 
     The first time in a session it is true, the user is told, once, with the numbers to
     decide on: the limit, what is used, the free space on the cache's disk, and a

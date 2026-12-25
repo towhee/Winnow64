@@ -50,7 +50,7 @@ or undo any edit at any time.</p>
 <tr><td><b>Shift + B</b></td><td>Paint on the selected pixel layer, or on a new one; Opt/Alt-click takes a color from the photo.</td></tr>
 <tr><td><b>Opt/Alt + B</b></td><td>Blur by painting: the selected pasted layer, or the photo with a new Blur mask.  Again puts the brush down.</td></tr>
 <tr><td class="keysect" colspan="2"><b>Masks</b></td></tr>
-<tr><td><b>M</b></td><td>New layer: a mask or a pixel layer.</td></tr>
+<tr><td><b>M</b></td><td>New mask (pops the mask-tool menu).</td></tr>
 <tr><td><b>Opt/Alt + M</b></td><td>New submask: add to the current mask (pops the mask-tool menu).</td></tr>
 <tr><td><b>L</b></td><td>New Lasso mask: drag around an area, or click from point to point.</td></tr>
 <tr><td><b>Shift + L</b></td><td>New Marquee mask: drag a rectangle.</td></tr>
@@ -114,7 +114,7 @@ white.</li>
 <p>From top to bottom:</p>
 <ul>
 <li><b>The action row</b> &mdash; buttons for Transform (crop and straighten), a new
-layer, Replace (remove spots and objects), Annotations (paint, text and shapes), the Screen
+mask, Replace (remove spots and objects), Annotations (paint, text and shapes), the Screen
 Sampler and Export.</li>
 <li><b>Scopes</b> &mdash; the histogram, and optionally a vectorscope, waveform or RGB
 parade.  The buttons on its header turn Clipping, Focus peaking and Soft proof on and
@@ -220,7 +220,7 @@ proof's output, so you can see what will change before you export or print.</p>
 <h2>Layers: masks and pasted pixels</h2>
 <p>Every image starts with <b>Base</b>, which covers the whole frame.  Edits made while Base is selected apply to the entire image.</p>
 
-<p>To change only part of the picture, add a <b>mask</b> (press <b>M</b>, or <b>[+]</b> on the Layers bar).  Each mask is named for the tool that made it (Radial Gradient, Radial Gradient 2 ...), which you can rename (Sky, Face).  It has its own complete set of Basic, Curves, Color and Effects values, applied only where the mask covers.</p>
+<p>To change only part of the picture, add a <b>mask</b> (press <b>M</b>, or <b>[+]</b> &gt; <b>Masks</b> on the Layers bar).  Each mask is named for the tool that made it (Radial Gradient, Radial Gradient 2 ...), which you can rename (Sky, Face).  It has its own complete set of Basic, Curves, Color and Effects values, applied only where the mask covers.</p>
 
 <p>A mask is built from one or more <b>submasks</b>: a gradient, a brush stroke, a lasso outline, a color or luminance range, or an AI selection such as Subject or Sky.  Each submask can add to, subtract from or intersect with the mask.  Choose Base, a mask or a pixel layer in the Layers dropdown and the panels below edit it.</p>
 
@@ -301,12 +301,12 @@ original, with its own edits, rating and label.  Rename or delete a version, or 
 
 <p>Click a section's title to collapse it to a single line that summarises its settings, and click it again to expand it; <b>Expand All</b> and <b>Collapse All</b> at the bottom left act on every section.  The sections start collapsed the first time you open the dialog; after that it remembers which ones you left open.</p>
 
-<p>Tick <b>Open export folder when finished</b>, at the bottom of the dialog, and when the export is done Winnow switches to Folders and Browse and opens the folder the images were exported to.  If they went to several folders (Source subfolder, from images in different folders), it opens the first.  It is not part of a preset: it applies to every export, including one run from <b>Export with preset</b>.</p>
+<p>Tick <b>Open export folder when finished</b>, at the bottom of the dialog, and when the export is done Winnow switches to Folders and Browse and opens the folder the images were exported to.  If they went to several folders (Source subfolder, from images in different folders), it opens the first.  It is not part of a preset: it applies to every export, including one run from <b>Export with Preset</b>.</p>
 
 <p>Exporting a folder of raw files takes a while, so the export runs in the background: the progress bar counts the images and <b>Stop</b> ends the run, leaving the files already written in place.</p>
 
 <h2>Export presets</h2>
-<p>Save the settings in the export dialog as a named preset with <b>New</b>.  An export preset remembers <i>everything</i>, including the destination folder, so Develop &gt; <b>Export with preset</b> &gt; <i>your preset</i> exports the selection immediately without opening the dialog at all.  Use it for the exports you repeat &mdash; a web-sized JPEG, a full-size 16-bit TIFF for retouching.</p>
+<p>Save the settings in the export dialog as a named preset with <b>New</b>.  An export preset remembers <i>everything</i>, including the destination folder, so Develop &gt; <b>Export with Preset</b> &gt; <i>your preset</i> exports the selection immediately without opening the dialog at all.  Use it for the exports you repeat &mdash; a web-sized JPEG, a full-size 16-bit TIFF for retouching.</p>
 
 <h2>More help</h2>
 <p>The panels:</p>

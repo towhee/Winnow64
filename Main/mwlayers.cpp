@@ -138,7 +138,7 @@ void MW::layerFromFile()
     if (!canAddLayer()) return;
     const QString key = "Develop/layerFolder";
     const QString file = QFileDialog::getOpenFileName(
-        this, tr("Layer from File"),
+        this, tr("Image from File"),
         settings->value(key, QFileInfo(VersionKey::sourceOf(dm->currentKey)).path())
             .toString(),
         tr("Pictures") + " (*.png *.tif *.tiff *.jpg *.jpeg *.webp *.bmp)");
@@ -206,7 +206,8 @@ void MW::placeLayer(const LayerRequest &q)
                  "done.");
         if (opaque && q.fromClipboard)
             say += "\n\n" + tr("It arrived without transparency. If it had soft edges, save "
-                               "it as a PNG or TIFF and use Layer from File.");
+                               "it as a PNG or TIFF and use Develop > New Layer > Pixels "
+                               "> Image from File.");
         G::popup->showPopup(say, opaque && q.fromClipboard ? 8000 : 5000);
     };
 
@@ -734,6 +735,160 @@ void MW::onTextOpened(const QString &layer, int item)
     if (developProperties && readyToDraw()) developProperties->onTextOpened(layer, item);
 }
 
+/* What an item of New Layer or of the Annotations menu makes: "paint", "text", "shape"
+   (its data is the ShapeEdit::Type), "file", "clipboard" or "help". A mask tool has
+   none. */
+static const char *const kMakes = "makes";
+
+static void addAnnotationItems(QMenu *menu, DevelopProperties *develop, bool newLayer)
+{
+/*
+    Paint, Text and the shapes there are, as the items of a menu.
+
+    The action row's Annotations menu (newLayer false): a text or shape goes on the
+    selected layer when it can, and the tool in use carries the check.
+
+    New Layer > Annotations (newLayer true): always on a layer of its own, so nothing is
+    checked. The keys do what the action row does, so with a pixel layer selected, where
+    the two can differ, they are not shown.
+*/
+    const int tool = develop->layerTool();
+    const bool shaping = tool == LayerTool::Shape;
+    const int last = develop->nextShapeType();
+    const bool showKeys = !newLayer || !develop->activeIsPixelLayer();
+    menu->setToolTipsVisible(true);
+    auto add = [&](const char *makes, const QString &name, const char *key, bool on,
+                   const QString &tip) {
+        QAction *a = menu->addAction(key && showKeys
+            ? name + "\t" + QKeySequence(key).toString(QKeySequence::NativeText) : name);
+        a->setProperty(kMakes, makes);
+        if (!newLayer) {
+            a->setCheckable(true);
+            a->setChecked(on);
+        }
+        a->setToolTip(on && !newLayer ? MW::tr("In use. Choose it again to put it away.")
+                                      : tip);
+        return a;
+    };
+    add("paint", MW::tr("Paint"), "Shift+B", tool == LayerTool::Paint, newLayer
+        ? MW::tr("Paint on the photo with a color, on a new layer. Hold Opt/Alt and click "
+                 "to take a color from the photo.")
+        : MW::tr("Paint on the photo with a color. It goes on the selected pixel layer, "
+                 "or on a new one with Base or a mask selected. Hold Opt/Alt and click to "
+                 "take a color from the photo."));
+    add("text", MW::tr("Text"), "Shift+T", tool == LayerTool::Text, newLayer
+        ? MW::tr("Click the photo and type. The text goes on a new layer.")
+        : MW::tr("Click the photo and type. With a text layer selected, a new text goes on "
+                 "that layer. For a layer of its own, select Base first. To change a text "
+                 "that is there, double-click it."));
+    menu->addSeparator();
+    /* Which layer a shape goes on. */
+    const QString goes = !newLayer && develop->drawsOnActive()
+        ? MW::tr(" It goes on the selected layer, \"%1\". For a layer of its own, select "
+                 "Base first.").arg(develop->activeLayerName())
+        : MW::tr(" It makes a new layer.");
+    for (int t = 0; t < ShapeEdit::TypeCount; ++t)
+        /* Shift+U is the last one used. */
+        add("shape", ShapeEdit::nameOf(t), t == last ? "Shift+U" : nullptr,
+            shaping && t == last,
+            MW::tr("Drag on the photo to draw it. You can change its size and colors at any "
+                   "time.") + goes)->setData(t);
+}
+
+void MW::showNewLayerMenu()
+{
+    /* The Layers bar's [+]. */
+    if (G::isLogger) G::log("MW::showNewLayerMenu");
+    QMenu menu(this);
+    addNewLayerMenus(&menu);
+    newLayerFrom(menu.exec(QCursor::pos()));
+}
+
+void MW::addNewLayerMenus(QMenu *menu)
+{
+/*
+    The three kinds of layer, a submenu each. They are filled as they open: the masks
+    depend on the photo, the clipboard item on what has been copied, and the shape that
+    has a key on the last one used. The Develop menu keeps its submenus, so what they had
+    is deleted first; clear() leaves the submenus in them (Scene, People).
+*/
+    auto add = [this, menu](const QString &name, void (MW::*fill)(QMenu *)) {
+        QMenu *sub = menu->addMenu(name);
+        connect(sub, &QMenu::aboutToShow, this, [this, sub, fill] {
+            sub->clear();
+            qDeleteAll(sub->findChildren<QMenu *>(Qt::FindDirectChildrenOnly));
+            sub->setToolTipsVisible(true);
+            if (developProperties) (this->*fill)(sub);
+        });
+    };
+    add(tr("Masks"), &MW::addNewMasks);
+    add(tr("Pixels"), &MW::addNewPixels);
+    add(tr("Annotations"), &MW::addNewAnnotations);
+}
+
+void MW::addNewMasks(QMenu *menu)
+{
+    developProperties->addNewMaskItems(menu);
+}
+
+void MW::addNewPixels(QMenu *menu)
+{
+    QAction *a = menu->addAction(tr("Image from File…"));
+    a->setProperty(kMakes, "file");
+    a->setToolTip(tr("Put a picture file on the photo as a layer. A PNG or TIFF keeps its "
+                     "transparency and 16-bit color."));
+    /* The reason is in its name, because the macOS menu bar shows no tooltips. */
+    const bool can = ClipboardImage::Available();
+    a = menu->addAction((can ? tr("Image from Clipboard")
+                             : tr("Image from Clipboard (no picture copied)")) + "\t" +
+                        QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
+    a->setProperty(kMakes, "clipboard");
+    a->setEnabled(can);
+    a->setToolTip(can
+        ? tr("Put the copied picture on the photo as a layer you can move and erase.")
+        : tr("Copy a selection in Photoshop or another app first."));
+}
+
+void MW::addNewAnnotations(QMenu *menu)
+{
+    addAnnotationItems(menu, developProperties, /*newLayer=*/true);
+    menu->addSeparator();
+    menu->addAction(tr("Help"))->setProperty(kMakes, "help");
+}
+
+void MW::newLayerFrom(const QAction *chosen)
+{
+/*
+    What was chosen in New Layer, on a layer of its own. A mask or a picture goes on top
+    of the stack, an annotation directly above the selected layer.
+*/
+    if (!chosen || !developProperties) return;
+    if (G::isLogger) G::log("MW::newLayerFrom", chosen->text());
+    const QString makes = chosen->property(kMakes).toString();
+    if (makes == "help") { developProperties->layersHelp(); return; }
+    if (!developMode() || !dm || dm->currentKey.isEmpty()) {
+        canAddLayer();                                                      // says why
+        return;
+    }
+    /* These two once the menu is gone: one opens a dialog. */
+    if (makes == "file") QTimer::singleShot(0, this, &MW::layerFromFile);
+    else if (makes == "clipboard") QTimer::singleShot(0, this, &MW::pasteLayer);
+    else if (makes == "paint") {
+        if (readyToDraw()) developProperties->paintNewLayer();
+    }
+    else if (makes == "text") {
+        if (readyToDraw()) developProperties->newText();
+    }
+    else if (makes == "shape") {
+        if (readyToDraw()) developProperties->newShape(chosen->data().toInt());
+    }
+    else {
+        /* As M does: the dock may be hidden, and the mask's panel is in it. */
+        if (developDock) { developDock->setVisible(true); developDock->raise(); }
+        developProperties->newMaskWith(chosen);
+    }
+}
+
 void MW::showDevelopAnnotationMenu()
 {
 /*
@@ -751,39 +906,8 @@ void MW::showDevelopAnnotationMenu()
     const int tool = developProperties->layerTool();
     const bool shaping = tool == LayerTool::Shape;
     const int last = developProperties->nextShapeType();
-    const QString inUse = tr("In use. Choose it again to put it away.");
     QMenu menu(this);
-    menu.setToolTipsVisible(true);
-    auto add = [&](const QString &name, const char *key, bool on, const QString &tip) {
-        QAction *a = menu.addAction(key ? name + "\t" + QKeySequence(key).toString(
-                                                           QKeySequence::NativeText)
-                                        : name);
-        a->setCheckable(true);
-        a->setChecked(on);
-        a->setToolTip(on ? inUse : tip);
-        return a;
-    };
-    const QAction *aPaint = add(tr("Paint"), "Shift+B", tool == LayerTool::Paint,
-        tr("Paint on the photo with a color. It goes on the selected pixel layer, or on a "
-           "new one with Base or a mask selected. Hold Opt/Alt and click to take a color "
-           "from the photo."));
-    const QAction *aText = add(tr("Text"), "Shift+T", tool == LayerTool::Text,
-        tr("Click the photo and type. With a text layer selected, a new text goes on that "
-           "layer. For a layer of its own, select Base first. To change a text that is "
-           "there, double-click it."));
-    menu.addSeparator();
-    /* Which layer a shape goes on. */
-    const QString goes = developProperties->drawsOnActive()
-        ? tr(" It goes on the selected layer, \"%1\". For a layer of its own, select Base "
-             "first.").arg(developProperties->activeLayerName())
-        : tr(" It makes a new layer.");
-    QVector<const QAction *> shapes;                    // by ShapeEdit::Type
-    for (int t = 0; t < ShapeEdit::TypeCount; ++t)
-        /* Shift+U is the last one used. */
-        shapes << add(ShapeEdit::nameOf(t), t == last ? "Shift+U" : nullptr,
-                      shaping && t == last,
-                      tr("Drag on the photo to draw it. You can change its size and colors "
-                         "at any time.") + goes);
+    addAnnotationItems(&menu, developProperties, /*newLayer=*/false);
     menu.addSeparator();
     const QAction *aOff = shaping || tool == LayerTool::Paint || tool == LayerTool::Text
                               ? menu.addAction(tr("Put the tool away\tEsc")) : nullptr;
@@ -791,9 +915,10 @@ void MW::showDevelopAnnotationMenu()
     const QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return;
     if (chosen == aHelp) { developProperties->layersHelp(); return; }
-    if (chosen == aPaint) { toggleLayerTool(LayerTool::Paint); return; }
-    if (chosen == aText) { toggleLayerTool(LayerTool::Text); return; }
-    const int type = int(shapes.indexOf(chosen));
+    const QString makes = chosen->property(kMakes).toString();
+    if (makes == "paint") { toggleLayerTool(LayerTool::Paint); return; }
+    if (makes == "text") { toggleLayerTool(LayerTool::Text); return; }
+    const int type = makes == "shape" ? chosen->data().toInt() : -1;
     if (chosen == aOff || (shaping && type == last)) {
         developProperties->setLayerTool(LayerTool::Off);
         return;

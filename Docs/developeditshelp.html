@@ -48,18 +48,22 @@ be renamed, and no layer can be named Base or Global.</li>
 <li>To <b>change the order</b> of the layers, open the dropdown and drag one up or down
 the list; a line shows where it will land.  Base always stays at the bottom: it does not
 drag, and nothing can be dropped below it.  <b>Edit &gt; Undo</b> puts the order back.</li>
-<li><b>[+]</b> adds a layer.  For a pixel layer choose <b>Paste as Layer</b> or
-<b>Layer from File</b>, or press <b>Cmd/Ctrl + J</b> to copy what the selected mask covers.  For a mask, pick a mask tool from the menu and the mask is made
-with it, named for the tool: Radial Gradient, then Radial Gradient 2 for a second
-one while the first still has that name (type over the name in the dropdown to rename
-it).</li>
+<li><b>[+]</b> adds a layer.  Its menu has the three kinds:
+<ul>
+<li><b>Masks</b>: pick a mask tool and the mask is made with it, named for the tool: Radial
+Gradient, then Radial Gradient 2 for a second one while the first still has that name (type
+over the name in the dropdown to rename it).  <b>M</b> opens the same list.</li>
+<li><b>Pixels</b>: <b>Image from File</b> or <b>Image from Clipboard</b>.  To copy what the
+selected mask covers instead, press <b>Cmd/Ctrl + J</b>.</li>
+<li><b>Annotations</b>: paint, text or a shape, always on a new layer.</li>
+</ul></li>
 <li><b>[&minus;]</b> deletes the selected layer.  It is not shown for Base, which cannot be
 deleted.  <b>Edit &gt; Undo</b> brings the layer back.</li>
 <li>The <b>eye</b> shows or hides the selected layer's whole contribution (or Base's) &mdash; a
 one-click before / after of everything in it, with no values lost.</li>
 <li>The <b>[&#8942;]</b> menu carries the actions for that layer: modify a mask
 (<b>Opt/Alt + M</b>), reset it, rename it, delete it.  Base cannot be renamed or deleted and has
-no mask; its menu offers <b>New layer</b> (<b>M</b>) and <b>Reset Base</b>.  It also
+no mask; its menu offers <b>New mask</b> (<b>M</b>) and <b>Reset Base</b>.  It also
 carries <b>Reset all edits</b> &mdash; which wipes the entire recipe, Base and every layer, the
 crop and the spot heals, and clears the sidecar record, on every selected image, after
 a confirmation.  It also clears History back to <b>Original</b>, so it cannot be
@@ -109,7 +113,7 @@ place in the Layers list.</p>
 <p>A mask is built from one or more <b>submasks</b> &mdash; gradients, a brush,
 color and luminance ranges, and the AI selections (Subject, Sky, Background, Depth,
 Object) &mdash; combined in the Submasks list below the bar.  Press <b>M</b> for
-a new mask or pixel layer, <b>Opt/Alt + M</b> for a new submask in the active mask, and <b>O</b> to show or hide the mask
+a new mask, <b>Opt/Alt + M</b> for a new submask in the active mask, and <b>O</b> to show or hide the mask
 overlay on the image.  The Submasks band has its own help page.</p>
 
 <h2>Multiple images</h2>

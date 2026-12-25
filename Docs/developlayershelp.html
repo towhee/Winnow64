@@ -17,11 +17,16 @@ changed.</p>
 up its edges with the eraser.</p>
 
 <h2>Adding a layer</h2>
-<p><b>Paste.</b>  Copy a selection in Photoshop or another app, then press
-<b>Cmd/Ctrl + V</b> in Develop.  Soft, feathered edges are kept.</p>
+<p>Click <b>[+]</b> on the Layers bar and choose from <b>Pixels</b> or <b>Annotations</b>.
+<b>Develop &gt; New Layer</b> has the same choices.  The other ways are:</p>
 
-<p><b>From a file.</b>  Choose <b>Layer from File</b> from the <b>[+]</b> menu on the Layers
-bar, or from the Develop menu.  A PNG or TIFF keeps its transparency and its 16-bit color.
+<p><b>Paste.</b>  Copy a selection in Photoshop or another app, then press
+<b>Cmd/Ctrl + V</b> in Develop.  Soft, feathered edges are kept.  In the <b>[+]</b> menu this is
+<b>Pixels &gt; Image from Clipboard</b>.</p>
+
+<p><b>From a file.</b>  Choose <b>Pixels &gt; Image from File</b> from the <b>[+]</b> menu, or
+from <b>Develop &gt; New Layer</b>.  A PNG or TIFF keeps its transparency and its 16-bit
+color.
 Use this if a paste arrives without its soft edges, which some apps cause on Windows.</p>
 
 <p><b>From the photo.</b>  Draw a mask around the part you want, with the Lasso (<b>L</b>)
@@ -58,7 +63,7 @@ stays, and the new layer goes directly above it.</p>
 
 <p>With a pixel layer selected, <b>Cmd/Ctrl + J</b> duplicates the layer.</p>
 
-<p><b>For Photoshop or another app</b>, choose <b>Copy Pixels</b> from the Develop menu or the
+<p><b>For Photoshop or another app</b>, choose <b>Develop &gt; Layer &gt; Copy Pixels</b>, or use the
 mask's <b>[&#8942;]</b> menu, and paste there.  While a Lasso or Marquee is open,
 <b>Cmd/Ctrl + C</b> does the same.  At any other time it copies files.</p>
 
@@ -70,7 +75,7 @@ again.</p>
 
 <h2>Baking the layers into one picture</h2>
 <p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
-a while to show.  <b>Bake All Layers</b> in the Develop menu makes one finished picture of the
+a while to show.  <b>Develop &gt; Layer &gt; Bake All Layers</b> makes one finished picture of the
 photo and all its layers, and puts it on top as a new layer named <b>Baked</b>.</p>
 
 <p>The photo looks the same.  Layers you add above the baked one are quicker to work on,
@@ -142,7 +147,8 @@ Develop panel and choose <b>Paint</b>.  Then drag on the photo.</p>
 named <b>Paint</b> above it.  With a pixel layer selected, you paint on that layer, and the
 paint moves with it.  The photo itself is never painted on.</p>
 
-<p>To start another paint layer, select <b>Base</b> and paint again.</p>
+<p>To start another paint layer, choose <b>[+]</b> &gt; <b>Annotations</b> &gt; <b>Paint</b> on
+the Layers bar, or select <b>Base</b> and paint again.</p>
 
 <p><b>Color</b> opens a color chooser.  To use a color from the photo, hold <b>Opt/Alt</b> and
 click it.  <b>Recent</b> holds the last eight colors you painted with.</p>
@@ -216,7 +222,8 @@ in another text too.</p>
 <p><b>For another text</b>, click somewhere else on the photo with the Text tool.  It goes on
 the same layer.  A text with no words is not kept.</p>
 
-<p><b>To put a text on a layer of its own</b>, select <b>Base</b> before you start it.  See
+<p><b>To put a text on a layer of its own</b>, choose it from <b>[+]</b> &gt; <b>Annotations</b>
+on the Layers bar, or select <b>Base</b> before you start it.  See
 <b>Annotations</b> below.</p>
 
 <p><b>Font</b>, <b>Style</b>, <b>Size</b>, <b>Color</b> and <b>Align</b> apply to the whole
@@ -280,7 +287,8 @@ you used last.</p>
 <tr><td><b>Return</b> or <b>Esc</b></td><td>Put the tool away.  The shapes stay.</td></tr>
 </table>
 
-<p><b>To put a shape on a layer of its own</b>, select <b>Base</b> before you draw it.  See
+<p><b>To put a shape on a layer of its own</b>, choose it from <b>[+]</b> &gt;
+<b>Annotations</b> on the Layers bar, or select <b>Base</b> before you draw it.  See
 <b>Annotations</b> below.</p>
 
 <p><b>Fill</b> and <b>Outline</b> in the panel each have a color, and you can turn either one
@@ -309,6 +317,9 @@ each as you like.</p>
 <p><b>Where the next one goes.</b>  If a text layer is selected, a new text goes on it.  If a
 shape layer is selected, a new shape goes on it.  Otherwise Winnow makes a new layer.  The panel
 tells you which before you start.</p>
+
+<p><b>[+]</b> &gt; <b>Annotations</b> on the Layers bar always makes a new layer, whatever is
+selected.</p>
 
 <p><b>To select an annotation</b>, select its layer and put any tool away with <b>Esc</b>.  Point
 at the annotation on the photo to see its border, and click on the border or inside it.  The
@@ -398,7 +409,7 @@ so the text or shape looks the same.  Paint stays on the old layer.</p>
 the same menu.  Both must be text, or both shapes.  They must have the same opacity, and no
 adjustments or brush strokes.  If the command is gray, hold the pointer over it to see why.</p>
 
-<p>Both commands are also in the <b>Develop</b> menu.</p>
+<p>Both commands are also in <b>Develop &gt; Layer</b>.</p>
 
 <h2>Shadow</h2>
 <p>Tick <b>Shadow</b> in the panel to put a soft black shadow under a text or a shape.  It

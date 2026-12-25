@@ -20,7 +20,7 @@
 
     Closing that gap means DECODING AND RENDERING an image purely to cache it, which is
     exactly what the byproduct rule exists to avoid. So it never happens unasked: either
-    the user runs Develop > Build Developed Previews, or they turn on "Build developed
+    the user runs Develop > Developed Previews > Build, or they turn on "Build developed
     previews in background" and accept the cost. The background half is further confined
     to folders under catalog management -- see queueBackgroundDevPreviewBuild -- because a
     preview is keyed on the image's path, and a camera card's paths do not survive ingest.
@@ -481,9 +481,9 @@ void MW::requestReducedDevPreviewRebuild()
 /*
     The second half of the Auto-settings batch's REDUCED previews (kAutoBatchPreviewEdge).
     The batch writes them small to stay fast; without this, only opening the image in
-    Develop, the background build or Develop > Build Developed Previews replaced them, so
-    with the background build off a Full-size preference got 2560 px previews for good --
-    and Browse zoomed and showed them at that size.
+    Develop, the background build or Develop > Developed Previews > Build replaced them,
+    so with the background build off a Full-size preference got 2560 px previews for good
+    -- and Browse zoomed and showed them at that size.
 
     Waits for the batch to end (presetAutoProgress total 0): queued earlier, each rebuild
     would sit in front of the batch's own renders on the builder's one thread. A reduced
@@ -873,7 +873,7 @@ QStringList MW::visibleThumbnailKeys()
 void MW::buildDevPreviewsForSelection()
 {
 /*
-    Develop > Build Developed Previews. Acts on the selection when it holds two or more
+    Develop > Developed Previews > Build. Acts on the selection when it holds two or more
     images, otherwise on the thumbnails on screen (visibleThumbnailKeys).
 
     NOT THE WHOLE VIEW. That was the fallback until 2026-11-27, and in an unfiltered
@@ -903,7 +903,7 @@ void MW::buildDevPreviewsForSelection()
 void MW::buildEditedDevPreviews()
 {
 /*
-    Develop > Build Developed Previews (Edited Only). The selection when it holds two
+    Develop > Developed Previews > Build (Edited Only). The selection when it holds two
     or more images, otherwise every row in the view, keeping only images with a develop
     recipe. Unedited raws, which the other command also renders, are left alone.
     WIDER than buildDevPreviewsForSelection, whose fallback is the thumbnails on screen:
@@ -1009,8 +1009,8 @@ void MW::queueBackgroundDevPreviewBuild()
     local drives, skip removable and network. That keeps the preference working out of the
     box without touching a card.
 
-    Neither test applies to Develop > Build Developed Previews. Asking for it explicitly,
-    on a card, means it -- see buildDevPreviewsForSelection.
+    Neither test applies to Develop > Developed Previews > Build. Asking for it
+    explicitly, on a card, means it -- see buildDevPreviewsForSelection.
 */
     if (G::isLogger) G::log("MW::queueBackgroundDevPreviewBuild");
     if (!G::buildDevPreviewsInBackground) return;
@@ -1058,9 +1058,9 @@ void MW::queueBackgroundDevPreviewBuild()
 void MW::clearDevPreviewCache()
 {
 /*
-    Develop > Clear Developed Preview Cache. Previews are disposable -- every one can be
-    re-rendered from the recipe in the image's sidecar -- but a folder of them is minutes
-    of rendering, so confirm.
+    Develop > Developed Previews > Clear Cache. Previews are disposable -- every one can
+    be re-rendered from the recipe in the image's sidecar -- but a folder of them is
+    minutes of rendering, so confirm.
 
     Only the on-disk tier is cleared. The 256px thumbnails live in the sidecars and are
     the image's own property; deleting those would be an edit to the user's files, not a

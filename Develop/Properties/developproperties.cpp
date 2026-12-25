@@ -23,7 +23,6 @@
 #include "Develop/Layers/layerdrawing.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/layertool.h"
-#include "Utilities/clipboardimage.h"
 #include "Develop/Properties/maskeditor.h"
 #include "Develop/Transform/transformpanel.h"
 #include "Develop/History/historyview.h"
@@ -4377,6 +4376,30 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
     asked here -- it is the button that raised the menu ([+] [-] [n] on the Submasks band, or
     Add for New mask and M), so the menu is a single question. Returns the MaskTool, or
     -1 when the menu is dismissed.
+*/
+    QMenu menu(this);
+    addMaskTools(&menu, firstMask, newMask);
+    return maskToolPicked(menu.exec(QCursor::pos()));
+}
+
+void DevelopProperties::addNewMaskItems(QMenu *menu)
+{
+    addMaskTools(menu, /*firstMask=*/true, /*newMask=*/true);
+}
+
+void DevelopProperties::newMaskWith(const QAction *chosen)
+{
+    if (G::isLogger) G::log("DevelopProperties::newMaskWith");
+    if (currentImagePath.isEmpty()) return;
+    const int tool = maskToolPicked(chosen);
+    if (tool >= 0) addMaskLayer(tool);
+}
+
+void DevelopProperties::addMaskTools(QMenu *toMenu, bool firstMask, bool newMask)
+{
+/*
+    The mask tools, as the items of a menu: the one chooseMaskTool pops, or New Layer >
+    Masks (MW::addNewLayerMenus). maskToolPicked reads the one chosen.
 
     Grouped by separators in the order the tools answer different questions: draw it,
     pick it by content, let a model find it, use a mask the camera stored in the file,
@@ -4386,9 +4409,9 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
 
     The Embedded group is per image: one entry per matte the file carries (an iPhone
     ProRAW's person, skin, sky, ...; Develop/embeddedmask.h), and absent when it has none.
-    They all return MaskTool::Embedded; the matte picked is left in chosenEmbeddedMatte.
+    They are all MaskTool::Embedded; the matte picked is left in chosenEmbeddedMatte.
 */
-    QMenu menu(this);
+    QMenu &menu = *toMenu;
     menu.setToolTipsVisible(true);
     chosenEmbeddedMatte.clear();
     chosenModelParams.clear();
@@ -4515,36 +4538,14 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         }
     }
 
-    /* New layer (the bar's [+], M) offers the other kind of layer too: a picture, pasted
-       or from a file. Paint, Blur, Text and Shapes are not here: they have their own
-       buttons and keys. */
-    QAction *aPaste = nullptr, *aFromFile = nullptr;
-    if (newMask) {
-        menu.addSeparator();
-        aPaste = menu.addAction(tr("Paste as Layer") + "\t" +
-            QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText));
-        const bool canPaste = ClipboardImage::Available();
-        aPaste->setEnabled(canPaste);
-        aPaste->setToolTip(canPaste
-            ? tr("Put the copied picture on the photo as a layer you can move and erase.")
-            : tr("No picture has been copied. Copy a selection in Photoshop or another "
-                 "app first."));
-        aFromFile = menu.addAction(tr("Layer from File…"));
-        aFromFile->setToolTip(tr("Put a picture file on the photo as a layer. A PNG or TIFF "
-                                 "keeps its transparency and 16-bit color."));
-    }
+}
 
-    QAction *chosen = menu.exec(QCursor::pos());
+int DevelopProperties::maskToolPicked(const QAction *chosen)
+{
+    /* The MaskTool of an item addMaskTools made, or -1 for none. The item is read before
+       the phrase is asked for: its menu may be filled again meanwhile. */
     if (!chosen) return -1;
-    if (chosen == aPaste || chosen == aFromFile) {
-        /* MW's to do, once this menu is gone. */
-        const bool paste = chosen == aPaste;
-        QTimer::singleShot(0, this, [this, paste] {
-            if (paste) emit layerPasteRequested();
-            else       emit layerFromFileRequested();
-        });
-        return -1;
-    }
+    const int tool = chosen->data().toInt();
     chosenEmbeddedMatte = chosen->property("matte").toString();
     chosenModelParams = chosen->property("modelParams").toString();
     /* Custom (SAM 3) needs its phrase before there is a submask to hold it. Cancel, or
@@ -4554,7 +4555,7 @@ int DevelopProperties::chooseMaskTool(bool firstMask, bool newMask)
         if (phrase.isEmpty()) return -1;
         chosenModelParams = ModelMask::paramsJson(ModelMask::kSam3Text, phrase);
     }
-    return chosen->data().toInt();
+    return tool;
 }
 
 QString DevelopProperties::askCustomPhrase(const QString &current)

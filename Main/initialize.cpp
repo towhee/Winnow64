@@ -3829,6 +3829,8 @@ void MW::createDevelopDock()
 
     ScopeHeader *developScopeHeader = new ScopeHeader(developScrollBody);
     developProperties->bindScopeHeader(developScopeHeader);
+    connect(developScopeHeader, &ScopeHeader::newLayerRequested,
+            this, &MW::showNewLayerMenu);
     LayerNotice *layerNotice = new LayerNotice(developContainer);
     developScopeHeader->setRowDetail(layerNotice, ScopeHeader::NoticeDetail);
     developProperties->bindLayerNotice(layerNotice);
@@ -3931,10 +3933,6 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::onLayerToolFinished);
     connect(developProperties, &DevelopProperties::layerStrokesLong,
             this, &MW::packStrokes);
-    connect(developProperties, &DevelopProperties::layerPasteRequested,
-            this, &MW::pasteLayer);
-    connect(developProperties, &DevelopProperties::layerFromFileRequested,
-            this, &MW::layerFromFile);
     connect(developProperties, &DevelopProperties::layerCopyRequested,
             this, &MW::copyToLayer);
     connect(developProperties, &DevelopProperties::pixelsCopyRequested,
@@ -4023,13 +4021,13 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developTransformBtn);
     developActionLayout->addSpacing(10);
 
-    /* New mask: the Scope header's [+] (DevelopProperties::newScope: name dialog, then
-       the mask-tool chooser), one click from the top of the panel. newmask_yellow.png is
-       the colored alternative (Documentation.md 11.13.1). */
+    /* New mask: M (DevelopProperties::newScope: the mask tools menu, then a mask with the
+       one chosen), one click from the top of the panel. newmask_yellow.png is the colored
+       alternative (Documentation.md 11.13.1). */
     BarBtn *developNewMaskBtn = new BarBtn();
     developNewMaskBtn->setSide(devActSide);
     developNewMaskBtn->setIcon(devActIcons + "newmask.png", G::iconOpacity);
-    developNewMaskBtn->setToolTip(tr("New layer: a mask  (M), or pasted pixels"));
+    developNewMaskBtn->setToolTip(tr("New mask  (M)"));
     connect(developNewMaskBtn, &BarBtn::clicked, developProperties,
             &DevelopProperties::newScope);
     developActionLayout->addWidget(developNewMaskBtn);

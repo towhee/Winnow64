@@ -1367,13 +1367,13 @@
        </item>
        <item>
         <property name="text">
-         <string>New Layer</string>
+         <string>New Mask</string>
         </property>
         <property name="text">
          <string>M</string>
         </property>
         <property name="text">
-         <string>Adds a mask or a pixel layer to this image</string>
+         <string>Adds a mask to this image: choose a mask tool from the menu</string>
         </property>
        </item>
        <item>
@@ -1444,7 +1444,7 @@
        </item>
        <item>
         <property name="text">
-         <string>Layer Blur</string>
+         <string>Blur Brush</string>
         </property>
         <property name="text">
          <string>Opt/Alt + B</string>

@@ -1344,6 +1344,14 @@ private slots:
     bool readyToDraw();                 // can text or a shape go on the photo now?
     void onTextOpened(const QString &layer, int item);      // double-clicked on the photo
     void showDevelopAnnotationMenu();   // the action row's: Paint, Text, Rectangle ...
+    /* New Layer: Masks, Pixels and Annotations, in the Layers bar's [+] and the Develop
+       menu. newLayerFrom does what was chosen in either. */
+    void showNewLayerMenu();
+    void addNewLayerMenus(QMenu *menu);
+    void addNewMasks(QMenu *menu);
+    void addNewPixels(QMenu *menu);
+    void addNewAnnotations(QMenu *menu);
+    void newLayerFrom(const QAction *chosen);
     void toggleBlur();                  // Blur, on a layer or the photo; again: away
     void packStrokes();                 // the active layer's, to the .wlayers file
     void usePackedStrokes(const QString &fPath, const PixelContent &was,
@@ -1597,7 +1605,7 @@ private slots:
     void toggleSelectionTool(MaskTool tool);     // L, Shift+L
     void developAddToMask();        // "M": pop the submask type menu
     void developExport();         // "X": export the developed selection (opens ExportDlg)
-    /* Develop > Export with preset > <name>: run the named export preset over the
+    /* Develop > Export with Preset > <name>: run the named export preset over the
        selection with no dialog, reporting through G::popup. */
     void developExportWithPreset(const QString &presetName);
     void buildDevelopExportPresetMenu();     // rebuild it from the preset store
@@ -2163,7 +2171,7 @@ private:
     void endEmbellishExport();
     void previewPixelSource(const QString &fPath,
                             std::function<void(bool, const QImage &)> done);
-    /* The Develop export's source (dialog and Export with preset): the develop render,
+    /* The Develop export's source (dialog and Export with Preset): the develop render,
        or a raw's embedded preview when the active settings ask for CameraPreview. */
     void developExportPixelSource(const QString &fPath,
                                   std::function<void(bool, const QImage &)> done);
@@ -2454,7 +2462,6 @@ private:
        globally. */
     QAction *developNewScopeAction;     // M
     QAction *developPasteLayerAction;   // Cmd+V in Develop (mwlayers.cpp)
-    QAction *developLayerFileAction;
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
     QAction *developPaintLayerAction;   // Shift+B
@@ -3044,10 +3051,10 @@ private:
     int devPreviewBuildTotal = 0;        // 0 = no build running
     int devPreviewBuildDone = 0;
     bool devPreviewBuildCancelled = false;
-    /* True when the run came from Develop > Build Developed Previews rather than from the
-       background preference. Progress is shown the same way either way (the status-bar
-       row), but only a run the user ASKED for reports its result in a popup -- a
-       background build that announces itself is the noise this row replaced. */
+    /* True when the run came from Develop > Developed Previews > Build rather than from
+       the background preference. Progress is shown the same way either way (the
+       status-bar row), but only a run the user ASKED for reports its result in a popup --
+       a background build that announces itself is the noise this row replaced. */
     bool devPreviewBuildFromMenu = false;
 
     /* autoDevPreviews (Main/autodevpreviews.cpp). Builds devPreviews for the thumbnails
@@ -4135,6 +4142,9 @@ private:
     ExportPresets *exportPresets = nullptr;
     QMenu         *developExportPresetMenu = nullptr;
     QMenu         *developScopesMenu = nullptr;
+    QMenu         *developNewLayerMenu = nullptr;   // addNewLayerMenus fills it
+    QMenu         *developMaskMenu = nullptr;
+    QMenu         *developLayerMenu = nullptr;
     LoadUsbDlg *loadUsbDlg;
     AboutDlg *aboutDlg;
     WorkspaceDlg *workspaceDlg;

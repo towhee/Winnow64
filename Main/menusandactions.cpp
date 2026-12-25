@@ -1366,7 +1366,7 @@ void MW::createUtilActions()
        each text renders the key hint the missing sequence would otherwise supply -- the
        same idiom pickAction and jumpAction use for their multi-key hints. */
 
-    developNewScopeAction = new QAction(tr("New Layer") + developKeyHint("M"), this);
+    developNewScopeAction = new QAction(tr("New Mask") + developKeyHint("M"), this);
     developNewScopeAction->setObjectName("developNewScope");
     developNewScopeAction->setShortcutVisibleInContextMenu(true);
     addAction(developNewScopeAction);
@@ -1380,12 +1380,7 @@ void MW::createUtilActions()
     addAction(developPasteLayerAction);
     connect(developPasteLayerAction, &QAction::triggered, this, &MW::pasteInDevelop);
 
-    developLayerFileAction = new QAction(tr("Layer from File…"), this);
-    developLayerFileAction->setObjectName("developLayerFile");
-    addAction(developLayerFileAction);
-    connect(developLayerFileAction, &QAction::triggered, this, &MW::layerFromFile);
-
-    developMoveLayerAction = new QAction(tr("Move Layer") + developKeyHint("Ctrl+T"), this);
+    developMoveLayerAction = new QAction(tr("Move") + developKeyHint("Ctrl+T"), this);
     developMoveLayerAction->setObjectName("developMoveLayer");
     developMoveLayerAction->setShortcutVisibleInContextMenu(true);
     addAction(developMoveLayerAction);
@@ -1393,8 +1388,7 @@ void MW::createUtilActions()
             [this] { toggleLayerTool(LayerTool::Move); });
 
     /* Shift+E, because E leaves Develop. */
-    developEraseLayerAction = new QAction(tr("Layer Eraser") + developKeyHint("Shift+E"),
-                                          this);
+    developEraseLayerAction = new QAction(tr("Eraser") + developKeyHint("Shift+E"), this);
     developEraseLayerAction->setObjectName("developEraseLayer");
     developEraseLayerAction->setShortcutVisibleInContextMenu(true);
     addAction(developEraseLayerAction);
@@ -1410,7 +1404,7 @@ void MW::createUtilActions()
     connect(developPaintLayerAction, &QAction::triggered, this,
             [this] { toggleLayerTool(LayerTool::Paint); });
 
-    developBlurLayerAction = new QAction(tr("Layer Blur") + developKeyHint("Alt+B"), this);
+    developBlurLayerAction = new QAction(tr("Blur Brush") + developKeyHint("Alt+B"), this);
     developBlurLayerAction->setObjectName("developBlurLayer");
     developBlurLayerAction->setShortcutVisibleInContextMenu(true);
     addAction(developBlurLayerAction);
@@ -1476,7 +1470,7 @@ void MW::createUtilActions()
     connect(developAddToMaskAction, &QAction::triggered, this, &MW::developAddToMask);
 
     /* Photoshop's Lasso key, and with Shift its neighbor (M, the Marquee's there, is New
-       Layer here). */
+       Mask here). */
     developLassoAction = new QAction(tr("Lasso Mask") + developKeyHint("L"), this);
     developLassoAction->setObjectName("developLasso");
     developLassoAction->setShortcutVisibleInContextMenu(true);
@@ -1550,7 +1544,7 @@ void MW::createUtilActions()
        so no preview. Unlike the Develop-mode items above these are meaningful in BOTH
        modes (in fact the builder declines to run inside Develop, see devPreviewBuildNext),
        so they are added before the mode-local separator and stay enabled. */
-    buildDevPreviewsAction = new QAction(tr("Build Developed Previews"), this);
+    buildDevPreviewsAction = new QAction(tr("Build"), this);
     buildDevPreviewsAction->setObjectName("buildDevPreviews");
     buildDevPreviewsAction->setShortcutVisibleInContextMenu(true);
     addAction(buildDevPreviewsAction);
@@ -1558,11 +1552,11 @@ void MW::createUtilActions()
             this, &MW::buildDevPreviewsForSelection);
 
     /* The same build limited to EDITED images, over the whole view rather than the
-       thumbnails on screen. Build Developed Previews also renders the default look of
+       thumbnails on screen. Build also renders the default look of
        every unedited raw, which across a Library is many hours of decodes and more than
        the cache can hold; this is the way to refresh only the edits. */
     buildEditedDevPreviewsAction =
-        new QAction(tr("Build Developed Previews (Edited Only)"), this);
+        new QAction(tr("Build (Edited Only)"), this);
     buildEditedDevPreviewsAction->setObjectName("buildEditedDevPreviews");
     buildEditedDevPreviewsAction->setShortcutVisibleInContextMenu(true);
     addAction(buildEditedDevPreviewsAction);
@@ -1581,7 +1575,7 @@ void MW::createUtilActions()
     connect(buildFilteredEditedDevPreviewsAction, &QAction::triggered,
             this, &MW::buildEditedDevPreviewsFiltered);
 
-    clearDevPreviewCacheAction = new QAction(tr("Clear Developed Preview Cache"), this);
+    clearDevPreviewCacheAction = new QAction(tr("Clear Cache…"), this);
     clearDevPreviewCacheAction->setObjectName("clearDevPreviewCache");
     clearDevPreviewCacheAction->setShortcutVisibleInContextMenu(true);
     addAction(clearDevPreviewCacheAction);
@@ -3509,59 +3503,59 @@ void MW::createDevelopMenu()
 /*
     Develop was a submenu of Utilities.  It is an operation mode with its own key (D),
     its own dock, its own history and its own export, so it sits in the menu bar beside
-    View rather than two levels down.  Nothing about its contents or its enabling
-    changes -- only the parent.
+    View rather than two levels down.
 
     The Develop mode tools were previously reachable only by their shortcut keys, which
     made them invisible to anyone not reading the help.  The keys shown after the tab are
     Develop mode local -- outside Develop mode they do what the global table says
     (S = Slideshow, X = Reject...), so the items are enabled only in Develop mode (see
     syncDevelopMenuEnabled).
+
+    Regrouped 2026-12-25, from 41 items in one list.  Lasso, Marquee, Paint, Text, Shape
+    and Paste as Layer have actions for their keys but no item of their own: what they
+    make is in New Layer.
 */
     developMenu = new QMenu(this);
     developGroupAct = new QAction("Develop", this);
     developGroupAct->setMenu(developMenu);
 
     developMenu->addAction(operationModeAction);    // D: enter Develop (E / G / T leave it)
-    developMenu->addAction(buildDevPreviewsAction);
-    developMenu->addAction(buildEditedDevPreviewsAction);
-    developMenu->addAction(clearDevPreviewCacheAction);
     developMenu->addSeparator();
-    developMenu->addAction(developNewScopeAction);
-    developMenu->addAction(developAddToMaskAction);
-    developMenu->addAction(developLassoAction);
-    developMenu->addAction(developMarqueeAction);
-    developMenu->addAction(toggleMaskOverlayAction);
-    developMenu->addSeparator();
-    developMenu->addAction(developCopyToLayerAction);
-    developMenu->addAction(developCopyPixelsAction);
-    developMenu->addAction(developBakeLayersAction);
-    developMenu->addAction(developPasteLayerAction);
-    developMenu->addAction(developLayerFileAction);
-    developMenu->addAction(developMoveLayerAction);
-    developMenu->addAction(developEraseLayerAction);
-    developMenu->addAction(developPaintLayerAction);
-    developMenu->addAction(developBlurLayerAction);
-    developMenu->addAction(developTextLayerAction);
-    developMenu->addAction(developShapeLayerAction);
-    developMenu->addAction(developMoveToLayerAction);
-    developMenu->addAction(developMergeLayerAction);
-    developMenu->addSeparator();
+
+    /* Tools that work on the photo. */
+    developMenu->addAction(developAutoToneAction);
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
+    developMenu->addAction(developBlurLayerAction);
     developMenu->addAction(developWbSamplerAction);
     developMenu->addAction(screenSamplerAction);
+    developMenu->addSeparator();
+
+    /* New Layer has the submenus of the Layers bar's [+]. Mask and Layer are for the ones
+       there are, but for New Mask, which shows the key that lists the mask tools. */
+    developNewLayerMenu = developMenu->addMenu(tr("New Layer"));
+    addNewLayerMenus(developNewLayerMenu);
+    connect(developNewLayerMenu, &QMenu::triggered, this, &MW::newLayerFrom);
+    developMaskMenu = developMenu->addMenu(tr("Mask"));
+    developMaskMenu->addAction(developNewScopeAction);
+    developMaskMenu->addAction(developAddToMaskAction);
+    developMaskMenu->addSeparator();
+    developMaskMenu->addAction(toggleMaskOverlayAction);
+    developLayerMenu = developMenu->addMenu(tr("Layer"));
+    developLayerMenu->addAction(developCopyToLayerAction);
+    developLayerMenu->addAction(developCopyPixelsAction);
+    developLayerMenu->addSeparator();
+    developLayerMenu->addAction(developMoveLayerAction);
+    developLayerMenu->addAction(developEraseLayerAction);
+    developLayerMenu->addSeparator();
+    developLayerMenu->addAction(developMoveToLayerAction);
+    developLayerMenu->addAction(developMergeLayerAction);
+    developLayerMenu->addAction(developBakeLayersAction);
+    developMenu->addSeparator();
+
+    /* What the loupe shows; none of it changes the edits. */
     developMenu->addAction(developBeforeAfterAction);
     developMenu->addAction(toggleCameraPreviewAction);
-    developMenu->addAction(developHidePinsAction);
-    developMenu->addSeparator();
-    developMenu->addAction(developAutoToneAction);
-    developMenu->addSeparator();
-    /* Scopes submenu: the same actions the strip's header and right-click menus show.
-       Ticked to match the strip as it opens (syncDevelopScopesMenu). */
-    developScopesMenu = developMenu->addMenu(tr("Scopes"));
-    addDevelopScopesItems(developScopesMenu);
-    connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
     /* The loupe overlays. Their keys (J, Shift+J) are in the Develop table
        (loadDevelopShortcuts), since they are Develop-only keys, so the key is
        shown in the text rather than bound to the action. Ticked by the toggles. */
@@ -3581,23 +3575,42 @@ void MW::createDevelopMenu()
         tr("Paint the sharpest edges of the picture green, to check focus. Most telling "
            "at 1:1."));
     connect(developPeakOverlayAction, &QAction::triggered, this, &MW::togglePeakOverlay);
+    developMenu->addAction(developHidePinsAction);
     /* Soft Proof, built as it opens. */
     developSoftProofMenu = developMenu->addMenu(tr("Soft Proof"));
     connect(developSoftProofMenu, &QMenu::aboutToShow, this, &MW::buildDevelopSoftProofMenu);
-    developMenu->addAction(exportDevelopedAction);
-    /* Export with preset: the same batch as exportDevelopedAction but with no dialog, one
-       item per saved export preset. Rebuilt from the store on every show, the way
-       embelExportMenu is rebuilt from the embellish templates -- a preset saved in the
-       export dialog appears here without any other plumbing. */
-    developExportPresetMenu = developMenu->addMenu(tr("Export with preset"));
-    connect(developExportPresetMenu, &QMenu::aboutToShow,
-            this, &MW::buildDevelopExportPresetMenu);
+    /* Scopes submenu: the same actions the strip's header and right-click menus show.
+       Ticked to match the strip as it opens (syncDevelopScopesMenu). */
+    developScopesMenu = developMenu->addMenu(tr("Scopes"));
+    addDevelopScopesItems(developScopesMenu);
+    connect(developScopesMenu, &QMenu::aboutToShow, this, &MW::syncDevelopScopesMenu);
     developMenu->addSeparator();
+
+    /* Settings, from photo to photo. */
     developMenu->addAction(developCopySettingsAction);
     developMenu->addAction(developPasteSettingsAction);
     developMenu->addAction(developLastGlobalAction);
     developMenu->addAction(developLastWholeAction);
     developMenu->addAction(developSavePresetAction);
+    developMenu->addSeparator();
+
+    developMenu->addAction(exportDevelopedAction);
+    /* Export with Preset: the same batch as exportDevelopedAction but with no dialog, one
+       item per saved export preset. Rebuilt from the store on every show, the way
+       embelExportMenu is rebuilt from the embellish templates -- a preset saved in the
+       export dialog appears here without any other plumbing. */
+    developExportPresetMenu = developMenu->addMenu(tr("Export with Preset"));
+    connect(developExportPresetMenu, &QMenu::aboutToShow,
+            this, &MW::buildDevelopExportPresetMenu);
+    developMenu->addSeparator();
+
+    /* Occasional, and good outside Develop too. */
+    QMenu *previewsMenu = developMenu->addMenu(tr("Developed Previews"));
+    previewsMenu->addAction(buildDevPreviewsAction);
+    previewsMenu->addAction(buildEditedDevPreviewsAction);
+    previewsMenu->addSeparator();
+    previewsMenu->addAction(clearDevPreviewCacheAction);
+
     /* Grey the mode-local items outside Develop mode: their keys belong to other actions
        there, so an enabled item would advertise a shortcut that does something else. */
     connect(developMenu, &QMenu::aboutToShow, this, &MW::syncDevelopMenuEnabled);
@@ -5143,10 +5156,10 @@ void MW::syncDeveloperTestMenu()
 void MW::syncDevelopMenuEnabled()
 {
 /*
-    Called as the Develop menu opens.  Every item below the first separator is Develop
-    mode local, so outside Develop mode its key means something else entirely and the item
-    must not offer it.  operationModeAction (D, enter Develop mode) is meaningful in both
-    modes and stays enabled.
+    Called as the Develop menu opens, and on a change of mode.  Most items are Develop
+    mode local, so outside Develop mode their keys mean something else entirely and the
+    items must not offer them.  Develop Mode (D), Compare Camera / Developed, Export
+    Images and Developed Previews are meaningful in both modes and are not touched here.
 */
     if (G::isLogger) G::log("MW::syncDevelopMenuEnabled");
     const bool inDevelop = G::operationMode == G::OperationMode::Develop;
@@ -5161,7 +5174,7 @@ void MW::syncDevelopMenuEnabled()
         developBeforeAfterAction, developClipOverlayAction, developPeakOverlayAction,
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
-        developPasteLayerAction, developLayerFileAction, developMoveLayerAction,
+        developPasteLayerAction, developMoveLayerAction,
         developEraseLayerAction, developPaintLayerAction, developBlurLayerAction,
         developTextLayerAction, developShapeLayerAction,
         developMoveToLayerAction, developMergeLayerAction,
@@ -5175,7 +5188,11 @@ void MW::syncDevelopMenuEnabled()
                                  ? developKeyHint("Ctrl+C") : QString()));
     syncDevelopLastActions();           // mode-local too, plus a source to take from
 
-    /* The Export with preset submenu is Develop-local for the same reason, but it is a
+    /* What is in these is about the photo in Develop. */
+    for (QMenu *m : {developNewLayerMenu, developMaskMenu, developLayerMenu})
+        if (m) m->setEnabled(inDevelop);
+
+    /* The Export with Preset submenu is Develop-local for the same reason, but it is a
        QMenu (no action of its own), and it is meaningless with no saved presets. */
     /* The Scopes submenu is Develop-local too (it drives the Develop dock's strip). */
     if (developScopesMenu) developScopesMenu->setEnabled(inDevelop);

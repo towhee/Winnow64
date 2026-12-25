@@ -454,8 +454,11 @@ public:
     QVector<PixelContent> pixelLayers() const;            // the current image's, hidden too
     int  layerTool() const { return layerToolMode; }      // LayerTool::Mode
     void sendLayerBrush();                        // the brush in hand, to panel, canvas
-    /* On a layer still to be made, whatever is selected. No menu asks for the first two:
-       the --devtest driver does. */
+    /* New Layer > Masks (MW::addNewLayerMenus): the mask tools as the items of a menu,
+       and a new mask with the one chosen there. */
+    void addNewMaskItems(QMenu *menu);
+    void newMaskWith(const QAction *chosen);
+    /* On a layer still to be made, whatever is selected: New Layer > Annotations. */
     void paintNewLayer();
     void newText();
     void newShape(int type);                      // a ShapeEdit::Type
@@ -855,7 +858,7 @@ public slots:
        crop/warp geometry and the spot heals -- and clear the sidecar record, for EVERY
        selected image. Confirmed, and undoable: one linked History step per image. */
     void resetAllEdits();
-    void newScope();                              // [+] tools menu, then a scope named for the tool
+    void newScope();                              // M: tools menu, then a mask with one
     void toggleSelectionTool(int tool);           // L, Shift+L: a new Lasso / Marquee mask
     void toggleBlurTool();                        // Opt+B: whichever Blur fits the layer
     void addBlurMask();                           // a brush mask that blurs the photo
@@ -1199,8 +1202,6 @@ signals:
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
-    void layerFromFileRequested();
-    void layerPasteRequested();
     /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard. */
     void layerCopyRequested();
     void pixelsCopyRequested();
@@ -2333,9 +2334,11 @@ private:
     void onMaskToolChosen(int tool, int op = int(MaskOp::Add));  // -> beginMaskTool
     /* The mask tools menu at the cursor, grouped by separators; the MaskTool picked, or
        -1. firstMask greys the Refine Brush (it needs a mask above it). */
-    /* newMask: raised by New mask (N / the Masks row [+]), which makes an EMPTY mask --
+    /* newMask: raised by New mask (M) or New Layer > Masks, which make an EMPTY mask --
        the Refine Brush is left out of that menu (it could only ever be greyed there). */
     int chooseMaskTool(bool firstMask, bool newMask = false);
+    void addMaskTools(QMenu *toMenu, bool firstMask, bool newMask);
+    int maskToolPicked(const QAction *chosen);
     /* Custom (SAM 3): ask what to find, seeded with `current`; empty when cancelled. */
     QString askCustomPhrase(const QString &current);
     /* A Refine Brush's mode: 0 Add, 1 Remove (Subtract or Intersect), 2 Fix Edge ("mode":

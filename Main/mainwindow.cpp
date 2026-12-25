@@ -20329,7 +20329,7 @@ void MW::chooseSoftProofProfile()
 void MW::buildDevelopSoftProofMenu()
 {
 /*
-    Develop > Soft Proof, rebuilt as it opens (like the Export with preset submenu). The
+    Develop > Soft Proof, rebuilt as it opens (like the Export with Preset submenu). The
     targets are radio items; picking one turns the proof on. The intent applies only to
     a printer profile (Winnow's own output step renders the matrix spaces), so it is
     greyed with that reason otherwise.
@@ -22562,7 +22562,7 @@ void MW::toggleBrowseCompare()
                         ? QString("This image has no edits to compare with.")
                         : QString("This image has no developed preview yet.<br>"
                                   "Open it in Develop (D), or use "
-                                  "Develop > Build Developed Previews."), 3000);
+                                  "Develop > Developed Previews > Build."), 3000);
             return;
         }
         const QByteArray jpg = DevPreviewCache::instance().get(fPath, key.toLatin1());
@@ -23963,7 +23963,7 @@ void MW::developExport()
 void MW::developExportWithPreset(const QString &presetName)
 {
 /*
-    Develop > Export with preset > <name>: run a saved export preset over the selection
+    Develop > Export with Preset > <name>: run a saved export preset over the selection
     with NO dialog. An export preset is complete (it carries its destination), so there is
     nothing left to ask -- progress goes to the status bar like any other export.
 */
@@ -24097,7 +24097,7 @@ void MW::endEmbellishExport()
 void MW::buildDevelopExportPresetMenu()
 {
 /*
-    Rebuild Develop > Export with preset from the preset store, the same way
+    Rebuild Develop > Export with Preset from the preset store, the same way
     embelExportMenu is rebuilt from the embellish templates. Disabled (and empty) until
     the user has saved a preset.
 */
