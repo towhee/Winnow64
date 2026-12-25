@@ -31,6 +31,7 @@
         Develop Presets/<name>/Edits/<key>  = the captured scope's EditParams values
         Develop Presets/<name>/Global/spots = array of FillSpot paramsJson
         Develop Presets/<name>/Global/autoWhiteBalance, autoTone = true when ticked
+        Develop Presets/<name>/Annotation/<key> = what a text, shapes or paint look like
 
     CATEGORIES. The panel groups presets under user-named header categories, in a
     user-chosen order (drag to reorder). That organisation lives under its OWN root,
@@ -78,6 +79,11 @@
 
     Mask geometry is never stored: it is specific to the source image's content, so a
     mask-scope preset carries its adjustments but not its mask.
+
+    "Annotation" (added 2026-12-25) holds the rows of a text's, a shape's or paint's
+    panel, such as its font and color. The keys, and how they are applied, are in
+    Develop/Layers/annotationstyle.h. The words, and where an annotation is, are not
+    stored, for the same reason as a mask. An older build does not read the group.
 */
 
 struct DevelopPreset {
@@ -88,10 +94,14 @@ struct DevelopPreset {
     QVariantHash      globals;       // demosaicEngine, raw NR, tone splits, geometry
     QVariantHash      params;        // EditParams JSON key -> raw value
     QVector<FillSpot> spots;
+    QVariantHash      annotation;    // AnnotationStyle's keys
 
     /* Nothing was ticked. Applying it is a no-op, so the callers use this to say
        "nothing copied yet" rather than silently pasting nothing. */
-    bool isEmpty() const { return globals.isEmpty() && params.isEmpty() && spots.isEmpty(); }
+    bool isEmpty() const { return !hasDevelop() && annotation.isEmpty(); }
+    /* Has it anything for a photo, a mask or a layer, and not only for annotations? */
+    bool hasDevelop() const
+        { return !globals.isEmpty() || !params.isEmpty() || !spots.isEmpty(); }
 
     /* AUTO SETTINGS (added 2026-10-27): two Global keys that are COMMANDS rather than
        values -- applying the preset runs Auto white balance / Auto tone on each image it
@@ -185,8 +195,8 @@ public:
     static constexpr int kVersion = DevelopSchema::kVersion;
 
     /* Bring a preset read from disk up to the current schema, in place, then stamp
-       p.version. Runs DevelopSchema's steps on p.params and p.globals as PARTIAL
-       recipes (a step never inserts a key a preset did not hold). Public for
+       p.version. Runs DevelopSchema's steps on p.params, p.globals and p.annotation as
+       PARTIAL recipes (a step never inserts a key a preset did not hold). Public for
        tst_developschema. */
     static void migrate(DevelopPreset &p);
 
@@ -206,6 +216,7 @@ private:
        when a preset could only come from the Global scope; read() still accepts it. */
     static constexpr const char *kEdits       = "Edits";
     static constexpr const char *kEditsLegacy = "Global edits";
+    static constexpr const char *kAnnotation  = "Annotation";
 
     /* The store, parameterised by root: presets and the clipboard are the same object in
        the same layout, differing only in where they live and who may enumerate them. */

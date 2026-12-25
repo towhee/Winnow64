@@ -12,17 +12,43 @@
     container header whose leaves are individually checkable.
 
     Group rows tagged ScopeRole follow the Scope combo: changing it re-checks their
-    leaves from changedPerScope. Global settings is per image and does not.
+    leaves from PresetScope::changed, and greys those the scope has none of. Global
+    settings is per image and does not.
 */
 
+namespace {
+
+/* A group's check state, by the leaves that can be checked. By all of them, as Qt has it,
+   a greyed one would keep the group half checked, and no click on it could clear it. */
+class GroupItem : public QTreeWidgetItem
+{
+public:
+    using QTreeWidgetItem::QTreeWidgetItem;
+    QVariant data(int column, int role) const override
+    {
+        if (role != Qt::CheckStateRole || column != 0 ||
+            !(flags() & Qt::ItemIsUserCheckable))
+            return QTreeWidgetItem::data(column, role);
+        int of = 0, on = 0;
+        for (int i = 0; i < childCount(); ++i) {
+            if (child(i)->isDisabled()) continue;
+            ++of;
+            if (child(i)->checkState(0) == Qt::Checked) ++on;
+        }
+        return int(on == 0 ? Qt::Unchecked : on == of ? Qt::Checked
+                                                      : Qt::PartiallyChecked);
+    }
+};
+
+}   // namespace
+
 SaveDevelopPresetDlg::SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
-                                           const QStringList &scopeNames,
-                                           const QVector<QSet<QString>> &changedPerScope,
+                                           const QVector<PresetScope> &scopes,
                                            int activeScope,
                                            const QStringList &existingNames,
                                            Mode mode,
                                            QWidget *parent)
-    : QDialog(parent), existingNames(existingNames), changedPerScope(changedPerScope)
+    : QDialog(parent), existingNames(existingNames), scopes(scopes)
 {
     const bool isCopy = (mode == Mode::CopySettings);
     setWindowTitle(isCopy ? tr("Copy Develop Settings") : tr("Create Develop Preset"));
@@ -38,10 +64,10 @@ SaveDevelopPresetDlg::SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
         form->addRow(tr("Preset name:"), nameEdit);
     }
     scopeCombo = new QComboBox(this);
-    scopeCombo->addItems(scopeNames);
-    if (activeScope >= 0 && activeScope < scopeNames.size())
+    for (const PresetScope &s : scopes) scopeCombo->addItem(s.name);
+    if (activeScope >= 0 && activeScope < scopes.size())
         scopeCombo->setCurrentIndex(activeScope);
-    scopeCombo->setEnabled(scopeNames.size() > 1);
+    scopeCombo->setEnabled(scopes.size() > 1);
     scopeCombo->setToolTip(isCopy
         ? tr("Which scope's adjustments to copy. Pasting writes them to whatever scope "
              "is active then.")
@@ -71,7 +97,7 @@ SaveDevelopPresetDlg::SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
     });
 
     for (const PresetGroup &g : groups) {
-        QTreeWidgetItem *gi = new QTreeWidgetItem(tree);
+        QTreeWidgetItem *gi = new GroupItem(tree);
         gi->setText(0, g.title);
         gi->setData(0, ScopeRole, g.checkable);   // scope groups follow the combo
         bool anyChanged = false;
@@ -90,6 +116,7 @@ SaveDevelopPresetDlg::SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
             li->setFlags((li->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsAutoTristate);
             li->setCheckState(0, leaf.changed ? Qt::Checked : Qt::Unchecked);
             li->setData(0, KeyRole, leaf.key);
+            li->setData(0, TipRole, leaf.tip);
             li->setData(0, GroupRole, g.title);
             anyChanged = anyChanged || leaf.changed;
         }
@@ -144,6 +171,13 @@ SaveDevelopPresetDlg::SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
                 &SaveDevelopPresetDlg::updateSaveEnabled);
     connect(scopeCombo, &QComboBox::currentIndexChanged, this,
             &SaveDevelopPresetDlg::applyScopeChanged);
+
+    /* Checking a group checks all its leaves, those that are greyed too: not those. */
+    connect(tree, &QTreeWidget::itemChanged, this, [](QTreeWidgetItem *item, int) {
+        if (item->isDisabled() && item->parent() &&
+            item->checkState(0) == Qt::Checked)
+            item->setCheckState(0, Qt::Unchecked);
+    });
 
     applyScopeChanged(scopeCombo->currentIndex());
     updateSaveEnabled();
@@ -235,7 +269,7 @@ QHash<QString, QSet<QString>> SaveDevelopPresetDlg::selected() const
         QTreeWidgetItem *gi = tree->topLevelItem(g);
         for (int i = 0; i < gi->childCount(); ++i) {
             QTreeWidgetItem *li = gi->child(i);
-            if (li->checkState(0) == Qt::Checked)
+            if (!li->isDisabled() && li->checkState(0) == Qt::Checked)
                 out[li->data(0, GroupRole).toString()].insert(li->data(0, KeyRole).toString());
         }
     }
@@ -244,10 +278,10 @@ QHash<QString, QSet<QString>> SaveDevelopPresetDlg::selected() const
 
 void SaveDevelopPresetDlg::setGroupChecked(QTreeWidgetItem *group, bool on)
 {
-    if (!group) return;
+    if (!group || group->isDisabled()) return;
     const Qt::CheckState st = on ? Qt::Checked : Qt::Unchecked;
     for (int i = 0; i < group->childCount(); ++i)
-        group->child(i)->setCheckState(0, st);
+        if (!group->child(i)->isDisabled()) group->child(i)->setCheckState(0, st);
     if (on) group->setExpanded(true);
 }
 
@@ -262,18 +296,35 @@ void SaveDevelopPresetDlg::applyScopeChanged(int scope)
 /*
     The Scope combo moved: re-check every scope group from that scope's changed set and
     re-expand the groups that have something in them. The leaf keys are identical in
-    every scope, so the tree itself never has to be rebuilt. Global settings is per image
-    and keeps whatever the user has done to it.
+    every scope, so the tree itself never has to be rebuilt: what this one has none of is
+    greyed. Global settings is per image and keeps whatever the user has done to it.
 */
-    if (scope < 0 || scope >= changedPerScope.size()) return;
-    const QSet<QString> &changed = changedPerScope.at(scope);
+    if (scope < 0 || scope >= scopes.size()) return;
+    const PresetScope &now = scopes.at(scope);
     for (int g = 0; g < tree->topLevelItemCount(); ++g) {
         QTreeWidgetItem *gi = tree->topLevelItem(g);
         if (!gi->data(0, ScopeRole).toBool()) continue;
+        QString whyNone;                        // the whole group, when it has nothing
+        int none = 0;
+        for (int i = 0; i < gi->childCount(); ++i) {
+            const QString key = gi->child(i)->data(0, KeyRole).toString();
+            if (!now.missing.contains(key)) continue;
+            whyNone = now.missing.value(key);
+            ++none;
+        }
+        const bool any = none < gi->childCount();
+        gi->setDisabled(!any);                  // first: it takes its leaves along
+        gi->setToolTip(0, any ? QString() : whyNone);
+        if (QWidget *buttons = tree->itemWidget(gi, 1)) buttons->setEnabled(any);
         bool anyChanged = false;
         for (int i = 0; i < gi->childCount(); ++i) {
             QTreeWidgetItem *li = gi->child(i);
-            const bool on = changed.contains(li->data(0, KeyRole).toString());
+            const QString key = li->data(0, KeyRole).toString();
+            const bool has = !now.missing.contains(key);
+            const bool on = has && now.changed.contains(key);
+            li->setDisabled(!has);
+            li->setToolTip(0, has ? now.tips.value(key, li->data(0, TipRole).toString())
+                                  : now.missing.value(key));
             li->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
             anyChanged = anyChanged || on;
         }

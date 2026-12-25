@@ -618,6 +618,7 @@
     - [11.34.8 Auto Settings](#11348-auto-settings)
     - [11.34.9 Raw Preset (Raw Panel "Apply Preset:")](#11349-raw-preset-raw-panel-apply-preset)
     - [11.34.10 Winnow Presets (Shipped, Reserved)](#113410-winnow-presets-shipped-reserved)
+    - [11.34.11 Annotation Settings](#113411-annotation-settings)
   - [11.35 Copy and Paste Develop Settings](#1135-copy-and-paste-develop-settings)
     - [11.35.1 The Buffer](#11351-the-buffer)
     - [11.35.2 UI](#11352-ui)
@@ -8922,6 +8923,7 @@ DevelopPresets::layout() reconciles it on every read: entries for vanished prese
 
 Dialogs/savedeveloppresetdlg.{h,cpp} (SaveDevelopPresetDlg): a preset-name field, a Scope combo, and a collapsible, scrollable checklist grouped like the Develop panel's tree.
 
+- Text / Shapes / Paint: what annotations look like, first, and only when the photo has a layer of that kind ([11.34.11 Annotation Settings](#113411-annotation-settings)).
 - Global settings: a non-checkable container, PER IMAGE (the Scope combo does not affect it). Leaves:
   - Raw demosaic (the image's raw renderer: EditParams::rawEngine + appleRawVersion, as "demosaicEngine" + "appleRawVersion") and Raw noise reduction (Global denoiseLuma + denoiseChroma). Both apply only to raw files, and raw NR (PMRID) to the Winnow engine only; they stay listed but are pre-checked only when relevant.
   - Remove chromatic aberration (removeCA, carried as stored: unset stays "follow the preference"; pre-checked when set either way) and Defringe (Purple + Green, one leaf; pre-checked when either is non-zero).
@@ -8933,7 +8935,7 @@ Dialogs/savedeveloppresetdlg.{h,cpp} (SaveDevelopPresetDlg): a preset-name field
   - Curves SPLITS rather than folds: "Tone curve (RGB)" and "Tone curve (Red / Green / Blue)" are separate ticks, because a look built on the composite curve is often wanted without the per-channel color that came with it.
   - Point Color is ONE tick ("Point colors") carrying every point; applying it REPLACES the target's points.
 
-Items that differ from their default IN THE SELECTED SCOPE are pre-checked and their group pre-expanded, so the user can Save immediately or fine-tune. Moving the Scope combo does not rebuild the tree: the leaf keys are identical in every scope, so it just re-applies that scope's changed set (changedPerScope, computed by DevelopProperties::changedLeavesForScope). Buttons: Select all / Select none / Cancel / Save (disabled until the name is non-empty; an existing name prompts to overwrite). Right-clicking the checklist pops Expand all / Collapse all.
+Items that differ from their default IN THE SELECTED SCOPE are pre-checked and their group pre-expanded, so the user can Save immediately or fine-tune. Moving the Scope combo does not rebuild the tree: the leaf keys are identical in every scope, so it just re-applies that scope's PresetScope: its changed set (DevelopProperties::changedLeavesForScope), and what it has none of, which is greyed with the reason as its tooltip and never reported as checked. Buttons: Select all / Select none / Cancel / Save (disabled until the name is non-empty; an existing name prompts to overwrite). Right-clicking the checklist pops Expand all / Collapse all.
 
 - Gotcha: the global stylesheet's "QPushButton { min-width: 100px }" would force the dialog absurdly wide via the per-group [All] / [None] pairs. They clear it with a local "min-width: 0", the same override MaskPanel needs.
 - The dialog is UI-only: it renders a model of PresetGroup { title, checkable, showAllNone, leaves } and reports back the name, the chosen scope index and the checked leaf keys per group. It knows nothing of the develop data model or the settings layout.
@@ -8946,6 +8948,7 @@ Develop/Presets/developpresets.{h,cpp} (DevelopPresets) owns ALL preset persiste
 Develop Presets/<name>/sourceScope  = "Global" | "Sky" | ...   (display only)
 Develop Presets/<name>/Global/<key> = the per-image settings
 Develop Presets/<name>/Edits/<key>  = the captured scope's adjustments
+Develop Presets/<name>/Annotation/<key> = what a text, shape or paint looks like
 Develop Presets/<name>/Global/spots = a QSettings array of FillSpot paramsJson
 ```
 
@@ -8998,6 +9001,21 @@ Added 2026-11-07. The presets under the Winnow category ship with every release:
 - AUTHORING (G::isRory): Rory saves, updates, renames, deletes and drags Winnow presets with the normal UI. Each edit calls saveWinnow, which rewrites winnowpresets.json in the source tree (WINNOW_SOURCE_DIR + "/Develop/Presets", if winnow.qrc is there) and otherwise on the desktop with a popup saying so: the same arrangement as the Workflow Workspaces defaults.json (MW::writeWorkflowDefaultsJson). Dragging a preset out of Winnow moves it to QSettings, and into Winnow moves it out. The running app uses its in-memory list; the next build compiles the edited file in. Commit winnowpresets.json to ship it.
 - MIGRATION (reconcileWithWinnow, at construction): earlier builds filed every unplaced preset under Winnow, so a user preset the stored layout still lists under Winnow moves to User Presets. A user preset sharing a shipped preset's name is dropped if it is the same recipe (sameRecipe compares values as strings, because QSettings hands back QStrings and JSON doubles; both print the same shortest form), else renamed "&lt;name> (user)" in its slot, so nothing the user made is lost and the shipped one is never shadowed. On Rory's machine this removes the three QSettings originals the file was made from.
 - The unit tests link developpresets.cpp without winnow.qrc, so they see no Winnow presets.
+
+#### 11.34.11 Annotation Settings
+
+Added 2026-12-25. A preset, and Copy / Paste Settings, can hold what a text, shapes or paint look like: the rows of their panels. Develop/Layers/annotationstyle.h (Qt only) has the keys and the arithmetic; Develop/Layers/developstyle.cpp is DevelopProperties' part; DevelopPreset::annotation is the storage.
+
+- WHAT IS HELD: for text the font, font style, size, color, opacity, alignment, line and letter spacing, outline and shadow; for shapes the kind of shape, fill, outline, line width, corners, heads, opacity and shadow; for paint the color, size, feather, flow and opacity. NOT the words, the place, the angle, or a shape's width and height: like a mask, those belong to one photo.
+- LENGTHS ARE FRACTIONS OF THE LONG EDGE, as in Develop/Text and Develop/Shape, so a caption is as large on a photo of 12 MP as on one of 50, and on a layer that Move has scaled.
+- APPLYING IS THE SAME AS CHANGING THE PANEL'S ROWS, many at once. It goes to the annotations those are about (rowItems: the selected ones, or all on the layer when none is), and the next one that is made starts with it. Paint already there keeps its color, as in the panel; only the layer's opacity changes what is seen. It stays on the current image: annotation settings never go through mergePreset, so not to other selected images, nor through the raw preset, whose list leaves out presets that hold nothing else.
+- WHEN NOTHING CHANGES (Base is active, the layer is of another kind, a fill meets an arrow) and the preset has no other settings, there is no History step and the tool stays in hand. A popup says that the settings are for the next one, and how to give them to one that is there (styleNote).
+- A FONT THAT IS NOT HERE: the text keeps its own font and font style, takes the rest, and the popup names the missing one. A text whose own font is missing keeps its letters.
+- A SHAPE CANNOT BECOME INVISIBLE: a style that would take away both fill and outline leaves the fill.
+- THE CHECKLIST reads the same annotations. Ticked at first is all they have, what is off included, since a style without an outline takes one away; but not the kind of shape, an opacity of 100, or what several differ in (its tooltip says that the first one's is used). When the active layer is an annotation layer the per-image groups start unticked, so a caption's style does not carry this photo's crop.
+- UPDATE WITH CURRENT SETTINGS refills only what the preset holds, from the selected layer. On a layer with no such annotation those settings stay as they were, and the popup says so.
+- The keys are a published format ([11.40 Develop Settings Versions (Schema Drift)](#1140-develop-settings-versions-schema-drift)): DevelopPresets::migrate runs the steps on them too. An older build ignores the group.
+- Tests: tst_annotationstyle (the keys, applying, partial styles, missing fonts, damaged values, the store, the checklist's greyed rows). The part in developstyle.cpp has no unit test.
 
 ### 11.35 Copy and Paste Develop Settings
 
@@ -9491,7 +9509,7 @@ Main/mwlayers.cpp. Cmd+V in Develop is in the Develop key table: a picture becom
 - LayerTool (canvas gestures) holds no recipe: ImageView forwards mouse, wheel, keys and painting to it, and it emits placed / stroked / finished. It is part of ImageView::developToolActive. One gesture is one History step. LayerTransform is its geometry, in full-size photo pixels.
 - DevelopProperties' side is Develop/Layers/developlayers.cpp. The adjustment tree edits the active pixel layer as it does a mask, with these differences: Lens Blur's refine is greyed with the reason (it runs under the layers); white balance offers As pasted and Custom only, since the photo's light says nothing about these pixels; and the dropper reads the layer's own color (layerSceneColor).
 - TWO RESETS, as a mask has: "Reset <name>" clears the adjustments; "Reset size, rotation, opacity, eraser and blur" (resetPixelLayer) puts the pixels back as pasted, where they are.
-- A preset or Paste Settings lands on the active pixel layer and, unlike from Base or a mask, on no other selected image; the popup says so (pixelLayerOnlyNote).
+- A preset or Paste Settings lands on the active pixel layer and, unlike from Base or a mask, on no other selected image; the popup says so (pixelLayerOnlyNote). It can also hold what annotations look like ([11.34.11 Annotation Settings](#113411-annotation-settings)).
 - Move, Eraser, Paint, Blur, Text, Shape, Transform and Replace exclude each other. Leaving Develop or changing image puts any of them away, and selecting a mask Move, Eraser or Blur; selecting another pixel layer carries those over (Blur not to a paint or baked layer). Paint and Shape carry over to any layer, Text to none.
 - ONE ANNOTATIONS BUTTON in the Develop action row (MW::developAnnotationBtn, images/icon24/annotation.png, a letter with a pen; 2026-12-24, user's request, untried in-app) pops a menu of Paint, Text, Rectangle, Ellipse, Line and Arrow, as Replace pops its tools (MW::showDevelopAnnotationMenu). It is lit while any of the three tools is in hand (layerToolChanged); the one in use is checked, and choosing it again puts it away, as "Put the tool away" and Esc do. It replaced a button each for Paint, Text and Shapes, whose glyphs (brush.png, layertext.png, layershape.png) are still in the repo and winnow.qrc, unused. The layer panel had a Paint button too until the same day. The dock is never narrower than that row, and in a narrow dock the row gives up its centering before the gap between the view toggles and the tools.
 - THE PANEL'S TOOLS, centered in the panel (toolsPad balances the [?]), are Select, Move, Eraser and Align, and on a pasted or copied layer Blur in Align's place, since it is one picture with nothing on it to line up (LayerPanel::State::pasted, DevelopProperties::activeIsPasted). An annotation and a baked layer have no Blur button; Opt+B still works on them ([11.45.11](#114511-blurring)). So there are four at a time, each never narrower than its words: that is said in its own stylesheet (LayerPanel's constructor), because a QPushButton with min-width 0 lets a layout squeeze it to its padding, and the dock's minimum (MW, from the panel's minimumSizeHint) then protects nothing. The dock is at least about 316 px wide for it at the 12 point font, where it was 275.

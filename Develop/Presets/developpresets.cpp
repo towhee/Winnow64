@@ -32,7 +32,8 @@ bool sameHash(const QVariantHash &a, const QVariantHash &b)
 
 bool sameRecipe(const DevelopPreset &a, const DevelopPreset &b)
 {
-    if (!sameHash(a.globals, b.globals) || !sameHash(a.params, b.params)) return false;
+    if (!sameHash(a.globals, b.globals) || !sameHash(a.params, b.params) ||
+        !sameHash(a.annotation, b.annotation)) return false;
     if (a.spots.size() != b.spots.size()) return false;
     for (int i = 0; i < a.spots.size(); ++i)
         if (a.spots[i].paramsJson != b.spots[i].paramsJson ||
@@ -148,6 +149,7 @@ void DevelopPresets::loadWinnow()
         p.sourceImage = o.value("sourceImage").toString();
         p.globals     = o.value("Global").toObject().toVariantHash();
         p.params      = o.value(kEdits).toObject().toVariantHash();
+        p.annotation  = o.value(kAnnotation).toObject().toVariantHash();
         const QJsonArray spots = o.value("spots").toArray();
         for (const QJsonValue &sv : spots) {
             FillSpot spot;
@@ -189,6 +191,8 @@ void DevelopPresets::saveWinnow()
         if (!p.sourceImage.isEmpty()) o.insert("sourceImage", p.sourceImage);
         if (!p.globals.isEmpty()) o.insert("Global", QJsonObject::fromVariantHash(p.globals));
         if (!p.params.isEmpty())  o.insert(kEdits, QJsonObject::fromVariantHash(p.params));
+        if (!p.annotation.isEmpty())
+            o.insert(kAnnotation, QJsonObject::fromVariantHash(p.annotation));
         if (!p.spots.isEmpty()) {
             QJsonArray spots;
             for (const FillSpot &spot : p.spots)
@@ -309,6 +313,11 @@ DevelopPreset DevelopPresets::readGroup(const char *root, const QString &name) c
     for (const QString &k : pkeys) p.params.insert(k, setting->value(k));
     setting->endGroup();
 
+    setting->beginGroup(kAnnotation);
+    const QStringList akeys = setting->childKeys();
+    for (const QString &k : akeys) p.annotation.insert(k, setting->value(k));
+    setting->endGroup();
+
     setting->endGroup();                // name
     setting->endGroup();                // root
 
@@ -320,11 +329,11 @@ DevelopPreset DevelopPresets::readGroup(const char *root, const QString &name) c
 
 void DevelopPresets::migrate(DevelopPreset &p)
 {
-    /* The steps live in Develop/developschema.h, shared with the sidecar. Both hashes
-       hold EditStack JSON field names -> raw values, so they round-trip through a
-       QJsonObject. A preset from a NEWER build (version > current) is left alone:
-       assignParam already ignores keys it does not know, which degrades better than
-       guessing backwards. */
+    /* The steps live in Develop/developschema.h, shared with the sidecar. Two of the
+       hashes hold EditStack JSON field names -> raw values, and the third has
+       AnnotationStyle's keys, so they round-trip through a QJsonObject. A preset from a
+       NEWER build (version > current) is left alone: assignParam already ignores keys it
+       does not know, which degrades better than guessing backwards. */
     const int cur = DevelopSchema::current();
     if (p.version >= cur) return;
     /* Only keys a step actually changed are written back: QSettings hands values back
@@ -341,6 +350,7 @@ void DevelopPresets::migrate(DevelopPreset &p)
     };
     run(p.params);
     run(p.globals);
+    run(p.annotation);
     p.version = cur;
 }
 
@@ -425,6 +435,13 @@ void DevelopPresets::writeGroup(const char *root, const DevelopPreset &p)
     if (!p.params.isEmpty()) {
         setting->beginGroup(kEdits);
         for (auto it = p.params.constBegin(); it != p.params.constEnd(); ++it)
+            setting->setValue(it.key(), it.value());
+        setting->endGroup();
+    }
+
+    if (!p.annotation.isEmpty()) {
+        setting->beginGroup(kAnnotation);
+        for (auto it = p.annotation.constBegin(); it != p.annotation.constEnd(); ++it)
             setting->setValue(it.key(), it.value());
         setting->endGroup();
     }

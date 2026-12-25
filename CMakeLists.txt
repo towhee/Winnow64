@@ -191,6 +191,7 @@ set(WINNOW_SOURCES
     Develop/Layers/developregroup.cpp
     Develop/Layers/developselect.cpp
     Develop/Layers/developshapes.cpp
+    Develop/Layers/developstyle.cpp
     Develop/Layers/developtext.cpp
     Develop/Layers/drawingpanel.cpp
     Develop/Layers/layerassets.cpp
@@ -728,6 +729,7 @@ set(WINNOW_HEADERS
     Develop/Layers/layerrowdelegate.h
     Develop/Layers/layertool.h
     Develop/Layers/itempicker.h
+    Develop/Layers/annotationstyle.h
     Develop/Layers/colorswatch.h
     Develop/Layers/drawingpanel.h
     Develop/Layers/textbox.h

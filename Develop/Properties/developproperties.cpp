@@ -891,7 +891,11 @@ void DevelopProperties::refreshRawApplyPresets()
     if (!rawPanel || !presets) return;
     /* The Presets panel's order: categories top to bottom, each in its own order. */
     QStringList names;
-    for (const PresetCategory &c : presets->layout()) names += c.presets;
+    for (const PresetCategory &c : presets->layout())
+        for (const QString &name : c.presets)
+            /* One with only annotation settings would do nothing to a photo (and one that
+               is chosen already stays listed, so that it can be seen and changed). */
+            if (presets->read(name).hasDevelop() || name == rawApplyPreset) names << name;
     rawPanel->setApplyPresets(names, rawApplyPreset);
 }
 
@@ -978,7 +982,8 @@ void DevelopProperties::applyRawPreset(const DevelopPreset &preset)
 */
     const QString fPath = currentImagePath;
     if (G::isLogger) G::log("DevelopProperties::applyRawPreset", preset.name);
-    if (fPath.isEmpty() || preset.isEmpty()) return;
+    /* Annotation settings are not for a photo that is opened: it has no annotations. */
+    if (fPath.isEmpty() || !preset.hasDevelop()) return;
     const QString label = "Raw preset: " + preset.name;
 
     /* The preset may hold slider moves the selection had queued before the merge; land
@@ -11733,6 +11738,12 @@ DevelopPreset DevelopProperties::buildPreset(const QString &name, int srcScope,
         for (const PresetSectionDef &sec : kSections)
             lk.unite(selected.value(QString::fromLatin1(sec.title)));
         collectScopeLeaves(s.scopes[srcScope].params, lk, preset.params);
+        QSet<QString> ticks;
+        for (AnnotationStyle::Of what : AnnotationStyle::kAll)
+            ticks.unite(selected.value(AnnotationStyle::titleOf(what)));
+        if (!ticks.isEmpty())
+            preset.annotation =
+                AnnotationStyle::ticked(annotationStyle(s, srcScope).style, ticks);
     }
     return preset;
 }
@@ -11744,6 +11755,9 @@ QVector<PresetGroup> DevelopProperties::buildChecklistGroups(const EditStack &s)
     const EditParams base = s.scopes.isEmpty() ? def : s.scopes.first().params;
 
     QVector<PresetGroup> groups;
+
+    /* A text, shapes or paint: first, as their rows are above the panel's sections. */
+    addAnnotationGroups(s, groups);
 
     /* Global settings: a non-checkable container, and PER IMAGE -- it does not follow the
        dialog's Scope combo. Raw NR + tone splits come from the Global scope; crop / level
@@ -11807,7 +11821,7 @@ QVector<PresetGroup> DevelopProperties::buildChecklistGroups(const EditStack &s)
     groups.append(ag);
 
     /* One group per Develop section. The leaves are the same in every scope, so the
-       dialog switches scopes by re-checking them from changedPerScope. */
+       dialog switches scopes by re-checking them from PresetScope. */
     for (const PresetSectionDef &sec : kSections) {
         PresetGroup g;
         g.title = QString::fromLatin1(sec.title);
@@ -11817,20 +11831,29 @@ QVector<PresetGroup> DevelopProperties::buildChecklistGroups(const EditStack &s)
             g.leaves.append({sec.leaves[i].key, sec.leaves[i].label, false});
         groups.append(g);
     }
+
+    /* From an annotation it is its look that is wanted, and not this photo's crop. */
+    if (!annotationStyle(s, activeScopeIndex).style.isEmpty())
+        for (PresetGroup &g : groups)
+            for (PresetLeaf &leaf : g.leaves) leaf.changed = false;
     return groups;
 }
 
 DevelopProperties::SettingsScopes DevelopProperties::settingsScopes(const EditStack &s) const
 {
     /* The layers whose settings can be copied or saved: all of them. Of a pixel layer that
-       is its adjustments; its pixels stay with the photo. */
+       is its adjustments, and what its annotations look like; its pixels, and the words,
+       stay with the photo. */
     SettingsScopes r;
     for (int i = 0; i < s.scopes.size(); ++i) {
         const EditScope &l = s.scopes.at(i);
         if (i == activeScopeIndex) r.active = int(r.at.size());
         r.at << i;
-        r.names << (i == 0 ? ScopeHeader::baseName() : l.name);
-        r.changed << changedLeavesForScope(l.params);
+        PresetScope one;
+        one.name = i == 0 ? ScopeHeader::baseName() : l.name;
+        one.changed = changedLeavesForScope(l.params);
+        addAnnotationLeaves(s, i, one);
+        r.list << one;
     }
     return r;
 }
@@ -11854,7 +11877,7 @@ void DevelopProperties::saveDevelopPresetIn(const QString &category)
     }
 
     const SettingsScopes from = settingsScopes(s);
-    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), from.names, from.changed,
+    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), from.list,
                              from.active, presets->names(),
                              SaveDevelopPresetDlg::Mode::SavePreset, mw);
     /* Default category: the one asked for, else the last used (if it still exists),
@@ -12023,7 +12046,11 @@ void DevelopProperties::previewPreset(const QString &name)
        which a passing cursor must never trigger -- it is applied on click only. */
     clearBeforeAfterLatch();            // this hover is now the override, not Before
     const DevelopPreset preset = presets->read(name);
-    previewStack = mergePreset(preset, s, targetScopeIndex(s));
+    const int target = targetScopeIndex(s);
+    previewStack = mergePreset(preset, s, target);
+    const QVector<int> of = rowItems();
+    if (target > 0 && takesStyle(preset.annotation, activePixels(), of))
+        dressLayer(preset.annotation, previewStack.scopes[target], of);
     /* Auto settings are previewed only from a base already in memory: a passing cursor
        must not decode. On a miss the preview shows the preset's literal values. */
     if (preset.hasAutos()) solvePresetAutosNow(preset, previewStack, /*build*/false);
@@ -12044,15 +12071,19 @@ void DevelopProperties::applyPreset(const QString &name)
         if (G::popup) G::popup->showPopup("No image to apply a develop preset to.");
         return;
     }
+    QString note;
     const int n = applyPresetObject(presets->read(name), "Preset: " + name,
-                                    "Preset \"" + name + "\"");
+                                    "Preset \"" + name + "\"", &note);
     /* Silent on a single image (the sliders move, which is confirmation enough), but a
        multi-image selection must say what it just did to the images off-screen. */
-    if (n > 1 && G::popup)
-        G::popup->showPopup("Applied preset \"" + name + "\" to " +
-                            QString::number(n) + " images.");
-    else if (G::popup && !pixelLayerOnlyNote().isEmpty())
-        G::popup->showPopup("Applied preset \"" + name + "\"." + pixelLayerOnlyNote(), 3500);
+    QStringList say;
+    if (n > 1)
+        say << "Applied preset \"" + name + "\" to " + QString::number(n) + " images.";
+    else if (n && !pixelLayerOnlyNote().isEmpty())
+        say << "Applied preset \"" + name + "\"." + pixelLayerOnlyNote();
+    if (!note.isEmpty()) say << note;
+    if (G::popup && !say.isEmpty())
+        G::popup->showPopup(say.join("\n\n"), !note.isEmpty() ? 5000 : n > 1 ? 1500 : 3500);
 }
 
 void DevelopProperties::retireForStackReplace()
@@ -12084,7 +12115,7 @@ void DevelopProperties::retireForStackReplace()
 }
 
 int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QString &label,
-                                         const QString &source)
+                                         const QString &source, QString *note)
 {
 /*
     Merge a preset-shaped object into the current image for real. Shared by applyPreset
@@ -12095,6 +12126,11 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
     With more than one image selected it lands on the whole selection: the current image
     here, every other selected image via propagatePreset. Returns how many images were
     written.
+
+    ITS ANNOTATION SETTINGS do what changing those rows in the panel does: they go to the
+    texts or shapes the rows are about, and to the next one that is made. When that
+    changes none, and there is nothing else in the preset, the recipe is not touched: no
+    History step, and the tool stays in hand.
 */
     /* A preset stamped newer than this build's schema may hold keys whose MEANING has
        since changed; DevelopPresets::migrate passes it through untouched and assignParam
@@ -12105,11 +12141,58 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
                  source + " was saved by a newer version of Winnow.\n"
                  "Settings this version does not understand were skipped.");
 
+    const QVariantHash &style = preset.annotation;
+    QVector<int> of;                    // which of what is on the layer
+    PixelContent layerBefore;
+    int tool = LayerTool::Off;
+    bool took = false, held = false, chosen = false;
+    if (!style.isEmpty()) {
+        if (!settleDrawn()) return 0;           // it has said why
+        of = rowItems();
+        layerBefore = activePixels();
+        took = takesStyle(style, layerBefore, of);
+        if (took && (!layerFrame || layerFrame().isEmpty())) {
+            if (note)
+                *note = tr("The photo is still being prepared for Develop. Try again in a "
+                           "moment.");
+            return 0;
+        }
+        tool = layerToolMode;
+        held = oneIsInHand() || !heldShapes().isEmpty();
+        chosen = held || !selectedItems().isEmpty();
+        int trouble = 0;
+        bool changes = took;
+        if (took && !preset.hasDevelop()) {     // a fill does nothing to an arrow
+            const EditScope was = *activeScope();
+            EditScope is = was;
+            trouble = dressLayer(style, is, of);
+            changes = !(is.pixels == was.pixels) || is.opacity != was.opacity;
+        }
+        if (!changes && !preset.hasDevelop()) {
+            rememberStyle(style);
+            syncLayerPanel();                   // the tool in hand shows it
+            if (note) {
+                *note = styleNote(style, layerBefore, took, trouble);
+                if (took && note->isEmpty())
+                    *note = tr("Nothing on the photo changed: it looks like that already, "
+                               "or has none of these settings. The next one will have "
+                               "them.");
+            }
+            return 0;
+        }
+    }
+
     retireForStackReplace();
 
     isRestoringHistory = true;          // suppress recording while the panel repopulates
     EditStack s = stackCache.value(currentImagePath);
-    s = mergePreset(preset, s, targetScopeIndex(s));
+    const int target = targetScopeIndex(s);
+    s = mergePreset(preset, s, target);
+    if (took) {
+        const int trouble = dressLayer(style, s.scopes[target], of);
+        if (note) *note = styleNote(style, layerBefore, true, trouble);
+    }
+    else if (note && !style.isEmpty()) *note = styleNote(style, layerBefore, false, 0);
     stackCache[currentImagePath] = s;
     /* Auto settings on THIS image: solved inline when its base is in memory (or can be
        built on the spot), so the one history step below holds the solved values.
@@ -12127,6 +12210,11 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
         stackCache[currentImagePath] = s;
     }
     if (activeScopeIndex >= s.scopes.size()) activeScopeIndex = 0;
+    if (!style.isEmpty()) rememberStyle(style);
+    if (took) {
+        nameDrawn(layerBefore);         // a rectangle may be an arrow now
+        if (chosen) selectItems(of);    // they are where they were
+    }
 
     refreshScopeList();
     buildTree();                        // repopulates the sliders from the new stack
@@ -12185,6 +12273,8 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
                      "\").\nThe current decoder was kept.");
     }
 
+    /* A tool was in hand for what the style is about: it goes on, in that style. */
+    if (!style.isEmpty()) resumeTool(tool, held);
     emit paramsChanged();               // full render + settled full-res
     return nImages;
 }
@@ -12211,7 +12301,7 @@ void DevelopProperties::copyDevelopSettings()
     }
 
     const SettingsScopes from = settingsScopes(s);
-    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), from.names, from.changed,
+    SaveDevelopPresetDlg dlg(buildChecklistGroups(s), from.list,
                              from.active, QStringList(),
                              SaveDevelopPresetDlg::Mode::CopySettings, mw);
     if (dlg.exec() != QDialog::Accepted) return;
@@ -12248,7 +12338,13 @@ void DevelopProperties::pasteDevelopSettings()
                                 "Use Copy Develop Settings first.");
         return;
     }
-    const int n = applyPresetObject(buf, "Paste settings", "The copied develop settings");
+    QString more;
+    const int n = applyPresetObject(buf, "Paste settings", "The copied develop settings",
+                                    &more);
+    if (!n) {                           // annotation settings, for the next one
+        if (G::popup && !more.isEmpty()) G::popup->showPopup(more, 5000);
+        return;
+    }
     if (G::popup) {
         const QString from = buf.sourceImage.isEmpty()
                              ? QString() : " from " + buf.sourceImage;
@@ -12257,8 +12353,9 @@ void DevelopProperties::pasteDevelopSettings()
            images without noticing. */
         const QString onto = n > 1 ? " onto " + QString::number(n) + " images" : QString();
         const QString note = pixelLayerOnlyNote();
-        G::popup->showPopup("Pasted develop settings" + from + onto + "." + note,
-                            note.isEmpty() ? 1500 : 3500);
+        QString say = "Pasted develop settings" + from + onto + "." + note;
+        if (!more.isEmpty()) say += "\n\n" + more;
+        G::popup->showPopup(say, !more.isEmpty() ? 5000 : note.isEmpty() ? 1500 : 3500);
     }
 }
 
@@ -12425,6 +12522,29 @@ void DevelopProperties::updatePresetFromCurrent(const QString &name)
     const EditStack s = stackCache.value(currentImagePath);
     const int src = targetScopeIndex(s);
     if (src < 0) return;
+    /* How the annotations look, from those the panel's rows are about. On a layer with
+       none of that kind the preset keeps what it had, and the user is told. */
+    QString kept;
+    if (!preset.annotation.isEmpty()) {
+        const QVariantHash now = annotationStyle(s, src).style;
+        for (AnnotationStyle::Of what : AnnotationStyle::kAll)
+            if (AnnotationStyle::has(preset.annotation, what) &&
+                !AnnotationStyle::has(now, what))
+                kept = what == AnnotationStyle::Of::Text
+                    ? tr("Its text settings are as they were: select a layer of text to "
+                         "update them.")
+                    : what == AnnotationStyle::Of::Shape
+                    ? tr("Its shape settings are as they were: select a layer of shapes to "
+                         "update them.")
+                    : tr("Its paint settings are as they were: select a paint layer to "
+                         "update them.");
+        if (!kept.isEmpty() && !preset.hasDevelop()) {
+            if (G::popup)
+                G::popup->showPopup("\"" + name + "\" was not updated. " + kept, 5000);
+            return;
+        }
+        preset.annotation = AnnotationStyle::refilled(preset.annotation, now);
+    }
     /* Serialize once: paramsToJson is the same key -> value mapping the preset stores,
        so refilling is a lookup rather than another field-by-field switch. */
     const QJsonObject sj = EditStack::paramsToJson(s.scopes[src].params);
@@ -12522,7 +12642,10 @@ void DevelopProperties::updatePresetFromCurrent(const QString &name)
                                           "Winnow presets are reserved.");
         return;
     }
-    if (G::popup) G::popup->showPopup("Updated develop preset \"" + name + "\".");
+    if (G::popup)
+        G::popup->showPopup("Updated develop preset \"" + name + "\"." +
+                            (kept.isEmpty() ? QString() : "\n\n" + kept),
+                            kept.isEmpty() ? 1500 : 5000);
 }
 
 void DevelopProperties::renamePreset(const QString &from, const QString &to)

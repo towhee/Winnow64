@@ -17,6 +17,7 @@
 #include "Develop/Properties/colorrangewheel.h"
 #include "Develop/Properties/curveeditor.h"
 #include "Develop/Properties/detailpreview.h"
+#include "Develop/Layers/annotationstyle.h"
 #include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layerdrawing.h"
 #include "Develop/Layers/layeritems.h"
@@ -1767,6 +1768,8 @@ private:
     static void   collectScopeLeaves(const EditParams &p, const QSet<QString> &keys,
                                      QVariantHash &out);
     static QSet<QString> changedLeavesForScope(const EditParams &p);
+    /* The preset's annotation settings are not merged here but in applyPresetObject and
+       previewPreset: they are for the layer that is selected, and need its photo. */
     EditStack     mergePreset(const DevelopPreset &preset, EditStack s, int target) const;
     int           targetScopeIndex(const EditStack &s) const;   // active, clamped valid
 
@@ -1781,9 +1784,10 @@ private:
        settings"); `source` names the preset or the clipboard in any warning.
        With a multi-image selection it also merges into every other selected image
        (propagatePreset). Returns the number of images written, so the caller's
-       confirmation can say so. */
+       confirmation can say so: 0 when it had only annotation settings and they changed
+       nothing on the photo. *note is what the user has to be told besides. */
     int  applyPresetObject(const DevelopPreset &preset, const QString &label,
-                           const QString &source);
+                           const QString &source, QString *note = nullptr);
     /* The teardown before the current image's stack is rewritten wholesale (a preset,
        a paste, Last + masks): land queued propagation, retire a half-built or re-opened
        mask tool and drop any preview / Before override. */
@@ -2246,12 +2250,27 @@ private:
     EditStack recipeFor(EditStack s, const QString &from, const EditStack &own,
                         const QString &to, int *lost) const;
     struct SettingsScopes {                               // for the presets checklist
-        QStringList names;
-        QVector<QSet<QString>> changed;
+        QVector<PresetScope> list;
         QVector<int> at;                                  // index in the stack
         int active = 0;                                   // index in these lists
     };
     SettingsScopes settingsScopes(const EditStack &s) const;
+
+    /* Annotation settings in presets and Copy / Paste Settings (developstyle.cpp). */
+    /* What the annotations on a layer look like: on the active one those the panel's rows
+       are about. Empty when there are none. */
+    AnnotationStyle::Shared annotationStyle(const EditStack &s, int scope) const;
+    void addAnnotationGroups(const EditStack &s, QVector<PresetGroup> &groups) const;
+    void addAnnotationLeaves(const EditStack &s, int scope, PresetScope &to) const;
+    /* Does the style change anything on this layer, `of` being which of what is on it? */
+    bool takesStyle(const QVariantHash &style, const PixelContent &c,
+                    const QVector<int> &of) const;
+    /* Changes them. Returns AnnotationStyle::Trouble, and leaves the recipe's record and
+       the panel to the caller. */
+    int  dressLayer(const QVariantHash &style, EditScope &l, const QVector<int> &of);
+    void rememberStyle(const QVariantHash &style);        // for the next ones
+    static QString styleNote(const QVariantHash &style, const PixelContent &c, bool took,
+                             int trouble);
     LayerPanel *layerPanel = nullptr;
     struct LayerBrush { double size = 5.0, feather = 40.0, flow = 100.0; };
     LayerBrush layerEraser;

@@ -526,6 +526,19 @@ if(WIN32)
     set_property(TEST tst_itempicker APPEND PROPERTY ENVIRONMENT
         "QT_QPA_FONTDIR=${WINNOW_WIN_FONTDIR}")
 endif()
+# tst_annotationstyle: what texts, shapes and paint look like, in develop presets and
+# Copy / Paste Settings (Develop/Layers/annotationstyle.h), and the checklist's greyed
+# rows.
+winnow_add_unit_test(tst_annotationstyle unit/tst_annotationstyle.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Presets/developpresets.cpp
+    ${CMAKE_SOURCE_DIR}/Dialogs/savedeveloppresetdlg.cpp
+    ${CMAKE_SOURCE_DIR}/Dialogs/savedeveloppresetdlg.h
+    ${CMAKE_SOURCE_DIR}/Utilities/msgbox.cpp)
+target_link_libraries(tst_annotationstyle PRIVATE winnow_test_develop)
+if(WIN32)
+    set_property(TEST tst_annotationstyle APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${WINNOW_WIN_FONTDIR}")
+endif()
 # tst_texttool covers typing on the photo: whose key it is (Utilities/textentry.h), the box
 # that takes the words, and the caret on the canvas. It reads Develop's keys from the
 # source, so a new one is covered as soon as it is bound.

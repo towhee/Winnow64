@@ -28,9 +28,21 @@
 
     Because the adjustment leaves are the same keys in every scope, switching the Scope
     combo does not rebuild the tree -- it just re-applies that scope's "changed" set
-    (changedPerScope) to the check states. The Global settings group is PER IMAGE and is
-    not affected by the combo.
+    (PresetScope::changed) to the check states. The Global settings group is PER IMAGE and
+    is not affected by the combo.
+
+    NOT EVERY SCOPE HAS EVERY LEAF: only a layer of text has a font. What the chosen one
+    has none of (PresetScope::missing) is greyed, its tooltip saying why, and is never
+    reported as checked.
 */
+
+/* One entry of the Scope combo. */
+struct PresetScope {
+    QString name;
+    QSet<QString> changed;              // the leaves pre-checked for it
+    QHash<QString, QString> missing;    // leaf key -> why this scope cannot give it
+    QHash<QString, QString> tips;       // leaf key -> a tooltip in place of its own
+};
 
 struct PresetLeaf {
     QString key;                // stable id; also the caller's QSettings write key
@@ -54,12 +66,11 @@ public:
        goes to the single-slot develop clipboard. */
     enum class Mode { SavePreset, CopySettings };
 
-    /* changedPerScope[i] = the leaf keys that differ from default in scope i; it drives
-       the pre-checked state of every checkable group as the Scope combo changes.
-       existingNames is the overwrite check, and is unused (pass {}) in CopySettings. */
+    /* scopes drive the pre-checked state of every checkable group as the Scope combo
+       changes. existingNames is the overwrite check, and is unused (pass {}) in
+       CopySettings. */
     SaveDevelopPresetDlg(const QVector<PresetGroup> &groups,
-                         const QStringList &scopeNames,
-                         const QVector<QSet<QString>> &changedPerScope,
+                         const QVector<PresetScope> &scopes,
                          int activeScope,
                          const QStringList &existingNames,
                          Mode mode = Mode::SavePreset,
@@ -78,7 +89,7 @@ public:
     void    setReservedNames(const QStringList &names, const QString &reason);
 
     QString presetName() const;     // always empty in CopySettings (there is no name)
-    int     scopeIndex() const;     // index into the scopeNames handed in
+    int     scopeIndex() const;     // index into the scopes handed in
     /* Checked leaf keys per group title (only the leaves the user left checked). */
     QHash<QString, QSet<QString>> selected() const;
 
@@ -103,11 +114,12 @@ private:
     QStringList  existingNames;
     QStringList  reservedNames;
     QLabel      *reservedLabel = nullptr;   // the reason, shown while the name is reserved
-    QVector<QSet<QString>> changedPerScope;
+    QVector<PresetScope> scopes;
 
     static constexpr int KeyRole   = Qt::UserRole + 1;   // leaf: its key
     static constexpr int GroupRole = Qt::UserRole + 2;   // leaf: its group title
     static constexpr int ScopeRole = Qt::UserRole + 3;   // group: follows the combo
+    static constexpr int TipRole   = Qt::UserRole + 4;   // leaf: its own tooltip
 };
 
 #endif // SAVEDEVELOPPRESETDLG_H
