@@ -22716,8 +22716,9 @@ void MW::toggleMaskOverlay()
     if (!imageView) return;
     if (!imageView->maskTintAvailable()) {
         if (G::popup)
-            G::popup->showPopup("The overlay tint shows a mask's coverage. Base and "
-                                "pixel layers have no mask, so there is nothing to tint. "
+            G::popup->showPopup("The overlay tint shows a mask's coverage. Base, image "
+                                "layers and annotation layers have no mask, so there is "
+                                "nothing to tint. "
                                 "Select a mask (or add one) first.", 3000);
         return;
     }

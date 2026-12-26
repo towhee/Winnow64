@@ -567,7 +567,7 @@ void LayerPanel::setState(const State &st)
     brushRule->setVisible(brushing && casts);   // its Size is not the text's
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
-        ? tr("This works on a pixel layer. Select one under Layers first.")
+        ? tr("This works on an image or annotation layer. Select one under Layers first.")
         : !st.problem.isEmpty() && !st.partly
         ? tr("Not available: this layer's pixels cannot be read.")
         : tr("The layer is hidden. Click its eye to show it first.");

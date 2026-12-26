@@ -4599,7 +4599,7 @@ void DevelopProperties::showMaskMenu(int op)
     }
     if (scope->isPixelLayer()) {
         if (G::popup)
-            G::popup->showPopup("A pixel layer has no mask: erase what should not show. "
+            G::popup->showPopup("This layer has no mask: erase what should not show. "
                                 "To adjust only part of the picture, press M to add a "
                                 "mask above it.", 3500);
         return;
@@ -9454,7 +9454,7 @@ void DevelopProperties::addLens()
     if (activeScopeIndex != 0) {
         addHeader("LensHeader", "???", "Lens",
                   activeIsPixelLayer() ? "Lens corrections and Lens Blur act on the photo, "
-                                         "not on a pixel layer."
+                                         "not on the layers over it."
                                        : "Refine Base's Lens Blur over this mask.", PV_Lens);
         QModelIndex parIdx = capIdx;
         addSlider("lensBlurRefine", "Lens blur",
@@ -10812,7 +10812,7 @@ void DevelopProperties::refreshScopeList()
             }
             r.type = i == 0 ? tr("photo") : r.isBaked ? tr("baked")
                      : r.isPaint ? tr("paint") : r.isText ? tr("text")
-                     : r.isShape ? tr("shape") : r.isPixels ? tr("pixels") : tr("mask");
+                     : r.isShape ? tr("shape") : r.isPixels ? tr("image") : tr("mask");
             r.thumb = layerThumb(s, i);
             rows.append(r);
         }
@@ -14224,7 +14224,7 @@ void DevelopProperties::editsHelp()
 {
     if (G::isLogger) G::log("DevelopProperties::editsHelp");
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
-    new HtmlWindow("Winnow - Masks",
+    new HtmlWindow("Winnow - Layers",
                    ":/Docs/developeditshelp.html",
                    QSize(700, 600), r, window());
 }
@@ -14233,8 +14233,17 @@ void DevelopProperties::layersHelp()
 {
     if (G::isLogger) G::log("DevelopProperties::layersHelp");
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
-    new HtmlWindow("Winnow - Pixel Layers",
+    new HtmlWindow("Winnow - Image Layers",
                    ":/Docs/developlayershelp.html",
+                   QSize(700, 600), r, window());
+}
+
+void DevelopProperties::annotationsHelp()
+{
+    if (G::isLogger) G::log("DevelopProperties::annotationsHelp");
+    QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
+    new HtmlWindow("Winnow - Annotations",
+                   ":/Docs/developannotationshelp.html",
                    QSize(700, 600), r, window());
 }
 

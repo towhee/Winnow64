@@ -887,7 +887,8 @@ public slots:
     void onScopeEnabledToggled(int index, bool on); // the scope bar's show/hide eye
     void setTreeCollapsed(bool collapsed);        // > hide/show this tree (the scope's items)
     void howThisWorks();                          // Develop help
-    void layersHelp();                            // Layers band / panel help
+    void layersHelp();                            // image layers: their panel's [?]
+    void annotationsHelp();                       // text, shapes, paint: menus and [?]
     /* ---- Pixel layers: the canvas tool's gestures and the panel's edits ---- */
     void setLayerTool(int mode);                  // LayerTool::Mode; Off puts it away
     void setLayerBrush(double size, double feather);

@@ -100,7 +100,7 @@ inline const QVector<Step> &releasedSteps()
             write, and a recipe stamped 3 makes it say so ("Written by a newer version of
             Winnow"). Only a recipe that HAS such a layer is stamped 3 (stampFor).
         */
-        { 3, "2026-12-23", "Pixel layers", nullptr, nullptr },
+        { 3, "2026-12-23", "Image layers", nullptr, nullptr },
         /*
             4: LASSO AND MARQUEE (MaskTool). Converts nothing, for the same reason: a
             build that stops at 3 drops a submask whose tool it does not know. Stamped
@@ -112,7 +112,7 @@ inline const QVector<Step> &releasedSteps()
             Converts nothing. The eraser's first format (eraseStrokes, eraseAsset) was
             never in a release and is not read; those names must not be used again.
         */
-        { 5, "2026-12-23", "Brush strokes on pixel layers", nullptr, nullptr },
+        { 5, "2026-12-23", "Brush strokes on image and paint layers", nullptr, nullptr },
         /*
             6: TEXT AND SHAPES (PixelContent::drawing), one or several on a layer.
             Converts nothing: a build that stops at 5 finds a layer with no pixels, and

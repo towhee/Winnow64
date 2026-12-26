@@ -8,141 +8,98 @@
 <h1>Detail</h1>
 
 <h2>What it does</h2>
-<p>Detail holds the two controls that fight over the same thing &mdash; fine detail.
-<b>Sharpening</b> puts edge definition back, <b>Denoise</b> takes speckle away, and every
-setting of one changes what the other should be.  That is why they share a panel.  Like
-every other section it can be set separately in each mask.</p>
+<p>Detail makes a photo crisper and removes noise, the speckles you see in photos taken
+in low light.</p>
 
-<p>Judge this whole panel at <b>1:1</b>.  A fit-to-window view hides noise <i>and</i> hides
-the smearing and halos the cures introduce, so it will lie to you in both directions.</p>
+<p>The two work against each other. Sharpening makes noise stand out, and removing noise
+makes the photo softer. That is why they are in one panel.</p>
 
-<h2>The 1:1 preview</h2>
-<p>The square window at the top of the panel is how you judge everything below it.  It
-shows one patch of the photo at <b>100%</b> &mdash; one image pixel per screen pixel
-&mdash; and it is <i>live</i>: it re-renders on every slider move, at full resolution,
-however the loupe itself happens to be zoomed.</p>
+<h2>Look at it up close</h2>
+<p>Sharpness and noise cannot be judged when the whole photo is fitted to the window.
+You need to see it at <b>1:1</b>, where one pixel of the photo fills one pixel of the
+screen.</p>
 
-<p>To choose the patch, click the <b>target</b> button beside the <b>1:1</b> label, then
-click the spot on the photo.  A marker shows where the preview is looking.  You can also
-drag inside the preview to move around, and Esc cancels an armed target.  The location is
-a view setting: it is not saved with the image, and it resets when you move to the next
-one.</p>
+<p>The square at the top of the panel does that for you. It always shows a small part of
+the photo at 1:1 and follows every slider.</p>
 
-<p>The marker shows only while the preview is open; collapse the Detail section and it
-disappears, reopen it and it comes back.  To remove the marker, click the <b>target</b>
-button again after picking.</p>
+<p><b>To choose the part</b>, click the <b>target</b> button beside <b>1:1</b>, and then
+click the photo. Or drag inside the square. A marker on the photo shows where you are
+looking. Click the target button again to remove it.</p>
 
-<p>This exists because sharpening genuinely cannot be seen any other way.  At fit-to-window
-the screen throws away the very pixels the slider is working on, so the picture barely
-changes no matter how far you push it &mdash; the effect is real, but it is a
-pixel-level effect and the fit view has no pixels to show it in.</p>
-
-<h2>Sharpening</h2>
-<p>This is <b>capture sharpening</b>: it restores the acutance every demosaic costs you.
-Raw files land soft by nature and essentially always want some.  Radius, Detail and
-Masking are sub-controls of Amount and do nothing until Amount is above zero.</p>
-
-<ul>
-<li><b>Sharpening</b> &mdash; the strength, 0&ndash;150.</li>
-<li><b>Radius</b> &mdash; the width of the edge that gets enhanced, <b>in pixels</b>,
-0.50&ndash;3.00.  Around 1.0 suits most detailed subjects; go higher only for soft
-subjects or soft lenses, because a wide radius is what produces visible halos.</li>
-<li><b>Detail</b> &mdash; how much of the <i>finest</i> structure is sharpened rather than
-treated as noise.  Low suppresses the smallest amplitudes, which is what you want on a
-noisy or high-ISO frame; high passes everything through for maximum bite on clean,
-detailed files.</li>
-<li><b>Masking</b> &mdash; confines sharpening to edges.  At 0 everything is sharpened,
-including flat sky and skin, where sharpening only amplifies noise.  Raise it and smooth
-areas are progressively protected while real edges keep the full effect.  Most of the
-strong protection lives in the <i>top third</i> of the slider, so do not be shy with it on
-a noisy file.  On portraits and skies this is usually the difference between usable and
-unusable.</li>
-</ul>
-
-<h3>Seeing the mask</h3>
-<p><b>Hold Opt</b> (Alt on Windows) and <b>drag the Masking slider</b>: the photo is
-replaced by the mask itself, in black and white.  <b>White is sharpened, black is
-protected</b>, and the greys in between get a proportional amount.  As you raise the
-slider you watch the sky and the skin go black while the edges stay white, which is far
-quicker than hunting for the transition at 1:1.  The mask shows only while you are
-dragging &mdash; let go of the handle, or of Opt, and the photo comes back.</p>
-
-<h3>Radius is the one control measured in pixels</h3>
-<p>Every other spatial radius in Develop &mdash; Texture, Dehaze, the vignette, grain size
-&mdash; is a fraction of the image, so it looks the same on the editing proxy as at full
-resolution.  Sharpening cannot work that way, because acutance is a property of the pixel
-grid itself: one pixel is one pixel whatever the image size.</p>
-
-<p>The loupe shows a scale-honest approximation while you drag &mdash; on the editing proxy
-the effect is genuinely much weaker &mdash; and a moment after you stop, the
-full-resolution render replaces it with the true result.  <b>The 1:1 preview at the top of
-this panel is always the full-resolution answer</b>, which is why it is there: it does not
-wait for the settle render and it does not care what the loupe is zoomed to.</p>
-
-<h3>Sharpening is not Texture</h3>
-<p>Basic's <b>Texture</b> also makes detail look crisper, but the two work on completely
-different scales and do different jobs:</p>
-
-<ul>
-<li><b>Sharpening</b> works at about a pixel, on edges, and recovers <i>acutance</i> lost
-to demosaic.  It is a technical correction.</li>
-<li><b>Texture</b> works roughly ten times wider, ungated, and changes <i>detail
-contrast</i> in skin, bark and fabric.  It is a look.</li>
-</ul>
-
-<p>They occupy separate bands, so using both is normal and they do not double up.  If an
-image looks mushy, reach for Sharpening; if it looks flat, reach for Texture.</p>
-
-<h2>Denoise / Denoise Color</h2>
-<p>Two strengths, 0&ndash;100:</p>
-
-<ul>
-<li><b>Denoise</b> is <b>luminance</b> noise reduction &mdash; the speckle in a high-ISO
-frame.  It preserves ratios between the channels, so it smooths grain without shifting
-color.  It also costs detail: every luminance NR is a trade, and the useful range is
-usually far lower than it looks at 100&nbsp;%.</li>
-<li><b>Denoise Color</b> is <b>chroma</b> noise reduction &mdash; the blotchy red / green
-mottling in deep shadows.  It blurs the opponent-chroma channels and leaves luminance
-exact, so it is much cheaper in detail than luminance NR.  Push this one first.</li>
-</ul>
-
-<p>This is not the same control as <b>Denoise raw</b> in the Raw panel.  That one is a
-learned, pre-demosaic denoiser that runs on the sensor's CFA data at decode time, for the
-whole image, and it is the better answer when a raw file is genuinely noisy.  The pair
-here is a plain image-space filter that works on any file and can be masked.</p>
-
-<h2>Working the two together</h2>
-<p>A reliable order on a noisy file:</p>
-
+<h2>A good order to work in</h2>
 <ol>
-<li>Zoom to 1:1 on a part of the frame with both detail and flat area in view.</li>
-<li>Set <b>Denoise Color</b> first &mdash; it is nearly free in detail.</li>
-<li>Add <b>Denoise</b> only until the speckle stops distracting, not until it is gone.</li>
-<li>Bring up <b>Sharpening</b>, then raise <b>Masking</b> until the flat areas go quiet
-again &mdash; Opt-drag the slider to watch them turn black in the mask.</li>
-<li>Drop <b>Detail</b> if the remaining noise is still being sharpened.</li>
+<li>Choose a part of the photo that has both fine detail and a plain area.</li>
+<li>For a grainy raw file, try <b>Noise Reduction</b> in the <a
+href="developrawhelp.html">Raw</a> panel first. It works better than the sliders
+here.</li>
+<li>Raise <b>Denoise Color</b> until the colored blotches are gone.</li>
+<li>Raise <b>Denoise</b> until the speckles no longer bother you. Do not try to remove
+them all.</li>
+<li>Raise <b>Sharpening</b>, and then <b>Masking</b>, so that plain areas stay
+smooth.</li>
 </ol>
 
-<h2>Where it sits in the pipeline</h2>
-<p>Noise reduction runs <b>first</b>, before the tone and color work, so nothing
-downstream amplifies noise you were going to remove anyway.  Sharpening runs near the
-<b>end</b>, after the vignette (so darkened corners are not detail-boosted) and before
-grain (so film grain is never itself sharpened).</p>
+<h2>Sharpening</h2>
+<p>Most raw files need a little sharpening. JPEGs have usually had some in the
+camera.</p>
 
-<h2>Working with the sliders</h2>
 <ul>
-<li><b>Double-click</b> a slider returns it to its default (Radius 1.00, Detail 25,
-everything else 0).</li>
-<li>Click a slider and the <b>arrow keys</b> nudge one unit, <b>Page Up / Page Down</b>
-ten.</li>
-<li>The section's <b>[&#8942;]</b> menu has <b>Show Detail changes</b> (a before / after
-that keeps your values) and <b>Reset Detail</b>.</li>
-<li>The header reads <b>Detail *</b> when anything in the panel is off its default.</li>
+<li><b>Sharpening</b> is how much. The other three do nothing while it is 0.</li>
+<li><b>Radius</b> is how wide an edge is treated, in pixels. About 1.0 suits most
+photos. Too much gives halos, light rims along the edges.</li>
+<li><b>Detail</b> is how much of the finest detail is sharpened. Lower it for a noisy
+photo, and raise it for a clean one.</li>
+<li><b>Masking</b> keeps sharpening away from plain areas such as sky and skin. At 0
+everything is sharpened.</li>
 </ul>
 
+<p><b>To see what Masking does</b>, hold <b>Opt/Alt</b> while you drag it. White is
+sharpened, black is not, and gray is partly sharpened. The photo comes back when you let
+go.</p>
+
+<p><b>Sharpening or Texture?</b> If the photo looks soft, use Sharpening. If it looks
+flat, use <b>Texture</b> in <a href="developbasichelp.html">Basic</a>. You can use
+both.</p>
+
+<h2>Denoise</h2>
+<ul>
+<li><b>Denoise</b> removes gray speckles. It also removes some fine detail, so use as
+little as you can.</li>
+<li><b>Denoise Color</b> removes red and green blotches, mostly in dark areas. It costs
+little detail.</li>
+</ul>
+
+<p>These work on any kind of file, and you can use them on one part of the photo with a
+mask.</p>
+
+<h2>Comparing and resetting</h2>
+<p>The <b>eye</b> on the Detail header hides this panel's changes. Click it again to
+bring them back. No setting is lost.</p>
+
+<p>Double-click a slider to put it back to its default. <b>Reset Detail</b>, in the
+header's <b>[&#8942;]</b> menu, does that for the whole panel.</p>
+
+<p>The header reads <b>Detail </b>* when anything in the panel has been changed.</p>
+
+<h2>For the technical reader</h2>
+<p>Noise reduction works first, before tone and color, so nothing makes the noise
+stronger. Sharpening works near the end: after the vignette, and before blur and
+grain.</p>
+
+<p>Sharpening is measured in pixels of the full-size photo. While you drag, the main
+view shows an approximation, and the exact result follows a moment after you stop. The
+1:1 square is always exact.</p>
+
 <h2>What is saved</h2>
-<p>All six values are part of the develop recipe, stored per mask (and for Base) in the sidecar, and
-travel with presets, Copy / Paste Settings, History and multi-image editing.</p>
+<p>These settings are saved with the photo's other edits. Base and each mask have their
+own. Your original photo is never changed.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

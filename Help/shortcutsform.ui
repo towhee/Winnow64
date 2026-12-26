@@ -1384,7 +1384,7 @@
          <string>Cmd/Ctrl + V</string>
         </property>
         <property name="text">
-         <string>Puts the copied picture on the photo as a pixel layer. Copied files are pasted into the folder</string>
+         <string>Puts the copied picture on the photo as an image layer. Copied files are pasted into the folder</string>
         </property>
        </item>
        <item>
@@ -1395,7 +1395,7 @@
          <string>Cmd/Ctrl + J</string>
         </property>
         <property name="text">
-         <string>Copies what the selected mask covers to a new pixel layer. On a pixel layer, duplicates it</string>
+         <string>Copies what the selected mask covers to a new image layer. On an image or annotation layer, duplicates it</string>
         </property>
        </item>
        <item>
@@ -1417,7 +1417,7 @@
          <string>Cmd/Ctrl + T</string>
         </property>
         <property name="text">
-         <string>Moves, resizes and turns the selected pixel layer. Arrows nudge it, Return keeps it, Esc puts it back</string>
+         <string>Moves, resizes and turns the selected image or annotation layer. Arrows nudge it, Return keeps it, Esc puts it back</string>
         </property>
        </item>
        <item>
@@ -1428,7 +1428,7 @@
          <string>Shift + E</string>
         </property>
         <property name="text">
-         <string>Erases the selected pixel layer. Opt/Alt restores, [ ] sets the size, Shift + [ ] the feather</string>
+         <string>Erases parts of the selected image or annotation layer. Opt/Alt restores, [ ] sets the size, Shift + [ ] the feather</string>
         </property>
        </item>
        <item>
@@ -1439,7 +1439,7 @@
          <string>Shift + B</string>
         </property>
         <property name="text">
-         <string>Paints on the selected pixel layer, or on a new one above. Opt/Alt-click takes a color from the photo</string>
+         <string>Paints on the selected image or annotation layer, or on a new paint layer above. Opt/Alt-click takes a color from the photo</string>
         </property>
        </item>
        <item>
@@ -1450,7 +1450,7 @@
          <string>Opt/Alt + B</string>
         </property>
         <property name="text">
-         <string>Blurs the selected pasted layer, or the photo with a new Blur mask, where you paint</string>
+         <string>Blurs the selected image, text or shape layer, or the photo with a new Blur mask, where you paint</string>
         </property>
        </item>
        <item>
@@ -1901,7 +1901,7 @@
          <string>Cmd/Ctrl + Opt/Alt + V</string>
         </property>
         <property name="text">
-         <string>The last edited image's global settings onto the selection (Lightroom's Previous)</string>
+         <string>The last edited image's Base settings onto the selection (Lightroom's Previous)</string>
         </property>
        </item>
        <item>
@@ -1912,7 +1912,7 @@
          <string>Cmd/Ctrl + U</string>
         </property>
         <property name="text">
-         <string>Sets Exposure through Saturation from the image; Global scope only</string>
+         <string>Sets Exposure through Saturation from the image; Base only</string>
         </property>
        </item>
        <item>

@@ -7,151 +7,132 @@
 
 <h1>Layers</h1>
 
-<h2>What it does</h2>
-<p>The Layers bar is the top of the Develop dock's edits, and it answers one question:
-<b>what do the settings below apply to?</b>  Every image starts with <b>Base</b>, the photo
-itself, and its edits cover the whole frame.</p>
+<h2>What a layer is</h2>
+<p>Think of your photo as a print on a table. A layer is a clear sheet you put on top of
+it. It can change what is under it, or have something of its own on it. You can stack
+several, hide one, or take one away, and the photo under them stays as it was.</p>
 
-<p>There are two kinds of layer to put on top of it.  A <b>mask</b> adjusts part of the
-picture.  A <b>pixel layer</b> holds pasted pixels, and has
-<a href="developlayershelp.html">its own help page</a>.</p>
+<p>The photo itself, with the edits that change all of it, is called <b>Base</b>. It is
+always at the bottom.</p>
 
-<p>Add a mask and you get a second entry, named for the
-mask tool you picked (Radial Gradient, Subject ...), with its own complete set of Basic, Curves, Color, Calibrate, Color Grade and
-Effects values, applied only where the mask says.</p>
+<p>There are three kinds of layer to put on it:</p>
 
-<p>Selecting Base, a mask or a pixel layer is what points the panels below at it.  The section
-headers do not change; their values do.</p>
+<table class="keys" style="width: 620px; margin-top: 10px; margin-bottom: 6px;" border="0" cellspacing="0">
+<tr><th class="keys">Kind</th><th class="keys">What it does</th></tr>
+<tr><td><b>Mask</b></td><td>Changes one part of the photo, such as the sky or a face.
+You choose the part, then move the sliders. See <a
+href="developsubmaskshelp.html">Submasks</a>.</td></tr>
+<tr><td><b>Image layer</b></td><td>Lays another picture over the photo: one from a file,
+one you copied, or a part of the photo itself. See <a
+href="developlayershelp.html">Image Layers</a>.</td></tr>
+<tr><td><b>Annotation layer</b></td><td>Holds text, shapes or paint. A layer with text
+is a text layer, and so on. See <a
+href="developannotationshelp.html">Annotations</a>.</td></tr>
+</table>
 
-<h2>One line or a list</h2>
-<p>The bar normally takes one line, with the layers in a dropdown.  To see all of them all the
-time, untick <b>Compact layers</b> in the bar's <b>[&#8942;]</b> menu.  The layers are then
-listed under the bar, each with its own eye.</p>
+<p>You do not have to use layers. Many photos need only Base.</p>
 
-<p>The same item is in the menu you get by right-clicking the Develop panel.</p>
+<h2>Which one am I changing?</h2>
+<p>The Layers bar answers this. It is in the Develop panel, above Basic, and it shows
+the name of what is selected.</p>
 
-<p>In both, <b>the top of the list is the top of the stack</b>, and Base is always at the
-bottom.</p>
+<p><b>The sliders below the bar belong to what is selected there.</b> With Base
+selected, they change the whole photo. With a mask selected, they change only what the
+mask covers. With an image or annotation layer selected, they change only that
+layer.</p>
 
-<p>In the list, click a layer to select it, double-click its name to rename it, and drag it to
-change the order.</p>
+<p>When you select another one, the sliders move, because each has its own settings.</p>
 
 <h2>The Layers bar</h2>
-<p>One line carries the whole control:</p>
+<p><b>To select</b>, open the dropdown and choose Base or a layer. Each has a small
+picture beside its name.</p>
+
+<p><b>To add a layer</b>, click <b>[+]</b>:</p>
 
 <ul>
-<li>The <b>dropdown</b> lists every layer on the image with a small picture of it, and Base
-last.  Picking one makes it active, and everything below the bar then edits it.</li>
-<li>To <b>rename</b> a layer to something meaningful (Sky, Face, Foreground), type over
-its name in the dropdown and press <b>Enter</b> (<b>Esc</b> cancels).  Base cannot
-be renamed, and no layer can be named Base or Global.</li>
-<li>To <b>change the order</b> of the layers, open the dropdown and drag one up or down
-the list; a line shows where it will land.  Base always stays at the bottom: it does not
-drag, and nothing can be dropped below it.  <b>Edit &gt; Undo</b> puts the order back.</li>
-<li><b>[+]</b> adds a layer.  Its menu has the three kinds:
-<ul>
-<li><b>Masks</b>: pick a mask tool and the mask is made with it, named for the tool: Radial
-Gradient, then Radial Gradient 2 for a second one while the first still has that name (type
-over the name in the dropdown to rename it).  <b>M</b> opens the same list.</li>
-<li><b>Pixels</b>: <b>Image from File</b> or <b>Image from Clipboard</b>.  To copy what the
-selected mask covers instead, press <b>Cmd/Ctrl + J</b>.</li>
-<li><b>Annotations</b>: paint, text or a shape, always on a new layer.</li>
-</ul></li>
-<li><b>[&minus;]</b> deletes the selected layer.  It is not shown for Base, which cannot be
-deleted.  <b>Edit &gt; Undo</b> brings the layer back.</li>
-<li>The <b>eye</b> shows or hides the selected layer's whole contribution (or Base's) &mdash; a
-one-click before / after of everything in it, with no values lost.</li>
-<li>The <b>[&#8942;]</b> menu carries the actions for that layer: modify a mask
-(<b>Opt/Alt + M</b>), reset it, rename it, delete it.  Base cannot be renamed or deleted and has
-no mask; its menu offers <b>New mask</b> (<b>M</b>) and <b>Reset Base</b>.  It also
-carries <b>Reset all edits</b> &mdash; which wipes the entire recipe, Base and every layer, the
-crop and the spot heals, and clears the sidecar record, on every selected image, after
-a confirmation.  It also clears History back to <b>Original</b>, so it cannot be
-undone.</li>
-<li><b>Reset all edits</b> is also the red reset button at the right end of the row of
-buttons under the Develop Editor title, and an item in every right-click and
-<b>[&#8942;]</b> menu in the panel.</li>
+<li><b>Masks</b>: choose how to pick the part of the photo to change. <b>M</b> opens the
+same list.</li>
+<li><b>Images</b>: <b>Image from File</b> or <b>Image from Clipboard</b>.</li>
+<li><b>Annotations</b>: paint, text or a shape. This always makes a new layer.</li>
 </ul>
 
-<h2>Show masked areas only</h2>
-<p><b>Show masked areas only</b>, in the same <b>[&#8942;]</b> menu (from Base or any
-mask), shows only what your masks cover: everything outside every mask becomes
-transparent, so the loupe shows its background there.  It is a tick in the menu; choose
-it again to bring the whole image back.</p>
+<p><b>To rename a layer</b>, type over its name in the dropdown and press <b>Enter</b>.
+<b>Esc</b> cancels. Base keeps its name, and no layer can be called Base or Global.</p>
 
-<p>It is greyed out until the image has at least one mask.</p>
+<p><b>To hide a layer</b>, click the <b>eye</b>. Click it again to show the layer. Hide
+Base in the same way to see the photo without the edits that are on Base.</p>
 
-<p>The masked areas look exactly as they do in the full picture, Base's adjustments
-included.  A mask with no adjustments of its own still shows its area, and a mask whose
-eye is closed is hidden along with everything else.  A pattern on a mask stays
-visible where it lays its mirrored copies.</p>
+<p><b>To delete a layer</b>, click <b>[&minus;]</b>. <b>Edit &gt; Undo</b> brings it
+back. Base cannot be deleted.</p>
 
-<p>Like the eyes, it is part of the image's recipe: it is saved with the image and an
-export follows it.  A format with transparency (PNG, TIFF) keeps the hidden part
-transparent; a JPEG shows it as black.</p>
+<p><b>To change the order</b>, open the dropdown and drag a layer up or down. Base stays
+at the bottom.</p>
 
-<h2>Above:below sliders</h2>
-<p><b>Above:below sliders</b>, in the menu you get by right-clicking an empty part of the
-Develop panel, puts each slider's name and value on one
-line with the slider full width below them.  Choose it again to go back to name, slider and
-value on one line.</p>
+<p><b>For more</b>, open the bar's <b>[&#8942;]</b> menu. It has what you can do with
+the selected layer: rename, duplicate, reset or delete it, copy what a mask covers, or
+bake layers into one picture.</p>
 
-<p>It applies only to the Develop panel.  Until you use it, the Develop sliders follow the
-preference <b>User Interface &gt; Controls &gt; Above/Below sliders</b>.  Once you have used
-it, the Develop sliders keep their own layout, and the preference changes only the other
-panels.</p>
+<p><b>Reset all edits</b>, in the same menu, removes everything: the edits on Base,
+every layer, the crop and the repairs. It does so on every selected photo, and clears
+their History. Winnow asks first, because it cannot be undone.</p>
 
-<h2>Order</h2>
-<p>The edits are applied from the bottom up: Base first, then each layer on top of the result.
-Two masks that overlap both act in the overlap, in order.  So the usual shape of an edit
-is a global rendering that is right for the frame as a whole, then masks that fix what the
-frame as a whole could not.</p>
-<p>Because order matters where layers overlap, you can change it: drag a layer to a new
-place in the Layers list.</p>
+<h2>See all the layers at once</h2>
+<p>The bar takes one line, with the layers in a dropdown. To see them all the time,
+untick <b>Compact layers</b> in the bar's <b>[&#8942;]</b> menu.</p>
 
-<h2>Submasks</h2>
-<p>A mask is built from one or more <b>submasks</b> &mdash; gradients, a brush,
-color and luminance ranges, and the AI selections (Subject, Sky, Background, Depth,
-Object) &mdash; combined in the Submasks list below the bar.  Press <b>M</b> for
-a new mask, <b>Opt/Alt + M</b> for a new submask in the active mask, and <b>O</b> to show or hide the mask
-overlay on the image.  The Submasks band has its own help page.</p>
+<p>The layers are then listed under the bar, each with its own eye. Click one to select
+it, double-click its name to rename it, and drag it to change the order.</p>
 
-<h2>Multiple images</h2>
-<p>Develop edits apply to the <b>whole selection</b>, not just the image on screen: adjust
-a slider with several thumbnails selected and the same change lands on all of them.</p>
+<h2>Why the order matters</h2>
+<p>Winnow works from the bottom up: first Base, then each layer in turn. Each one works
+on the result of those below it.</p>
 
-<p>Most
-masks are the exception &mdash; a brush stroke or a gradient belongs to the pixels of one
-image, so it never travels.  <b>Subject</b>, <b>Sky</b> and <b>Background</b> masks do:
-the model finds the subject or the sky in each image itself, so adding one with several
-images selected adds it to all of them, and the adjustments you make in it land on all of
-them too.  A preset or Copy / Paste Settings merges onto the selected layer, or Base.</p>
+<p>So a mask changes the image and annotation layers that are under it, but not those
+above it. If a mask should not affect a layer, drag the layer above the mask.</p>
 
-<p>Pixel layers never travel to other images, and neither do edits made while one is
-selected.</p>
+<p>Where two masks overlap, both change the photo there.</p>
 
-<h2>Related</h2>
-<ul>
-<li><b>History</b> section of the Recipes panel &mdash; the session's snapshots of this image's recipe.</li>
-<li><b>Presets</b> section of the Recipes panel &mdash; saved recipes, merged onto the active
-mask (or Base).</li>
-<li><b>Copy / Paste Settings</b> (Cmd/Ctrl+Shift+C, Cmd/Ctrl+Shift+V) &mdash; the same
-mechanism as a preset, unnamed.</li>
-</ul>
+<h2>Show only what the masks cover</h2>
+<p><b>Show masked areas only</b>, in the <b>[&#8942;]</b> menu, hides everything that no
+mask covers. Use it to cut a subject out of its background. Choose it again to bring the
+whole photo back.</p>
 
-<p><b>Last global</b> (bottom of the Develop panel, or <b>Cmd/Ctrl+Opt+V</b>) applies the Global settings of the
-last image you edited &mdash; plus its crop, level, warp, spots and lens settings &mdash;
-to the selected images.  Masks are not copied.</p>
-<p><b>Last + masks</b> applies the last edited image's whole recipe, masks included.
-Subject, Sky and Background masks are redrawn for each image; brush, gradient and object
-masks land where they were on the source image.  Text and shapes on the photo go along too.</p>
-<p>Both are one undoable History step per image.  Hover a button to see which image the
-settings come from.</p>
+<p>It is gray until the photo has a mask.</p>
+
+<p>A mask counts even if you have not moved any of its sliders. A hidden mask does
+not.</p>
+
+<p>An export follows this setting. A PNG or TIFF keeps the hidden part transparent, and
+a JPEG shows it black.</p>
+
+<h2>Several photos selected</h2>
+<p>Edits on Base go to every selected photo. Most layers do not, because they fit only
+the photo they were made on.</p>
+
+<p><b>Subject</b>, <b>Sky</b> and <b>Background</b> masks are different: Winnow finds
+the subject or the sky in each photo, so the mask and its settings go to all of
+them.</p>
+
+<p><b>Last + masks</b>, at the bottom of the Develop panel, gives the selected photos
+all the settings of the photo you edited last, masks, text and shapes included.</p>
+
+<h2>The slider layout</h2>
+<p>Right-click an empty part of the Develop panel and choose <b>Above:below sliders</b>
+to put each slider's name and value above it. The slider is then as wide as the
+panel.</p>
+
+<p>This is for the Develop panel only. The other panels follow <b>Preferences &gt; User
+Interface &gt; Controls &gt; Above/Below sliders</b>.</p>
 
 <h2>What is saved</h2>
-<p>The whole layer list &mdash; names, enabled flags, the values of Base and every mask and every
-mask's submasks &mdash; is the develop recipe, written to the image's sidecar.  The
-original file is never modified.</p>
+<p>The layers are saved with the photo's other edits. Your original photo is never
+changed. ## More help</p>
+
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

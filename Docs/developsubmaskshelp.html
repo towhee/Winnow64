@@ -8,350 +8,258 @@
 <h1>Submasks</h1>
 
 <h2>What it does</h2>
-<p>A mask selects part of the image, and it is built out of <b>submasks</b>: a
-gradient, a brush stroke, a color range, an AI selection.  Each one is a shape or a
-selection in its own right, and the submask list under the <b>Submasks</b> band is where they
-are combined into the one mask.</p>
+<p>A mask chooses one part of the photo, such as the sky, so that the sliders change
+only that part.</p>
 
-<p>The terms are worth keeping straight: the <b>mask</b> is what limits the edits; each
-<b>submask</b> is a building block folded into it, in list order.</p>
+<p>You build a mask from one or more pieces. Each piece is a <b>submask</b>: an area you
+paint, a gradient you drag, or something Winnow finds for you, such as a person. Often
+one is enough.</p>
 
-<h2>The tools</h2>
-<ul>
-<li><b>Linear Gradient</b> and <b>Radial Gradient</b> &mdash; drag on the image to place
-them; both can be moved, rotated and re-shaped afterwards.</li>
-<li><b>Beam Gradient</b> &mdash; a band across the photo, strongest along its centre line
-and fading out the same way on both sides.  Drag the centre to move it, an end handle to
-turn it, and a side handle to set its width.  The green knob on the stem sticking out from each
-side handle tapers it: swing it round to tilt the edges, narrowing the beam toward one end
-and widening it toward the other (the <b>Taper</b> slider does the same).  Fully tilted,
-the edges meet in a point at that end's handle, like a shaft of light.  The solid lines are its edges; the dashed
-lines inside them mark where the fade reaches half strength.  Hold <b>Shift</b> and scroll
-to change the feather, as on the Radial Gradient.</li>
-<li><b>Brush</b> &mdash; paint the selection by hand; Opt/Alt erases.  Its Size, Feather,
-Flow and Auto Mask settings are remembered, so a new Brush submask starts with the
-brush you last used.</li>
-<li><b>Lasso</b> &mdash; draw around an area.  Drag to draw freehand, and let go to close
-the outline.  Or click from point to point, and double-click, press Return or click the
-first point to close it.  Draw again to add another area.</li>
-<li>To change a <b>Lasso</b>: hold <b>Opt/Alt</b> while you draw to cut an area out of it,
-and drag inside an outline to move it.  Hold <b>Shift</b> to draw inside one instead.</li>
-<li>While you draw a <b>Lasso</b>, <b>Backspace</b> takes back the last point or stroke, and
-<b>Esc</b> drops the outline you are drawing.  With none being drawn, Backspace removes the
-last outline.</li>
-<li><b>Marquee</b> &mdash; drag a rectangle; hold <b>Shift</b> for a square.  Drag inside it
-to move it, a corner or side to resize it, and the round handle to turn it.  Dragging
-outside it draws a new one.</li>
-<li>Lasso and Marquee start with a hard edge.  Raise <b>Feather</b> to soften it.</li>
-<li><b>Color Range</b> and <b>Luminance Range</b> &mdash; content-based: sample a color
-or set a band of tones and the selection follows the picture, not a shape.</li>
-<li><b>Depth Range</b> &mdash; selects a band of distance from the camera, found by an AI
-model.</li>
-<li><b>Subject</b>, <b>Background</b> and <b>Object</b> &mdash; AI
-selections.  Subject and Background need nothing but a click; Object asks you to
-trace the boundary of the thing you want and refines the result to its edge.</li>
-<li>Subject and Background come in two kinds: <b>(fast)</b> is quick and cuts a hard edge.
-<b>(detailed)</b> is the one to use for hair, fur and feathers: it follows fine edges and
-keeps them soft.  When the subject is small in the photo it takes a second, closer look, so
-it can take a few seconds more.</li>
-<li><b>Object</b> tracing takes as many strokes as you need: the outline shows amber
-while it is still open and turns green once it closes around the object.  Nothing is
-built until you press <b>Build Mask</b> (or Return / Enter) at the bottom of the Mask
-panel.  <b>Cancel</b> (or Esc) removes the strokes painted since the last build.  To
-change a built Object mask, paint more strokes (Opt / Alt erases) and build again.</li>
-<li><b>Segmenter</b> &mdash; AI too, but point and click: it finds the objects in the
-photo (a few seconds; the progress shows at the bottom of the image), highlights each
-one as the pointer passes over it, and a click adds it to the submask.  Click a selected
-object again to take it back out.  <b>Detail</b> chooses what a click picks: whole
-<b>Objects</b>, their <b>Parts</b>, or finer <b>Details</b> &mdash; <b>[</b> gives smaller
-pieces and <b>]</b> bigger ones while the pointer is over the photo.  The submask is the
-union of everything selected.</li>
-<li><b>Scene</b> and <b>People</b> &mdash; more AI selections, each in a submenu of its
-own.  Scene finds water, foliage, mountains, sky, buildings or people, and gives nothing
-when it is not sure the picture has them.  Sky, like Subject, needs nothing but a click, and
-it includes the sky that shows through gaps in trees.  If it leaves some out, paint it in
-(see <b>Paint missed sky</b>, below).  People finds parts of people: a face, its
-skin, eyes, irises, lips, teeth, hair, hands, and their clothing.  Each model is
-downloaded the first time you choose it.</li>
-<li><b>Custom</b> &mdash; type what to select, in a few words: &ldquo;red car&rdquo;,
-&ldquo;clouds&rdquo;, &ldquo;the dog&rdquo;.  It finds every one in the photo.</li>
-<li>To look for something else, change the words in the submask's <b>Find</b> box and
-press Return.  The submask is named for what it finds.</li>
-<li>Custom uses the same model as People plus a language model, about 800 MB more,
-downloaded the first time you choose it.</li>
-</ul>
+<p>If masks are new to you, read <a href="developeditshelp.html">Layers</a> first.</p>
 
-<p>These models sit beside Subject, Sky and Object rather than replacing
-them, so you can compare them on your own pictures.  A part of a model that has already
-run on the image is quick; the first part a model is asked for takes a few seconds (People
-and Custom about ten on a typical computer).</p>
+<h2>Your first mask</h2>
+<ol>
+<li>Press <b>M</b>, or click <b>[+]</b> on the Layers bar and choose <b>Masks</b>.</li>
+<li>Choose a tool. <b>Subject (fast)</b> finds the main subject by itself. For a tool
+you draw with, such as <b>Brush</b>, draw on the photo.</li>
+<li>The tint on the photo shows what the mask covers.</li>
+<li>Move a slider, such as <b>Exposure</b>. Only the part under the mask changes, and
+the tint goes away so you can see it.</li>
+</ol>
 
-<h2>Adding one</h2>
-<p>The <b>Submasks</b> band has three buttons, one for each thing a submask can do to the
-mask.  Each opens a menu of mask tools; pick one to add it.</p>
+<p>Press <b>O</b> at any time to show or hide the tint.</p>
+
+<p>There is nothing to save or confirm. To remove the mask, click <b>[&minus;]</b> on
+the Layers bar.</p>
+
+<h2>Which tool?</h2>
+<table class="keys" style="width: 620px; margin-top: 10px; margin-bottom: 6px;" border="0" cellspacing="0">
+<tr><th class="keys">To choose</th><th class="keys">Use</th></tr>
+<tr><td><b>The main subject, or everything behind it</b></td><td>Subject,
+Background</td></tr>
+<tr><td><b>The sky, water, trees or buildings</b></td><td>Scene</td></tr>
+<tr><td><b>A face, skin, eyes, teeth or hair</b></td><td>People</td></tr>
+<tr><td><b>One thing you can point at</b></td><td>Segmenter, Object</td></tr>
+<tr><td><b>Something you can describe in words</b></td><td>Custom</td></tr>
+<tr><td><b>One side of the photo, fading out</b></td><td>Linear Gradient</td></tr>
+<tr><td><b>A round area, fading out</b></td><td>Radial Gradient</td></tr>
+<tr><td><b>A shape you draw yourself</b></td><td>Brush, Lasso, Marquee</td></tr>
+<tr><td><b>Everything of one color, or one brightness</b></td><td>Color Range, Luminance
+Range</td></tr>
+<tr><td><b>Everything at one distance</b></td><td>Depth Range</td></tr>
+</table>
+
+<h2>Tools you draw with</h2>
+<p><b>Linear Gradient.</b> Drag on the photo. The effect is full on one side and fades
+to nothing on the other. It is good for a bright sky. The outer handles set where the
+fade starts and ends, and <b>Rotation</b> turns it.</p>
+
+<p><b>Radial Gradient.</b> Drag to place an oval. Drag its handles to change its size
+and angle. Hold <b>Shift</b> to keep its proportions.</p>
+
+<p><b>Beam Gradient.</b> A band across the photo that fades on both sides, like a shaft
+of light. Drag the center to move it, an end handle to turn it, and a side handle to
+change its width. The green knob, or <b>Taper</b>, makes it narrower at one end.</p>
+
+<p><b>Brush.</b> Paint the area. Hold <b>Opt/Alt</b> to erase what you painted. <b>[</b>
+and <b>]</b> change the size. With <b>Auto mask</b> on, the paint stops at the edges
+under the pointer.</p>
+
+<p><b>Lasso.</b> Draw around an area, or click from point to point. To close it, let go,
+double-click, press <b>Return</b>, or click the first point.</p>
 
 <ul>
-<li><b>[+] Add</b>: the new area joins the mask.  <b>Opt/Alt + M</b>, and <b>New submask</b> in the
-band's <b>[&#8942;]</b> menu, do the same.</li>
-<li><b>[-] Subtract</b>: the new area is cut out of it.</li>
-<li><b>[&#8745;] Intersect</b>: only where the new area and the mask overlap
-survives.</li>
+<li>Draw again to add another area.</li>
+<li>Hold <b>Opt/Alt</b> while you draw to cut an area out.</li>
+<li>Drag inside an outline to move it. Hold <b>Shift</b> to draw inside it instead.</li>
+<li><b>Backspace</b> takes back the last point or stroke. <b>Esc</b> drops the outline
+you are drawing.</li>
 </ul>
 
-<p><b>L</b> starts a new mask with a Lasso, and <b>Shift + L</b> with a Marquee, without the
-menu.  If you change your mind before drawing anything, press the same key again and the
-empty mask goes away.</p>
+<p><b>Marquee.</b> Drag a rectangle, or hold <b>Shift</b> for a square. Drag inside it
+to move it, an edge or corner to resize it, and the round handle to turn it.</p>
 
-<p><b>Cmd/Ctrl + J</b> copies what a mask covers to a new pixel layer.  See the
-<a href="developlayershelp.html">Pixel Layers</a> help page.</p>
+<p>Lasso and Marquee start with a hard edge. Raise <b>Feather</b> to soften it. <b>L</b>
+starts a new Lasso mask and <b>Shift + L</b> a new Marquee mask.</p>
 
-<p>The tools are grouped: drawn (gradients, beam, brush, lasso and marquee), by content (color and
-luminance ranges), automatic (subject, sky, background, depth, object, segmenter),
-and embedded.  An empty mask has nothing to subtract from or intersect with, so
-<b>[-]</b> and <b>[&#8745;]</b> stay greyed until it has its first submask.</p>
+<h2>Tools that go by color, brightness or distance</h2>
+<p><b>Color Range.</b> Click a color in the photo to choose everything like it. The Hue
+and Sat sliders take in more or fewer colors.</p>
 
-<p>The <b>embedded</b> group appears only when the photo carries masks made by the camera,
-such as the person, skin, hair or sky masks an iPhone stores in a ProRAW file.  Each one
-is listed by name (for example <b>Embedded Person</b>) and needs no AI model.</p>
+<p><b>Luminance Range.</b> Choose by brightness, such as only the darkest parts.
+<b>Range Min</b> and <b>Range Max</b> set how dark and how bright.</p>
 
-<p>Then define the submask on the picture.  <b>There is nothing to press afterwards</b>:
-two seconds after your last edit it folds itself into the mask and the chip top-left of
-the photo stops saying what it is about to do.  Until then it is <b>pending</b> &mdash;
-Esc discards it, <b>Return</b> lands it straight away and closes its settings.  The
-overlay previews the outcome throughout, so you see the resulting mask rather than having
-to imagine it.</p>
+<p><b>Depth Range.</b> Choose by distance from the camera. <b>Near</b> and <b>Far</b>
+set the distances. An AI model works out the distances from the photo.</p>
 
-<p>The old keyboard shortcut still works if you prefer it: hold <b>Opt/Alt</b> while you
-paint or drag to override the chosen op with Subtract, <b>Shift+Opt/Alt</b> for Intersect.
-The override sticks once you shape with it held, and letting the key go returns to the op
-of the button you added it with.  Once the submask has landed its op is changed in the Submasks band's
-<b>[&#8942;]</b> menu instead, and changing your mind about the whole thing is
-<b>[&#8942;]</b> &rarr; <b>Delete</b> there (or Cmd+Z / History in the Recipes panel).</p>
+<h2>Tools that find things for you</h2>
+<p>These use AI models that run on your own computer. Some are downloaded the first time
+you use them, and Winnow asks first. The first use on a photo can take several seconds,
+and a message says what is happening.</p>
 
-<h2>The list</h2>
-<p>Under the <b>Submasks</b> band, the <b>Submask</b> row is a drop-down list of the
-mask's submasks, in the order they combine, the way the Layers bar lists the masks.  Unlike the masks, submasks cannot
-be renamed: each is named by its tool.  Each item shows the tool, its combine op
-(<b>+</b>, <b>&minus;</b> or <b>&#8745;</b>) and whether it is inverted or hidden.</p>
+<p><b>Subject</b> and <b>Background.</b> The main subject, or everything but the
+subject. Each comes in two kinds. <b>(fast)</b> is quick and has a hard edge.
+<b>(detailed)</b> is slower and follows hair, fur and feathers.</p>
 
-<p>Pick a submask in the list (<b>Choose submask</b>) to open it: its settings show
-below the list and its handles come up on the image.  The band's arrow folds the list
-and the settings away, closing the submask and putting its handles away.  Finishing with a
-submask (<b>Done</b>, Return or Esc) folds them too.  A submask that has not landed yet lands first
-&mdash; closing it is you saying you are done with it.</p>
+<p><b>Object.</b> Paint around the edge of the thing you want. The line is amber until
+it goes all the way round, and then it turns green. Click <b>Build Mask</b>, or press
+<b>Return</b>. To change it, paint more, or hold <b>Opt/Alt</b> to erase, and build
+again.</p>
 
-<p>The first row of an open submask's settings is <b>Operation</b>: <b>Add</b>,
-<b>Subtract</b> or <b>Intersect</b>, the same as the op items in the band's
-<b>[&#8942;]</b> menu.  Changing it changes what this submask does to the mask above it;
-it does not add a new submask.  On the first submask only <b>Add</b> is available
-&mdash; it starts the mask.  A Refine Brush has its <b>Mode</b> row instead.</p>
+<p><b>Segmenter.</b> Winnow finds the objects in the photo and lights each one up as you
+point at it. Click one to add it, and click it again to take it out. <b>Detail</b>
+chooses what a click takes: whole <b>Objects</b>, their <b>Parts</b>, or finer
+<b>Details</b>.</p>
 
-<p>At the bottom of the settings, <b>Done</b> closes the submask and its tool, the same
-as pressing <b>Return</b>.</p>
+<p><b>Scene.</b> Water, foliage, mountains, sky, buildings or people.</p>
 
-<p>The band's buttons:</p>
+<p><b>People.</b> People, or parts of them: face, skin, eyebrows, eyes, iris, lips, teeth or hair. For clothes, use <b>Custom</b>.</p>
+
+<p><b>Custom.</b> Type what to look for in a few words, such as "red car" or "the dog".
+It finds every one in the photo. To look for something else, change the words in the
+<b>Find</b> box and press <b>Return</b>. It downloads about 800 MB the first time, as
+well as the People model.</p>
+
+<p><b>Embedded.</b> Some phones store masks in their photos, such as an iPhone in a
+ProRAW file. They are listed at the end of the menu when the photo has them.</p>
+
+<p><b>If nothing is found</b>, the submask's name ends in <b>(null)</b>, and it changes
+nothing. Delete it, and use a brush or a gradient instead.</p>
+
+<h2>Using more than one submask</h2>
+<p>One tool is often nearly right. Add another to fix the rest. The three buttons on the
+<b>Submasks</b> header each open the list of tools:</p>
 
 <ul>
-<li><b>[+] [&minus;] [&#8745;]</b> add a new submask (see Adding one, above).</li>
-<li>The <b>eye</b> shows or hides the open submask's contribution &mdash; a one-click
-A / B of what it is actually doing to the mask.  It is greyed out until you open a
-submask.</li>
-<li>The <b>[&#8942;]</b> menu holds <b>New submask</b> and, for the open submask, the op (<b>Add</b> / <b>Subtract</b> / <b>Intersect</b>, offered from the second submask
-down; the first starts the mask, so it always adds), <b>Invert</b>, <b>Move up</b> /
-<b>Move down</b>, <b>Duplicate</b> and <b>Delete</b>.</li>
+<li><b>[+] Add</b> puts the new area into the mask.</li>
+<li><b>[&minus;] Subtract</b> cuts the new area out of it.</li>
+<li><b>[&#8745;] Intersect</b> keeps only the part where the two overlap.</li>
 </ul>
 
-<p><b>Order matters.</b>  Submasks fold together from the top down, so subtracting before
-you add gives a different mask than adding then subtracting.  If a result surprises you,
-open each submask in turn and try its eye.</p>
+<p>For example, choose <b>Sky</b>, and then subtract a <b>Brush</b> where the mask went
+over a roof.</p>
 
-<p>An item that reads <b>(null)</b> &mdash; <b>Subject (null)</b>, <b>Sky
-(null)</b> &mdash; is an automatic submask that found nothing in this picture: no sky in
-an indoor shot, no clear subject, or (for Background) a subject filling the whole frame.
-It selects nothing, so it changes nothing; delete it, or use a brush or gradient
-instead.</p>
+<p><b>Opt/Alt + M</b> adds one too.</p>
 
-<p>Automatic submasks take a moment to build the first time on each picture.  While one
-is working, a message in the middle of the image says what it is doing (<b>Finding the
-subject...</b>, <b>Finding the sky...</b>, <b>Measuring depth...</b>, <b>Preparing the
-Object Mask...</b>).</p>
+<p>Winnow puts a new submask into the mask two seconds after you stop drawing it. Until
+then <b>Esc</b> drops it, and <b>Return</b> puts it in at once.</p>
 
-<p>If a submask fails, or finds nothing, a message says so and why.  Selecting the
-submask again tries again and repeats the message if it still cannot help.</p>
+<p>You can also use keys while you draw a new one. Hold <b>Opt/Alt</b> to subtract, or
+<b>Shift + Opt/Alt</b> to intersect.</p>
 
-<h2>Paint missed sky</h2>
-<p>The Sky submask can leave out sky that shows in very small gaps, such as between the
-needles of a tree.  <b>Paint missed sky</b>, right under the Submask row, adds it.  The
-label on the photo offers the same thing: click <b>Missed some? Paint over it</b>.</p>
+<h2>The list of submasks</h2>
+<p>Choose one from the <b>Submask</b> list to change it. Its settings show below, and
+its handles show on the photo.</p>
 
-<p>Paint roughly over the trees where sky shows through.  When you let go, Winnow looks
-under the stroke for this photo's own sky colors and adds only those to the mask, so
-branches and trunks stay out.</p>
+<ul>
+<li><b>Operation</b> changes what it does: add, subtract or intersect. The first one can
+only add.</li>
+<li><b>Done</b>, <b>Return</b> or <b>Esc</b> puts it away.</li>
+<li>The <b>eye</b> on the Submasks header hides the open submask, so you can see what it
+does.</li>
+<li>The <b>[&#8942;]</b> menu has <b>Invert</b>, <b>Move up</b>, <b>Move down</b>,
+<b>Duplicate</b> and <b>Delete</b>.</li>
+</ul>
 
-<p>Only what you paint over is searched.  Take in whole trees, right up to their tips: blue
-left in a treetop usually means the brush did not reach it.  One wide sweep with a big brush
-is enough, and painting the same place twice adds nothing.</p>
+<p>They are used from the top of the list down. Subtracting and then adding gives a
+different mask than adding and then subtracting. If a result surprises you, try the eye
+on each one.</p>
 
-<p>Hold <b>Opt/Alt</b> and paint to take painted sky away again.  This never removes sky
-the mask found by itself.  <b>[</b> and <b>]</b> change the brush size, and Cmd+Z / Ctrl+Z
-takes back the last stroke.</p>
+<h2>The settings of a submask</h2>
+<p><b>Feather</b> is how gradually the edge fades. At 0 it is hard.</p>
 
-<p>Press Esc, or click <b>Finish painting</b>, to stop.  The painted sky is part of the Sky
-submask: its Feather, Edge, Invert and Operation apply to it too.</p>
+<p><b>Edge</b> moves the edge. Plus makes the area larger and minus makes it smaller, in
+pixels of the full-size photo. If a rim of background shows around a subject, try
++2.</p>
 
-<p>Paint only where sky really shows through.  Snow, water or haze in the same color as the
-sky can be added if you paint over it, and the thinnest gaps may still be missed.</p>
+<p><b>Invert</b> swaps inside and outside. Choose the sky and invert it, and you have
+everything but the sky.</p>
 
-<p>If nothing under the stroke matches the sky, a message says so.  The button is greyed out
-when no sky was found in the photo.</p>
+<h2>Settings for the whole mask</h2>
+<p>These are under <b>Mask attributes</b>, above the submasks, once the mask has a
+submask. They work on all of its submasks together.</p>
 
-<h2>Feather, Edge, Halo and Invert</h2>
-<p>The selected submask's own settings appear below the list &mdash; Feather, Edge, Invert,
-and whatever else the tool needs (size for a brush, the sampled colors for a Color Range).
-<b>Feather</b> softens that submask's edge, and every mask in Winnow uses the same
-calibrated falloff, so a feather of 50 means the same thing whichever tool drew it.
-<b>Invert</b> flips that one submask, which is often quicker than describing the opposite:
-select the sky, invert, and you have everything but the sky.</p>
+<p><b>Feather</b> softens the edge of the whole mask.</p>
 
-<p>On a <b>Linear Gradient</b>, the two outer handles mark where the ramp starts and ends,
-and they are tied to Feather.  Raise Feather and the handles spread apart; drag a handle
-outward and Feather rises with it.  At Feather 0 the handles close in on the centre for a
-hard edge, and at 100 the ramp spans the whole photo.</p>
+<p><b>Edge</b> makes the whole mask larger or smaller. It is added to the Edge of each
+submask.</p>
 
-<p>A low Feather puts those handles close together, which makes them hard to turn, so a
-Linear Gradient also has a <b>Rotation</b> slider.  It turns the gradient about its
-centre, in degrees clockwise, and follows along when you turn it with the handles.</p>
+<p><b>Halo</b> removes a light or dark rim around the subject. Raise it until the rim
+goes. It may do nothing at first, so keep going. If you go too far, a thin line just
+inside the subject changes less than it should.</p>
 
-<p><b>Edge</b> does what Feather cannot: it <i>moves</i> the boundary instead of softening
-it. Positive values grow the submask, negative values shrink it, and one unit is one pixel
-of the full-size image &mdash; so the same setting means the same thing on screen and on
-export.</p>
+<p><b>Refine Edge</b> makes the edge follow hair, fur and feathers. Start between 20 and
+50. A higher number looks further from the edge, but can fade parts of the subject that
+look like the background.</p>
 
-<p>It is most useful on the AI masks: when Select Subject lands a pixel or two inside
-your subject and leaves a pale halo of background, an Edge of +2 pushes the cutout out past
-it. On a Color or Luminance Range, a small negative Edge is a quick way to drop the speckle
-that any content-based selection picks up, and a small positive one closes pinholes.</p>
+<ul>
+<li>It works when you let go of the slider and takes a few seconds. While you drag,
+dashed lines show how far it will look.</li>
+<li>It helps most on masks with a hard edge, such as <b>Subject (fast)</b>. <b>Subject
+(detailed)</b> follows hair already.</li>
+<li>The first time, Winnow asks to download the model it needs, about 100 MB.</li>
+</ul>
 
-<p>At the top of the panel, in the <b>Mask attributes</b> section under the Layers bar and
-above the <b>Submasks</b> band, there is a second <b>Edge</b> belonging to the mask as a whole. It grows or shrinks the finished mask
-&mdash; every submask folded together &mdash; so you can choke or spread the assembled
-result without visiting each submask in turn.</p>
+<p><b>Paint refine area</b> adds places for Refine Edge to work on. Tick it and paint
+over hair that sticks out further. Hold <b>Opt/Alt</b> and paint to leave a place alone.
+Press <b>Esc</b> when you are done. It does not take anything out of the mask: for that,
+subtract a Brush.</p>
 
-<p>The two add up: a submask at +5 inside a
-mask at &minus;3 ends up 2 pixels out. The section appears as soon as the mask has a
-submask to work on; <b>Reset attributes</b> in its
-<b>[:]</b> menu puts them back, leaving each submask's own Feather and Edge alone.</p>
+<p><b>Opacity</b> is how strongly the mask works. At 50 its adjustments have half their
+effect.</p>
 
-<p><b>Feather</b>, at the top of that Mask section, softens the finished mask as a whole
-&mdash; every submask folded together &mdash; so a mask built from several pieces can be
-softened once instead of submask by submask.</p>
+<p><b>Invert</b> swaps what the whole mask covers and what it does not.</p>
 
-<p>It adds to each submask's own Feather, and it is applied last, after Edge and Halo, so
-what you set is the softness you see.  At 100 the transition spreads across roughly a
-tenth of the photo's shorter side.</p>
+<p><b>Reset attributes</b>, in the <b>[&#8942;]</b> menu there, puts them all back.</p>
 
-<p><b>Halo</b>, another row in that Mask section, is for the case Edge cannot fix. When a mask
-boundary does not quite follow your subject, whatever you do to that mask spills onto a
-thin rim of background and reads as a glow around the subject &mdash; most obvious when
-you have brightened the subject. Edge only slides the whole boundary by the same amount
-everywhere, so if the mask is out by different amounts in different places it just moves
-the problem.</p>
+<p>Halo and Refine Edge are gray for a mask made only of gradients and rectangles,
+because they need an edge in the photo to follow.</p>
 
-<p>Halo instead finds the edges <i>in the picture</i> near the mask boundary and
-fades the adjustment out across them, so the rim stops reading as an outline. Raise it
-until the rim disappears. It does nothing until it reaches far enough to find the real
-edge, so if nothing seems to be happening, keep going &mdash; and if you push it hard, a
-narrow band just inside your subject can end up slightly under-adjusted, which is the
-trade.</p>
+<h2>Sky between branches</h2>
+<p>The Sky mask can miss sky in very small gaps, such as between the needles of a tree.
+Open the Sky submask and click <b>Paint missed sky</b>.</p>
 
-<p>A mask made only of gradients and Marquees has no edge in the picture to work from, and
-there the control is greyed out.</p>
+<p>Paint roughly over the whole tree, up to its tips. Winnow adds only what has the
+color of the sky, so branches stay out.</p>
 
-<p><b>Refine Edge</b>, under Halo, works the mask's edge out again from the photo, so it
-follows hair, fur and feathers strand by strand instead of cutting across them.  The number
-is how far either side of the edge it looks, in full-size pixels; 0 is off.</p>
+<p>Hold <b>Opt/Alt</b> and paint to take that sky away again. <b>[</b> and <b>]</b>
+change the brush size. Press <b>Esc</b> when you are done.</p>
 
-<p>Start around <b>20 to 50</b> and raise it only until the hair is covered.  Wider is not
-better: a very wide setting can fade parts of your subject that look like the background,
-such as dark feathers against a dark hedge.</p>
+<p>Snow, water or haze can have the same color as the sky, so do not paint over
+them.</p>
 
-<p>While you drag the slider, moving dashed lines show the band it will work in, on both
-sides of the edge.  Hair you want back must be inside the outer line.  The lines go when you
-let go of the slider.</p>
-
-<p>It helps most on a mask with a hard edge: <b>Subject (fast)</b>, <b>Object</b>, or one
-you painted.  <b>Subject (detailed)</b> already follows hair, so there it changes
-little.</p>
-
-<p>It takes a few seconds, once you let go of the slider.  The photo shows
-&ldquo;Refining mask edge&rdquo; while it works, and the overlay and the photo update when
-it is done.  The first time, Winnow offers to download the model it needs (about 100
-MB).</p>
-
-<p><b>Paint refine area</b>: tick it and paint over hair or fur that reaches further out
-than the Refine Edge number.  Hold <b>Option</b> (Alt) and paint to leave a part of the
-edge alone.  Press Esc or untick it to stop.  It works with Refine Edge at 0 too, and then
-only where you painted.</p>
-
-<p>Paint refine area is for hair and fur.  For sky that shows between branches, use
-<b>Paint missed sky</b> in the Sky submask instead: Paint refine area would tint the
-trees.</p>
-
-<p>Paint refine area does not remove anything: it asks for a better edge where you paint, and
-what you painted stays in effect after you untick it.  To take something out of the mask,
-such as a branch beside a bird, add a <b>Subtract</b> submask, for example a Brush.  Refine
-Edge never puts back what you brush out.</p>
-
-<p><b>Opacity</b>, under Halo, sets how strongly the whole mask applies, in percent.  At
-100 the mask's adjustments land at full strength wherever it reaches; at 50 they land at
-half, everywhere at once, without changing the shape of the mask.  It is the quick way to
-tone a mask down after you have set its sliders.  It also fades the mask's pattern
-and, with <b>Show masked areas only</b> on, how solidly the masked area shows.
-The Mask attributes band's <b>Reset attributes</b> puts it back to 100.</p>
-
-<p><b>Invert</b>, under Opacity, flips the whole mask: its adjustments apply everywhere the
-mask does <i>not</i> reach, and the overlay shows the flipped mask.  It acts on the finished
-mask, after Feather, Edge and Halo; each submask's own Invert flips only that submask.</p>
-
-<p><b>Duplicate</b>, in the Layers bar's menu, copies the current mask, submasks and
-adjustments included, and names the copy &ldquo;&lt;mask&gt; duplicate&rdquo;.  Tick the
-copy's <b>Invert</b> and you have a subject and its background as a pair, each with its
-own sliders.</p>
+<h2>A subject and its background, separately</h2>
+<p>Make a <b>Subject</b> mask. In the Layers bar's <b>[&#8942;]</b> menu choose
+<b>Duplicate</b>, and tick <b>Invert</b> for the copy under <b>Mask attributes</b>. You
+now have one set of sliders for the subject and one for everything else.</p>
 
 <h2>Seeing the mask</h2>
-<p>The overlay appears by itself while the mask has your attention &mdash; whenever the
-cursor is in this panel, or the last thing you did was a mask edit (painting or dragging
-a handle on the photo counts, so moving out there to work does not chase it away).  Touch
-an adjustment instead &mdash; Exposure, a curve, Transform &mdash; and it gets out of the
-way so you can see the edit.  Press <b>O</b> at any point to override it either way; the
-override lasts until your attention moves again.</p>
+<p>The tint is called the <b>overlay</b>. It shows while you work on a mask and goes
+away when you move an adjustment slider. <b>O</b> shows or hides it.</p>
 
-<p>The overlay shows <b>only the mask itself</b>: the area your adjustments affect.
-A <b>Subtract</b> or <b>Intersect</b> submask can only take tint away, never add it.</p>
+<p><b>To see one submask alone</b>, open the list and point at it without clicking. The
+rest of the mask turns faint.</p>
 
-<p>To see one submask on its own, <b>open the Submasks list and rest the pointer on
-it</b>.  While the pointer stays there, that submask's area shows in full-strength tint over a
-faint copy of the mask, so you can see where the two meet.  This works on a Subtract
-submask, whose area adds nothing to the mask, and on a submask whose eye is off.  It
-works even when the overlay is turned off with <b>O</b>.  Close the list and the mask
-comes back.</p>
+<p><b>To change the color of the tint</b>, right-click the colored square on the Mask
+attributes header. <b>Grayscale background</b>, in the same menu, shows the photo in
+gray so the tint stands out.</p>
 
-<p>When you open a submask, a white outline flashes briefly along its edge to show which
-one you are working on.  On a Color or Luminance Range submask, whose edges are scattered
-over the whole frame, the outline is left off.  Rest the pointer on it in the open list
-instead.</p>
-
-<p>The swatch at the right-hand end of the <b>Mask attributes</b> band is the veil's switch:
-click it to show or hide the overlay (the same as <b>O</b>), and right-click it to pick
-the tint color or turn on the grayscale backdrop.  Those two describe the veil as a
-whole rather than any one submask, which is why they sit on the Mask attributes band and not
-with the submasks.</p>
+<h2>Copying a mask to a layer</h2>
+<p><b>Cmd/Ctrl + J</b> copies the part of the photo that the mask covers to a new image
+layer. See <a href="developlayershelp.html">Image Layers</a>.</p>
 
 <h2>What is saved</h2>
-<p>The submask list &mdash; each tool, its op, its inverted and enabled flags, its feather
-and its geometry or samples &mdash; is part of the develop recipe, stored with the mask in
-the image's sidecar, as are the mask's own Feather, Edge and Halo.  Masks are per image and never travel with a preset, Copy / Paste
-Settings, or a multi-image edit: they describe these pixels.</p>
+<p>Masks are saved with the photo's other edits.</p>
+
+<p>A preset, and Copy and Paste Settings, hold the sliders of a mask but not its area,
+because the area fits only this photo. To take the masks along too, use <b>Last +
+masks</b> at the bottom of the Develop panel. ## More help</p>
+
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

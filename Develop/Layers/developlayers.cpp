@@ -78,8 +78,7 @@ QVector<PixelContent> DevelopProperties::pixelLayers() const
 QString DevelopProperties::pixelLayerOnlyNote() const
 {
     if (!activeIsPixelLayer() || otherSelectedPaths().isEmpty()) return QString();
-    return tr(" It went to the selected pixel layer only, not to the other selected "
-              "images.");
+    return tr(" It went to the selected layer only, not to the other selected images.");
 }
 
 /* ---- What is drawn on the selected layer, and which of it is in hand ---- */
@@ -380,7 +379,17 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(layerPanel, &LayerPanel::colorEdited, this, &DevelopProperties::setPaintColor);
     connect(layerPanel, &LayerPanel::strokesEdited, this, &DevelopProperties::onStrokeStyle);
     connect(layerPanel, &LayerPanel::blurEdited, this, &DevelopProperties::setBlurAmount);
-    connect(layerPanel, &LayerPanel::helpRequested, this, &DevelopProperties::layersHelp);
+    /* The page for what the panel is showing: an annotation layer, or the settings of an
+       annotation tool that has yet to make its layer. */
+    connect(layerPanel, &LayerPanel::helpRequested, this, [this] {
+        const EditScope *l = activeIsPixelLayer() ? activeScope() : nullptr;
+        const int tool = layerTool();
+        const bool annotation = l ? l->pixels.isPaint() || l->pixels.isDrawing()
+                                  : tool == LayerTool::Paint || tool == LayerTool::Text ||
+                                    tool == LayerTool::Shape;
+        if (annotation) annotationsHelp();
+        else layersHelp();
+    });
     connect(layerPanel, &LayerPanel::folded, this, &DevelopProperties::syncLayerPanel);
 
     DrawingPanel *rows = layerPanel->textRows();
@@ -684,8 +693,8 @@ void DevelopProperties::setLayerTool(int mode)
                 why = tr("There is no photo open in Develop to put a layer on.");
         }
         else if (!l)
-            why = tr("This works on a pixel layer. Select one in Layers, or paste a picture "
-                     "with %1 to make one.")
+            why = tr("This works on an image or annotation layer. Select one in Layers, or "
+                     "paste a picture with %1 to make one.")
                       .arg(QKeySequence(QKeySequence::Paste).toString(
                           QKeySequence::NativeText));
         else if (!l->enabled)

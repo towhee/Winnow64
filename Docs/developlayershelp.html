@@ -5,113 +5,78 @@
 </head>
 <body>
 
-<h1>Pixel Layers</h1>
+<h1>Image Layers</h1>
 
 <h2>What it does</h2>
-<p>A pixel layer is a picture laid over your photo: a selection copied from Photoshop, a
-picture file, a part of the photo itself, something you paint, text, or a shape such as an
-arrow.  You can move it, resize it, turn it, fade it, and erase or blur parts of it, and the photo underneath is never
-changed.</p>
+<p>An image layer is another picture laid over your photo. It can be a selection you
+copied in Photoshop, a picture file, or a part of the photo itself.</p>
 
-<p>The usual job is a round trip.  Copy a selection in Photoshop, paste it here, and clean
-up its edges with the eraser.</p>
+<p>You can move it, resize it, turn it, fade it, and erase or blur parts of it. The
+photo under it is never changed.</p>
 
-<h2>Adding a layer</h2>
-<p>Click <b>[+]</b> on the Layers bar and choose from <b>Pixels</b> or <b>Annotations</b>.
-<b>Develop &gt; New Layer</b> has the same choices.  The other ways are:</p>
+<p>A common use is to fix something in Photoshop, copy just that part, paste it here,
+and clean up its edges with the eraser.</p>
 
-<p><b>Paste.</b>  Copy a selection in Photoshop or another app, then press
-<b>Cmd/Ctrl + V</b> in Develop.  Soft, feathered edges are kept.  In the <b>[+]</b> menu this is
-<b>Pixels &gt; Image from Clipboard</b>.</p>
+<p>If layers are new to you, read <a href="developeditshelp.html">Layers</a> first. For
+text, shapes and paint, see <a href="developannotationshelp.html">Annotations</a>.</p>
 
-<p><b>From a file.</b>  Choose <b>Pixels &gt; Image from File</b> from the <b>[+]</b> menu, or
-from <b>Develop &gt; New Layer</b>.  A PNG or TIFF keeps its transparency and its 16-bit
-color.
-Use this if a paste arrives without its soft edges, which some apps cause on Windows.</p>
+<h2>Adding an image layer</h2>
+<p><b>Paste.</b> Copy a selection in Photoshop or another app, then press <b>Cmd/Ctrl +
+V</b> in Develop. Soft edges are kept. In the Layers bar's <b>[+]</b> menu this is
+<b>Images &gt; Image from Clipboard</b>.</p>
 
-<p><b>From the photo.</b>  Draw a mask around the part you want, with the Lasso (<b>L</b>)
-or any other mask tool, and press <b>Cmd/Ctrl + J</b>.  See <b>Copying part of the photo</b>
-below.</p>
+<p><b>From a file.</b> Choose <b>Images &gt; Image from File</b> from the <b>[+]</b>
+menu. A PNG or TIFF keeps its transparent parts and its 16-bit color. Use this if a
+paste arrives without its soft edges, which some apps cause on Windows.</p>
 
-<p><b>By painting.</b>  Press <b>Shift + B</b> and paint.  See <b>Painting</b> below.</p>
+<p><b>From the photo.</b> Select a mask that covers the part you want and press
+<b>Cmd/Ctrl + J</b>. See <b>Copying part of the photo</b> below.</p>
 
-<p><b>By typing.</b>  Press <b>Shift + T</b>, click the photo and type.  See <b>Text</b>
-below.</p>
+<p><b>Develop &gt; New Layer</b> has the same choices as <b>[+]</b>.</p>
 
-<p><b>By drawing a shape.</b>  Press <b>Shift + U</b> and drag.  See <b>Shapes</b> below.</p>
-
-<p>If you copied files rather than a picture, <b>Cmd/Ctrl + V</b> pastes the files into the
-folder, as it does everywhere else.</p>
+<p>If you copied files rather than a picture, <b>Cmd/Ctrl + V</b> pastes the files into
+the folder, as it does everywhere else.</p>
 
 <h2>Where it lands</h2>
-<p>Winnow first looks for the pasted picture on your photo.  If it came from this photo, it
+<p>Winnow first looks for the pasted picture on your photo. If it came from this photo, it
 goes back exactly where it was.</p>
 
 <p>If it matches nothing, it goes to the middle of the view at its own size, one pixel of the
 layer to one pixel of the photo.</p>
 
 <h2>Copying part of the photo</h2>
-<p><b>Cmd/Ctrl + J</b> copies what the selected mask covers to a new pixel layer, in the same
-place.  The photo looks the same until you move or change the copy.</p>
+<p><b>Cmd/Ctrl + J</b> copies what the selected mask covers to a new image layer, in the same
+place. The photo looks the same until you move or change the copy.</p>
 
-<p>The copy is the photo as you see it with that mask and everything below it.  A soft mask
+<p>The copy is the photo as you see it with that mask and everything below it. A soft mask
 gives a soft copy.</p>
 
 <p>If the mask has no adjustments, the new layer takes its place, since it was only there to
-say what to copy.  <b>Edit &gt; Undo</b> brings the mask back.  A mask with adjustments
+say what to copy. <b>Edit &gt; Undo</b> brings the mask back. A mask with adjustments
 stays, and the new layer goes directly above it.</p>
 
-<p>With a pixel layer selected, <b>Cmd/Ctrl + J</b> duplicates the layer.</p>
+<p>With an image or annotation layer selected, <b>Cmd/Ctrl + J</b> duplicates the layer.</p>
 
 <p><b>For Photoshop or another app</b>, choose <b>Develop &gt; Layer &gt; Copy Pixels</b>, or use the
-mask's <b>[&#8942;]</b> menu, and paste there.  While a Lasso or Marquee is open,
-<b>Cmd/Ctrl + C</b> does the same.  At any other time it copies files.</p>
+mask's <b>[&#8942;]</b> menu, and paste there. While a Lasso or Marquee is open,
+<b>Cmd/Ctrl + C</b> does the same. At any other time it copies files.</p>
 
 <p>Copied highlights stop at white: lowering Exposure on the copy does not bring back detail
 that was too bright to show.</p>
 
-<p>A copy does not follow later changes to the photo.  If you change Base afterward, copy
+<p>A copy does not follow later changes to the photo. If you change Base afterward, copy
 again.</p>
 
-<h2>Baking the layers into one picture</h2>
-<p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
-a while to show.  <b>Develop &gt; Layer &gt; Bake All Layers</b> makes one finished picture of the
-photo and all its layers, and puts it on top as a new layer named <b>Baked</b>.</p>
-
-<p>The photo looks the same.  Layers you add above the baked one are quicker to work on,
-because Develop starts from that picture instead of making it again each time.</p>
-
-<p>To bake only part of the stack, select the last layer to include and choose
-<b>Bake ... and everything under it</b> from its <b>[&#8942;]</b> menu.</p>
-
-<p>Your layers are still there under it.  Hide or delete the baked layer to go back to
-them.</p>
-
-<p><b>If you change something under it</b>, the change does not show, because the baked picture
-covers it.  A line under the Layers bar says that it is out of date.  Click
-<b>Bake again</b> to bring it up to date, or <b>Hide it</b> to see the layers themselves.
-Winnow never bakes again by itself.</p>
-
-<p>When what is under the selected layer takes more than two seconds each time, the same line
-offers to bake it.</p>
-
-<p>It is only quicker while the baked layer covers the whole photo.  If you erase part of it,
-fade it, move it or give it a mask, everything under it has to be made again.</p>
-
-<p>Highlights in a baked picture stop at white.  Bring back bright detail first, on Base or a
-mask below, and then bake.</p>
-
-<p>A baked picture is large: about 75 MB for a 24 megapixel photo.  History does not keep old
-ones.  If you go back to a step whose baked picture is gone, the layers are shown instead.</p>
-
 <h2>Moving, resizing and turning</h2>
-<p>The Move tool is ready as soon as a layer is pasted.  Otherwise click <b>Move</b> in the panel
+<p>This works on image and annotation layers.</p>
+
+<p>The Move tool is ready as soon as you add an image layer. Otherwise click <b>Move</b> in the panel
 or press <b>Cmd/Ctrl + T</b>.</p>
 
 <table>
-<tr><td><b>Drag inside</b></td><td>Move the layer.  Hold <b>Shift</b> to keep it straight.</td></tr>
-<tr><td><b>Drag a corner</b></td><td>Resize it.  Hold <b>Opt/Alt</b> to resize about its center.</td></tr>
-<tr><td><b>Drag the round handle</b></td><td>Turn it.  Hold <b>Shift</b> to turn in steps of 15 degrees.</td></tr>
+<tr><td><b>Drag inside</b></td><td>Move the layer. Hold <b>Shift</b> to keep it straight.</td></tr>
+<tr><td><b>Drag a corner</b></td><td>Resize it. Hold <b>Opt/Alt</b> to resize about its center.</td></tr>
+<tr><td><b>Drag the round handle</b></td><td>Turn it. Hold <b>Shift</b> to turn in steps of 15 degrees.</td></tr>
 <tr><td><b>Arrow keys</b></td><td>Nudge one pixel, or ten with <b>Shift</b>.</td></tr>
 <tr><td><b>Return</b></td><td>Keep the layer where it is.</td></tr>
 <tr><td><b>Esc</b></td><td>Put it back where it was when you picked up the tool.</td></tr>
@@ -120,439 +85,147 @@ or press <b>Cmd/Ctrl + T</b>.</p>
 <p>You can also set <b>Scale</b> and <b>Rotation</b> in the panel: drag the slider, or type a
 number beside it.</p>
 
-<p>A pasted layer has <b>X</b> and <b>Y</b> too.  They are its top left corner in photo
+<p>An image layer has <b>X</b> and <b>Y</b> too. They are its top left corner in photo
 pixels.</p>
 
 <p>At a scale of 100% with no rotation, the layer's pixels are used exactly as they are.</p>
 
 <h2>Erasing</h2>
+<p>This works on image and annotation layers.</p>
+
 <p>Click <b>Eraser</b> or press <b>Shift + E</b>, then paint over what should not show.</p>
 
-<p>Hold <b>Opt/Alt</b> to bring erased parts back.  You can only bring back what was in the
+<p>Hold <b>Opt/Alt</b> to bring erased parts back. You can only bring back what was in the
 picture you pasted: pixels outside the Photoshop selection were never copied.</p>
 
-<p>The wheel, or <b>[</b> and <b>]</b>, changes the size.  Add <b>Shift</b> to change the
-feather.  <b>Flow</b> is how much each pass removes.</p>
+<p>The wheel, or <b>[</b> and <b>]</b>, changes the size. Add <b>Shift</b> to change the
+feather. <b>Flow</b> is how much each pass removes.</p>
 
-<p>The outer ring is the size of the brush.  The inner ring shows the feather: the smaller it
-is, the softer the edge.  With no feather there is one ring.</p>
+<p>The outer ring is the size of the brush. The inner ring shows the feather, which is how gradually the edge fades: the smaller the ring, the softer the edge. With no feather there is one ring.</p>
 
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
-<h2>Painting</h2>
-<p>Press <b>Shift + B</b>, or click <b>Annotations</b> (the letter with a pen) at the top of the
-Develop panel and choose <b>Paint</b>.  Then drag on the photo.</p>
-
-<p><b>Annotations</b> makes a new layer named <b>Paint</b> with your first stroke.  If the photo
-has a paint layer already, it asks whether to use that one or a new one.</p>
-
-<p><b>Shift + B</b> does not ask.  With <b>Base</b>, a mask or a baked layer selected, it makes a
-new layer above it.  With any other pixel layer selected, you paint on that layer, and the paint
-moves with it.  Use it to paint on a pasted picture.</p>
-
-<p>The photo itself is never painted on.</p>
-
-<p><b>Color</b> opens a color chooser.  To use a color from the photo, hold <b>Opt/Alt</b> and
-click it.  <b>Recent</b> holds the last eight colors you painted with.</p>
-
-<p>The paint shows as the color you chose, whatever the photo's tone mapping or camera
-profile.</p>
-
-<p>The wheel, or <b>[</b> and <b>]</b>, changes the size.  Add <b>Shift</b> to change the
-feather.  <b>Flow</b> is how much color each stroke lays down.</p>
-
-<p>The eraser works on paint too, and <b>Opt/Alt</b> brings it back.  You can paint again over a
-part you erased.</p>
-
-<p><b>To change a stroke</b>, press <b>Esc</b> to put the brush away, then click the stroke on the
-photo.  <b>Color</b>, <b>Size</b>, <b>Feather</b> and <b>Flow</b> in the panel then change that
-stroke.</p>
-
-<p>With no stroke selected, they change every stroke on the layer.  While you are painting, they
-are for your next stroke.</p>
-
-<p><b>Opacity</b> is always for the whole layer.</p>
-
-<p>Drag a selected stroke to move it, a corner to size it, or the round handle to turn it.
-<b>Delete</b> deletes it.  See <b>Annotations</b> below for more.</p>
-
-<p>The eraser belongs to the layer.  If you move a stroke that you partly erased, the erased spot
-stays where it was.</p>
-
-<p>Paint stays strokes, so it is as sharp in a full-size export as on the screen.  You can
-move, resize, turn, fade and adjust a paint layer like any other.</p>
-
 <h2>Blurring</h2>
-<p>Press <b>Opt/Alt + B</b>, then drag over what should be soft.  What it blurs depends on what is
+<p>Press <b>Opt/Alt + B</b>, then drag over what should be soft. What it blurs depends on what is
 selected.</p>
 
-<p><b>A pasted or copied layer.</b>  You soften that layer's own pixels and its edge.  This
-helps a cutout sit in the photo.  The photo under it is not touched.  You can also click
+<p><b>An image layer.</b> You soften that layer's own pixels and its edge. This
+helps a cutout sit in the photo. The photo under it is not touched. You can also click
 <b>Blur</b> in the layer's panel.</p>
 
-<p><b>A text or shape layer.</b>  You soften the text or shape.  The photo under it is not
+<p><b>A text or shape layer.</b> You soften the text or shape. The photo under it is not
 touched.</p>
 
-<p><b>Base, a mask or a baked layer.</b>  You blur the photo.  You can also click <b>Brush</b> in
+<p><b>Base, a mask or a baked layer.</b> You blur the photo. You can also click <b>Brush</b> in
 <b>Effects &gt; Blur</b>.</p>
 
-<p><b>A paint layer.</b>  You blur the photo here too, and the paint with it.</p>
+<p><b>A paint layer.</b> You blur the photo here too, and the paint with it.</p>
 
 <p>When you blur the photo, Winnow makes a
 mask named <b>Blur</b> above the selected layer, and you paint where the photo should be soft.
-The mask's overlay is off so you can see the blur.  Press <b>O</b> to show it.</p>
+The mask's overlay is off so you can see the blur. Press <b>O</b> to show it.</p>
 
-<p><b>Amount</b> sets how soft.  For a layer it is in the layer's panel, and it applies to the
-strokes you make next.  For the photo it is <b>Effects &gt; Blur &gt; Amount</b>, and you can
+<p><b>Amount</b> sets how soft. For an image, text or shape layer it is in the layer's panel, and it applies to the
+strokes you make next. For the photo it is <b>Effects &gt; Blur &gt; Amount</b>, and you can
 change it at any time.</p>
 
-<p>To blur more of the photo, select the Blur mask and press <b>Opt/Alt + B</b> again.  Hold
+<p>To blur more of the photo, select the Blur mask and press <b>Opt/Alt + B</b> again. Hold
 <b>Opt/Alt</b> while you paint to take blur away from the photo.</p>
 
-<p>On a layer, use <b>Undo</b> to take a blur stroke back.  The eraser removes the layer, not
+<p>On an image, text or shape layer, use <b>Undo</b> to take a blur stroke back. The eraser removes the layer, not
 the blur.</p>
 
-<h2>Text</h2>
-<p>Press <b>Shift + T</b>, or click <b>Annotations</b> at the top of the Develop panel and choose
-<b>Text</b>.  Click the photo where the text should start, and type.  <b>Return</b> starts a new line.</p>
+<h2>Baking the layers into one picture</h2>
+<p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
+a while to show. <b>Develop &gt; Layer &gt; Bake All Layers</b> makes one finished picture of the
+photo and all its layers, and puts it on top as a new image layer named <b>Baked</b>.  This is called a <b>baked layer</b>.</p>
 
-<p>Press <b>Esc</b> when you are done, or <b>Cmd/Ctrl + Return</b>, or click beside the
-photo.  What you typed is kept.</p>
+<p>You do not need this unless Develop feels slow.</p>
 
-<p>The same words are in the <b>Text</b> box in the panel, and you can type in either place.
-While you type, letters are only letters: they do not start Winnow's tools.</p>
+<p>The photo looks the same. Layers you add above the baked one are quicker to work on,
+because Develop starts from that picture instead of making it again each time.</p>
 
-<p>The Text box is one line high.  It grows to three lines as you type, and then scrolls.</p>
+<p>To bake only part of the stack, select the last layer to include and choose
+<b>Bake ... and everything under it</b> from its <b>[&#8942;]</b> menu.</p>
 
-<p><b>To change the words later</b>, double-click the text on the photo.  The caret goes where you
-clicked.  This works on any layer that shows, whichever one is selected.  You can also click the
-text once, and then click in the Text box.</p>
+<p>Your layers are still there under it. Hide or delete the baked layer to go back to
+them.</p>
 
-<p><b>One click</b> selects a text, so that you can move, size or turn it.  This is so while you type
-in another text too.</p>
+<p><b>If you change something under it</b>, the change does not show, because the baked picture
+covers it. A line under the Layers bar says that it is out of date. Click
+<b>Bake again</b> to bring it up to date, or <b>Hide it</b> to see the layers themselves.
+Winnow never bakes again by itself.</p>
 
-<p><b>While you type</b>, a double-click selects a word, and a drag selects more.</p>
+<p>When what is under the selected layer takes more than two seconds each time, the same line
+offers to bake it.</p>
 
-<p><b>For another text</b>, click somewhere else on the photo with the Text tool, or click
-<b>New</b> in the panel first.  It goes on the same layer.  A text with no words is not kept.</p>
+<p>It is only quicker while the baked layer covers the whole photo. If you erase part of it,
+fade it, move it or give it a mask, everything under it has to be made again.</p>
 
-<p><b>To put a text on another layer</b>, or on one of its own, click <b>Annotations</b> at the
-top of the Develop panel and point at <b>Text</b>.  See <b>Annotations</b> below.</p>
+<p>Highlights in a baked picture stop at white. Bring back bright detail first, on Base or a
+mask below, and then bake.</p>
 
-<p><b>Font</b>, <b>Style</b>, <b>Size</b>, <b>Color</b> and <b>Align</b> apply to the whole
-text.  The next text you start looks the same.</p>
-
-<p><b>Align</b> lines up the lines of a text with each other, at the left, the center or the right.
-It needs two or more lines, so it is gray for a text of one line.  While you type, it also sets
-which way the line grows from where you clicked.  To line up several texts with each other, use the
-<b>Align</b> button instead.  See <b>Annotations</b> below.</p>
-
-<p><b>Outline</b> puts a line around each letter, which helps on a busy photo.  <b>Width</b>,
-below it, is how wide that line is.</p>
-
-<p><b>Lines</b> is the space between the lines, and <b>Letters</b> the space between the
-letters.</p>
-
-<p><b>Opacity</b>, below the color, is for everything on the layer.</p>
-
-<p>Size and Width are in photo pixels.  You can type a number larger or smaller than the
-slider goes to.</p>
-
-<p><b>To size or turn a text on the photo</b>, use its handles.  They are around the text while
-you type, and around each text you select with no tool in hand.</p>
-
-<table>
-<tr><td><b>Drag a corner</b></td><td>Make the text larger or smaller.  The opposite corner stays in place.  Hold <b>Opt/Alt</b> to keep the middle in place.  The outline and the shadow stay as they are.</td></tr>
-<tr><td><b>Drag the round handle</b></td><td>Turn the text.  Hold <b>Shift</b> to turn in steps of 15 degrees.</td></tr>
-</table>
-
-<p><b>Undo</b> in the Text box takes back what you typed.  After you finish, one Undo
-takes back everything since you started.</p>
-
-<p>Each drag of a handle is a step of its own.  <b>Undo</b> right after it puts the text back.</p>
-
-<p>The shapes of the letters are saved with the photo's edits, so the text looks the same on a
-computer that does not have the font.  To change the words there, choose another font
-first.</p>
-
-<p>Pictures such as emoji cannot be drawn.  The panel says how many were left out.</p>
-
-<p>Text is as sharp in a full-size export as on the screen.  You can move, turn, fade, erase and
-adjust it like any other layer.</p>
-
-<h2>Shapes</h2>
-<p>You can draw a rectangle, an ellipse, a line or an arrow.  Click <b>Annotations</b> at the
-top of the Develop panel, choose one, and drag on the photo.  <b>Shift + U</b> takes the shape
-you used last.</p>
-
-<table>
-<tr><td><b>Drag</b></td><td>Draw a shape.  An arrow points to where you let go.  Drag again beside it to draw another on the same layer.</td></tr>
-<tr><td><b>Shift</b></td><td>Draw a square or a circle.  A line is level, upright or at 45 degrees.</td></tr>
-<tr><td><b>Opt/Alt</b></td><td>Draw from the middle outward.</td></tr>
-<tr><td><b>Drag a handle</b></td><td>Change the size.  A line or an arrow has a handle at each end.  <b>Shift</b> keeps the proportions, and <b>Opt/Alt</b> keeps the middle in place.</td></tr>
-<tr><td><b>Drag the middle of a line or an arrow</b></td><td>Curve it.  The curve follows the handle: drag it toward an end for a sharper turn there, or hold <b>Shift</b> for an even curve.  Drag it back onto the line between the ends to make it straight.</td></tr>
-<tr><td><b>Drag the round handle</b></td><td>Turn a rectangle or an ellipse.  Hold <b>Shift</b> to turn in steps of 15 degrees.</td></tr>
-<tr><td><b>Drag the shape</b></td><td>Move it.  If it is not filled, drag its outline.</td></tr>
-<tr><td><b>Click a shape</b></td><td>Select it.  A click beside every shape selects none.</td></tr>
-<tr><td><b>Arrow keys</b></td><td>Nudge one pixel, or ten with <b>Shift</b>.</td></tr>
-<tr><td><b>Tab</b></td><td>Select the next shape, or the one before with <b>Shift</b>.</td></tr>
-<tr><td><b>Delete</b></td><td>Delete the selected shape.  Its layer goes with the last shape on it.  The photo is never deleted while you have this tool.</td></tr>
-<tr><td><b>Return</b> or <b>Esc</b></td><td>Put the tool away.  The shapes stay.</td></tr>
-</table>
-
-<p><b>For another kind of shape on the same layer</b>, click <b>New</b> in the panel and choose
-it.</p>
-
-<p><b>To put a shape on another layer</b>, or on one of its own, click <b>Annotations</b> at the
-top of the Develop panel and point at the shape.  See <b>Annotations</b> below.</p>
-
-<p><b>Fill</b> and <b>Outline</b> in the panel each have a color, and you can turn either one
-off.  A line or an arrow has one <b>Color</b>.  The next shape you draw looks the same.</p>
-
-<p><b>Opacity</b>, below the colors, is for everything on the layer.</p>
-
-<p><b>Line width</b> is in photo pixels.  <b>Corners</b> rounds the corners of a rectangle.
-<b>Heads</b> gives an arrow a head at one end or at both.</p>
-
-<p>The <b>Shape</b> menu in the panel turns the selected shape into another one.</p>
-
-<p><b>Width</b> and <b>Height</b> are the size with the outline, in photo pixels.  A line has
-a <b>Length</b> instead, measured straight from one end to the other.</p>
-
-<p>The handles of a shape change its size and leave the outline as wide as it was.  The
-<b>Move</b> tool makes everything larger, the outline and the shadow too.</p>
-
-<h2>Annotations</h2>
-<p>Text, shapes and paint are called <b>annotations</b>.</p>
-
-<p>A layer can hold several texts, or several shapes of any kind.  Text and shapes cannot share
-a layer.  Each stroke you paint is an annotation too.  You can have as many layers of
-each as you like.</p>
-
-<p><b>To make one</b>, click <b>Annotations</b> (the letter with a pen) at the top of the Develop
-panel and choose what to make.  With no layer of that kind on the photo, it goes on a new
-layer.</p>
-
-<p><b>If there is a layer of that kind</b>, Winnow asks where the new one should go.  Choose
-<b>Create in a new layer</b>, or one of the layers under <b>Create in</b>.  The check marks the
-selected layer.  A layer that is hidden or full is gray.</p>
-
-<p>A new layer appears with your first letter, drag or stroke.  If you change your mind before
-that, press <b>Esc</b> and nothing is left behind.</p>
-
-<p><b>To add one to the selected layer</b>, click <b>New</b> in its panel.  A text layer starts a
-new text, a paint layer lets you paint more, and a shape layer lets you choose the shape.  The
-line under the buttons says what to do next.</p>
-
-<p><b>The keys do not ask.</b>  <b>Shift + T</b> puts a new text on the selected layer if it is a
-text layer, and <b>Shift + U</b> does the same for shapes.  Otherwise they make a new layer.</p>
-
-<p><b>[+]</b> &gt; <b>Annotations</b> on the Layers bar always makes a new layer, whatever is
-selected.</p>
-
-<p><b>The settings in the panel</b> are those of the selected layer.  Selecting <b>Base</b>, a mask
-or another kind of layer puts the Paint, Text or Shape tool away, and its settings with it.  Pick
-the tool again to start something new there.</p>
-
-<p><b>Undo</b>, or a step in <b>History</b>, that removes the layer you are working on does the
-same.</p>
-
-<p><b>To make room in the panel</b>, click <b>Text Parameters</b>, <b>Shapes Parameters</b> or
-<b>Paint Parameters</b>.  The settings and the buttons under it (<b>New</b>, <b>Select</b>,
-<b>Move</b>, <b>Eraser</b> and <b>Align</b>) fold away, and another click brings them back.  Winnow
-remembers each one.  You can still type, draw and paint on the photo while they are folded, and
-the keys for the tools still work.</p>
-
-<p><b>To select an annotation</b>, put any tool away with <b>Esc</b>.  Point at the annotation on
-the photo to see its border, and click on the border or inside it.  The settings in the panel then
-change that one only.</p>
-
-<p>For a stroke, click the paint itself.  Where strokes cross, the click goes to the upper one.</p>
-
-<p><b>It can be on any layer that shows</b>, whichever one is selected.  Its layer is selected with
-it.</p>
-
-<p>Where annotations overlap, the click goes to the smallest one.</p>
-
-<p><b>To go to the next annotation</b>, press <b>Tab</b>.  After the last one on a layer, Tab goes
-on to the next layer.  <b>Shift + Tab</b> goes back.  If you are zoomed in, the photo moves to show
-it.  With the Shape tool, Tab goes to the next shape.</p>
-
-<p>If a slider or a number has the keyboard, Tab goes to the next setting in the panel.  Click an
-annotation on the photo first.</p>
-
-<p><b>To move it</b>, drag inside its border, where the pointer becomes a move
-cursor.  Hold <b>Shift</b> to move straight across, or straight up and down.</p>
-
-<p><b>The arrow keys</b> move it one pixel, or ten with <b>Shift</b>.  Press <b>Esc</b> to select
-nothing, and the arrow keys go to the next or previous photo again.</p>
-
-<p><b>To size or turn it</b>, drag its handles.  They show on everything you select, and
-do the same as in the Text and Shape tools.  A larger stroke is also thicker.  Drag the middle of a line or an arrow to curve
-it.</p>
-
-<p><b>To move or size all the paint on a layer together</b>, use the <b>Move</b> tool.</p>
-
-<p><b>Or choose it from a list.</b>  Click <b>Select</b> in the layer's panel and choose an
-annotation.  It then shows its handles.  Strokes are numbered in the order you painted them.</p>
-
-<p><b>All</b> in the same list selects everything on the layer.  Each one then shows its
-handles.  Drag a handle to change only that one.  The settings in the panel, the arrow keys and
-<b>Delete</b> work on all of them.  Click one to select it alone.</p>
-
-<p>With no tool in hand, a drag inside one of them moves them all.  In the Shape tool it moves
-only that shape.</p>
-
-<p><b>To select some of them</b>, hold <b>Cmd/Ctrl</b> and click each one.  Click one again to
-take it out.</p>
-
-<p><b>They can be on different layers</b>, and texts, shapes and strokes can be selected together.
-<b>Delete</b> then deletes them all.  A drag inside one of them, or an arrow key, moves them
-all.</p>
-
-<p>The settings in the panel, the handles and <b>Align</b> are only for those on the selected
-layer.</p>
-
-<p><b>To line them up</b>, select two or more and click <b>Align</b>, after <b>Eraser</b> in the
-layer's panel.</p>
-
-<p><b>Left edges</b>, <b>Horizontal centers</b> and <b>Right edges</b> move them sideways.
-<b>Top edges</b>, <b>Vertical centers</b> and <b>Bottom edges</b> move them up or down.</p>
-
-<p>At an edge, the one that is furthest out stays where it is and the others move to it.  The
-centers go to the middle of all that you selected.</p>
-
-<p><b>Space evenly horizontally</b> and <b>Space evenly vertically</b>, in the same menu, make the
-gaps between them the same.  Select three or more.  The first and the last stay where they are.</p>
-
-<p>If they are too large to leave gaps, their centers are spaced evenly instead.</p>
-
-<p><b>Align</b> is gray until two or more are selected.  They have to be on the same layer.  It is
-for texts and shapes, not for strokes.</p>
-
-<p><b>To change them all</b>, press <b>Esc</b> so that none is selected.  The settings in the
-panel then work on every text, shape or stroke on the layer.</p>
-
-<p>A setting says <b>Mixed</b> where they differ.  Choose a value to give them all the same
-one.</p>
-
-<p><b>Delete</b> deletes all the selected annotations, on every layer, and not the photo.  A layer
-with nothing left on it is deleted too.  One Undo brings them all back.</p>
-
-<p>A click beside every annotation zooms, and a drag beside what is selected moves the photo, as
-usual.  Hold <b>Space</b> and drag to move the photo from anywhere.</p>
-
-<p><b>To zoom where an annotation is</b>, such as inside a frame around the photo, hold
-<b>Space</b> and click.</p>
-
-<p><b>To draw another shape</b>, press <b>Shift + U</b>.  <b>To add another text</b>, press
-<b>Shift + T</b> and click the photo.</p>
-
-<p><b>The layer as a whole.</b>  Move, <b>Opacity</b>, the eye, the eraser, the adjustments and
-<b>Cmd/Ctrl + J</b> work on everything on the layer together.  Use a layer of its own for an
-annotation that needs a different opacity.</p>
-
-<p>What you erased stays where it is on the layer.  If you move one shape, its erased part does
-not follow it.</p>
-
-<p>A new text or shape goes on top of the others, and its shadow falls on them.</p>
-
-<p>A layer can hold up to 200 texts or shapes.</p>
-
-<p><b>To give one a layer of its own</b>, click it on the photo, then choose
-<b>Move text to new layer</b> or <b>Move shape to new layer</b> in the menu on the Layers bar.
-The new layer is directly above the old one.  It has the same adjustments, opacity and erasing,
-so the text or shape looks the same.  Paint stays on the old layer.</p>
-
-<p><b>To join two layers</b>, select the upper one and choose <b>Merge with layer below</b> in
-the same menu.  Both must be text, or both shapes.  They must have the same opacity, and no
-adjustments or brush strokes.  If the command is gray, hold the pointer over it to see why.</p>
-
-<p>Both commands are also in <b>Develop &gt; Layer</b>.</p>
-
-<h2>Shadow</h2>
-<p>Tick <b>Shadow</b> in the panel to put a soft black shadow under a text or a shape.  It
-helps on a photo that is light in some places and dark in others.</p>
-
-<p><b>Strength</b> is how dark it is, <b>Softness</b> how soft its edge is, and <b>Distance</b>
-how far it falls.</p>
-
-<p>The shadow always falls down and to the right on the photo, also when you turn the text or
-the shape.  With <b>Distance</b> at 0 and some <b>Softness</b> it is a dark glow all round.</p>
-
-<p>Each text or shape has its own shadow.  Erasing and <b>Opacity</b> work on the shadow as
-well.  What you paint on the layer has no shadow.</p>
-
-<p>The next text or shape starts with the same shadow as the last one.  Untick <b>Shadow</b>
-to stop that.</p>
+<p>A baked picture is large: about 75 MB for a 24 megapixel photo. History does not keep old
+ones. If you go back to a step whose baked picture is gone, the layers are shown instead.</p>
 
 <h2>Source</h2>
-<p><b>Source</b> is a note of where the pixels came from.  Winnow fills it in when it knows;
-otherwise type the name of the image yourself.  It is shown in the Layers list.</p>
+<p><b>Source</b> is a note of where the picture came from. Winnow fills it in when it knows;
+otherwise type the name of the image yourself. It is shown in the Layers list.</p>
 
-<h2>Layers and the other edits</h2>
-<p>A pasted layer looks as it did in Photoshop.  The settings of <b>Base</b> do not change it,
+<h2>Adjusting the layer</h2>
+<p>A picture you pasted looks as it did in Photoshop. The settings of <b>Base</b> do not change it,
 and it keeps its look when you change Base's tone mapping or camera profile.</p>
 
 <p><b>To adjust the layer itself</b>, select it and use the panels below: Basic, Curves, color,
-Detail and Effects all work on it, as they do on a mask.  Only the layer changes.</p>
+Detail and Effects all work on it, as they do on a mask. Only the layer changes.</p>
+
+<p>All of this is true of annotation layers too.</p>
 
 <p>White balance starts at <b>As pasted</b>, <b>As painted</b> on a paint layer, or
-<b>As drawn</b> on text and shapes.  The dropper reads the layer, so click something in
-it that should be gray.  <b>Auto</b> tone is for Base only, and Lens Blur does not reach a
-layer.</p>
+<b>As drawn</b> on text and shapes. The dropper reads the layer, so click something in
+it that should be gray. <b>Auto</b> tone is for Base only, and Lens Blur does not reach an image or annotation layer.</p>
 
 <p>Very bright parts of a layer darken slowly when you lower Exposure, as the photo's own
 highlights do.</p>
 
-<p>A <b>mask above</b> a pixel layer adjusts the layer and the photo under it together.  A
-<b>mask below</b> it adjusts only the photo.  Drag the rows in the Layers list to change the
+<p>A <b>mask above</b> an image or annotation layer adjusts the layer and the photo under it together. A
+<b>mask below</b> it adjusts only the photo. Drag the rows in the Layers list to change the
 order.</p>
 
 <p>Spot and Inpaint repairs, and Lens Blur, act on the photo under the layer, not on the
-layer.  The crop applies to everything.</p>
+layer. The crop applies to everything.</p>
 
-<p><b>Reset</b> in the layer's menu clears its adjustments.  <b>Reset size, rotation, opacity,
-eraser and blur</b> brings the pixels back as they were pasted.  Paint stays, and each text or
+<p><b>Reset</b> in the layer's menu clears its adjustments. <b>Reset size, rotation, opacity,
+eraser and blur</b> puts the layer back as it was when you added it. Paint stays, and each text or
 shape keeps its own place and angle on the layer.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
 layer.</p>
 
 <h2>Other photos</h2>
-<p>A pasted, copied, painted or baked layer belongs to the photo it was placed on.  It does not
-travel with Last + masks or with edits to several images, and neither do the adjustments you
-make to it.</p>
+<p>An image layer belongs to the photo you put it on. It does not go to other photos
+with <b>Last + masks</b>, or when you edit several photos at once. Neither do the
+adjustments you make to it.</p>
 
-<p><b>Text and shapes travel with Last + masks</b>, as masks do, to every photo you have
-selected.  On a photo of another shape they keep their place: a caption in a corner stays in
-that corner.</p>
-
-<p>You can copy a layer's adjustments, save them as a preset, and apply a preset to a layer.
-With several images selected, a preset applied to a layer stays on that layer.</p>
-
-<p><b>To use the same look for other annotations</b>, select a text, a shape or a paint layer
-and save a preset, or use Copy Settings.  Tick what to keep under <b>Text</b>, <b>Shapes</b> or
-<b>Paint</b>, such as the font, color, outline and shadow.  The words, the place, and the width
-and height of a shape are not included.</p>
-
-<p><b>To apply it</b>, select an annotation, then click the preset or use Paste Settings.  With
-a layer selected but no annotation, all the texts, shapes or strokes on that layer change.  With no
-such layer selected, only the next one you make has that look.</p>
-
-<p>While you are painting, the preset only sets the brush for your next stroke.</p>
+<p>You can copy a layer's adjustments, save them as a preset, and apply a preset to a
+layer. With several photos selected, a preset applied to an image or annotation layer
+stays on that layer.</p>
 
 <h2>What is saved</h2>
-<p>The layer's pixels are saved in a file beside the photo with <b>.wlayers</b> added to its
-name, such as <b>IMG_1.NEF.wlayers</b>.  Winnow copies, moves, renames and deletes it with the
-photo.  If you move photos in another app, take that file along: without it the layer cannot
-be shown.</p>
+<p>The pictures on image layers, and paint once there is a lot of it, are saved in a file beside the photo with <b>.wlayers</b> added to its
+name, such as <b>IMG_1.NEF.wlayers</b>. Winnow copies, moves, renames and deletes it with the
+photo. If you move photos in another app, take that file along: without it the layer cannot be shown.</p>
 
-<p>Its position, size, erasing, paint, blur, text, shape and source are part of the image's
-recipe.  The original photo is never modified.</p>
+<p>Everything else about a layer is saved with the photo's other edits: its place, size, erasing, blur, text and shapes. The original photo is never modified.</p>
 
-<p>Pixels that no version and no History step uses any more are removed from the file after you
-leave the image.</p>
+<p>A picture that no version and no History step uses any more is removed from the file after you leave the photo.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

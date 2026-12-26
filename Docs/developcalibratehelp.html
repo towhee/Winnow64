@@ -8,85 +8,74 @@
 <h1>Calibrate</h1>
 
 <h2>What it does</h2>
-<p>Calibrate re-points the three <b>primaries</b> of the working color space.  Each of
-Red, Green and Blue gets a hue shift and a saturation scale, and the three results become
-the columns of a 3&times;3 matrix that is applied to every pixel.  In effect you are
-telling Winnow &ldquo;this camera's red is a little more orange than I want&rdquo;, and the
-whole image responds to that new definition of red.</p>
+<p>Calibrate changes what red, green and blue mean in your photo. If your camera always
+makes red a little too orange, you can correct it here, and every color with red in it
+follows.</p>
 
-<p>The matrix is built so that <b>grey stays grey</b>.  Whatever you do to the primaries,
-a neutral pixel comes out neutral &mdash; calibration re-points color without tinting the
-image or shifting the white balance.</p>
+<p>Grays stay gray, except with <b>Tint</b>.</p>
 
-<p>The one deliberate exception is <b>Tint</b>, whose whole job is to tint the
-shadows, greys included.</p>
+<p>It is the <b>RGB</b> choice at the top of the Color panel. Most people never need it.
+To change one color in one photo, <a href="developpointcolorhelp.html">Point Color</a>
+is easier.</p>
 
 <h2>The controls</h2>
-<p>In the combined Color panel this is the <b>RGB</b> mode.  Every slider runs from
-&minus;100 to +100 with 0 meaning no change, and double-clicking a slider returns it to 0.
-Click a slider and the <b>arrow keys</b> nudge it one unit at a time.</p>
+<p><b>Tint</b> makes the shadows, and only the shadows, greener (left) or more magenta
+(right). It is for a camera whose dark parts have a tint.</p>
+
+<p>Then there are two sliders for each of red, green and blue. The colors on the sliders
+show which is which.</p>
 
 <ul>
-<li><b>Tint</b> (the first slider) adds green (left) or magenta (right) to the <b>shadows
-only</b>.  It is the fix for a camera whose blacks lean green or magenta while the
-midtones are right.  Brightness is held steady, and the effect fades out above the
-shadows.</li>
-<li>Then a <b>Hue</b> and <b>Saturation</b> pair for each primary, red, green and blue
-from the top.  The slider colors show which primary a pair belongs to.</li>
-<li><b>Hue</b> shifts that primary's hue, up to &plusmn;30&deg; at full scale.  The
-slider's colors show which way it goes: red moves toward magenta or orange, green toward
-yellow or cyan, blue toward cyan or purple.</li>
-<li><b>Saturation</b> scales that primary's saturation.  +100 doubles it and &minus;100 removes it.  Brightness is held
-steady, so this is a color control, not a second exposure.</li>
+<li><b>Hue</b> moves that color toward one of its neighbors.</li>
+<li><b>Saturation</b> makes it weaker or stronger. At &#8722;100 it is gone, and at +100
+it is twice as strong.</li>
 </ul>
 
-<p>The section's <b>[&#8942;]</b> menu has <b>Reset</b>, and its eye is a before/after
-that keeps your values.</p>
-
-<h2>Why the sliders interact</h2>
-<p>Move red toward green and you will see green's own response drop.  That is correct,
-not a defect.  Holding white fixed while red picks up a green component means something
-has to give, and a real change of primaries behaves the same way &mdash; Lightroom's
-Calibration sliders interact for exactly the same reason.  What does survive is
-direction: a primary you have not touched keeps pointing where it did.</p>
-
-<h2>Where it sits in the pipeline</h2>
-<p>Calibration runs in <b>linear light, before the tone curve</b>, because re-pointing
-primaries is a change of color space and belongs upstream of anything perceptual.  That
-is why it feels different from the Color panel's Hue and Saturation, which run after the
-tone curve and act on the pixels you can already see.</p>
-
-<h2>Calibrate is not the Color panel's Red / Green / Blue</h2>
-<p>The Color section's <b>Red</b>, <b>Green</b> and <b>Blue</b> sliders are per-channel
-linear <b>gains</b>, folded into the white balance &mdash; a cruder second white balance
-that <i>does</i> move neutrals.  Calibrate changes what the primaries mean and leaves
-neutrals alone.  Different maths, different place in the pipeline; both are available.</p>
+<p>Changing one color also changes the others a little. That is normal: white has to
+stay white, so something else must give way.</p>
 
 <h2>When to use it</h2>
 <ul>
-<li><b>The camera's color is off in a way white balance cannot fix.</b>  Skies are
-cyan-ish, foliage too yellow, skin too orange &mdash; but the greys are already neutral.
-That is a primaries problem, and this is the panel for it.</li>
-<li><b>Matching two cameras.</b>  Shoot the same scene on both, neutralise each with
-white balance, then nudge the primaries of one until they agree.  Save the result as a
-preset and apply it to every file from that body.</li>
-<li><b>Deepening or opening up a color globally.</b>  Pulling blue's saturation up
-enriches skies and shadows together, more naturally than a global saturation push,
-because it works on the definition of blue rather than on every color at once.</li>
-<li><b>A look.</b>  Small hue shifts on all three primaries are how a lot of film
-emulations get their character, and being upstream of the tone curve they stay coherent
-through highlights and shadows.</li>
+<li><b>The grays are right but the colors are not.</b> Skies look too green, or skin too
+orange, and white balance does not help.</li>
+<li><b>Two cameras do not match.</b> Photograph the same thing with both. Set the white
+balance of each, and then move these sliders on one until they look alike. Save that as
+a preset.</li>
+<li><b>You want a look.</b> Small moves in Hue give a photo a character of its own, like
+a kind of film.</li>
 </ul>
 
-<p>Work in small amounts, and judge it on a neutral reference or a color target if you
-have one.  Because everything downstream inherits the new primaries, calibration is worth
-setting <b>before</b> the tone and color work, not after.</p>
+<p>Use small amounts, and do this before you work on the other colors.</p>
+
+<h2>Comparing and resetting</h2>
+<p>The <b>eye</b> on the Color header hides all the changes made in the Color panel.
+Click it again to bring them back.</p>
+
+<p>Double-click a slider to put it back to 0. <b>Reset RGB</b>, in the header's
+<b>[&#8942;]</b> menu, puts all of these back. <b>Reset Tone, Hue, Mix and RGB</b>
+resets the whole panel.</p>
+
+<p><b>RGB </b>* means that something here has been changed.</p>
+
+<h2>For the technical reader</h2>
+<p>Each primary gets a hue shift of up to 30 degrees and a saturation scale. Together
+they make one 3 &#215; 3 matrix that keeps neutrals neutral, applied to linear light
+before the tone curve.</p>
+
+<p>The <b>Red</b>, <b>Green</b> and <b>Blue</b> sliders of the separate <a
+href="developcolorhelp.html">Color</a> panel are different: they scale each channel, and
+do change grays.</p>
 
 <h2>What is saved</h2>
-<p>The seven values (the shadows tint, and hue and saturation for each primary) are part of the develop recipe,
-stored per mask (and for Base) in the sidecar alongside every other adjustment, so they travel with
-presets, Copy/Paste Settings, History and multi-image editing like anything else.  Masks
-have their own Calibrate section, so a calibration can be confined to a mask.</p>
+<p>These settings are saved with the photo's other edits. Base and each mask have their
+own. Your original photo is never changed.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

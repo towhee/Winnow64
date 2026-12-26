@@ -8,274 +8,166 @@
 <h1>Raw</h1>
 
 <h2>What it does</h2>
-<p>The <b>Raw</b> panel sits at the top of the Develop dock and holds the decisions made
-<i>before</i> any adjustment: which data Winnow develops, how that data is turned into
-pixels, and whether noise is removed while it still can be removed cleanly.  It appears
-for raw files only &mdash; a JPEG or a TIFF already is pixels, so there is nothing here to
-decide.</p>
+<p>A raw file is what the camera's sensor recorded. It is not yet a picture. The Raw
+panel sets how Winnow makes one from it, before any of the other edits.</p>
 
-<p>Everything in this panel feeds the base image.  Change one of these and the whole
-recipe is re-rendered on the new base, which is why a change here can take a moment where
-a slider does not.</p>
+<p>You see this panel only for raw files. A JPEG is a finished picture already.</p>
+
+<p><b>You can leave it alone.</b> The defaults suit most photos. Come here when:</p>
+
+<ul>
+<li>a photo is grainy: see <b>Noise Reduction</b></li>
+<li>you want the colors your camera showed you: see <b>Profile</b></li>
+<li>bright colors look wrong, such as in a sunset or stage lights: see <b>Tone
+mapping</b></li>
+</ul>
+
+<p>A change here can take a moment, because the picture is made again from the
+start.</p>
 
 <h2>Edit: Raw or Embedded Preview</h2>
-<p>Every camera stores a finished JPEG inside the raw file &mdash; the picture you saw on
-the back of the camera.  <b>Raw</b> develops the sensor data itself: the full tonal range,
-the real white balance, and everything below.  <b>Embedded Preview</b> develops that
-camera JPEG instead.</p>
+<p><b>Raw</b> uses everything the sensor recorded. Choose this one unless you have a
+reason not to.</p>
 
-<p>The preview is quicker and it is the camera maker's own rendering, so it is a
-reasonable choice for a fast pass or a first look.  It has been demosaiced, white
-balanced and contrast-mapped already, though, so the highlight and shadow headroom is
-gone and the raw-only controls below are hidden while it is selected.</p>
+<p><b>Embedded Preview</b> uses the small finished JPEG that the camera stored in the
+file. It is quicker, but there is less detail to bring back in the bright and dark
+parts. The rest of the panel is hidden, because it is for raw data.</p>
 
 <h2>Render using</h2>
-<p><b>Demosaic</b> is the step that turns the sensor's one-color-per-photosite grid into
-full-color pixels.  There are two engines:</p>
+<p>This chooses the program that makes the picture:</p>
 
 <ul>
-<li><b>Apple</b> &mdash; Core Image's raw pipeline.  Only available on macOS.</li>
-<li><b>Winnow</b> &mdash; the in-house decoder.  It includes the optional raw noise
-reduction below and the choice of camera <b>Profile</b>, neither of which the Apple
-engine offers.</li>
+<li><b>Winnow</b> has everything on this page, noise reduction and profiles
+included.</li>
+<li><b>Apple Raw</b> uses the one built into macOS. It is on Macs only, and has no
+Profile or Noise Reduction here.</li>
 </ul>
+
+<p><b>View cameras supported</b> lists the cameras that Winnow can read.</p>
 
 <h2>Decode: Faster or Better</h2>
-<p>With the <b>Winnow</b> engine, <b>Decode</b> chooses how the sensor data becomes
-pixels.  It is one setting for all raw files, not saved with an image.</p>
+<p>This is how carefully the picture is made. It is one setting for all raw files.</p>
 
 <ul>
-<li><b>Faster</b> &mdash; the standard demosaic and noise reduction.  Quick, and the
-default.</li>
-<li><b>Better (subtle)</b> &mdash; a finer demosaic that keeps fine detail with less
-false pattern in flat areas, and a learned noise reduction that removes noise and
-demosaics in one step.  Slower, and the difference is small at normal viewing sizes.
-The first time you choose it, Winnow asks to download its noise models (about
-18&nbsp;MB).</li>
+<li><b>Faster</b> is quick, and the default.</li>
+<li><b>Better (subtle)</b> gives slightly finer detail, and is slower. The first time,
+Winnow asks to download what it needs (about 18 MB).</li>
 </ul>
 
-<p>Fujifilm X-Trans raw files can only be denoised with <b>Better</b>; with
-<b>Faster</b> the noise reduction group says so.</p>
+<p><b>Assess</b> makes the photo both ways, so you can switch between them at once and
+compare. Turn it off when you are done, because it uses a lot of memory.</p>
 
-<p><b>Assess</b> decodes the current image both ways in the background and shows how
-long each took in the bottom right corner of the loupe.  Once both are ready, switching
-between Faster and Better is instant, so you can compare them on your own pictures.  It
-uses a lot of memory on large images, so turn it off when you are done.</p>
-
-<p>Blown highlights are rebuilt from the channels that did not clip, with either
-choice.</p>
-
-<p>For the decoder pipeline step by step, why it is scene referred, and the algorithms
-and learned models Faster and Better use, see
-<a href="developrawdecodehelp.html">Raw decode technical detail</a>.</p>
+<p>Files from Fujifilm X-Trans cameras need <b>Better</b> for noise reduction.</p>
 
 <h2>Apply Preset</h2>
-<p><b>Apply Preset</b> chooses a develop preset that is applied automatically to every raw file
-you open in Develop that has no edits yet &mdash; a starting point for all your raws,
-like Lightroom's raw defaults.  Choose <b>No preset</b> to turn it off.</p>
+<p>Choose a preset here, and every raw file starts with it when you open it in Develop
+for the first time. Photos that you have already edited are left alone.</p>
 
-<p>The preset is applied after the raw file has been rendered and, when noise reduction
-runs on it, denoised, so a preset's Auto white balance or Auto tone is worked out from
-the finished image.  It then becomes part of that image's edits: the sliders show its
-values, it appears in History as <b>Raw preset</b>, and you can change or undo it like
-any other edit.</p>
-
-<p>This is one setting for all raw files, not a choice saved with the current image.
-Images you have already edited &mdash; or reset to the original &mdash; are left
-alone.</p>
-
-<h2>Profile and Tone mapping</h2>
-<p>These two rows set the <b>rendering</b> of the image: the color the camera data is read
-with, and how its brightness range is fitted to the screen.  Both apply to the <b>whole
-image</b>.  They are stored on Base whichever mask is selected, and no mask can have its
-own, which is why they are here, above Base and the masks, and not in Basic.  A
-profile still changes how a mask looks, because each mask&rsquo;s adjustments act on the
-colors the profile produced.</p>
-
-<p>Right-click the Raw panel and choose <b>Reset Profile and Tone mapping</b> to return
-both to the image&rsquo;s defaults.  <b>Reset Basic</b> leaves them alone.</p>
-
-<h2>Profile</h2>
-<p><b>Profile</b> comes first because it is the first decision: it says how this
-camera&rsquo;s <i>sensor</i> is characterised, and every adjustment is made on top of that
-characterisation.</p>
-
-<p><b>Winnow Standard</b> is Winnow&rsquo;s own profile, built from the color matrices
-published for your camera, and the default.  Like a DNG profile it carries two
-calibrations, one for tungsten and one for daylight, and blends them by the white
-balance, so warm-lit pictures keep their color.  The other entries are <b>DNG camera profiles</b> (<tt>.dcp</tt>
-files) already installed on this computer <i>for this camera</i>: Adobe Standard, and the
-camera-matching looks such as Camera Vivid or Camera Neutral if you have Adobe&rsquo;s
-profiles installed.  Winnow does not ship profiles &mdash; they belong to whoever made
-them &mdash; it reads the ones you already have, and any you put in Winnow&rsquo;s own
-<tt>CameraProfiles</tt> folder.</p>
-
-<p><b>Embedded</b> appears when the file carries a profile of its own, as a DNG can.  On an
-iPhone ProRAW file it is the default: the file also stores Apple&rsquo;s local tone map,
-which Winnow applies to every render of that file whatever profile you choose.</p>
-
-<p><b>Open the list and move down it</b> &mdash; with the mouse or the arrow keys &mdash;
-and each profile is shown on the image as you pass over it.  Nothing is committed until you
-click, and pressing Esc puts the picture back.  Profile names say very little about what
-they do, so this is usually faster than choosing one and undoing it.</p>
-
-<p>A profile is a matrix plus a correction table.  The matrix is the bulk of it; the table
-fixes what a matrix cannot, because a sensor&rsquo;s error is not linear.  Winnow applies
-both, so an <b>Adobe Standard</b> profile renders in full.</p>
-
-<p>The <b>Camera&nbsp;&hellip;</b> profiles add a second thing on top: a <i>look</i> &mdash;
-a color grade, a contrast curve, and the exposure that grade assumes.  The color grade
-is most of what makes Camera Vivid vivid, and it always applies.  The contrast curve is
-yours to use or not: it is the <b>Profile curve</b> choice under <b>Tone mapping</b>, so
-you can have Camera Vivid&rsquo;s color with Winnow&rsquo;s Standard roll-off, or with
-its own curve.</p>
-
-<p><b>Camera Base</b> is that family with the look taken away: the camera maker&rsquo;s
-color science and nothing else.  It is one entry rather than nine because every
-<b>Camera&nbsp;&hellip;</b> profile for a camera is built on the <i>same</i> starting
-point &mdash; strip their looks and Camera Vivid, Camera Neutral and even Camera BW become
-the identical rendering.  Choose it when you want the maker&rsquo;s color with your own
-contrast.  Some cameras have had their color science revised, and then you will see both
-<b>Camera Base</b> and <b>Camera Base v2</b>.</p>
-
-<p><b>Fit camera look&hellip;</b>, at the foot of the list, makes a profile of your
-camera&rsquo;s own picture style from your own pictures.  Every raw file carries the JPEG
-the camera made of it; Winnow looks at the raws in view, groups them by camera and picture
-style, and fits a profile that renders each group the way the camera did.  A group needs
-at least 8 pictures, and 20 or more from different days fit better.  The result is listed
-as <b>Camera Match:</b> and the style&rsquo;s name, beside your other profiles, and its
-Auto tone mapping is the camera&rsquo;s own curve.  Today Winnow reads the picture style
-from Sony cameras; for other makers the pictures of every style would be fitted as one
-look.</p>
-
-<p>See <a href="#developcameralookshelp">Camera Looks</a> for the whole story: the three
-ways to a camera look, how to fit one, and how to get a good fit.</p>
-
-<p><b>Profile sets the color; Tone mapping sets the tone.</b>  Any profile works with any
-tone mapping.  A camera profile&rsquo;s own curve is only used when you pick <b>Profile
-curve</b>; with Winnow Standard, Camera Base or Adobe Standard, which carry no curve, that
-choice is greyed out and reads <i>none in this profile</i>.</p>
-
-<p>A profile carries two calibrations, one under tungsten light and one under daylight, and
-Winnow blends between them according to the temperature you have dialled.  That is why
-<b>changing the profile changes what a given Temp value means</b>: white balance is solved
-against the camera matrix, and the profile <i>is</i> the camera matrix.  A profile without a look does <b>not</b> change the
-brightness of the picture, so comparing those compares color and nothing else.</p>
-
-<p>Profiles are per camera, so a profile chosen on one body will not resolve on another and
-the row reads <i>(not installed)</i> &mdash; the picture then renders as Winnow
-Standard.  The same happens if you open an image on a computer where that profile is missing;
-installing it restores the picture, with nothing to re-choose.</p>
-
-<p>The row is greyed on non-raw files (<i>raw only</i> &mdash; a JPEG has no sensor to
-characterise) and when <b>Render using</b> is set to Apple (<i>Apple decoder</i> &mdash; Core
-Image applies its own profile before Winnow sees the image; switch Render using to Winnow to
-choose one here).</p>
-
-<h2>Tone mapping</h2>
-<p><b>Tone mapping</b> chooses how the huge brightness range a raw file records is
-squeezed into the much smaller range a screen or a print can show.  Every photograph needs
-this step &mdash; the choice is only ever <i>which</i> one.</p>
-
-<p>It sits directly under <b>Profile</b> because the two answer the same question: what
-rendering are the adjustments made on top of.  The profile characterises the camera; this
-sets the overall mapping, and every slider in the panels below &mdash; Exposure, Contrast,
-Highlights and the rest &mdash; adjusts <i>within</i> that mapping.  The same Exposure value
-does not mean quite the same thing under each setting, which is why it is worth choosing
-first.</p>
-
-<ul>
-<li><b>Standard roll-off</b> is the default for most raw files: a brightness lift and a
-smooth highlight roll-off.  Familiar and contrasty, close to how the camera would have rendered the shot,
-and close to what Lightroom shows you for the same file.  It is also where <b>Reset Profile and
-Tone mapping</b> puts you.  (This is the transform published as <i>Filmic</i>.)</li>
-<li><b>Standard roll-off (hue-preserving)</b> is the same tone, applied the way Lightroom
-applies its curve: the brightest and darkest channel of each color take the curve and the
-middle one is placed between them, so a color keeps its hue as the curve brightens or
-darkens it.  Under plain Standard roll-off each channel takes the curve on its own, and a
-bright blue sky drifts toward cyan; here it stays blue.  The trade: a very bright saturated
-color stays saturated right up to white instead of fading toward it.</li>
-<li><b>Soft roll-off</b> rolls highlights off far more gradually, and &mdash; the real
-difference &mdash; a bright saturated color fades toward <i>white</i> as it brightens
-instead of changing hue.  Under Standard roll-off a saturated red pushed hard drifts
-toward orange, and a blue toward purple, because the channels run out one at a time.  Reach for it on
-sunsets, stage and neon lighting, fire, and anything with a bright saturated subject.  It
-looks flatter and less punchy at first glance; that is the trade for keeping the color.
-(This is the transform published as <i>AgX</i>, if you have read about it elsewhere.)</li>
-<li><b>Camera contrast</b> takes its contrast from the camera maker&rsquo;s own JPEGs
-&mdash; brighter midtones and deeper shadows than Standard roll-off, averaged from that
-maker&rsquo;s cameras (Nikon for a Nikon file, Sony for a Sony file, and so on) &mdash;
-and finishes the highlights with the same smooth roll-off, so pushing exposure still
-fades into white instead of clipping.  It works with any profile: pair it with a
-<b>Camera&nbsp;&hellip;</b> profile for that profile&rsquo;s color with a camera-like
-tone.</li>
-<li><b>Profile curve</b> uses the selected camera profile&rsquo;s own contrast curve
-&mdash; Camera Neutral&rsquo;s gentle one, Camera Vivid&rsquo;s punchier one &mdash; again
-with the smooth roll-off above it, as Lightroom shows that profile.  Only profiles that
-carry a curve offer it (the <b>Camera&nbsp;&hellip;</b> family); otherwise it is greyed
-out, and an image left on it renders with Standard roll-off.  An iPhone ProRAW file opens
-on it: its own tone map has already fitted the brightness range, so it finishes with the
-file&rsquo;s own curve rather than with Standard roll-off, which would brighten it a
-second time.</li>
-<li><b>None</b>, set apart at the foot of the list, applies no mapping at all: the image is
-shown as the sensor recorded it, which looks dark and flat.  That is not a fault &mdash; it
-is the unrendered data, and it is the right starting point for building a look entirely of
-your own.</li>
-</ul>
-
-<p><b>Open the list and move down it</b> &mdash; with the mouse or the arrow keys &mdash;
-and each choice is shown on the image as you pass over it, just as the Profile list does.
-Nothing is committed until you click one; pressing Esc or clicking away puts the image back
-as it was.</p>
-
-<p>The setting applies to the <b>whole image</b>, not to a mask, so it stays the same
-Base or whichever mask you are editing.  On JPEGs and other non-raw files it is greyed out and
-reads <i>raw only</i>: those already carry the tone mapping their camera applied, and doing
-it twice would wreck them.</p>
-
-<p>Changing <b>Tone mapping</b> changes what the Basic sliders feel like &mdash; AgX has much more
-room in the highlights before anything clips &mdash; so an image set up under one is worth
-a second look under the other.</p>
+<p>It becomes a normal edit that you can change or undo. In History it is called <b>Raw
+preset</b>. Choose <b>No preset</b> to stop.</p>
 
 <h2>Noise Reduction</h2>
-<p>This is raw denoise: it runs on the sensor data before demosaic, while the noise is
-still the noise the sensor made.  Later noise reduction works on pixels that have already
-been interpolated and tone-mapped, and the grain has been baked into them by then &mdash;
-which is why the result here is better than anything the pipeline can do downstream.  It
-is offered with the <b>Winnow</b> engine only.</p>
+<p>This removes noise from the raw data itself, which works better than anything done
+later. Use it for photos taken in low light.</p>
 
 <ul>
-<li><b>Auto run</b> on: every raw file is denoised as you come to it.  This applies to
-all images, including any you previously chose not to denoise.</li>
-<li><b>Auto run</b> off: the <b>Run on this image</b> box appears; tick it to denoise the
-current image.  The choice is saved with that image's edits, so it stays denoised even
-when Auto run is off.</li>
-<li>The <b>Lum</b> and <b>Color</b> amounts appear once the image has been denoised.
-Winnow remembers the last values you set and uses them for every image you have not
-adjusted yourself; an image you adjust keeps its own values.</li>
-<li><b>Lum</b> and <b>Color</b> set how much of each is removed &mdash; luminance grain
-and color speckle are separate problems, and color usually tolerates a much heavier
-hand than luminance, which is where detail lives.</li>
+<li><b>Auto run</b> cleans every raw file when you come to it.</li>
+<li><b>Run on this image</b> cleans only this one. You see it when Auto run is off.</li>
+<li><b>Lum</b> is how much gray speckle is removed. Too much takes away fine
+detail.</li>
+<li><b>Color</b> is how much colored speckle is removed. You can use more of this.</li>
 </ul>
 
-<p>When denoise cannot run, the group is greyed, the amounts are hidden, and the panel says why in their place,
-rather than accepting a click and quietly doing nothing.</p>
+<p>Lum and Color show when the photo has been cleaned. If it cannot be, the panel says
+why.</p>
+
+<h2>Profile</h2>
+<p>A profile says how to read the colors of your camera. The point is to choose the look
+you like best to start from.</p>
+
+<p><b>To choose</b>, open the list and move down it. Each one is shown on the photo as
+you pass, and nothing changes until you click. Press <b>Esc</b> to leave it as it
+was.</p>
+
+<ul>
+<li><b>Winnow Standard</b> is the default, and works for every camera that Winnow
+supports.</li>
+<li><b>Embedded</b> is a profile stored in the file itself. It is the default for ProRAW
+photos from an iPhone.</li>
+<li><b>Adobe Standard</b> and the <b>Camera</b> profiles, such as Camera Vivid, are
+listed if Adobe's software has put them on your computer. The Camera ones copy the looks
+in your camera's menus.</li>
+<li><b>Camera Base</b> has the camera maker's colors without any look.</li>
+<li><b>Camera Match</b> profiles are ones you made with <b>Fit camera look...</b>, at
+the end of the list.</li>
+</ul>
+
+<p><a href="developcameralookshelp.html">Camera Looks</a> explains how to get the look
+of your camera's own pictures.</p>
+
+<p><b>(not installed)</b> means that the photo uses a profile this computer does not
+have. It is shown with Winnow Standard until you install it.</p>
+
+<p>If you change the profile after setting the white balance, check the colors again.
+The same Temp can look different.</p>
+
+<h2>Tone mapping</h2>
+<p>The sensor records a much wider range of light than a screen can show. Tone mapping
+fits one to the other. As with Profile, move down the list to see each one on the
+photo.</p>
+
+<ul>
+<li><b>Standard roll-off</b> is the default for most files. It has good contrast and
+looks familiar.</li>
+<li><b>Standard roll-off (hue-preserving)</b> is the same, but bright colors keep their
+hue. A bright blue sky stays blue and does not turn toward cyan.</li>
+<li><b>Soft roll-off</b> is gentler in the bright parts, and strong colors fade to
+white. Try it for sunsets, stage lights and fire. It looks a little flat at first.</li>
+<li><b>Camera contrast</b> has the contrast of your camera maker's own JPEGs.</li>
+<li><b>Profile curve</b> uses the contrast that comes with the profile. It is gray if
+the profile has none.</li>
+<li><b>None</b> shows the data as it is, dark and flat, for those who want to do it all
+themselves.</li>
+</ul>
+
+<p>Choose this before you set the sliders in Basic, because it changes how they
+behave.</p>
+
+<h2>Resetting</h2>
+<p>Right-click the panel and choose <b>Reset Profile and Tone mapping</b>. <b>Reset
+Basic</b> does not change them.</p>
+
+<h2>For the technical reader</h2>
+<p><b>Profile and tone mapping</b> belong to the whole photo and are saved with Base,
+whichever mask is selected. Any profile can be used with any tone mapping.</p>
+
+<p><b>Two calibrations.</b> A profile has one for tungsten light and one for daylight,
+and Winnow blends them by the white balance. Changing the profile changes the camera
+matrix, and so the meaning of a Temp value.</p>
+
+<p><b>Profile files.</b> Winnow reads DNG camera profiles (.dcp) that are installed for
+your camera, and those in its own <b>CameraProfiles</b> folder.</p>
+
+<p><b>Names used elsewhere.</b> Standard roll-off is known as Filmic, and Soft roll-off
+as AgX.</p>
+
+<p><b>ProRAW.</b> These files hold a tone map from the iPhone. Winnow always applies it,
+and they open with Profile curve so that they are not brightened twice.</p>
+
+<p><a href="developrawdecodehelp.html">Raw decode technical detail</a> describes each
+step and the methods used.</p>
 
 <h2>What is saved</h2>
-<p>These are part of the develop recipe, stored on Base in the image's
-sidecar: the edit source, the engine, the profile, the tone mapping, the explicit denoise
-on/off and the two amounts.
-They are per image, so a folder can hold raws developed from the sensor data alongside
-raws developed from their previews.</p>
+<p>These choices are saved with the photo's other edits, except <b>Decode</b>,
+<b>Assess</b>, <b>Apply Preset</b> and <b>Auto run</b>, which are settings for all raw
+files. Your original photo is never changed.</p>
 
-<h2>Expand all, Collapse all and Solo mode</h2>
-<p>Right-click the Raw panel for <b>Expand all</b>, <b>Collapse all</b> and <b>Solo mode</b>,
-the same commands as the rest of the Develop panel.  They act on every section, the Raw
-panel included.</p>
-<p>The same menu has <b>Above:below sliders</b>, which puts each Develop slider's name and
-value above a full-width slider.</p>
-<p>With <b>Solo mode</b> on, only one section stays open at a time: opening the Raw panel
-folds the others, and opening any other section folds the Raw panel.</p>
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

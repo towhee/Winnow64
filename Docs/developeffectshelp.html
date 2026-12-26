@@ -8,253 +8,180 @@
 <h1>Effects</h1>
 
 <h2>What it does</h2>
-<p>Effects holds two finishing controls that work on the <b>rendered</b> image, after
-demosaic and after the tone and color work: a vignette and film grain.  Like every other
-section it can be set separately in each mask.</p>
+<p>Effects gives a photo its finishing touches. There are five:</p>
 
-<p>Noise reduction used to live here.  It now sits in the <b>Detail</b> panel alongside
-Sharpening, because the two are one decision &mdash; noise reduction removes exactly the
-detail sharpening puts back.</p>
+<table class="keys" style="width: 620px; margin-top: 10px; margin-bottom: 6px;" border="0" cellspacing="0">
+<tr><th class="keys">Effect</th><th class="keys">What it gives</th></tr>
+<tr><td><b>Vignette</b></td><td>Darker or lighter corners, to lead the eye to the
+middle.</td></tr>
+<tr><td><b>Grain</b></td><td>Fine speckle, like film.</td></tr>
+<tr><td><b>Blur</b></td><td>A soft, moving or glowing look.</td></tr>
+<tr><td><b>Orton</b></td><td>A dreamy glow over the whole photo.</td></tr>
+<tr><td><b>Patterns</b></td><td>Mirrors, kaleidoscopes and other repeating
+designs.</td></tr>
+</table>
 
 <h2>Choosing an effect</h2>
-<p>The list at the top of the panel picks the effect to work on, and only that effect's
-sliders are shown below it.  Choose <b>Vignette</b>, <b>Grain</b>,
-<b>Blur</b>, <b>Orton</b> or <b>Patterns</b>.</p>
+<p>The list at the top chooses which effect's sliders you see. The others keep working.
+A star in the list marks an effect you have changed.</p>
 
-<p>Every effect is always applied, whichever one is showing: the list only chooses which
-sliders you see.  An effect marked <b>*</b> in the list has been changed, so you can tell
-from the list that grain is on while you are looking at the vignette.  Winnow remembers
-the last effect you chose.</p>
+<p>The <b>eye</b> beside the list hides only the effect that is showing. The
+<b>reset</b> beside it puts that effect back to its defaults.</p>
 
-<p>The <b>eye</b> and <b>reset</b> at the right end of the list's row act on the effect
-that is showing, and nothing else.  The eye hides that one effect without losing its
-settings, so you can compare with and without it; the reset puts its sliders back to
-their defaults (for Patterns, that turns it off).  The eye on the Effects header
-still hides all of them at once.</p>
+<p>Each effect can be used on the whole photo, or on one part of it with a mask.</p>
 
 <h2>Vignette</h2>
 <ul>
-<li><b>Amount</b> is the corner exposure in stops (EV), &plusmn;5.00: negative darkens the
-corners (the familiar look), positive brightens them, which is how you correct a lens that
-falls off.</li>
-<li><b>Feather</b> is how far the falloff reaches in toward the centre.  Low values keep
-it in the corners; high values make it a broad, soft dome.</li>
+<li><b>Amount</b>: left darkens the corners, and right brightens them. The unit is a
+stop.</li>
+<li><b>Feather</b>: how far it reaches toward the middle. Low stays in the corners.</li>
 </ul>
 
-<p>The vignette is radial about the <b>image centre</b>.  For an off-centre or shaped
-darkening &mdash; around a subject that is not in the middle &mdash; use a radial gradient
-mask and put an exposure adjustment in that mask instead.</p>
+<p>A vignette is always centered on the photo. If your subject is off to one side, use a
+<b>Radial Gradient</b> mask with <b>Exposure</b> instead. See <a
+href="developsubmaskshelp.html">Submasks</a>.</p>
 
 <h2>Grain</h2>
-<p>Monochromatic grain added to luminance, which is what film grain actually is.  Size and
-Roughness are sub-controls of Amount and do nothing until Amount is above zero.</p>
-
 <ul>
-<li><b>Amount</b> &mdash; the strength of the grain.</li>
-<li><b>Size</b> &mdash; particle size, fine to coarse.  It is scaled to the image, so what
-you see on the editing proxy is what you get at full resolution.</li>
-<li><b>Roughness</b> &mdash; how patchy and irregular the grain is.  Low is an even
-sprinkle; high clumps it, which reads as a faster, older stock.</li>
+<li><b>Amount</b>: how strong the grain is. The other two do nothing while it is 0.</li>
+<li><b>Size</b>: fine or coarse.</li>
+<li><b>Roughness</b>: even (low) or clumpy (high).</li>
 </ul>
 
-<p>Grain is also a practical tool, not only a look: a little of it hides banding in smooth
-skies and disguises the plastic texture that heavy noise reduction leaves behind.</p>
-
-<h2>Patterns</h2>
-<p>Mirrors the picture around a centre point, the way a kaleidoscope does: the frame is
-divided into wedges, and each one shows the same slice of the photo, every other wedge
-reflected so the seams always meet as mirror images.</p>
-
-<p>On <b>Base</b> it mirrors the whole picture.  On a <b>mask</b> it
-mirrors only what the mask covers: everything outside the mask is treated as transparent,
-and the mirrored result is laid over the photo.  Mask a flower, and the flower is repeated
-around the centre over the unchanged picture.  Only masked content inside the slice being
-mirrored shows up, so if nothing appears, turn <b>Source</b> or <b>Angle</b>, or move the
-centre, until the slice takes in your subject.  Base and each mask have their own pattern, and a
-mask's adjustments come with it: brighten the flower in that mask and the
-reflections are bright too.</p>
-
-<p><b>Type</b> picks the kind of pattern.  <b>Mirror</b> is the wedges described
-here.  <b>Hyperbolic</b> tiles a disk with polygons that get smaller and smaller toward
-its rim without ever reaching it, as in M.&nbsp;C.&nbsp;Escher's <i>Circle Limit</i>
-prints.  <b>Polar</b> wraps the whole photo round the centre, a &ldquo;tiny
-planet&rdquo;.  <b>Droste</b> puts the photo inside itself, again and again, and twists
-the copies into a spiral, as in Escher's <i>Print Gallery</i>.  <b>Wallpaper</b> tiles
-a slice of the photo across the whole frame in one of the 17 ways a flat pattern can
-repeat.  <b>Fluted glass</b> shows the photo through reeded glass, the ribbed kind used
-in shower doors and shop fronts.</p>
-
-<ul>
-<li><b>Segments</b> (Mirror) is the number of wedges, in even numbers so every seam is a mirror
-(an odd setting moves up to the next even one).  <b>0</b> is off, and <b>2</b> is a plain
-mirror across one line.</li>
-<li><b>Sides</b> (Hyperbolic) is the number of sides of each polygon: 3 for triangles,
-4 for squares, and so on.  <b>0</b> is off.  The middle polygon is exactly a Mirror
-pattern with twice as many segments; every polygon around it is its mirror image.</li>
-<li><b>Per corner</b> (Hyperbolic) is how many polygons meet at each corner.  Fewer sides
-need more polygons at a corner for the pattern to curve: triangles need at least 7,
-squares 5, and anything larger 4.  If you go below that, it moves back up.</li>
-<li><b>Disk</b> (Hyperbolic) is the size of the disk, in percent of half the picture's
-short side, so 100 just fits a centred disk in the frame.  Outside the disk the
-pattern is mirrored across the rim, so the frame has no empty corners.  Above 100 the
-rim moves out of the frame.</li>
-<li><b>Copies</b> (Polar) is how many times the photo goes round the centre.  <b>0</b>
-is off.  The bottom of the photo is at the centre and the top on the planet's edge (the
-dashed circle); <b>Zoom</b> sets the planet's size.</li>
-<li><b>Panorama wrap</b> (Polar) wraps the photo round once per copy as it is.  Use it
-for a 360 degree panorama whose two ends meet.  Off, each copy is the photo followed by
-its mirror image, so there is no seam whatever the photo.</li>
-<li><b>Inside out</b> (Polar) puts the top of the photo at the centre instead: a tunnel
-instead of a planet.</li>
-<li><b>Strands</b> (Droste) is how many arms the spiral has.  <b>0</b> is off.</li>
-<li><b>Inner size</b> (Droste) is the size of each copy of the photo inside the last, in
-percent.  The edges of the copies are part of the look: crop first if the photo has a
-border or something frame-like, and the copies sit inside it.</li>
-<li><b>Reverse</b> (Droste) turns the spiral the other way.  <b>Zoom</b> slides along
-the spiral.</li>
-<li><b>Pattern</b> (Wallpaper) picks how the tiles repeat: plain repeats, half turns,
-mirrors, glides (a mirror image shifted along), and square, triangle and hexagon
-kaleidoscopes.  Patterns with mirrors join without seams; patterns built only from
-turns and glides show where the copies of the photo meet, which is part of their
-look.</li>
-<li><b>Tile</b> (Wallpaper) is the size of each tile, in percent of the picture's short
-side.  <b>0</b> is off.  <b>Zoom</b> magnifies the slice inside each tile.</li>
-<li><b>Width</b> (Fluted glass) is the width of each reed, in percent of the picture's
-short side.  <b>0</b> is off.  The reeds stand upright until you turn them: the yellow
-spoke points across them.</li>
-<li><b>Refraction</b> (Fluted glass) is how strongly each reed bends the picture behind
-it.  <b>0</b> is flat glass.  Higher values squeeze more of the picture into each reed;
-below 0 each reed shows its strip reversed.</li>
-<li><b>Shading</b> (Fluted glass) adds light and shadow across each reed, as if lit
-from the side, so the glass reads as rounded.</li>
-<li><b>Angle</b> turns the mirror lines.</li>
-<li><b>Source</b> turns the slice of the photo that gets mirrored without turning the
-pattern, so the design stays put while its content changes.</li>
-<li><b>Zoom</b> magnifies the mirrored slice about the centre, in percent: 200 shows the
-middle of the slice twice as large, so a small detail near the centre fills the pattern.
-Below 100 takes in more of the photo, reaching further out from the centre.</li>
-<li><b>Opacity</b> blends the pattern with the photo underneath: 100 is the full
-pattern, lower values let the unmirrored picture show through.  On a mask, it fades
-the mirrored copies laid over the photo.</li>
-</ul>
-
-<p>While Patterns is the effect showing and it is on for the selected mask, its
-handles are on the image:
-drag the white <b>centre</b>, or click anywhere on the image to move the centre there, and
-drag the yellow <b>spoke</b> to turn the mirror lines (hold <b>Shift</b> to snap to 15
-degree steps).  The faint dashed lines are the seams between the wedges; with
-Hyperbolic, a dashed circle marks the disk's rim, and with Polar the planet's edge.  Choose another
-effect, or fold the Effects panel away, and the handles go &mdash; the pattern
-itself stays.  Hold <b>Space</b> to pan the image while they are up.</p>
-
-<p>Patterns works on the <i>cropped</i> picture, so the crop decides what gets
-mirrored: crop to a detail first.  Cropping afterwards changes the pattern; see
-<a href="developpatterncrophelp.html">Cropping after a pattern edit</a> (the red
-<b>Crop warning</b> beside Type opens it).</p>
-
-<p>While a mask or the spot brush is on the image, and while you hold <b>Cmd</b> or
-<b>Opt</b> in the Transform panel to level or warp, the picture is shown un-mirrored so
-what you draw lands where you see it.</p>
+<p>A little grain also hides bands in a smooth sky, and the plastic look that strong
+noise reduction can give.</p>
 
 <h2>Blur</h2>
-<p>The artistic blurs: soft focus, movement and glow, applied on purpose for the look.  A
-lens blur, which imitates a wide aperture by blurring with depth, belongs to the Lens
-panel and is separate from these.</p>
-
-<p>Pick one with <b>Type</b>; only the sliders that type uses are shown.  Base and each mask have
-their own blur, so on a mask it blurs just the masked part &mdash; blur the background to
-make a subject stand out, or put Motion on a car and nothing else.</p>
-
-<p><b>To blur only where you paint</b>, click <b>Brush</b> beside Type, or press
-<b>Opt/Alt + B</b>.  Then drag over what should be soft.</p>
-
-<p>The first time, this makes a new mask named <b>Blur</b> with a Gaussian blur.  To add to it
-later, select that mask and click <b>Brush</b> again.</p>
-
-<p><b>Amount</b> sets how soft it is.  Click <b>Brush</b> again to put the brush away.</p>
-
-<p>Brush blurs the photo, so it is off while a pasted, text, shape or paint layer is selected.
-A pasted layer has its own <b>Blur</b> button, under Layers.</p>
+<p>Choose the kind of blur with <b>Type</b>:</p>
 
 <ul>
-<li><b>Gaussian</b> &mdash; an even soft blur.  <b>Amount</b> is how soft.</li>
-<li><b>Motion</b> &mdash; a streak in one direction, like panning or a moving subject.
-<b>Angle</b> sets the direction; on the image, drag the yellow spoke.</li>
-<li><b>Spin</b> &mdash; a rotation blur around a centre, like a spinning wheel.  Drag the
-white centre on the image, or click where it should be.</li>
-<li><b>Zoom</b> &mdash; streaks radiating out from a centre, like zooming the lens during
-the exposure.  The centre stays sharp.</li>
-<li><b>Tilt-shift</b> &mdash; a sharp band with blur coming in above and below it, which
-makes a scene look like a miniature.  <b>Angle</b> turns the band, <b>Size</b> is its
-width and <b>Feather</b> how gradually the blur arrives.  On the image the solid lines are
-the band's edges and the dashed lines where the blur is full.</li>
-<li><b>Glow</b> &mdash; a soft bloom laid over the photo: light spills into the darker
-areas around it while the detail underneath stays.  <b>Size</b> is how far the glow
-spreads.  It only ever brightens, so highlights stay crisp.  For a soft-focus, dreamy
-look, use <b>Orton</b> instead.</li>
+<li><b>Gaussian</b>: soft all over.</li>
+<li><b>Motion</b>: streaks in one direction, as if the subject moved. <b>Angle</b> sets
+the direction.</li>
+<li><b>Spin</b>: turns around a center, like a wheel.</li>
+<li><b>Zoom</b>: streaks outward from a center. The center stays sharp.</li>
+<li><b>Tilt-shift</b>: a sharp band with blur above and below, which makes a place look
+like a model. <b>Size</b> is the width of the band.</li>
+<li><b>Glow</b>: light spreads into the darker areas around it.</li>
 </ul>
 
-<p>The square at the top of Blur is the same <b>1:1</b> view the Detail panel has: a live
-100% look at part of the image.  Click its target button and then the photo to choose the
-part, or drag inside the square.  The point is shared with the Detail panel.</p>
+<p><b>Amount</b> is how strong it is. Some types show handles on the photo. Drag the
+white center to move it, and the yellow handle to turn it.</p>
 
-<p>The blur is worked out on the full picture, so it looks the same on the small preview,
-on the loupe and in an export.  Grain is added after it, so grain stays crisp on top of a
-blur.</p>
+<p><b>To blur only part of the photo</b>, click <b>Brush</b> beside Type, or press
+<b>Opt/Alt + B</b>, and paint. This makes a mask named <b>Blur</b>. To add to it later,
+select that mask and click <b>Brush</b> again. Click it once more to put the brush
+away.</p>
+
+<p>Brush blurs the photo, so it is off while an image or annotation layer is selected.
+An image layer has its own <b>Blur</b> button: see <a
+href="developlayershelp.html">Image Layers</a>.</p>
+
+<p>The small square shows part of the photo at 1:1, as in the <a
+href="developdetailhelp.html">Detail</a> panel.</p>
+
+<p>For a background that blurs with distance, use <b>Lens Blur</b> in the <a
+href="developlenshelp.html">Lens</a> panel.</p>
 
 <h2>Orton</h2>
-<p>The Orton effect, after the photographer Michael Orton, who sandwiched a sharp slide
-with an out-of-focus copy of the same scene.  Winnow lays a blurred copy of the picture
-back over it: the sharp picture shows through a soft, glowing one.</p>
+<p>Orton lays a soft copy of the photo over itself. It suits woods, flowers and
+mist.</p>
 
 <ul>
-<li><b>Opacity</b> &mdash; how strongly the soft copy shows.  0 is off; 100 is the soft
-copy alone.  Most pictures want 20 to 50.</li>
-<li><b>Size</b> &mdash; how soft the copy is, the radius of its blur.</li>
-<li><b>Brightness</b> &mdash; brightens the soft copy before it is laid over the photo
-(in stops, up to 2).  Orton's original slides were over-exposed, which is what gives the
-look its light, airy glow.  At 0 the picture keeps its overall brightness.</li>
+<li><b>Opacity</b>: how much of the soft copy shows. Try 20 to 50. At 0 it is off.</li>
+<li><b>Size</b>: how soft the copy is.</li>
+<li><b>Brightness</b>: makes the copy lighter, for an airy look.</li>
 </ul>
 
-<p><b>Orton or Glow?</b>  Both lay a blurred copy over the photo; they differ in how it
-is laid on.  Glow (a Blur type) only ever <i>brightens</i>: light spreads into the
-shadows, but bright detail stays sharp and nothing gets darker.  Orton <i>blends</i> the
-copy in, so it softens everything, highlights included: small bright details spread and
-dim, dark areas lift, and the whole picture takes on a soft-focus look.  Orton is its own
-effect, not a Blur type, so it can be combined with any blur, including Glow.</p>
+<p><b>Orton or Glow?</b> Glow only brightens, and bright details stay sharp. Orton
+softens everything. You can use both.</p>
 
-<p>Like the other effects, Orton is per mask: on a mask it softens just the masked
-part.</p>
+<h2>Patterns</h2>
+<p>Patterns repeats parts of the photo. Choose the kind with <b>Type</b>, and then raise
+its first slider from 0:</p>
 
-<h2>Working with the sliders</h2>
+<table class="keys" style="width: 620px; margin-top: 10px; margin-bottom: 6px;" border="0" cellspacing="0">
+<tr><th class="keys">Type</th><th class="keys">First slider</th><th class="keys">What you get</th></tr>
+<tr><td><b>Mirror</b></td><td>Segments</td><td>A kaleidoscope. 2 is one plain
+mirror.</td></tr>
+<tr><td><b>Hyperbolic</b></td><td>Sides</td><td>Shapes that get smaller toward the rim
+of a disk.</td></tr>
+<tr><td><b>Polar</b></td><td>Copies</td><td>The photo bent into a small
+planet.</td></tr>
+<tr><td><b>Droste</b></td><td>Strands</td><td>The photo inside itself, in a
+spiral.</td></tr>
+<tr><td><b>Wallpaper</b></td><td>Tile</td><td>Tiles across the whole photo.</td></tr>
+<tr><td><b>Fluted glass</b></td><td>Width</td><td>The photo seen through ribbed
+glass.</td></tr>
+</table>
+
+<p><b>To try it</b>, choose <b>Mirror</b> and set <b>Segments</b> to 8. Then drag the
+white center over the photo and see what happens.</p>
+
+<p><b>On the photo</b>, drag the white center to move the pattern, or click where the
+center should be. Drag the yellow handle to turn it, and hold <b>Shift</b> for steps of
+15 degrees. Hold <b>Space</b> to move the photo instead.</p>
+
+<p><b>All types have:</b></p>
+
 <ul>
-<li><b>Double-click</b> a slider returns it to its default (Feather 50, Size 25,
-Roughness 50, both Amounts 0; for Orton, Size 50 and Opacity and Brightness 0).</li>
-<li>Click a slider and the <b>arrow keys</b> nudge one unit, <b>Page Up / Page Down</b>
-ten.</li>
-<li>The section's <b>[&#8942;]</b> menu has <b>Show Effects changes</b> (a before / after
-that keeps your values) and <b>Reset Effects</b>.</li>
-<li><b>Reset Effects</b> turns Patterns off too, and the eye hides it.</li>
-<li>The header reads <b>Effects *</b> when anything in the panel is off its default,
-and the list marks which effect it is.</li>
+<li><b>Angle</b>: turns the pattern.</li>
+<li><b>Source</b>: uses another part of the photo, and leaves the pattern where it
+is.</li>
+<li><b>Zoom</b>: makes what is in the pattern larger or smaller.</li>
+<li><b>Opacity</b>: lets the photo show through.</li>
 </ul>
 
-<h2>Where it sits in the pipeline</h2>
-<p>Both run late, on the rendered image: the vignette, then sharpening (in the Detail
-panel), then grain last of all &mdash; grain belongs on top of the finished picture, not
-underneath a vignette that would modulate it, and not under a sharpener that would crisp
-it up.</p>
+<p><b>Some types have more:</b></p>
 
-<p>Orton and Blur run after sharpening and before grain, Orton first, so a blur blurs
-the softened picture and grain stays crisp on top of both.</p>
+<ul>
+<li><b>Per corner</b> (Hyperbolic): how many shapes meet at each corner.</li>
+<li><b>Disk</b> (Hyperbolic): the size of the disk. 100 just fits the photo.</li>
+<li><b>Panorama wrap</b> (Polar): for a 360 degree panorama whose ends meet.</li>
+<li><b>Inside out</b> (Polar): a tunnel instead of a planet.</li>
+<li><b>Inner size</b> (Droste): the size of each copy inside the last.</li>
+<li><b>Reverse</b> (Droste): turns the spiral the other way.</li>
+<li><b>Pattern</b> (Wallpaper): how the tiles repeat. The kinds with mirrors have no
+visible seams.</li>
+<li><b>Refraction</b> (Fluted glass): how much each rib bends the photo. 0 is flat
+glass, and below 0 each strip is reversed.</li>
+<li><b>Shading</b> (Fluted glass): light and shadow on the ribs.</li>
+</ul>
 
-<p>Patterns runs after all of that, and after the crop, straighten and
-perspective in the Transform panel: it folds the finished, cropped picture.</p>
+<p><b>On a mask</b>, only what the mask covers is repeated, and it is laid over the
+photo. Mask a flower, and it repeats around the center. If nothing shows, turn
+<b>Source</b> or move the center until the flower is taken in.</p>
+
+<p><b>Crop first.</b> A pattern is made from the cropped photo, so a later crop changes
+it. See <a href="developpatterncrophelp.html">Cropping after a pattern edit</a>.</p>
+
+<h2>Comparing and resetting</h2>
+<p>The <b>eye</b> on the Effects header hides this panel's changes. Click it again to
+bring them back. No setting is lost.</p>
+
+<p>Double-click a slider to put it back to its default. <b>Reset Effects</b>, in the
+header's <b>[&#8942;]</b> menu, does that for the whole panel.</p>
+
+<p>The header reads <b>Effects </b>* when anything in the panel has been changed.</p>
+
+<h2>For the technical reader</h2>
+<p>The effects come after the tone and color edits, in this order: Vignette, then
+Sharpening from the Detail panel, Orton, Blur and Grain. So grain stays crisp on top of
+a blur. Patterns comes last, after the crop.</p>
+
+<p>While you draw a mask, use a Replace tool, or level or warp in Transform, the photo
+is shown without its pattern.</p>
 
 <h2>What is saved</h2>
-<p>Every value is part of the develop recipe, stored in the sidecar, and travels with
-presets, Copy / Paste Settings, History and multi-image editing.  Every effect is
-stored per mask, so each mask can have its own.</p>
+<p>These settings are saved with the photo's other edits. Base and each mask have their
+own. Your original photo is never changed.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

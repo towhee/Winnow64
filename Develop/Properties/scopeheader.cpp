@@ -101,8 +101,9 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     barLabel->setStyleSheet(G::labelCss(G::header2Color, G::strFontSize.toInt()));
     barLabel->setToolTip(tr("Choose the layer the settings below belong to. Base is the "
                             "photo, and its edits cover the whole image. A mask's edits "
-                            "apply only where the mask covers. A pixel layer holds pasted "
-                            "pixels. Click to hide or show the settings below."));
+                            "apply only where the mask covers. An image layer is a picture "
+                            "laid over the photo, and an annotation layer holds text, "
+                            "shapes or paint. Click to hide or show the settings below."));
     /* The caption toggles too, as a band click does everywhere else in this dock. Only
        the caption: the rest of the bar is combo and buttons with their own jobs. */
     barLabel->setCursor(Qt::PointingHandCursor);
@@ -178,7 +179,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     barFiller->hide();
 
     barAddBtn = new BarBtn();
-    barAddBtn->setToolTip(tr("New layer: a mask, pixels or an annotation"));
+    barAddBtn->setToolTip(tr("New layer: a mask, an image or an annotation"));
     /* new.png: the same [+] glyph SubmaskList's band uses for "add a submask", so the
        two "add" affordances in the Develop dock read alike. */
     barAddBtn->setIcon(":/images/icon16/new.png", G::iconOpacity);
@@ -340,10 +341,10 @@ void ScopeHeader::setRowTips(int layer, const ScopeRowInfo &info)
     QString tip = info.isGlobal
         ? tr("Base: the photo and the edits that cover all of it. It stays at the bottom.")
         : info.isBaked ? tr("%1: a picture of everything under it.").arg(info.name)
-        : info.isPaint ? tr("%1: a pixel layer, painted here.").arg(info.name)
+        : info.isPaint ? tr("%1: paint on the photo.").arg(info.name)
         : info.isText ? tr("%1: text on the photo.").arg(info.name)
         : info.isShape ? tr("%1: a shape on the photo.").arg(info.name)
-        : info.isPixels ? tr("%1: a pixel layer.").arg(info.name)
+        : info.isPixels ? tr("%1: an image layer.").arg(info.name)
                         : tr("%1: a mask. Its edits change everything below it, where the "
                              "mask covers.").arg(info.name);
     if (!info.source.isEmpty()) tip += " " + tr("Source: %1.").arg(info.source);

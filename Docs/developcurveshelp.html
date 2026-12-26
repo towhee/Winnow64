@@ -8,98 +8,95 @@
 <h1>Curves</h1>
 
 <h2>What it does</h2>
-<p>The tone curve is the map from the tone a pixel has to the tone it ends up with.  The
-panel shows it two ways, chosen by the <b>mode</b> dropdown at the top:</p>
+<p>Curves controls brightness more finely than the Basic sliders. You draw a line that
+says how light each tone becomes.</p>
 
-<ul>
-<li><b>Parametric</b> &mdash; four draggable bands (blacks, shadows, highlights, whites)
-that are a picture of the Basic panel's tone sliders.</li>
-<li><b>Point</b> &mdash; a free-form curve you place points on yourself, for the
-composite RGB and for each channel separately.</li>
-</ul>
+<p>You do not need it for most photos. Use it when Basic cannot give you the look you
+want, such as faded blacks.</p>
 
-<p>The panel opens in <b>Point</b> mode, and then stays in whichever mode you last used
-for the rest of the session.</p>
+<h2>Reading the graph</h2>
+<p>The bottom of the graph goes from black on the left to white on the right. These are
+the tones the photo has now.</p>
 
-<h2>Parametric mode</h2>
-<p>Drag a region of the curve up or down and the matching <b>Basic slider moves with
-it</b>: the parametric bands do not have values of their own.  That is deliberate &mdash;
-there is one set of tone numbers in the recipe, and two ways to reach them.  Drag the
-shadows band and Basic's Shadows slider follows; type into that slider and the band
-follows back.</p>
+<p>The height of the line is what they become. A straight diagonal line changes nothing.
+Where you lift the line, those tones get lighter. Where you lower it, they get
+darker.</p>
 
-<p>So that none of this happens silently, the band under the cursor <b>names itself and
-shows the Basic value it is writing</b> &mdash; &ldquo;Shadows&nbsp;&nbsp;+24&rdquo;,
-tagged <i>Basic</i> &mdash; and the Basic slider's caption flashes once as the drag
-begins, so you can see which control moved.</p>
+<p>The gray shape behind the line is the histogram: how much of the photo has each
+tone.</p>
 
-<p>Under the plot are the <b>tone split handles</b>, sharing the plot's x-axis.  They
-decide where blacks end and shadows begin, where the midpoint sits, and where highlights
-give way to whites.  Widen the shadow region and the Shadows slider then covers more of
-the image.  These are the same three handles that sit under the histogram scope &mdash;
-the scopes strip can be hidden entirely, and under the parametric curve is where they
-belong anyway.</p>
+<h2>A first curve</h2>
+<ol>
+<li>Choose <b>Point</b> in the menu at the top of the panel.</li>
+<li>Click the line about a quarter of the way from the left, and drag down a little. The
+dark parts get darker.</li>
+<li>Click it about a quarter of the way from the right, and drag up a little. The bright
+parts get brighter.</li>
+</ol>
+
+<p>This is called an S curve, and it adds contrast. Small moves are enough.</p>
 
 <h2>Point mode</h2>
-<p>Click the curve to add a point and drag to move it; <b>double-click a point</b> to
-delete it, or double-click the background to reset the channel you are editing.  The
-curve through the points is a <b>monotone</b> interpolation (Fritsch
-&ndash; Carlson), which is what stops a steep S from overshooting into a wiggle: tones
-that were lighter than their neighbours stay lighter.</p>
+<p><b>Add a point</b> by clicking the graph, and drag it. <b>Double-click a point</b> to
+remove it. Double-click the background to start again.</p>
 
-<p>The <b>channel</b> dropdown beside the mode picks what you are drawing:</p>
+<p><b>For a faded look</b>, drag the point at the far left straight up. Nothing in the
+photo is then fully black.</p>
+
+<p>The second menu chooses which curve you draw:</p>
 
 <ul>
-<li><b>RGB</b> is the composite, applied to all three channels &mdash; the contrast
-curve.</li>
-<li><b>Red</b>, <b>Green</b> and <b>Blue</b> layer <i>on top of</i> the RGB curve.  A
-channel curve is a color tool: lifting the blue channel's black point is the classic
-faded-shadow look; pulling red down in the highlights cools them.</li>
+<li><b>RGB</b> changes the brightness of the whole photo.</li>
+<li><b>Red</b>, <b>Green</b> and <b>Blue</b> each change one color. Lifting the left end
+of Blue, for example, makes the shadows bluer.</li>
 </ul>
 
-<p>All four curves and the parametric values are folded into <b>one lookup table per
-channel</b> before rendering, so a heavy curve costs the same as a light one.</p>
+<h2>Parametric mode</h2>
+<p>Here you do not place points. The graph has four parts: blacks, shadows, highlights
+and whites. Drag one up or down.</p>
 
-<p>The <b>pointer button</b> at the left of the mode row turns the panel into a targeted
-adjustment tool.  While it is on, hovering the image marks the pixel under the pointer on
-the plot &mdash; a line at its tone and a dot where that line meets the curve &mdash; and
-in Point mode <b>clicking the image adds a point at that tone</b>, so you can anchor the
-curve on the part of the photo you actually care about rather than guessing at the x
-axis.</p>
+<p>Each part moves the slider with the same name in <a
+href="developbasichelp.html">Basic</a>. They are the same setting, shown in two ways.
+Double-click a part to put it back to 0.</p>
 
-<p>The cursor becomes a crosshair and the loupe's click&ndash;to&ndash;zoom is
-suspended while the tool is armed; hold <b>Space</b> if you need to zoom or pan without
-turning it off.  Switching to Parametric mode or turning the button off gives the mouse
-straight back to the loupe, and <b>collapsing the Curves section turns the button off</b>
-for you &mdash; the tool is never left armed behind a closed panel.</p>
+<p>The handles under the graph set where each part begins and ends.</p>
 
-<h2>The two modes together</h2>
-<p>Parametric and Point both contribute &mdash; switching the dropdown changes which one
-you are <i>editing</i>, not which one applies.  In practice: shape the broad tonality
-parametrically (it is hard to make an ugly curve that way), then use Point for anything
-parametric cannot say, such as a flat-toe fade or a per-channel cast.</p>
+<p>Both modes work at the same time. The menu only chooses which one you see.</p>
 
-<h2>Working with the panel</h2>
-<ul>
-<li><b>Double-click</b> in Point mode removes a point (or, on the background, resets
-that channel's curve); in Parametric mode it resets the band you clicked in, exactly as
-double-clicking its Basic slider would.</li>
-<li>The section's <b>[&#8942;]</b> menu has <b>Show Curves changes</b> (a before / after
-that keeps your values) and <b>Reset Curves</b>.</li>
-<li>The header reads <b>Curves *</b> when anything in the panel is off its default.</li>
-<li>Which mode and channel you are looking at is <b>not</b> part of the recipe &mdash; it
-is where the panel happens to be pointing, and does not travel with a preset.</li>
-</ul>
+<h2>Finding a tone in the photo</h2>
+<p>Click the <b>pointer</b> button at the left of the top row. Then move over the photo,
+and a mark on the graph shows where that tone is.</p>
 
-<h2>Where it sits in the pipeline</h2>
-<p>The tone curve runs after exposure and white balance, on the tone-mapped image, and
-before the color work that depends on it.  Because the parametric bands and Basic's tone
-sliders are the same numbers, there is no question of which of the two "wins".</p>
+<p>In Point mode, click the photo to add a point for that tone. This way you can change
+just what you point at.</p>
+
+<p>While the button is on, a click on the photo does not zoom. Hold <b>Space</b> to zoom
+or move the photo. Click the button again when you are done.</p>
+
+<h2>Comparing and resetting</h2>
+<p>The <b>eye</b> on the Curves header hides this panel's changes. Click it again to
+bring them back. No setting is lost.</p>
+
+<p>Double-click a slider to put it back to its default. <b>Reset Curves</b>, in the
+header's <b>[&#8942;]</b> menu, does that for the whole panel.</p>
+
+<p>The header reads <b>Curves </b>* when anything in the panel has been changed.</p>
+
+<h2>For the technical reader</h2>
+<p>The curve works after white balance and exposure, on the tone-mapped picture. A
+channel curve is added on top of the RGB curve. The line through the points never
+overshoots, so a steep curve does not turn back on itself.</p>
 
 <h2>What is saved</h2>
-<p>The point curves and the tone splits are part of the develop recipe, stored per mask (and for Base)
-in the sidecar, so a curve can be global or confined to a mask.  They travel with presets,
-Copy / Paste Settings, History and multi-image editing.</p>
+<p>These settings are saved with the photo's other edits. Base and each mask have their
+own. Your original photo is never changed.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

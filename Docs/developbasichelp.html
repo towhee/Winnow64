@@ -8,171 +8,132 @@
 <h1>Basic</h1>
 
 <h2>What it does</h2>
-<p>Basic is the panel almost every edit starts in: the <b>white balance</b> the image is
-rendered at, the <b>tone</b> of it &mdash; exposure, contrast and the four tonal regions
-&mdash; and the <b>presence</b> controls: Texture, Clarity, Dehaze, Vibrance and
-Saturation.  Get Basic right and the
-rest of the module is refinement.</p>
+<p>Basic sets the brightness and the color of the photo. Start here. For most photos it
+is all you need.</p>
 
-<h2>Profile and Tone mapping</h2>
-<p><b>Profile</b> and <b>Tone mapping</b>, which decide the rendering every Basic slider
-works on, are in the <a href="developrawhelp.html">Raw</a> panel at the top of the
-Develop dock.  They apply to the whole image, so they sit above Base and the masks
-rather than in Basic.</p>
+<p><b>In a hurry?</b> Press <b>Cmd/Ctrl + U</b> and Winnow sets the brightness for
+you.</p>
+
+<h2>A good order to work in</h2>
+<ol>
+<li><b>White balance</b>, if the colors look too blue, too yellow or too green.</li>
+<li><b>Exposure</b>, until the photo is about as bright as you want.</li>
+<li><b>Highlights</b> and <b>Shadows</b>, to bring back detail in the bright and dark
+parts.</li>
+<li><b>Contrast</b>, if the photo looks flat or harsh.</li>
+<li><b>Vibrance</b>, if the colors look dull.</li>
+</ol>
 
 <h2>White balance</h2>
-<p>Temp and Tint are <b>absolute</b>, not relative nudges.  <b>Temp</b> is a real Kelvin
-value (2000&ndash;50000) on a logarithmic track, because a linear one would bury every
-useful daylight temperature in the first sixth of the slider.  A <i>higher</i> Kelvin says
-the light was bluer, so the picture renders warmer.  <b>Tint</b> runs green to magenta,
-&plusmn;150.</p>
+<p>Light has a color. Lamps are orange and shade is blue, and a photo shows it more than
+your eyes do. White balance takes that color out, so white things look white.</p>
 
-<p>Temp&nbsp;=&nbsp;0 is a state of its own: <b>as shot</b>, the temperature the camera
-recorded.  The <b>WB</b> row above the sliders carries the two ways in:</p>
+<p><b>The quick way.</b> Press <b>W</b>, or click the eyedropper on the <b>WB</b> row.
+Then click something in the photo that should be gray or white. Do not click a bright
+reflection, because it has no color to read.</p>
 
-<ul>
-<li>The <b>dropper</b> (or the <b>W</b> key).  It stays armed until you click a pixel,
-press it again, or press Esc.  Click something that ought to be neutral grey &mdash; not a
-specular highlight, which carries no color information.  <b>Opt/Alt-click</b> a lit area
-of skin instead and Winnow solves for plausible skin rather than for neutral.</li>
-<li>The <b>preset dropdown</b>: As Shot and Auto on any file, plus the named illuminants
-&mdash; Daylight, Cloudy, Shade, Tungsten, Fluorescent, Flash &mdash; on <b>raw files
-only</b>, since a display-referred file has no camera-neutral reference for them to mean
-anything against.  <b>Auto</b> reads the color of the light from the edges between
-surfaces rather than from the brightest areas, so a big sky, sea or brightly colored
-subject does not pull it.  Custom is what the dropper and the sliders leave you in.
-Double-click the row to go back to As Shot.</li>
-</ul>
+<p><b>For people</b>, hold <b>Opt/Alt</b> and click a well-lit part of the skin instead.
+Winnow then makes the skin look natural.</p>
 
-<h2>Tone</h2>
-<p><b>Auto</b>, on the Tone row above Exposure (or <b>Cmd/Ctrl+U</b>), sets Exposure, Contrast, Highlights,
-Shadows, Whites, Blacks, Vibrance and Saturation from the picture itself, like
-Lightroom's Auto, and fitted to Lightroom's own Auto results.  It brightens or darkens
-toward a normal exposure (only part of the way, so a deliberately dark or bright scene
-keeps its mood, and watching the brightest part of the picture), then applies
-Lightroom's usual recipe: highlights pulled back, shadows opened (more for a frame that is
-still dark), a little contrast and vibrance, and white and black points set for the
-picture.</p>
-
-<p>Auto is a starting point: it just moves the sliders, so adjust any of them afterwards.
-Pressing it again gives the same result whatever the sliders were showing.  It works on
-Base only, and is one step in History.</p>
-
-<p>With several images selected, Auto solves each one from its own pixels rather than
-copying this image's values.  The others are worked through in the background, with
-progress in the status bar.</p>
-
-<p>A preset can do the same: tick <b>Auto tone</b> (or <b>Auto white balance</b>) under
-<b>Auto settings</b> when you save it.</p>
+<p><b>The menu</b> on the WB row has:</p>
 
 <ul>
-<li><b>Exposure</b> is in stops (EV), &plusmn;5.00, applied in linear light &mdash; it is
-the same operation as having exposed the frame differently.  On a JPEG, TIFF or HEIC
-it brightens the way Lightroom does: the midtones and shadows move freely while the
-highlights roll off toward white instead of clipping.</li>
-<li><b>Contrast</b> pivots the image about mid grey.</li>
-<li><b>Highlights</b> and <b>Shadows</b> recover or open up the two ends without moving
-the extremes: they are the gentle controls.</li>
-<li><b>Whites</b> and <b>Blacks</b> set the end points themselves &mdash; where the image
-clips.  These are the blunt ones, and the histogram scope is the place to watch them.</li>
+<li><b>As Shot</b>: what the camera chose.</li>
+<li><b>Auto</b>: what Winnow works out from the photo.</li>
+<li><b>Daylight</b>, <b>Cloudy</b>, <b>Shade</b>, <b>Tungsten</b> (lamps),
+<b>Fluorescent</b> and <b>Flash</b>: for raw files only.</li>
+<li><b>Custom</b>: shown when you have used the eyedropper or the sliders.</li>
 </ul>
 
-<p>Those are <b>two different kinds of control</b>, and it is worth knowing which is
-which.  Highlights and Shadows act on a <b>region of the tone range</b> and fade out
-before they reach either extreme, so they shape the picture without touching where it
-clips.  Whites and Blacks move the end points, which rescales everything in between &mdash;
-so they reach all the way to the midtones, and they are the two that can clip.</p>
+<p><b>Temp</b> makes the photo bluer (left) or yellower (right). The number is the
+temperature of the light in Kelvin, as photographers measure it.</p>
 
-<p>Shadows <b>multiplies</b> the light in the dark tones rather than adding to it, as
-Lightroom's does.  Pure black stays black, and the contrast between dark tones is kept,
-so opening the shadows reveals the detail in them instead of greying them out.</p>
+<p><b>Tint</b> makes it greener (left) or more magenta (right).</p>
 
-<p>Pulling Highlights <b>down</b> adapts to the picture, as Lightroom's does.  A dark
-frame's few highlights get a firmer pull than a bright frame's many, and a bright
-<b>area</b> &mdash; a sunlit patch in a dark forest &mdash; is brought down as a whole,
-darker gaps inside it included, while its texture is kept and the edges around it stay
-clean.  After a positive Exposure push the pull is stronger again, to bring back what
-the push brightened.</p>
+<p>Double-click the WB row to go back to As Shot.</p>
 
-<p>Where the two regions sit is adjustable: the handles under the histogram scope (and
-under the parametric curve in the Curves panel) place the shadows and highlights peaks,
-with the middle handle marking where one hands over to the other.  Move a handle and the
-same slider value covers a different part of the image.  The two regions overlap through
-the midtones, where a tone takes a share of each &mdash; the same way Lightroom's do.</p>
+<h2>Tone: how light and dark</h2>
+<p><b>Auto</b> sets all the sliders here, and Vibrance and Saturation too, from the
+photo itself. It is a starting point, so change what you like afterward. It works on
+Base only. With several photos selected, it works out each one.</p>
 
-<p>The Curves panel's <b>Parametric</b> mode is another face of these same four sliders
-&mdash; drag a band of the curve and the slider here moves with it.  There is no hidden
-second copy of the values.</p>
+<p><b>Exposure</b> makes the whole photo brighter or darker. The unit is a stop: +1 is
+twice the light and &#8722;1 is half.</p>
+
+<p><b>Contrast</b> makes the bright parts brighter and the dark parts darker, or the
+other way round.</p>
+
+<p><b>Highlights</b> changes the bright parts. Drag it left to bring back detail in a
+pale sky.</p>
+
+<p><b>Shadows</b> changes the dark parts. Drag it right to see into them. Pure black
+stays black.</p>
+
+<p><b>Whites</b> and <b>Blacks</b> set where pure white and pure black begin. They reach
+further into the photo than Highlights and Shadows, and they can take detail away at the
+ends. Press <b>J</b> to see where that happens.</p>
+
+<p>A tip: try Highlights and Shadows first. Use Whites and Blacks at the end, in small
+amounts.</p>
 
 <h2>Texture, Clarity and Dehaze</h2>
-<p>These three are the same kind of control &mdash; local contrast &mdash; at three very
-different scales.  That is the whole trick to using them: they act on different sizes of
-detail, so they stack instead of fighting, and reaching for the right one is a question of
-how big the thing you want to change is.</p>
+<p>All three change the contrast between nearby parts of the photo. The difference is
+the size of what they work on.</p>
 
-<ul>
-<li><b>Texture</b> &mdash; the finest scale.  Positive crisps up skin pores, bark and
-fabric; negative smooths them while leaving edges and overall contrast alone.</li>
-<li><b>Clarity</b> &mdash; about five times wider.  This is midtone <i>punch</i>: it makes
-a landscape read as more three-dimensional without touching fine detail.  Negative gives a
-soft glow, which flatters portraits and mist.</li>
-<li><b>Dehaze</b> &mdash; the widest.  It removes (or adds) atmospheric veiling: positive
-pulls contrast and color back out of a hazy distance, negative lays haze on, which is a
-quick way to soften a background or fake distance.</li>
-</ul>
+<p><b>Texture</b> is for fine detail such as skin, bark and cloth. Right makes it stand
+out, and left smooths it.</p>
 
-<p><b>Clarity is not just a wider Texture.</b>  Two things hold it back where a wide
-local-contrast boost normally goes wrong.  It is weighted toward the <b>midtones</b>, so
-it
-will not crush your blacks or flatten your highlights the way a heavy-handed clarity does
-elsewhere; and it eases off at <b>strong edges</b>, which is where a control at this scale
-would otherwise leave a bright halo &mdash; the giveaway rim around a tree against a
-bright
-sky.  You can push it further than you would expect before it looks processed.</p>
+<p><b>Clarity</b> is for larger shapes. Right gives a landscape more depth, and left
+gives a soft glow.</p>
 
-<p>None of the three is a sharpener.  They change contrast at a detail scale, not edge
-acutance.  For acutance &mdash; recovering the edge definition demosaic costs a raw file
-&mdash; use <b>Sharpening</b> in the Detail panel, which works about sixty times finer
-than
-Clarity.  Using all four together is normal.</p>
+<p><b>Dehaze</b> clears mist and haze from the distance, or adds it. It darkens the
+shadows, so you may want to raise Shadows a little afterward.</p>
 
-<p>Strong positive Dehaze deepens shadows, so it often wants a little Shadows back
-afterwards.  Clarity does not, which is frequently the reason to reach for it instead.</p>
+<p>To make edges crisper, use <b>Sharpening</b> in the <a
+href="developdetailhelp.html">Detail</a> panel instead.</p>
 
 <h2>Vibrance and Saturation</h2>
-<ul>
-<li><b>Vibrance</b> is saturation weighted toward the <b>muted</b> colors: colors that
-are already saturated move little, colors that are nearly grey move most.  It is the
-safer of the two for people and skies &mdash; skin tones are moderately saturated, so they
-hold while a flat sky comes up.</li>
-<li><b>Saturation</b> scales colorfulness uniformly.  &minus;100 is fully grey; positive
-values push every color, including the ones that were already strong.</li>
-</ul>
-<p>A common pairing is a healthy Vibrance with a small negative Saturation.  Both run
-after the tone curve, on the rendered image.</p>
+<p><b>Vibrance</b> makes dull colors stronger and leaves strong ones mostly alone. It is
+the safer one for people.</p>
 
-<h2>Working with the sliders</h2>
-<ul>
-<li><b>Double-click</b> a slider returns it to its default.</li>
-<li>Click a slider and the <b>arrow keys</b> nudge one unit, <b>Page Up / Page Down</b>
-ten.</li>
-<li>The section's <b>[&#8942;]</b> menu has <b>Show Basic changes</b> &mdash; a before /
-after that keeps your values &mdash; and <b>Reset Basic</b>.</li>
-<li>The header reads <b>Basic *</b> whenever anything in it is off its default, so an
-edited panel is obvious while collapsed.</li>
-</ul>
+<p><b>Saturation</b> changes all the colors by the same amount. At &#8722;100 the photo
+is black and white.</p>
 
-<h2>Where it sits in the pipeline</h2>
-<p>White balance is applied at the front, in linear light, before demosaic-time work is
-finished.  Exposure follows in linear light; the tone sliders and the tone curve are one
-combined curve applied after that; Texture and Dehaze run on the rendered image.  Because
-white balance and exposure are upstream, changing them changes what every later
-adjustment is looking at &mdash; which is why they are worth settling first.</p>
+<h2>Which tones are shadows, and which are highlights?</h2>
+<p>The small handles under the histogram decide it. Drag them to make Shadows or
+Highlights reach more or less of the photo. You will seldom need to.</p>
+
+<p>The same handles are in the <a href="developcurveshelp.html">Curves</a> panel. Its
+<b>Parametric</b> mode moves the Highlights, Shadows, Whites and Blacks sliders
+here.</p>
+
+<h2>Comparing and resetting</h2>
+<p>The <b>eye</b> on the Basic header hides this panel's changes. Click it again to
+bring them back. No setting is lost.</p>
+
+<p>Double-click a slider to put it back to its default. <b>Reset Basic</b>, in the
+header's <b>[&#8942;]</b> menu, does that for the whole panel.</p>
+
+<p>The header reads <b>Basic </b>* when anything in the panel has been changed.</p>
+
+<h2>For the technical reader</h2>
+<p>White balance and Exposure work first, on the light as the camera recorded it. The
+tone sliders follow, and then Texture, Clarity and Dehaze. That is why it pays to set
+the first two before the rest.</p>
+
+<p><b>Profile</b> and <b>Tone mapping</b>, which decide how a raw file is turned into a
+picture before any slider, are in the <a href="developrawhelp.html">Raw</a> panel.</p>
 
 <h2>What is saved</h2>
-<p>Every Basic value is part of the develop recipe, stored per mask (and for Base) in the sidecar, so
-Basic can be set globally or confined to a mask.  The values travel with presets, Copy /
-Paste Settings, History and multi-image editing like anything else.</p>
+<p>These settings are saved with the photo's other edits. Base and each mask have their
+own. Your original photo is never changed.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a> explains the words used here.</li>
+<li><a href="develophelp.html">Develop Module</a> is the place to start if you are new
+to Develop.</li>
+</ul>
 
 </body>
 </html>

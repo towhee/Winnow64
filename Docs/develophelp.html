@@ -8,334 +8,319 @@
 <h1>Develop Module</h1>
 
 <h2>Overview</h2>
-<p>The Develop module edits the picture: its brightness, contrast, color, sharpness and
-effects, and its crop.</p>
+<p>Develop is where you change how a photo looks: its brightness, color and sharpness,
+and what is in the frame. You can also change one part of a photo, remove spots, and add
+text or other pictures.</p>
 
-<p>Your original file is never changed.  Winnow keeps your edits as a list of settings,
-like a recipe, in a sidecar file beside the image (the same name, with the .xmp
-extension), and applies them whenever the picture is shown or exported.  You can change
-or undo any edit at any time.</p>
+<p>You cannot spoil a photo here. Winnow never changes your original file. It keeps your
+edits as a list of settings, like a recipe, and follows it each time it shows the photo.
+You can change or undo any edit at any time.</p>
 
-<h2>Shortcuts</h2>
-<p>The single-letter keys below belong to Develop mode only; in Preview mode the same keys keep their usual meaning (S is Slideshow, P is Pick, and so on).  They do nothing while you are typing in a value box.</p>
+<p>You do not need to know anything about photo editing to begin. Start with <b>Getting
+started</b> below. These two pages are useful to keep open:</p>
 
-<table class="keys" style="width: 620px;" border="0" cellspacing="0">
-<tbody>
-<tr>
-    <th class="keys">Key</th>
-    <th class="keys">Does</th>
-</tr>
-<tr><td class="keysect" colspan="2"><b>Mode and panels</b></td></tr>
-<tr><td><b>D</b></td><td>Enter Develop mode.</td></tr>
-<tr><td><b>E / G / T</b></td><td>Leave Develop mode for the Loupe, Grid or Table view.</td></tr>
-<tr><td><b>R</b></td><td>Crop / Transform panel on or off.  From Browse it enters Develop and opens it.</td></tr>
-<tr><td><b>Y</b></td><td>Show or hide edits for every image, thumbnails and loupe.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Viewing</b></td></tr>
-<tr><td><b>\</b></td><td>Before / After: no edits against the current edits.</td></tr>
-<tr><td><b>Opt/Alt + \</b></td><td>Compare with the camera's embedded preview.</td></tr>
-<tr><td><b>J</b></td><td>Show clipping: pure white painted red, pure black blue.</td></tr>
-<tr><td><b>Shift + J</b></td><td>Focus peaking: the sharpest edges painted green.</td></tr>
-<tr><td><b>S</b></td><td>Soft proof: show the photo as it will look in the chosen output.</td></tr>
-<tr><td><b>H</b></td><td>Hide or show the pins and handles of the open tool: a gradient, a Lasso or Marquee, or the Replace tool.  While hidden they cannot be dragged either.</td></tr>
-<tr><td><b>Space</b> (held)</td><td>Borrow the zoom / pan while a mask, spot or crop tool is active: click toggles zoom, drag pans.  Release to go back to the tool.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Sliders</b></td></tr>
-<tr><td><b>Left / Right</b></td><td>Nudge the focused slider.  Click or Tab to a slider to give it focus.</td></tr>
-<tr><td><b>PgUp / PgDn</b></td><td>Nudge the focused slider by a larger amount.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Pixel layers</b></td></tr>
-<tr><td><b>Cmd/Ctrl + V</b></td><td>Paste the copied picture as a pixel layer.</td></tr>
-<tr><td><b>Cmd/Ctrl + J</b></td><td>Copy what the selected mask covers to a new pixel layer.  On a pixel layer: duplicate it.</td></tr>
-<tr><td><b>Cmd/Ctrl + C</b></td><td>With a Lasso or Marquee open: copy the pixels it covers, to paste in Photoshop.  Otherwise copy files.</td></tr>
-<tr><td><b>Cmd/Ctrl + T</b></td><td>Move, resize or turn the selected pixel layer.</td></tr>
-<tr><td><b>Shift + E</b></td><td>Erase the selected pixel layer; Opt/Alt restores.</td></tr>
-<tr><td><b>Shift + B</b></td><td>Paint on the selected pixel layer, or on a new one; Opt/Alt-click takes a color from the photo.</td></tr>
-<tr><td><b>Opt/Alt + B</b></td><td>Blur by painting: the selected pasted layer, or the photo with a new Blur mask.  Again puts the brush down.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Masks</b></td></tr>
-<tr><td><b>M</b></td><td>New mask (pops the mask-tool menu).</td></tr>
-<tr><td><b>Opt/Alt + M</b></td><td>New submask: add to the current mask (pops the mask-tool menu).</td></tr>
-<tr><td><b>L</b></td><td>New Lasso mask: drag around an area, or click from point to point.</td></tr>
-<tr><td><b>Shift + L</b></td><td>New Marquee mask: drag a rectangle.</td></tr>
-<tr><td><b>Return / Esc</b></td><td>While drawing a Lasso outline: close it / drop it.</td></tr>
-<tr><td><b>Backspace</b></td><td>With a Lasso open: take back the last point or stroke, or the last outline.</td></tr>
-<tr><td><b>O</b></td><td>Show or hide the mask overlay.</td></tr>
-<tr><td><b>[  /  ]</b></td><td>Smaller / bigger brush.  On a Segmenter submask: smaller / bigger pieces.</td></tr>
-<tr><td><b>A</b></td><td>Brush Auto mask on or off, while a brush is active.</td></tr>
-<tr><td><b>Opt/Alt</b> (held)</td><td>Subtract from the mask instead of adding to it (a brush erases, a Lasso cuts).</td></tr>
-<tr><td><b>Shift + Opt/Alt</b> (held)</td><td>Intersect with the mask.</td></tr>
-<tr><td><b>Shift + scroll</b></td><td>Feather a gradient, brush, Lasso or Marquee mask.</td></tr>
-<tr><td><b>Shift + [  /  ]</b></td><td>Harder / softer edge on a gradient, brush, Lasso or Marquee mask.</td></tr>
-<tr><td><b>Shift + drag</b> an axis handle</td><td>Resize a radial gradient proportionally.</td></tr>
-<tr><td><b>Cmd/Ctrl + Z</b></td><td>Undo the last brush or object stroke, or the last change to a Lasso; with none left, step back through History.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Tools</b></td></tr>
-<tr><td><b>Q</b></td><td>Replace tool: when it is off, opens the Replace menu to choose Spot, Heal, Clone, Fill or Inpaint; when it is on, turns it off.</td></tr>
-<tr><td><b>W</b></td><td>White balance dropper.</td></tr>
-<tr><td><b>C</b></td><td>Screen Sampler: read the color of any point on screen, even in another app.</td></tr>
-<tr><td><b>Opt/Alt + click</b></td><td>With the dropper: correct skin color instead of sampling a neutral.</td></tr>
-<tr><td><b>Opt/Alt + drag</b> Masking</td><td>Detail panel: show the sharpening mask while dragging.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Crop / Transform</b> (while the panel is active)</td></tr>
-<tr><td><b>A</b></td><td>Lock the aspect ratio.</td></tr>
-<tr><td><b>X</b></td><td>Swap the crop between landscape and portrait.</td></tr>
-<tr><td><b>Space + drag</b></td><td>Move the picture under the crop frame.</td></tr>
-<tr><td><b>Cmd/Ctrl + drag</b></td><td>Draw a level line.</td></tr>
-<tr><td><b>Opt/Alt + drag</b> a corner</td><td>Warp the crop into a perspective quad.</td></tr>
-<tr><td><b>Esc</b></td><td>Discard this crop / level / warp session.</td></tr>
-<tr><td class="keysect" colspan="2"><b>Settings and output</b></td></tr>
-<tr><td><b>Cmd/Ctrl + Z</b></td><td>Undo the last develop step.  <b>Cmd + Shift + Z</b> (Ctrl + Y on Windows) redoes it.</td></tr>
-<tr><td><b>Cmd/Ctrl + U</b></td><td>Auto tone (Base scope only).</td></tr>
-<tr><td><b>Cmd/Ctrl + Shift + C</b></td><td>Copy develop settings.</td></tr>
-<tr><td><b>Cmd/Ctrl + Shift + V</b></td><td>Paste develop settings onto the selection.</td></tr>
-<tr><td><b>Cmd/Ctrl + Opt/Alt + V</b></td><td>Apply the last edited image's global settings to the selection (Last global).</td></tr>
-<tr><td><b>Cmd/Ctrl + Shift + N</b></td><td>Save a develop preset.</td></tr>
-<tr><td><b>Cmd/Ctrl + '</b></td><td>New version (virtual copy).</td></tr>
-<tr><td><b>Cmd/Ctrl + Shift + E</b></td><td>Export the selected images with their edits.</td></tr>
-</tbody>
-</table>
+<ul>
+<li><a href="developtermshelp.html">Develop Terms</a>: what the words mean, in plain
+language.</li>
+<li><a href="developshortcutshelp.html">Develop Shortcuts</a>: the keys, all in one
+table.</li>
+</ul>
 
 <h2>Getting started</h2>
-<p>Select an image and press <b>D</b> (or choose <b>Develop &gt; Develop Mode</b>).  The
-image fills the loupe and the <b>Develop</b> panel opens beside it.  Develop edits the
-current image; use the filmstrip or the arrow keys to move to another one.</p>
+<p>Select a photo and press <b>D</b>, or choose <b>Develop &gt; Develop Mode</b>. The
+photo fills the view and the Develop panel opens beside it.</p>
+
+<p>To go to another photo, click it in the film strip.</p>
+
+<p><b>A good first edit</b>, on most photos:</p>
+
+<ol>
+<li>Press <b>Cmd/Ctrl + U</b>. This is Auto tone: Winnow sets the brightness for you. Or
+drag the <b>Exposure</b> slider until the photo looks about right.</li>
+<li>If the colors look too blue or too yellow, press <b>W</b> and click something in the
+photo that should be gray or white.</li>
+<li>Drag <b>Highlights</b> to the left if the bright parts are too bright. Drag
+<b>Shadows</b> to the right if the dark parts are too dark.</li>
+<li>Press <b>R</b> to cut off edges you do not want or to straighten the photo. Press
+<b>R</b> again when you are done.</li>
+<li>Press <b>\</b> to see the photo without your edits, and again to come back.</li>
+</ol>
 
 <p>To leave Develop, press <b>E</b>, <b>G</b> or <b>T</b> for the Loupe, Grid or Table
-view.  Your edits are already saved; there is nothing to apply or confirm.</p>
+view. There is no Save button, because your edits are saved as you make them.</p>
 
-<p>A good first edit, on most pictures:</p>
-<ol>
-<li>Press <b>Cmd/Ctrl + U</b> for Auto tone, or set the <b>Exposure</b> slider in the
-Basic panel until the picture is about right.</li>
-<li>Fix the color of the light with <b>White balance</b> (Basic panel): pick a preset
-such as Daylight, or press <b>W</b> and click something that should be neutral grey or
-white.</li>
-<li>Adjust <b>Contrast</b>, <b>Highlights</b> and <b>Shadows</b> to taste.</li>
-<li>Press <b>R</b> to crop or straighten.</li>
-<li>Press <b>\</b> to compare with the original, and again to come back.</li>
-</ol>
+<p>To get a file you can share or print, export it. See <b>Export</b> below.</p>
 
 <h2>The Develop panel</h2>
 <p>From top to bottom:</p>
+
 <ul>
-<li><b>The action row</b> &mdash; buttons for Transform (crop and straighten), a new
-mask, Replace (remove spots and objects), Annotations (paint, text and shapes), the Screen
-Sampler and Export.</li>
-<li><b>Scopes</b> &mdash; the histogram, and optionally a vectorscope, waveform or RGB
-parade.  The buttons on its header turn Clipping, Focus peaking and Soft proof on and
-off (see Checking the picture, below).</li>
-<li><b>Raw</b> &mdash; for raw files only: whether to edit the raw data or the camera's
-own preview, and how to decode it.</li>
-<li><b>The Layers bar</b> &mdash; chooses whether the panels below edit the whole picture
-(<b>Base</b>) or just the part inside a mask.</li>
-<li><b>The adjustment panels</b>, in the order you would usually use them:</li>
+<li><b>The row of buttons</b>: crop, new mask, Replace (remove spots and objects),
+Annotations (text, shapes and paint), the Screen Sampler, and Export.</li>
+<li><b>Scopes</b>: graphs of the photo's brightness and color. See <b>Checking the
+photo</b> below.</li>
+<li><b>Raw</b>: for raw files only. How the raw file is turned into a picture.</li>
+<li><b>The Layers bar</b>: chooses what the panels below it change. It says <b>Base</b>,
+the whole photo, until you add something.</li>
+<li><b>The adjustment panels</b>: the sliders, in the order you usually need them.</li>
 </ul>
 
-<table class="keys" style="width: 620px;" border="0" cellspacing="0">
-<tbody>
-<tr>
-    <th class="keys">Panel</th>
-    <th class="keys">Use it for</th>
-</tr>
-<tr><td><b>Basic</b></td><td>The essentials: white balance, exposure, contrast,
-highlights and shadows, texture, clarity, dehaze, vibrance and saturation.  Most
-pictures need nothing more.</td></tr>
-<tr><td><b>Curves</b></td><td>Finer control of tone, and the faded or matte look.</td></tr>
-<tr><td><b>Color</b></td><td>Four modes: <b>Tone</b> tints the shadows, midtones or
-highlights; <b>Hue</b> changes one color you pick in the picture; <b>Mix</b> changes eight
-color ranges (reds, oranges, ... magentas); <b>RGB</b> re-points the camera's red, green
-and blue.</td></tr>
-<tr><td><b>Detail</b></td><td>Sharpening and noise reduction.</td></tr>
-<tr><td><b>Lens</b></td><td>Lens distortion and vignetting, color fringes, and a
-background blur.</td></tr>
-<tr><td><b>Effects</b></td><td>Vignette, grain, blur, patterns and the Orton glow.</td></tr>
-</tbody>
+<table class="keys" style="width: 620px; margin-top: 10px; margin-bottom: 6px;" border="0" cellspacing="0">
+<tr><th class="keys">Panel</th><th class="keys">Use it to</th></tr>
+<tr><td><b>Basic</b></td><td>Set the brightness and the color of the light. Most photos
+need nothing more.</td></tr>
+<tr><td><b>Curves</b></td><td>Control brightness more finely, or give a faded
+look.</td></tr>
+<tr><td><b>Color</b></td><td>Tint the shadows or highlights, or change one color such as
+the blue of a sky.</td></tr>
+<tr><td><b>Detail</b></td><td>Sharpen the photo and remove noise.</td></tr>
+<tr><td><b>Lens</b></td><td>Correct bent lines, dark corners and colored edges, or blur
+the background.</td></tr>
+<tr><td><b>Effects</b></td><td>Add a vignette, film grain, a blur, a glow or a
+pattern.</td></tr>
 </table>
 
-<p>Each panel has its own help page: open the panel's <b>[&#8942;]</b> menu, at the right
-of its header, and choose its help item.  The pages are also listed under
-More help, at the end of this page.</p>
+<p>Click a panel's name to open or close it. Each panel has its own help page, last in
+the <b>[&#8942;]</b> menu at the right of its header.</p>
 
-<h2>Working with the sliders</h2>
+<h2>Using the sliders</h2>
 <ul>
-<li><b>Drag</b> a slider, or click it and use the <b>arrow keys</b> (Page Up / Page Down
-for bigger steps).</li>
-<li><b>Double-click</b> a slider to return it to its default.</li>
-<li>A panel's header reads, for example, <b>Basic *</b> when anything in it has been
-changed, so you can see which panels are edited even when they are folded.</li>
-<li>The <b>eye</b> on a panel's header hides that panel's changes so you can see what
-they do; click it again to bring them back.  Nothing is lost.</li>
-<li>The panel's <b>[&#8942;]</b> menu has <b>Reset</b>, which sets every slider in that
-panel back to its default.  <b>Reset all edits</b>, on the Layers bar's menu, clears the
-whole recipe, masks included.</li>
-<li>Right-click the panel for <b>Expand all</b>, <b>Collapse all</b> and <b>Solo
-mode</b>, which keeps only one panel open at a time.</li>
+<li><b>Drag</b> a slider, or click it and use the left and right arrow keys. Page Up and
+Page Down take larger steps.</li>
+<li><b>Double-click</b> a slider to put it back to its default.</li>
+<li>A star after a panel's name, as in <b>Basic </b>*, means that something in it has
+been changed.</li>
+<li>The <b>eye</b> on a panel's header hides that panel's changes, so you can see what
+they do. Click it again to bring them back.</li>
+<li><b>Reset</b>, in the panel's <b>[&#8942;]</b> menu, puts the whole panel back to its
+defaults.</li>
+<li><b>Reset all edits</b>, in the same menu, removes every edit on the photo, layers
+and crop included. It asks first, because it cannot be undone.</li>
+<li>Right-click the panel and choose <b>Solo mode</b> to keep only one panel open at a
+time.</li>
 </ul>
 
-<h2>Undo, History and Before / After</h2>
-<p><b>Cmd/Ctrl + Z</b> undoes your last develop step, and <b>Cmd + Shift + Z</b> (Ctrl + Y
-on Windows) redoes it.</p>
+<h2>Changing your mind</h2>
+<p><b>Cmd/Ctrl + Z</b> undoes your last step. <b>Cmd + Shift + Z</b> (<b>Ctrl + Y</b> on
+Windows) does it again.</p>
 
-<p>The <b>History</b> list, in the <b>Recipes</b> panel (Window &gt; Recipes Panel), shows
-every step you took on the current image.  Hover a step to preview it, and click it to go
-back to it.  History is kept between sessions.</p>
+<p><b>History</b>, in the Recipes panel, lists every step you took on this photo. Point
+at a step to preview it, and click it to go back to it. If you do not see the panel,
+choose <b>Window &gt; Recipes Panel</b>. See the <a
+href="develophistoryhelp.html">History</a> page.</p>
 
-<p>Press <b>\</b> to see the picture with no edits at all, and press it again to come
-back.  <b>Opt/Alt + \</b> compares with the preview the camera saved in a raw file.</p>
+<p><b>Before and after.</b> Press <b>\</b> to see the photo with no edits, and again to
+come back. <b>Opt/Alt + \</b> shows the camera's own preview instead.</p>
 
-<p>Outside Develop, <b>Y</b> switches every thumbnail and the loupe between your edited
-pictures and the originals.</p>
+<p><b>Y</b> hides or shows the edits of every photo, in the thumbnails too.</p>
 
-<h2>Checking the picture</h2>
-<p>These change only what you see in the loupe, never the edits or an export, and each
-stays on until you turn it off or quit.  All of them are also in the <b>Develop</b>
-menu.</p>
+<h2>What is a layer?</h2>
+<p>Think of the photo as a print on a table. A layer is a clear sheet that you put on
+top of it. You can put several sheets on, change their order, hide one, or take one
+away. The print under them stays as it was.</p>
 
-<p><b>Clipping.</b>  The two small lamps in the top corners of the histogram light when
-some of the picture is pure black (left) or pure white (right), in the color of the
-channels that clipped: red, green or blue for one, yellow, magenta or cyan for two,
-white for all three.  Click either lamp, or press <b>J</b>, to paint the clipped parts
-on the photo: white clipping red, black clipping blue.</p>
+<p>The print is called <b>Base</b>. Edits you make while Base is selected change the
+whole photo.</p>
 
-<p><b>Focus peaking.</b>  <b>Shift + J</b> paints the sharpest edges green, so you can
-see where the focus landed.  It is most telling at 1:1, where the loupe shows the full
-resolution.</p>
+<p>There are three kinds of sheet to put on it:</p>
 
-<p><b>Choosing the scopes.</b>  Click the menu button at the right end of the
-Scopes header, or right-click any scope, or use <b>Develop &gt; Scopes</b>.  All
-three show the same choices: any one scope alone, the histogram beside a vectorscope,
-waveform or RGB parade, or <b>Hide scopes</b>.  Winnow remembers your choice.</p>
+<ul>
+<li><b>A mask</b> changes one part of the photo. You say which part, such as the sky,
+and the sliders then change only that.</li>
+<li><b>An image layer</b> is another picture laid over the photo, such as something you
+copied in Photoshop.</li>
+<li><b>An annotation layer</b> holds text, shapes or paint.</li>
+</ul>
 
-<p><b>Waveform and RGB parade.</b>  Left to right they follow the picture; up and down
-is brightness, black at the bottom.  The parade shows red, green and blue side by
-side.</p>
+<p><b>To add one</b>, click <b>[+]</b> on the Layers bar and choose from <b>Masks</b>,
+<b>Images</b> or <b>Annotations</b>.</p>
 
-<p><b>Soft proof.</b>  <b>Develop &gt; Soft Proof</b> chooses an output to preview:
-sRGB, Display P3, Adobe RGB, Rec.2020, or a printer's ICC profile.  <b>S</b>
-turns the proof on and off, and a badge in the bottom left corner of the loupe names
-it; click the badge to turn it off.</p>
+<p><b>To choose what you are changing</b>, pick Base or a layer on the Layers bar. The
+sliders below it then belong to that one. If a slider does not do what you expect, look
+there first.</p>
 
-<p>For a printer profile you can also choose the rendering intent: <b>Perceptual</b>
-compresses all colors to fit, <b>Relative Colorimetric</b> keeps the colors that fit
-and clips the rest.</p>
+<p><b>To try it</b>, make the sky darker:</p>
 
-<p><b>Gamut Warning</b> paints mid grey wherever a color cannot be reproduced in the
-proof's output, so you can see what will change before you export or print.</p>
+<ol>
+<li>Press <b>M</b>, point at <b>Scene</b> and choose <b>Sky</b>. The first time, Winnow may ask to
+download what it needs. It then finds the sky and shows it with a tint.</li>
+<li>Drag <b>Exposure</b> to the left. Only the sky gets darker.</li>
+<li>Choose <b>Base</b> on the Layers bar to go back to changing the whole photo.</li>
+</ol>
 
-<h2>Layers: masks and pasted pixels</h2>
-<p>Every image starts with <b>Base</b>, which covers the whole frame.  Edits made while Base is selected apply to the entire image.</p>
+<p>There is more on these pages:</p>
 
-<p>To change only part of the picture, add a <b>mask</b> (press <b>M</b>, or <b>[+]</b> &gt; <b>Masks</b> on the Layers bar).  Each mask is named for the tool that made it (Radial Gradient, Radial Gradient 2 ...), which you can rename (Sky, Face).  It has its own complete set of Basic, Curves, Color and Effects values, applied only where the mask covers.</p>
-
-<p>A mask is built from one or more <b>submasks</b>: a gradient, a brush stroke, a lasso outline, a color or luminance range, or an AI selection such as Subject or Sky.  Each submask can add to, subtract from or intersect with the mask.  Choose Base, a mask or a pixel layer in the Layers dropdown and the panels below edit it.</p>
-
-<p>The edits are applied in order: Base first, then each mask on top of the result.
-The <a href="developeditshelp.html">Layers</a> and
-<a href="developsubmaskshelp.html">Submasks</a> help pages explain them in full.</p>
-
-<p>A <b>pixel layer</b> is a picture laid over the photo.  Copy a selection in Photoshop and
-press <b>Cmd/Ctrl + V</b> to add one, or press <b>Cmd/Ctrl + J</b> to make one from what a
-mask covers.  Then move it, erase its edges and adjust its color
-and tone with the panels.  See the
-<a href="developlayershelp.html">Pixel Layers</a> help page.</p>
-
-<p>A <b>Refine Brush</b> submask, which re-fits a mask to the picture where you paint
-over a mistake, is planned for a future release.  A Refine Brush made in an earlier
-version still opens and works.</p>
+<ul>
+<li><a href="developeditshelp.html">Layers</a>: the Layers bar, and the order of
+layers.</li>
+<li><a href="developsubmaskshelp.html">Submasks</a>: all the ways to choose a part of
+the photo.</li>
+<li><a href="developlayershelp.html">Image Layers</a>: pasting, moving and erasing.</li>
+<li><a href="developannotationshelp.html">Annotations</a>: text, shapes and paint.</li>
+</ul>
 
 <h2>Removing spots and objects</h2>
-<p>Press <b>Q</b>, or click <b>Replace</b> on the action row, and choose a tool: Spot,
-Heal, Clone, Fill or Inpaint.  Then paint over the dust spot, blemish or object to
-remove it.  See the <a href="developreplacehelp.html">Replace</a> help page.</p>
+<p>Press <b>Q</b> and choose a tool. <b>Spot</b> is for dust and small marks, and
+<b>Inpaint</b> is for whole objects. Click or paint over what should go. See the <a
+href="developreplacehelp.html">Replace</a> page.</p>
 
 <h2>Raw files</h2>
-<p>The <b>Raw</b> panel, at the top of the Develop dock, chooses what is developed: either the raw data or the embedded preview image every camera saves in its raw files.  These choices apply to the whole image, underneath Base and every mask.</p>
+<p>A raw file holds everything the sensor recorded, so it can be changed more than a
+JPEG without harm. The <b>Raw</b> panel shows only for these files. Its defaults suit
+most photos, so you can leave it alone until you need it.</p>
 
-<p>If you select 'Raw' then you can select how to demosaic (convert raw data into pixels).  If you choose Winnow to demosaic, then you can also run noise reduction on the raw data, which is much better than running noise reduction later in the develop pipeline when the pixels are already 'baked'.  The panel also holds <b>Profile</b> and <b>Tone mapping</b>, the camera color and the brightness mapping the whole image is rendered with.  See the <a href="developrawhelp.html">Raw</a> help page.</p>
+<p>If a photo is grainy, look there first: its noise reduction works better than the one
+in the Detail panel. See the <a href="developrawhelp.html">Raw</a> page.</p>
 
-<h2>Editing more than one image</h2>
-<p>Develop edits apply to <b>every selected image</b>.  If more than one image is selected a red banner appears at the top of the Develop panel telling you how many, because the other images are not on screen while you edit.  Each adjustment is copied to the other images as an absolute value, so Exposure +0.5 means +0.5 on all of them, whatever they started from.  Only settings that you actually change are copied &mdash; the rest of each image's recipe is left alone.</p>
+<h2>Checking the photo</h2>
+<p>These change what you see, never the photo or an export. They are all in the
+<b>Develop</b> menu.</p>
 
-<p>Masks and spot heals are specific to the image they were made on and are never copied by an adjustment.  The exception is a <b>Subject</b>, <b>Sky</b> or <b>Background</b> mask: Winnow finds the subject or the sky in each image itself, so adding one with several images selected gives every selected image its own, and the adjustments you make inside it apply to all of them.</p>
+<p><b>Clipping.</b> Press <b>J</b> to paint pure white parts red and pure black parts
+blue. No detail shows there. The two small lamps in the top corners of the histogram
+light up when some of the photo is clipped, and a click on one does the same as
+<b>J</b>.</p>
 
-<p>A crop or straighten is copied, proportionally, to every selected image.  Paste Settings (and applying a preset) also apply to the whole selection, and those do carry the crop and spot heals, because you asked for that exact recipe.</p>
+<p><b>Focus peaking.</b> Press <b>Shift + J</b> to paint the sharpest edges green, so
+you can see where the focus is. Zoom to 1:1 to judge it.</p>
 
-<h2>Copying settings and presets</h2>
-<p>To give other images the same look:</p>
+<p><b>Scopes.</b> Right-click the graph, or use <b>Develop &gt; Scopes</b>, to choose
+which graphs to show or to hide them:</p>
+
 <ul>
-<li><b>Copy and Paste.</b>  <b>Cmd/Ctrl + Shift + C</b> copies the current image's
-settings; you tick which ones.  Select other images and press <b>Cmd/Ctrl + Shift +
-V</b> to paste them.  The Copy and Paste buttons at the bottom of the Recipes panel do
-the same.</li>
-<li><b>Last settings.</b>  <b>Develop &gt; Apply Last Global Settings</b> (<b>Cmd/Ctrl +
-Opt/Alt + V</b>) gives the selected images the Global settings of the image you last
-edited.  <b>Apply Last Settings + Masks</b> brings its masks as well.</li>
-<li><b>Presets.</b>  A preset is a saved recipe you can use again on any image.  Press
-<b>Cmd/Ctrl + Shift + N</b> to save one from the current image, ticking the settings it
-should hold.  The <b>Presets</b> list in the Recipes panel shows them: hover a preset to
-preview it, click it to apply it.  A preset changes only the settings it holds, and is
-applied to the selected mask (or Base).</li>
-<li><b>Auto settings in a preset.</b>  Tick Auto tone or Auto white balance when you save
-a preset, and it works out those settings for each image it is applied to, instead of
-copying the numbers from this one.</li>
-<li><b>Annotations in a preset.</b>  Select a text, a shape or a paint stroke before you save,
-and the preset can hold its look: font, color, outline, shadow and so on.</li>
+<li><b>Histogram</b>: how much of the photo is dark (left) and bright (right).</li>
+<li><b>Vectorscope</b>: which colors the photo has, and how strong they are. Gray is in
+the middle.</li>
+<li><b>Waveform</b>: brightness from left to right across the photo, with black at the
+bottom.</li>
+<li><b>RGB parade</b>: the same for red, green and blue, side by side.</li>
 </ul>
 
+<p><b>Soft proof.</b> Press <b>S</b> to see how the photo will look in another color
+space or on a printer. Choose which in <b>Develop &gt; Soft Proof</b>. A label in the
+bottom left corner of the photo says that it is on.</p>
+
+<p>With a printer profile you can choose how colors that cannot be printed are handled.
+<b>Perceptual</b> shifts all the colors a little to fit. <b>Relative Colorimetric</b>
+changes only those that do not fit.</p>
+
+<p><b>Gamut Warning</b>, in the same menu, paints gray over the colors that the output
+cannot show.</p>
+
+<h2>Editing several photos at once</h2>
+<p>Your edits go to <b>every selected photo</b>. With more than one selected, a red
+banner at the top of the Develop panel says how many, because you see only one of
+them.</p>
+
+<p>Each photo gets the same setting. If you set Exposure to +0.5, it becomes +0.5 on all
+of them. Settings you do not touch stay as they are on each photo.</p>
+
+<p>A crop goes to every selected photo too.</p>
+
+<p>Most masks, repairs and layers stay on the photo you made them on, because they fit
+only that photo. <b>Subject</b>, <b>Sky</b> and <b>Background</b> masks are different:
+Winnow finds the subject or the sky in each photo.</p>
+
+<h2>Using the same look again</h2>
+<ul>
+<li><b>Copy and paste.</b> Press <b>Cmd/Ctrl + Shift + C</b> and tick the settings to
+copy. Select other photos and press <b>Cmd/Ctrl + Shift + V</b>. <b>Copy</b> and
+<b>Paste</b> at the bottom of the Recipes panel do the same.</li>
+<li><b>Last global</b>, at the bottom of the Develop panel, gives the selected photos
+the Base settings of the photo you edited last, its crop and repairs included. <b>Last +
+masks</b> brings its masks, text and shapes as well.</li>
+<li><b>Presets.</b> A preset is a set of settings with a name. Press <b>Cmd/Ctrl + Shift
++ N</b> to save one, and tick what it should hold.</li>
+</ul>
+
+<p><b>To use a preset</b>, open <b>Presets</b> in the Recipes panel. Point at one to
+preview it, and click it to apply it. It changes only the settings it holds, on the
+layer that is selected.</p>
+
+<p><b>Auto settings.</b> Tick <b>Auto tone</b> or <b>Auto white balance</b> when you
+save a preset, and it works out those settings for each photo instead of copying the
+numbers.</p>
+
+<p><b>The look of annotations.</b> Select a text, a shape or a paint stroke before you
+save, and the preset can hold its font, color, outline and shadow.</p>
+
 <h2>Versions</h2>
-<p>A <b>version</b> (a virtual copy) is a second recipe for the same image, so you can
-try a black and white and a color edit of the same photo without a second file.  Press
-<b>Cmd/Ctrl + '</b> to make one.  Each version appears as its own thumbnail beside the
-original, with its own edits, rating and label.  Rename or delete a version, or make it the master, with
-<b>Edit &gt; Versions</b> or a thumbnail's right-click menu.</p>
+<p>A version is a second recipe for the same photo. Use it to try black and white, for
+example, and keep the color one too. It does not make a second photo file.</p>
+
+<p>Press <b>Cmd/Ctrl + '</b> to make one. It gets its own thumbnail beside the original,
+and its own edits, rating and label.</p>
+
+<p>To rename or delete a version, or to make it the master, use <b>Edit &gt;
+Versions</b> or right-click its thumbnail.</p>
 
 <h2>Export</h2>
-<p>Press <b>Cmd+Shift+E</b> (<b>Ctrl+Shift+E</b> on Windows and Linux), or choose Develop &gt; Export Images, to write the selected images out with their develop settings applied.  Every selected image is exported with <b>its own recipe</b> &mdash; masks, spot heals and crop included &mdash; not the recipe of the image you happen to be looking at.</p>
+<p>Your edits are a recipe, and other apps do not know how to follow it. Export makes a
+new picture file with the edits in it. The original stays as it is.</p>
 
-<p>The export dialog covers where the files go (a subfolder of the source folder, or any folder you choose), what they are called (a filename template plus a suffix, and what to do when the name already exists), the format, and the size.</p>
+<p>Select the photos and press <b>Cmd/Ctrl + Shift + E</b>. Each one is exported with
+its own edits. The main choices are:</p>
 
-<p><b>Source</b> chooses what is written: <b>Developed</b> (your edits applied) or <b>Camera preview</b>, the JPEG the camera embedded in a raw file, exactly as the camera rendered it.  Camera preview is for raw files only; any other image in the selection is exported developed.</p>
+<ul>
+<li><b>Destination</b>: the folder the new files go to.</li>
+<li><b>Name</b>: what they are called, and what happens if a file with that name
+exists.</li>
+<li><b>Format</b>: the type of file. <b>JPEG</b> suits almost everything.</li>
+<li><b>Size</b>: full size, or smaller for the web or email.</li>
+</ul>
 
-<p><b>Embellish</b> adds an Embellish template's borders, text and graphics to every exported image, whichever Source it comes from, without opening Develop and without making a version.  The template sets the size, and the image is written in 8-bit sRGB.</p>
+<p><b>Which format?</b> Choose <b>JPEG</b> to share or post a photo. Choose <b>TIFF</b>
+at 16 bits if you will go on editing it in another app. <b>JPEG XL</b> is smaller than
+JPEG at the same quality, but not every app can open it. Tick its <b>Lossless</b> to
+keep every pixel exactly.</p>
 
-<p>With <b>Use the template's export settings</b> ticked, the file type, quality, destination, suffix and metadata come from the template's Export settings in the Embellish editor, and those rows are greyed.  Untick it to choose them in the dialog instead.</p>
+<p><b>Source</b> is usually <b>Developed</b>, with your edits. <b>Camera preview</b>
+writes the camera's own JPEG from a raw file instead.</p>
 
-<p>Beyond JPEG, PNG and BMP you can write <b>TIFF</b> &mdash; at 8 or <b>16 bits</b> per channel, which is worth using when the image will be edited further &mdash; and, on macOS, HEIC.</p>
+<p><b>Embellish</b> adds the border, text and graphics of an Embellish template. With
+<b>Use the template's export settings</b> ticked, the template also sets the file type,
+quality, destination, suffix and metadata.</p>
 
-<p><b>JPEG XL</b> is smaller than JPEG at the same quality, and can be 16 bits per channel.  Tick <b>Lossless</b> to keep every pixel exactly, in a larger file; quality then does not apply.  Not every app opens JPEG XL yet, so use JPEG for files you send to others.</p>
+<p><b>Copy metadata from the original</b> keeps the camera, lens, date and copyright in
+the new file. It makes the export a little slower.</p>
 
-<p>Turn on <b>Copy metadata from the original</b> to carry the camera, lens, date and copyright across; it costs about a fifth of a second per image.</p>
+<p><b>Open export folder when finished</b> shows you the new files when the export is
+done.</p>
 
-<p>Click a section's title to collapse it to a single line that summarises its settings, and click it again to expand it; <b>Expand All</b> and <b>Collapse All</b> at the bottom left act on every section.  The sections start collapsed the first time you open the dialog; after that it remembers which ones you left open.</p>
+<p>Click <b>Export</b> and the dialog closes. The status bar shows the progress, and you
+can go on working. You can stop it there, and the files already written are kept.</p>
 
-<p>Tick <b>Open export folder when finished</b>, at the bottom of the dialog, and when the export is done Winnow switches to Folders and Browse and opens the folder the images were exported to.  If they went to several folders (Source subfolder, from images in different folders), it opens the first.  It is not part of a preset: it applies to every export, including one run from <b>Export with Preset</b>.</p>
-
-<p>Exporting a folder of raw files takes a while, so the export runs in the background: the progress bar counts the images and <b>Stop</b> ends the run, leaving the files already written in place.</p>
-
-<h2>Export presets</h2>
-<p>Save the settings in the export dialog as a named preset with <b>New</b>.  An export preset remembers <i>everything</i>, including the destination folder, so Develop &gt; <b>Export with Preset</b> &gt; <i>your preset</i> exports the selection immediately without opening the dialog at all.  Use it for the exports you repeat &mdash; a web-sized JPEG, a full-size 16-bit TIFF for retouching.</p>
+<p><b>To export the same way again</b>, click <b>New</b> in the dialog to save its
+settings as an export preset. <b>Develop &gt; Export with Preset</b> then exports
+without opening the dialog.</p>
 
 <h2>More help</h2>
 <p>The panels:</p>
+
 <ul>
-<li><a href="developbasichelp.html">Basic</a>, and
-<a href="developcameralookshelp.html">Camera Looks</a> for matching your camera's own
-rendering</li>
+<li><a href="developbasichelp.html">Basic</a>, and <a
+href="developcameralookshelp.html">Camera Looks</a> for matching your camera's own
+pictures</li>
 <li><a href="developcurveshelp.html">Curves</a></li>
-<li>Color: <a href="developcolorgradehelp.html">Tone (Color Grade)</a>,
-<a href="developpointcolorhelp.html">Hue (Point Color)</a>,
-<a href="developcolormixerhelp.html">Mix (Color Mixer)</a> and
-<a href="developcalibratehelp.html">RGB (Calibrate)</a>.  The Color panel's
-<b>[&#8942;]</b> menu can split it into separate panels instead, which adds a classic
-<a href="developcolorhelp.html">Color</a> panel.</li>
+<li>Color: <a href="developcolorgradehelp.html">Tone</a>, <a
+href="developpointcolorhelp.html">Hue</a>, <a href="developcolormixerhelp.html">Mix</a>
+and <a href="developcalibratehelp.html">RGB</a></li>
 <li><a href="developdetailhelp.html">Detail</a></li>
 <li><a href="developlenshelp.html">Lens</a></li>
 <li><a href="developeffectshelp.html">Effects</a></li>
-<li><a href="developtransformhelp.html">Transform</a> (crop, straighten and
-perspective)</li>
-<li><a href="develophistoryhelp.html">History</a></li>
+<li><a href="developtransformhelp.html">Transform</a>: crop, straighten and
+perspective</li>
 </ul>
 
-<p>Technical detail, for those who want it:</p>
+<p>The Color panel's <b>[&#8942;]</b> menu can split it into separate panels. That adds
+one more, <a href="developcolorhelp.html">Color</a>.</p>
+
+<p>For the technical reader:</p>
+
 <ul>
 <li><a href="developrawdecodehelp.html">Raw decode technical detail</a></li>
 <li><a href="developpatterncrophelp.html">Cropping after a pattern edit</a></li>
-<li><a href="developversionshelp.html">Develop settings versions</a> &mdash; why Winnow
+<li><a href="developversionshelp.html">Develop settings versions</a>: why Winnow
 sometimes converts the settings of an older edit</li>
 </ul>
 

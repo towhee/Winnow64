@@ -206,7 +206,7 @@ void MW::placeLayer(const LayerRequest &q)
                  "done.");
         if (opaque && q.fromClipboard)
             say += "\n\n" + tr("It arrived without transparency. If it had soft edges, save "
-                               "it as a PNG or TIFF and use Develop > New Layer > Pixels "
+                               "it as a PNG or TIFF and use Develop > New Layer > Images "
                                "> Image from File.");
         G::popup->showPopup(say, opaque && q.fromClipboard ? 8000 : 5000);
     };
@@ -841,7 +841,7 @@ void MW::addNewLayerMenus(QMenu *menu)
         });
     };
     add(tr("Masks"), &MW::addNewMasks);
-    add(tr("Pixels"), &MW::addNewPixels);
+    add(tr("Images"), &MW::addNewPixels);
     add(tr("Annotations"), &MW::addNewAnnotations);
 }
 
@@ -884,7 +884,7 @@ void MW::newLayerFrom(const QAction *chosen)
     if (!chosen || !developProperties) return;
     if (G::isLogger) G::log("MW::newLayerFrom", chosen->text());
     const QString makes = chosen->property(kMakes).toString();
-    if (makes == "help") { developProperties->layersHelp(); return; }
+    if (makes == "help") { developProperties->annotationsHelp(); return; }
     if (!developMode() || !dm || dm->currentKey.isEmpty()) {
         canAddLayer();                                                      // says why
         return;
@@ -927,7 +927,7 @@ void MW::showDevelopAnnotationMenu()
     const QAction *aHelp = menu.addAction(tr("Help"));
     const QAction *chosen = menu.exec(QCursor::pos());
     if (!chosen) return;
-    if (chosen == aHelp) developProperties->layersHelp();
+    if (chosen == aHelp) developProperties->annotationsHelp();
     else if (chosen == aOff) developProperties->setLayerTool(LayerTool::Off);
     else annotate(chosen);
 }
