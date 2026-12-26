@@ -59,7 +59,8 @@ view. There is no Save button, because your edits are saved as you make them.</p
 Annotations (text, shapes and paint), the Screen Sampler, and Export.</li>
 <li><b>Scopes</b>: graphs of the photo's brightness and color. See <b>Checking the
 photo</b> below.</li>
-<li><b>Raw</b>: for raw files only. How the raw file is turned into a picture.</li>
+<li><b>Raw</b>: for raw files only. How the raw data is rendered, which means turned
+into pixels.</li>
 <li><b>The Layers bar</b>: chooses what the panels below it change. It says <b>Base</b>,
 the whole photo, until you add something.</li>
 <li><b>The adjustment panels</b>: the sliders, in the order you usually need them.</li>
@@ -142,8 +143,8 @@ there first.</p>
 <p><b>To try it</b>, make the sky darker:</p>
 
 <ol>
-<li>Press <b>M</b>, point at <b>Scene</b> and choose <b>Sky</b>. The first time, Winnow may ask to
-download what it needs. It then finds the sky and shows it with a tint.</li>
+<li>Press <b>M</b>, point at <b>Scene</b> and choose <b>Sky</b>. The first time, Winnow
+may ask to download what it needs. It then finds the sky and shows it with a tint.</li>
 <li>Drag <b>Exposure</b> to the left. Only the sky gets darker.</li>
 <li>Choose <b>Base</b> on the Layers bar to go back to changing the whole photo.</li>
 </ol>
@@ -165,9 +166,10 @@ the photo.</li>
 href="developreplacehelp.html">Replace</a> page.</p>
 
 <h2>Raw files</h2>
-<p>A raw file holds everything the sensor recorded, so it can be changed more than a
-JPEG without harm. The <b>Raw</b> panel shows only for these files. Its defaults suit
-most photos, so you can leave it alone until you need it.</p>
+<p>A raw file holds everything the sensor recorded, so it can be changed more than a <a
+href="developtermshelp.html">baked image</a> without harm. The <b>Raw</b> panel shows
+only for these files. Its defaults suit most photos, so you can leave it alone until you
+need it.</p>
 
 <p>If a photo is grainy, look there first: its noise reduction works better than the one
 in the Detail panel. See the <a href="developrawhelp.html">Raw</a> page.</p>
@@ -275,7 +277,7 @@ JPEG at the same quality, but not every app can open it. Tick its <b>Lossless</b
 keep every pixel exactly.</p>
 
 <p><b>Source</b> is usually <b>Developed</b>, with your edits. <b>Camera preview</b>
-writes the camera's own JPEG from a raw file instead.</p>
+writes the baked image that the camera stored in a raw file instead.</p>
 
 <p><b>Embellish</b> adds the border, text and graphics of an Embellish template. With
 <b>Use the template's export settings</b> ticked, the template also sets the file type,

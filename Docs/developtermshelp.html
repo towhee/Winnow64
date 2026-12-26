@@ -14,18 +14,20 @@
 <p><b>Pixel.</b> One of the tiny squares of color a photo is made of. A 24 megapixel
 photo has 24 million of them.</p>
 
-<p><b>Raw file.</b> What the camera's sensor recorded, before it was made into a
-picture. It holds more detail in the bright and dark parts than a JPEG, so you can
-change it more without harm.</p>
+<p><b>Raw file.</b> The data the camera's sensor recorded. It has to be rendered before
+you can see it as a photo.</p>
 
-<p><b>JPEG.</b> A finished picture that the camera or an app has already processed. It
-can be edited too, but there is less to work with.</p>
+<p><b>Render.</b> To turn the raw data into pixels, so that it can be shown as a photo.
+Winnow does this when it opens a raw file. Different programs render the same file a
+little differently.</p>
 
-<p><b>Embedded preview.</b> The small finished JPEG that a camera stores inside each raw
-file. It is the picture you saw on the back of the camera.</p>
+<p><b>Baked image.</b> An image formed from rendered raw data.</p>
 
-<p><b>Demosaic.</b> The step that turns a raw file into a full-color picture. Each spot
-on the sensor sees only red, green or blue, and this works out the other two.</p>
+<p><b>Embedded preview.</b> A baked image that the camera rendered and stored inside the
+raw file. It is what you saw on the back of the camera.</p>
+
+<p><b>Demosaic.</b> The part of rendering that gives every pixel its full color. Each
+spot on the sensor sees only red, green or blue, and this works out the other two.</p>
 
 <p><b>Noise.</b> Speckles, most often in photos taken in low light. <b>Luminance</b>
 noise is gray and grainy. <b>Color</b> noise is blotches of red and green.</p>
@@ -116,7 +118,7 @@ photo.</p>
 texts, a <b>shape layer</b> shapes, and a <b>paint layer</b> paint.</p>
 
 <p><b>Baked layer.</b> An image layer made from the photo and the layers under it, as
-one finished picture. It makes a slow edit quicker to work on.</p>
+one picture. It makes a slow edit quicker to work on.</p>
 
 <p><b>Overlay.</b> The tint that shows where a mask is. It is only a guide and is never
 exported.</p>

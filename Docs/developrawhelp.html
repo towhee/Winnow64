@@ -8,10 +8,12 @@
 <h1>Raw</h1>
 
 <h2>What it does</h2>
-<p>A raw file is what the camera's sensor recorded. It is not yet a picture. The Raw
-panel sets how Winnow makes one from it, before any of the other edits.</p>
+<p>A raw file is what the camera's sensor recorded. It has to be <b>rendered</b>, which
+means turned into pixels, before you can see it as a photo. The Raw panel sets how that
+is done, before any of the other edits.</p>
 
-<p>You see this panel only for raw files. A JPEG is a finished picture already.</p>
+<p>You see this panel only for raw files. A <a href="developtermshelp.html">baked
+image</a> already holds pixels, so there is nothing to render.</p>
 
 <p><b>You can leave it alone.</b> The defaults suit most photos. Come here when:</p>
 
@@ -22,19 +24,18 @@ panel sets how Winnow makes one from it, before any of the other edits.</p>
 mapping</b></li>
 </ul>
 
-<p>A change here can take a moment, because the picture is made again from the
-start.</p>
+<p>A change here can take a moment, because the raw data is rendered again.</p>
 
 <h2>Edit: Raw or Embedded Preview</h2>
 <p><b>Raw</b> uses everything the sensor recorded. Choose this one unless you have a
 reason not to.</p>
 
-<p><b>Embedded Preview</b> uses the small finished JPEG that the camera stored in the
-file. It is quicker, but there is less detail to bring back in the bright and dark
+<p><b>Embedded Preview</b> uses the baked image that the camera rendered and stored in
+the file. It is quicker, but there is less detail to bring back in the bright and dark
 parts. The rest of the panel is hidden, because it is for raw data.</p>
 
 <h2>Render using</h2>
-<p>This chooses the program that makes the picture:</p>
+<p>This chooses the program that renders the raw data:</p>
 
 <ul>
 <li><b>Winnow</b> has everything on this page, noise reduction and profiles
@@ -46,7 +47,8 @@ Profile or Noise Reduction here.</li>
 <p><b>View cameras supported</b> lists the cameras that Winnow can read.</p>
 
 <h2>Decode: Faster or Better</h2>
-<p>This is how carefully the picture is made. It is one setting for all raw files.</p>
+<p>This is how carefully the raw data is rendered. It is one setting for all raw
+files.</p>
 
 <ul>
 <li><b>Faster</b> is quick, and the default.</li>
@@ -54,7 +56,7 @@ Profile or Noise Reduction here.</li>
 Winnow asks to download what it needs (about 18 MB).</li>
 </ul>
 
-<p><b>Assess</b> makes the photo both ways, so you can switch between them at once and
+<p><b>Assess</b> renders the photo both ways, so you can switch between them at once and
 compare. Turn it off when you are done, because it uses a lot of memory.</p>
 
 <p>Files from Fujifilm X-Trans cameras need <b>Better</b> for noise reduction.</p>
@@ -123,7 +125,8 @@ looks familiar.</li>
 hue. A bright blue sky stays blue and does not turn toward cyan.</li>
 <li><b>Soft roll-off</b> is gentler in the bright parts, and strong colors fade to
 white. Try it for sunsets, stage lights and fire. It looks a little flat at first.</li>
-<li><b>Camera contrast</b> has the contrast of your camera maker's own JPEGs.</li>
+<li><b>Camera contrast</b> has the contrast of your camera maker's own baked
+images.</li>
 <li><b>Profile curve</b> uses the contrast that comes with the profile. It is gray if
 the profile has none.</li>
 <li><b>None</b> shows the data as it is, dark and flat, for those who want to do it all
