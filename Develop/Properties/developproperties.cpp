@@ -2935,7 +2935,7 @@ void DevelopProperties::onScopeEnabledToggled(int index, bool on)
        toggle. */
     refreshScopeList();
     if (index == activeScopeIndex) syncLayerPanel();    // no tool works on a hidden layer
-    else syncItemPicker();                              // nor can its texts be clicked
+    else syncItemPicker();                              // nor can what is on it be clicked
     emit paramsChanged();                          // re-composite with the scope on/off
 }
 
@@ -6391,7 +6391,7 @@ void DevelopProperties::onWorkingImageReady(const QString &fPath)
     /* The raw render has landed: the raw preset may be able to go (deferred -- this is
        called from inside MW's render). */
     if (rawPresetPending == fPath) scheduleRawPreset();
-    /* The photo now has a size: for the panel, and for the texts to click on it. */
+    /* The photo now has a size: for the panel, and to click annotations on it. */
     if (activeIsPixelLayer() && layerToolMode == 0) syncLayerPanel();
     else syncItemPicker();
     const CameraColor cam = currentCam();
@@ -11172,6 +11172,12 @@ void DevelopProperties::applyHistoryEntry(int index)
     const EditStack was = stackCache.value(currentImagePath);
     const PixelContent had = activePixels();
     const int hand = shaping && !shapeInHand() ? -1 : itemInHand();
+    /* Paint can also be at work on a layer that is not one of paint. */
+    auto paintsHere = [this] {
+        return layerToolMode == LayerTool::Paint && paintsOnActive();
+    };
+    const QString toolLayer = activeLayerName();
+    const bool toolOnLayer = toolSuitsActive(layerToolMode) || paintsHere();
 
     /* A half-built mask tool indexes into the scope we are about to replace, so retire it
        first (same teardown setCurrentImage does when leaving an image). */
@@ -11202,6 +11208,14 @@ void DevelopProperties::applyHistoryEntry(int index)
     if (activeScopeIndex >= s.scopes.size()) activeScopeIndex = 0;
     followItem(was, had, hand);
     selectedMaskIndex = -1;
+    /* The layer the tool was working on went with the step: as when another layer is
+       selected (onScopeSelected), the tool goes along only where it suits that one. Else
+       its settings would stay in the panel. One that had yet to make its layer stays. */
+    if (toolOnLayer && !toolSuitsActive(layerToolMode) &&
+        !(activeLayerName() == toolLayer && paintsHere())) {
+        selectionHeld = false;                  // what was selected went too
+        setLayerTool(LayerTool::Off);
+    }
 
     refreshScopeList();
     buildTree();                        // scope/mask structure may differ from now
@@ -12169,7 +12183,7 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
             rememberStyle(style);
             syncLayerPanel();                   // the tool in hand shows it
             if (note) {
-                *note = styleNote(style, layerBefore, took, trouble);
+                *note = styleNote(style, layerBefore, of, took, trouble);
                 if (took && note->isEmpty())
                     *note = tr("Nothing on the photo changed: it looks like that already, "
                                "or has none of these settings. The next one will have "
@@ -12187,9 +12201,9 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
     s = mergePreset(preset, s, target);
     if (took) {
         const int trouble = dressLayer(style, s.scopes[target], of);
-        if (note) *note = styleNote(style, layerBefore, true, trouble);
+        if (note) *note = styleNote(style, layerBefore, of, true, trouble);
     }
-    else if (note && !style.isEmpty()) *note = styleNote(style, layerBefore, false, 0);
+    else if (note && !style.isEmpty()) *note = styleNote(style, layerBefore, of, false, 0);
     stackCache[currentImagePath] = s;
     /* Auto settings on THIS image: solved inline when its base is in memory (or can be
        built on the spot), so the one history step below holds the solved values.
@@ -12225,6 +12239,7 @@ int DevelopProperties::applyPresetObject(const DevelopPreset &preset, const QStr
     propagateSuspended = true;
     noteScopeEdit(historyScopeLabel(), label, QString(), autoKey);
     propagateSuspended = false;
+    if (took) packIfLong();             // strokes that were in the file may be back
 
     quint64 syncId = 0;
     const int nImages = 1 + propagatePreset(preset, label, autoKey, &syncId);

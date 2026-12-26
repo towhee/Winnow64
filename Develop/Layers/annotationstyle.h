@@ -95,11 +95,9 @@ inline const QVector<Leaf> &leavesOf(Of what)
           "shapeShadowDistance"}},
     };
     static const QVector<Leaf> paint = {
-        {"paintColor", t("Color"), t("Of the last stroke on the layer. It is what the next "
-                                     "one is painted with; paint that is there keeps its "
-                                     "color."), {"paintColor"}},
-        {"paintBrush", t("Brush"), t("Size, feather and flow of the last stroke on the "
-                                     "layer, for the next one."),
+        {"paintColor", t("Color"), t("Of the selected strokes, or of all on the layer "
+                                     "when none is selected."), {"paintColor"}},
+        {"paintBrush", t("Brush"), t("Size, feather and flow of those strokes."),
          {"paintSize", "paintFeather", "paintFlow"}},
         {"paintOpacity", t("Opacity"), opacity, {"paintOpacity"}},
     };

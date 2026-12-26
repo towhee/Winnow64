@@ -143,12 +143,14 @@ is, the softer the edge.  With no feather there is one ring.</p>
 <p>Press <b>Shift + B</b>, or click <b>Annotations</b> (the letter with a pen) at the top of the
 Develop panel and choose <b>Paint</b>.  Then drag on the photo.</p>
 
-<p>With <b>Base</b>, a mask or a baked layer selected, the first stroke makes a new layer
-named <b>Paint</b> above it.  With a pixel layer selected, you paint on that layer, and the
-paint moves with it.  The photo itself is never painted on.</p>
+<p><b>Annotations</b> makes a new layer named <b>Paint</b> with your first stroke.  If the photo
+has a paint layer already, it asks whether to use that one or a new one.</p>
 
-<p>To start another paint layer, choose <b>[+]</b> &gt; <b>Annotations</b> &gt; <b>Paint</b> on
-the Layers bar, or select <b>Base</b> and press <b>Shift + B</b> again.</p>
+<p><b>Shift + B</b> does not ask.  With <b>Base</b>, a mask or a baked layer selected, it makes a
+new layer above it.  With any other pixel layer selected, you paint on that layer, and the paint
+moves with it.  Use it to paint on a pasted picture.</p>
+
+<p>The photo itself is never painted on.</p>
 
 <p><b>Color</b> opens a color chooser.  To use a color from the photo, hold <b>Opt/Alt</b> and
 click it.  <b>Recent</b> holds the last eight colors you painted with.</p>
@@ -162,8 +164,20 @@ feather.  <b>Flow</b> is how much color each stroke lays down.</p>
 <p>The eraser works on paint too, and <b>Opt/Alt</b> brings it back.  You can paint again over a
 part you erased.</p>
 
-<p>With no tool in hand, point at the paint to see its border and click it to select it.
-<b>Delete</b> then deletes the paint layer, and <b>Esc</b> selects nothing.</p>
+<p><b>To change a stroke</b>, press <b>Esc</b> to put the brush away, then click the stroke on the
+photo.  <b>Color</b>, <b>Size</b>, <b>Feather</b> and <b>Flow</b> in the panel then change that
+stroke.</p>
+
+<p>With no stroke selected, they change every stroke on the layer.  While you are painting, they
+are for your next stroke.</p>
+
+<p><b>Opacity</b> is always for the whole layer.</p>
+
+<p>Drag a selected stroke to move it, a corner to size it, or the round handle to turn it.
+<b>Delete</b> deletes it.  See <b>Annotations</b> below for more.</p>
+
+<p>The eraser belongs to the layer.  If you move a stroke that you partly erased, the erased spot
+stays where it was.</p>
 
 <p>Paint stays strokes, so it is as sharp in a full-size export as on the screen.  You can
 move, resize, turn, fade and adjust a paint layer like any other.</p>
@@ -219,12 +233,11 @@ in another text too.</p>
 
 <p><b>While you type</b>, a double-click selects a word, and a drag selects more.</p>
 
-<p><b>For another text</b>, click somewhere else on the photo with the Text tool.  It goes on
-the same layer.  A text with no words is not kept.</p>
+<p><b>For another text</b>, click somewhere else on the photo with the Text tool, or click
+<b>New</b> in the panel first.  It goes on the same layer.  A text with no words is not kept.</p>
 
-<p><b>To put a text on a layer of its own</b>, choose it from <b>[+]</b> &gt; <b>Annotations</b>
-on the Layers bar, or select <b>Base</b> before you start it.  See
-<b>Annotations</b> below.</p>
+<p><b>To put a text on another layer</b>, or on one of its own, click <b>Annotations</b> at the
+top of the Develop panel and point at <b>Text</b>.  See <b>Annotations</b> below.</p>
 
 <p><b>Font</b>, <b>Style</b>, <b>Size</b>, <b>Color</b> and <b>Align</b> apply to the whole
 text.  The next text you start looks the same.</p>
@@ -287,9 +300,11 @@ you used last.</p>
 <tr><td><b>Return</b> or <b>Esc</b></td><td>Put the tool away.  The shapes stay.</td></tr>
 </table>
 
-<p><b>To put a shape on a layer of its own</b>, choose it from <b>[+]</b> &gt;
-<b>Annotations</b> on the Layers bar, or select <b>Base</b> before you draw it.  See
-<b>Annotations</b> below.</p>
+<p><b>For another kind of shape on the same layer</b>, click <b>New</b> in the panel and choose
+it.</p>
+
+<p><b>To put a shape on another layer</b>, or on one of its own, click <b>Annotations</b> at the
+top of the Develop panel and point at the shape.  See <b>Annotations</b> below.</p>
 
 <p><b>Fill</b> and <b>Outline</b> in the panel each have a color, and you can turn either one
 off.  A line or an arrow has one <b>Color</b>.  The next shape you draw looks the same.</p>
@@ -311,12 +326,26 @@ a <b>Length</b> instead, measured straight from one end to the other.</p>
 <p>Text, shapes and paint are called <b>annotations</b>.</p>
 
 <p>A layer can hold several texts, or several shapes of any kind.  Text and shapes cannot share
-a layer.  All the paint on a layer counts as one annotation.  You can have as many layers of
+a layer.  Each stroke you paint is an annotation too.  You can have as many layers of
 each as you like.</p>
 
-<p><b>Where the next one goes.</b>  If a text layer is selected, a new text goes on it.  If a
-shape layer is selected, a new shape goes on it.  Otherwise Winnow makes a new layer.  The panel
-tells you which before you start.</p>
+<p><b>To make one</b>, click <b>Annotations</b> (the letter with a pen) at the top of the Develop
+panel and choose what to make.  With no layer of that kind on the photo, it goes on a new
+layer.</p>
+
+<p><b>If there is a layer of that kind</b>, Winnow asks where the new one should go.  Choose
+<b>Create in a new layer</b>, or one of the layers under <b>Create in</b>.  The check marks the
+selected layer.  A layer that is hidden or full is gray.</p>
+
+<p>A new layer appears with your first letter, drag or stroke.  If you change your mind before
+that, press <b>Esc</b> and nothing is left behind.</p>
+
+<p><b>To add one to the selected layer</b>, click <b>New</b> in its panel.  A text layer starts a
+new text, a paint layer lets you paint more, and a shape layer lets you choose the shape.  The
+line under the buttons says what to do next.</p>
+
+<p><b>The keys do not ask.</b>  <b>Shift + T</b> puts a new text on the selected layer if it is a
+text layer, and <b>Shift + U</b> does the same for shapes.  Otherwise they make a new layer.</p>
 
 <p><b>[+]</b> &gt; <b>Annotations</b> on the Layers bar always makes a new layer, whatever is
 selected.</p>
@@ -325,17 +354,25 @@ selected.</p>
 or another kind of layer puts the Paint, Text or Shape tool away, and its settings with it.  Pick
 the tool again to start something new there.</p>
 
+<p><b>Undo</b>, or a step in <b>History</b>, that removes the layer you are working on does the
+same.</p>
+
 <p><b>To make room in the panel</b>, click <b>Text Parameters</b>, <b>Shapes Parameters</b> or
-<b>Paint Parameters</b>.  The settings and the buttons under it (<b>Select</b>, <b>Move</b>,
-<b>Eraser</b> and <b>Align</b>) fold away, and another click brings them back.  Winnow
+<b>Paint Parameters</b>.  The settings and the buttons under it (<b>New</b>, <b>Select</b>,
+<b>Move</b>, <b>Eraser</b> and <b>Align</b>) fold away, and another click brings them back.  Winnow
 remembers each one.  You can still type, draw and paint on the photo while they are folded, and
 the keys for the tools still work.</p>
 
-<p><b>To select an annotation</b>, select its layer and put any tool away with <b>Esc</b>.  Point
-at the annotation on the photo to see its border, and click on the border or inside it.  The
-settings in the panel then change that one only.</p>
+<p><b>To select an annotation</b>, put any tool away with <b>Esc</b>.  Point at the annotation on
+the photo to see its border, and click on the border or inside it.  The settings in the panel then
+change that one only.</p>
 
-<p><b>A text</b> can be selected without its layer.  Click it, and its layer is selected too.</p>
+<p>For a stroke, click the paint itself.  Where strokes cross, the click goes to the upper one.</p>
+
+<p><b>It can be on any layer that shows</b>, whichever one is selected.  Its layer is selected with
+it.</p>
+
+<p>Where annotations overlap, the click goes to the smallest one.</p>
 
 <p><b>To go to the next annotation</b>, press <b>Tab</b>.  After the last one on a layer, Tab goes
 on to the next layer.  <b>Shift + Tab</b> goes back.  If you are zoomed in, the photo moves to show
@@ -344,30 +381,37 @@ it.  With the Shape tool, Tab goes to the next shape.</p>
 <p>If a slider or a number has the keyboard, Tab goes to the next setting in the panel.  Click an
 annotation on the photo first.</p>
 
-<p><b>To move a text or a shape</b>, drag inside its border, where the pointer becomes a move
+<p><b>To move it</b>, drag inside its border, where the pointer becomes a move
 cursor.  Hold <b>Shift</b> to move straight across, or straight up and down.</p>
 
 <p><b>The arrow keys</b> move it one pixel, or ten with <b>Shift</b>.  Press <b>Esc</b> to select
 nothing, and the arrow keys go to the next or previous photo again.</p>
 
-<p><b>To size or turn it</b>, drag its handles.  They show on every text and shape you select, and
-do the same as in the Text and Shape tools.  Drag the middle of a line or an arrow to curve
+<p><b>To size or turn it</b>, drag its handles.  They show on everything you select, and
+do the same as in the Text and Shape tools.  A larger stroke is also thicker.  Drag the middle of a line or an arrow to curve
 it.</p>
 
-<p><b>To move or size paint</b>, use the <b>Move</b> tool on its layer.</p>
+<p><b>To move or size all the paint on a layer together</b>, use the <b>Move</b> tool.</p>
 
 <p><b>Or choose it from a list.</b>  Click <b>Select</b> in the layer's panel and choose an
-annotation.  A text or a shape then shows its handles.</p>
+annotation.  It then shows its handles.  Strokes are numbered in the order you painted them.</p>
 
-<p><b>All</b> in the same list selects everything on the layer.  Every text or shape then shows its
+<p><b>All</b> in the same list selects everything on the layer.  Each one then shows its
 handles.  Drag a handle to change only that one.  The settings in the panel, the arrow keys and
 <b>Delete</b> work on all of them.  Click one to select it alone.</p>
 
 <p>With no tool in hand, a drag inside one of them moves them all.  In the Shape tool it moves
 only that shape.</p>
 
-<p><b>To change some of them</b>, hold <b>Cmd/Ctrl</b> and click each one.  Click one again to
+<p><b>To select some of them</b>, hold <b>Cmd/Ctrl</b> and click each one.  Click one again to
 take it out.</p>
+
+<p><b>They can be on different layers</b>, and texts, shapes and strokes can be selected together.
+<b>Delete</b> then deletes them all.  A drag inside one of them, or an arrow key, moves them
+all.</p>
+
+<p>The settings in the panel, the handles and <b>Align</b> are only for those on the selected
+layer.</p>
 
 <p><b>To line them up</b>, select two or more and click <b>Align</b>, after <b>Eraser</b> in the
 layer's panel.</p>
@@ -383,18 +427,23 @@ gaps between them the same.  Select three or more.  The first and the last stay 
 
 <p>If they are too large to leave gaps, their centers are spaced evenly instead.</p>
 
-<p><b>Align</b> is gray until two or more are selected.  They have to be on the same layer.</p>
+<p><b>Align</b> is gray until two or more are selected.  They have to be on the same layer.  It is
+for texts and shapes, not for strokes.</p>
 
 <p><b>To change them all</b>, press <b>Esc</b> so that none is selected.  The settings in the
-panel then work on every text or shape on the layer.</p>
+panel then work on every text, shape or stroke on the layer.</p>
 
 <p>A setting says <b>Mixed</b> where they differ.  Choose a value to give them all the same
 one.</p>
 
-<p><b>Delete</b> deletes the selected annotations, and not the photo.</p>
+<p><b>Delete</b> deletes all the selected annotations, on every layer, and not the photo.  A layer
+with nothing left on it is deleted too.  One Undo brings them all back.</p>
 
 <p>A click beside every annotation zooms, and a drag beside what is selected moves the photo, as
 usual.  Hold <b>Space</b> and drag to move the photo from anywhere.</p>
+
+<p><b>To zoom where an annotation is</b>, such as inside a frame around the photo, hold
+<b>Space</b> and click.</p>
 
 <p><b>To draw another shape</b>, press <b>Shift + U</b>.  <b>To add another text</b>, press
 <b>Shift + T</b> and click the photo.</p>
@@ -488,11 +537,10 @@ and save a preset, or use Copy Settings.  Tick what to keep under <b>Text</b>, <
 and height of a shape are not included.</p>
 
 <p><b>To apply it</b>, select an annotation, then click the preset or use Paste Settings.  With
-a layer selected but no annotation, all the texts or shapes on that layer change.  With no text
-or shape layer selected, only the next one you make has that look.</p>
+a layer selected but no annotation, all the texts, shapes or strokes on that layer change.  With no
+such layer selected, only the next one you make has that look.</p>
 
-<p>Paint that is already there keeps its color.  The preset sets the brush for your next
-stroke.</p>
+<p>While you are painting, the preset only sets the brush for your next stroke.</p>
 
 <h2>What is saved</h2>
 <p>The layer's pixels are saved in a file beside the photo with <b>.wlayers</b> added to its

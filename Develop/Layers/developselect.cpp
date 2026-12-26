@@ -12,16 +12,15 @@
 
 /*
     THE ANNOTATIONS SELECTED ON THE PHOTO WITH NO TOOL IN HAND. "Annotation" is what the
-    user reads for a text, a shape or paint; in code it is an item. Some of those on the
-    selected layer, or the paint of a paint layer, which is one item. ItemPicker shows it
-    and takes the clicks; it is kept here. "Text and Shapes" under "Layers in Develop" in
-    notes/Documentation.md.
+    user reads for a text, a shape or a stroke of paint; in code it is an item. ItemPicker
+    shows it and takes the clicks; it is kept here. "Text and Shapes" under "Layers in
+    Develop" in notes/Documentation.md. What only strokes have is in developstrokes.cpp.
 
     IT NARROWS WHAT THE PANEL IS ABOUT (rowItems): with some selected its rows change
     those, and with one X, Y, its size and Rotation are that one's too. With none all of
     it is about the whole layer.
 
-    A SELECTED TEXT OR SHAPE HAS HANDLES (ItemPicker, ItemHandles), of several each its
+    WHAT IS SELECTED HAS HANDLES (ItemPicker, ItemHandles), of several each its
     own. What they do goes to onItemPlaced. A drag inside one, or an arrow key, moves all
     that are selected (onItemsMoved, onItemsNudged). One drag is one History step.
 
@@ -31,8 +30,11 @@
     TAB SELECTS THE NEXT ONE, on whatever layer it is (onNextItem), and a zoomed photo is
     panned to it.
 
-    THE TEXTS OF THE OTHER LAYERS THAT SHOW can be clicked too, whichever layer is
-    selected: that selects the layer with the text (onTextElsewhereClicked).
+    THOSE ON THE OTHER LAYERS THAT SHOW can be clicked too, whichever layer is selected:
+    that selects the layer with it (onItemElsewhereClicked). With Cmd/Ctrl it is selected
+    along with the others and the layer stays (selectedElsewhere). Delete, a drag inside one
+    and the arrow keys are for all of them, on every layer. The panel, Align and the handles
+    are for those on the selected layer.
 
     IT IS NOT THE TOOLS'. They have one in hand (inHand), and while one of them is up
     nothing is selected here. The Text tool is for a new text, unless it is to change the
@@ -52,33 +54,76 @@ QVector<int> DevelopProperties::selectedItems() const
     if (layerToolMode != LayerTool::Off || selection.at.isEmpty() ||
         selection.path != currentImagePath || selection.layer != activeLayerName())
         return {};
-    const PixelContent c = activePixels();
-    if (c.isPaint()) return {0};
-    const auto items = activeItems();
-    QVector<int> r;
-    for (int i : selection.at)
-        if (items && i >= 0 && i < int(items->size()) &&
-            items->at(size_t(i)).drawing) r << i;
+    return thereOn(activePixels(), selection.at);
+}
+
+QVector<LayerItems::Layer> DevelopProperties::selectedElsewhere() const
+{
+    /* Along with selectedItems: with none on the selected layer there are none. Those on a
+       layer that was hidden do not count, since they are not seen. */
+    if (selection.others.isEmpty() || selectedItems().isEmpty()) return {};
+    QVector<LayerItems::Layer> r;
+    for (LayerItems::Layer &l : LayerItems::shownLayersOf(
+             stackCache.value(currentImagePath), activeScopeIndex,
+             [this](const PixelContent &c) {
+                 return layerProblem(c, /*toWorkOn=*/true).isEmpty();
+             })) {
+        for (const OnLayer &on : selection.others)
+            if (on.layer == l.name) l.selected << thereOn(l.content, on.at);
+        if (!l.selected.isEmpty()) r << l;
+    }
     return r;
 }
 
 void DevelopProperties::selectItems(const QVector<int> &at)
 {
-    selection = {currentImagePath, activeLayerName(), at};
+    selection = {currentImagePath, activeLayerName(), at, {}};
+}
+
+EditScope *DevelopProperties::layerCalled(const QString &name)
+{
+    const auto it = stackCache.find(currentImagePath);
+    if (it == stackCache.end()) return nullptr;
+    for (int i = 1; i < it->scopes.size(); ++i)
+        if (it->scopes.at(i).name == name) return &it->scopes[i];
+    return nullptr;
+}
+
+void DevelopProperties::followElsewhere(const EditStack &was, const EditStack &now)
+{
+    /* After a History step: the same ones stay selected on the other layers. */
+    auto on = [](const EditStack &s, const QString &name) {
+        for (const EditScope &l : s.scopes)
+            if (l.name == name && l.isPixelLayer()) return l.pixels;
+        return PixelContent();
+    };
+    for (OnLayer &other : selection.others) {
+        const PixelContent a = on(was, other.layer), b = on(now, other.layer);
+        if (a.isDrawing() && b.isDrawing()) {
+            const auto before = LayerDrawing::ReadItems(a.drawing);
+            const auto after = LayerDrawing::ReadItems(b.drawing);
+            if (before && after) other.at = LayerItems::whereNow(*before, *after, other.at);
+            continue;
+        }
+        const auto before = strokesOf(a), after = strokesOf(b);
+        if (before && after) other.at = StrokeItems::whereNow(*before, *after, other.at);
+    }
 }
 
 QVector<int> DevelopProperties::rowItems() const
 {
-    /* The texts or shapes the panel's rows are about. */
+    /* The texts, shapes or strokes the panel's rows are about. */
     if (layerToolMode == LayerTool::Text || layerToolMode == LayerTool::Shape)
         return oneIsInHand() ? QVector<int>{itemInHand()} : heldShapes();
+    const bool paint = activePixels().isPaint();
+    if (paint && layerToolMode == LayerTool::Paint) return {};      // the next stroke
     QVector<int> r = selectedItems();
     if (!r.isEmpty()) {
         std::sort(r.begin(), r.end());
         return r;
     }
-    if (const auto items = activeItems())
-        for (int i = 0; i < int(items->size()); ++i) r << i;
+    const int n = itemsOn(activePixels());
+    for (int i = 0; i < n; ++i) r << i;
     return r;
 }
 
@@ -93,14 +138,16 @@ QString DevelopProperties::rowsKey() const
     return "/" + activeLayerName() + "/" + at.join(QLatin1Char(','));
 }
 
-bool DevelopProperties::selectOn(const QString &layer, int i)
+bool DevelopProperties::selectOn(const QString &layer, const QVector<int> &at,
+                                 const QVector<OnLayer> &others)
 {
     if (layer != activeLayerName()) {
         onScopeSelected(layer);
         if (activeLayerName() != layer) return false;
         noteNonMaskInteraction();                   // its mask would hide what is selected
     }
-    selectItems({i});
+    selectItems(at);
+    selection.others = others;
     syncLayerPanel();
     return true;
 }
@@ -117,28 +164,43 @@ void DevelopProperties::syncItemPicker()
                      layerToolMode == LayerTool::Off &&
                      (l->pixels.isDrawing() || l->pixels.isPaint()) &&
                      layerProblem(l->pixels, /*toWorkOn=*/true).isEmpty();
-    /* And the texts of the other layers that show. */
+    /* And what is on the other layers that show. */
     QVector<LayerItems::Layer> others;
     if (!previewActive && layerToolMode == LayerTool::Off && !currentImagePath.isEmpty())
-        others = LayerItems::textLayersOf(stackCache.value(currentImagePath),
-                                          activeScopeIndex, [this](const PixelContent &c) {
+        others = LayerItems::shownLayersOf(stackCache.value(currentImagePath),
+                                           activeScopeIndex, [this](const PixelContent &c) {
             return layerProblem(c, /*toWorkOn=*/true).isEmpty();
         });
-    emit itemsOnPhoto(any ? l->pixels : PixelContent(), any ? selectedItems()
-                                                            : QVector<int>(), others);
+    for (const LayerItems::Layer &on : selectedElsewhere())
+        for (LayerItems::Layer &l : others)
+            if (l.name == on.name) l.selected = on.selected;
+    for (LayerItems::Layer &l : others) l.content = wholePaint(l.content);
+    emit itemsOnPhoto(any ? wholePaint(l->pixels) : PixelContent(),
+                      any ? selectedItems() : QVector<int>(), others);
 }
 
-void DevelopProperties::onTextElsewhereClicked(const QString &layer, int i, bool toggle)
+void DevelopProperties::onItemElsewhereClicked(const QString &layer, int i, bool toggle)
 {
-    if (G::isLogger) G::log("DevelopProperties::onTextElsewhereClicked", layer);
+    if (G::isLogger) G::log("DevelopProperties::onItemElsewhereClicked", layer);
     if (currentImagePath.isEmpty() || layerToolMode != LayerTool::Off) return;
     if (toggle && !selectedItems().isEmpty()) {
-        if (G::popup)
-            G::popup->showPopup(tr("That text is on another layer. Only annotations on one "
-                                   "layer can be selected together."), 3500);
+        /* Along with what is selected, or not any more. The selected layer stays. */
+        QVector<OnLayer> now;
+        bool had = false;
+        for (const LayerItems::Layer &l : selectedElsewhere()) {
+            OnLayer on{l.name, l.selected};
+            if (l.name == layer) {
+                had = true;
+                if (!on.at.removeOne(i)) on.at << i;
+            }
+            if (!on.at.isEmpty()) now << on;
+        }
+        if (!had) now << OnLayer{layer, {i}};
+        selection.others = now;
+        syncLayerPanel();
         return;
     }
-    if (selectOn(layer, i)) hintSelected(true);
+    if (selectOn(layer, {i})) hintSelected();
 }
 
 void DevelopProperties::onItemClicked(int i, bool toggle)
@@ -149,16 +211,31 @@ void DevelopProperties::onItemClicked(int i, bool toggle)
     QVector<int> now = had;
     if (!toggle) now = {i};
     else if (!now.removeOne(i)) now << i;
-    if (now == had) return;
+    QVector<OnLayer> others;
+    if (toggle)
+        for (const LayerItems::Layer &l : selectedElsewhere()) others << OnLayer{l.name, l.selected};
+    if (now == had && selection.others.isEmpty()) return;
+    if (now.isEmpty() && !others.isEmpty()) {
+        /* The last one on this layer: the layer of the others is the selected one now. */
+        const OnLayer next = others.takeLast();
+        selectOn(next.layer, next.at, others);
+        return;
+    }
     selectItems(now);
+    selection.others = others;
     syncLayerPanel();
-    if (!now.isEmpty() && activeItems())
-        hintSelected(LayerDrawing::HasText(activePixels().drawing));
+    if (!now.isEmpty()) hintSelected();
 }
 
-void DevelopProperties::hintSelected(bool text)
+void DevelopProperties::hintSelected()
 {
-    if (text)
+    if (activePixels().isPaint())
+        hintToolUse(tr("Drag the stroke or use the arrow keys to move it. Drag a corner to "
+                       "size it, or the round handle to turn it. %1 paints another, and Esc "
+                       "selects none.")
+                        .arg(QKeySequence("Shift+B").toString(QKeySequence::NativeText)),
+                    "Develop/strokeSelectHintCount");
+    else if (LayerDrawing::HasText(activePixels().drawing))
         hintToolUse(tr("Drag the text or use the arrow keys to move it. Drag a corner to "
                        "size it, or the round handle to turn it. Double-click it to edit "
                        "the words. Esc selects none."),
@@ -181,7 +258,9 @@ void DevelopProperties::onNextItem(bool back)
     const bool tool = layerToolMode == LayerTool::Shape;
     const QVector<int> had = selectedItems();       // none while a tool is up
     if (currentImagePath.isEmpty() || (tool ? !shapeInHand() : had.isEmpty())) return;
-    const EditStack s = stackCache.value(currentImagePath);
+    EditStack s = stackCache.value(currentImagePath);
+    for (EditScope &l : s.scopes)
+        if (l.isPixelLayer()) l.pixels = wholePaint(l.pixels);
     const auto all = LayerItems::spotsOf(s, tool, [this](const PixelContent &c) {
         return layerProblem(c, /*toWorkOn=*/true).isEmpty();
     });
@@ -196,18 +275,13 @@ void DevelopProperties::onNextItem(bool back)
     }
     const QString layer = s.scopes.at(next.scope).name;
     if (tool) takeShape(next.scope, next.item);
-    else if (!selectOn(layer, next.item)) return;
+    else if (!selectOn(layer, {next.item})) return;
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (frame.isEmpty() || activeLayerName() != layer) return;
     QPolygonF at;
     for (const QPointF &p : LayerTransform::corners(oneItem(next.item), frame))
         at << QPointF(p.x() / frame.width(), p.y() / frame.height());
     emit annotationReached(at);
-}
-
-bool DevelopProperties::canMoveSelectedItems() const
-{
-    return activePixels().isDrawing() && !selectedItems().isEmpty();
 }
 
 void DevelopProperties::selectNoItems()
@@ -220,14 +294,20 @@ void DevelopProperties::selectNoItems()
 void DevelopProperties::deleteSelectedItems()
 {
 /*
-    What is selected, and its layer when nothing else is on it. One History step.
+    What is selected, on every layer, and a layer when nothing else is on it. One History
+    step.
 */
     if (G::isLogger) G::log("DevelopProperties::deleteSelectedItems");
     const QVector<int> of = selectedItems();
     if (of.isEmpty()) return;
-    const auto items = activeItems();
+    if (QVector<LayerItems::Layer> all = selectedElsewhere(); !all.isEmpty()) {
+        all.append({activeLayerName(), activePixels(), of});
+        deleteOnLayers(all);
+        return;
+    }
+    const bool all = of.size() == itemsOn(activePixels());
     selection = {};
-    if (!items || of.size() == int(items->size())) deleteScope();
+    if (all) deleteScope();
     else deleteItems(of);
 }
 
@@ -237,6 +317,16 @@ void DevelopProperties::deleteItems(QVector<int> of)
     const auto items = activeItems();
     flushMaskAutoCommit();
     flushPropagation();
+    if (const auto strokes = strokesOf(was)) {
+        activeScope()->pixels = StrokeItems::without(was, *strokes, of);
+        if (of.size() > 1) noteEdit(tr("Delete strokes"), QString::number(of.size()));
+        else noteEdit(tr("Delete stroke"));
+        syncLayerPanel();
+        showPaintThumbs();
+        emit paramsChanged();
+        packIfLong();
+        return;
+    }
     const bool text = LayerDrawing::HasText(was.drawing);
     const QString what = of.size() > 1 ? QString::number(of.size())
         : text ? wordsName(items->at(size_t(of.first())).drawing->text)
@@ -253,12 +343,58 @@ void DevelopProperties::deleteItems(QVector<int> of)
     emit paramsChanged();
 }
 
+void DevelopProperties::deleteOnLayers(const QVector<LayerItems::Layer> &from)
+{
+    flushMaskAutoCommit();
+    flushPropagation();
+    if (maskPanelOpen) cancelMaskTool();        // as in deleteScope
+    selection = {};
+    takeItem(-1);
+    EditStack &s = stackCache[currentImagePath];
+    const bool mirrored = propagateScopesBase.size() == s.scopes.size();
+    int active = activeScopeIndex, count = 0;
+    for (int i = int(s.scopes.size()) - 1; i > 0; --i) {
+        const auto on = std::find_if(from.cbegin(), from.cend(),
+            [&](const LayerItems::Layer &l) { return l.name == s.scopes.at(i).name; });
+        if (on == from.cend()) continue;
+        count += int(on->selected.size());
+        const PixelContent was = s.scopes.at(i).pixels;
+        if (on->selected.size() == itemsOn(was)) {
+            /* The layer goes with the last on it. As in dropActiveLayer, what
+               diffLinkedScopes compares with gets the same change, but it has to see that
+               a linked one went. */
+            if (mirrored && s.scopes.at(i).link.isEmpty()) propagateScopesBase.removeAt(i);
+            s.scopes.removeAt(i);
+            if (i < active) --active;
+            continue;
+        }
+        QVector<int> of = on->selected;
+        if (const auto strokes = strokesOf(was)) {
+            s.scopes[i].pixels = StrokeItems::without(was, *strokes, of);
+            continue;
+        }
+        std::sort(of.begin(), of.end(), std::greater<int>());
+        for (int k : of) s.scopes[i].pixels = LayerItems::without(s.scopes.at(i).pixels, k);
+        activeScopeIndex = i;                   // the one nameDrawn is about
+        nameDrawn(was);
+    }
+    activeScopeIndex = qBound(0, active, int(s.scopes.size()) - 1);
+    selectedMaskIndex = -1;
+    noteScopeEdit(QString(), tr("Delete annotations"), QString::number(count));
+    refreshScopeList();
+    buildTree();
+    syncLayerPanel();
+    emit paramsChanged();
+}
+
 /* ---- Dragged, by a handle or as a whole ---- */
 
 /* What History calls it. */
 static QString MoveName(const PixelContent &of, int n)
 {
     const bool text = LayerDrawing::HasText(of.drawing);
+    if (of.isPaint()) return n > 1 ? DevelopProperties::tr("Move strokes")
+                                   : DevelopProperties::tr("Move stroke");
     if (n > 1) return text ? DevelopProperties::tr("Move texts")
                            : DevelopProperties::tr("Move shapes");
     return text ? DevelopProperties::tr("Move text") : DevelopProperties::tr("Move shape");
@@ -267,11 +403,29 @@ static QString MoveName(const PixelContent &of, int n)
 void DevelopProperties::onItemPlaced(int i, const PixelContent &content, bool done)
 {
 /*
-    A text or a shape as the drag of its handle has it, on a layer of its own (LayerItems).
+    A text, a shape or a stroke as the drag of its handle has it, on a layer of its own
+    (LayerItems, StrokeItems).
     i is its place on the layer, or -1 for the text the Text tool has. The Shape tool, which
     draws as well, has onShaped.
 */
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
+    if (const PixelContent c = activePixels(); c.isPaint()) {
+        if (currentImagePath.isEmpty() || thereOn(c, {i}).isEmpty()) return;
+        beginItemDrag({i});
+        const auto had = strokesOf(itemDrag.before);
+        const auto with = !had ? std::nullopt
+            : StrokeItems::changed(itemDrag.before, *had, frame, [&](PixelContent &one, int k) {
+                  if (k != i) return false;
+                  one = content;
+                  return true;
+              });
+        if (with) activeScope()->pixels = *with;
+        if (done) endItemDrag();
+        else syncLayerPanel();
+        emit paramsChanged();
+        if (done) packIfLong();
+        return;
+    }
     if (i < 0) i = itemInHand();
     auto there = [this, i]() -> std::shared_ptr<const LayerDrawing::Drawing> {
         const auto items = activeItems();
@@ -291,11 +445,20 @@ void DevelopProperties::onItemPlaced(int i, const PixelContent &content, bool do
     emit paramsChanged();
 }
 
-void DevelopProperties::beginItemDrag(const QVector<int> &of)
+void DevelopProperties::beginItemDrag(const QVector<int> &of,
+                                      const QVector<LayerItems::Layer> &others)
 {
     if (itemDrag.of == of) return;
     endText();                                  // what was typed is a step of its own
-    itemDrag = {of, activePixels()};
+    itemDrag = {of, activePixels(), others};
+}
+
+/* How many that is, on all layers. */
+static int CountOf(const QVector<int> &of, const QVector<LayerItems::Layer> &others)
+{
+    int n = int(of.size());
+    for (const LayerItems::Layer &l : others) n += int(l.selected.size());
+    return n;
 }
 
 void DevelopProperties::endItemDrag()
@@ -305,7 +468,19 @@ void DevelopProperties::endItemDrag()
     if (G::isLogger) G::log("DevelopProperties::endItemDrag");
     const QVector<int> of = itemDrag.of;
     const PixelContent before = itemDrag.before;
+    const QVector<LayerItems::Layer> others = itemDrag.others;
     itemDrag = {};
+    if (!others.isEmpty()) {
+        bool moved = activePixels() != before;
+        for (const LayerItems::Layer &l : others)
+            if (const EditScope *is = layerCalled(l.name)) moved |= is->pixels != l.content;
+        if (moved)
+            noteScopeEdit(QString(), tr("Move annotations"),
+                          QString::number(CountOf(of, others)));
+        syncLayerPanel();
+        showPaintThumbs();
+        return;
+    }
     if (of.size() > 1) {                        // only moved: a handle is of one
         if (activePixels() != before)
             noteEdit(MoveName(before, int(of.size())), QString::number(of.size()));
@@ -314,6 +489,15 @@ void DevelopProperties::endItemDrag()
         return;
     }
     const int i = of.first();
+    if (before.isPaint()) {
+        QString value;
+        if (const QString name = strokeChangeName(before, activePixels(), i, value);
+            !name.isEmpty())
+            noteEdit(name, value);
+        syncLayerPanel();
+        showPaintThumbs();
+        return;
+    }
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     const auto had = LayerDrawing::ReadItems(before.drawing);
     const auto items = activeItems();
@@ -337,24 +521,43 @@ void DevelopProperties::endItemDrag()
 }
 
 bool DevelopProperties::moveItems(const PixelContent &from, const QVector<int> &of,
-                                  QPointF by)
+                                  const QVector<LayerItems::Layer> &others, QPointF by)
 {
     /* One by one and not the layer, so that what was erased stays where it is, as when
        one is moved in the Shape tool. */
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
-    EditScope *l = activeScope();
-    if (of.isEmpty() || frame.isEmpty() || !l || !activeItems()) return false;
-    if (by.isNull()) {                          // back where it began, to the digit
-        l->pixels = from;
-        return true;
-    }
-    const auto with = LayerItems::changed(from, frame, [&](PixelContent &one, int i) {
-        if (!of.contains(i)) return false;
-        one = LayerTransform::moved(one, by, false, frame);
-        return true;
-    });
-    if (with) l->pixels = *with;
-    return with.has_value();
+    if (of.isEmpty() || frame.isEmpty()) return false;
+    auto move = [&](EditScope *l, const PixelContent &was, const QVector<int> &at) {
+        if (!l || l->pixels.isDrawing() != was.isDrawing() ||
+            l->pixels.isPaint() != was.isPaint())
+            return false;
+        if (by.isNull()) {                      // back where it began, to the digit
+            l->pixels = was;
+            return true;
+        }
+        if (was.isPaint()) {
+            const auto strokes = strokesOf(was);
+            const auto with = !strokes ? std::nullopt
+                : StrokeItems::changed(was, *strokes, frame, [&](PixelContent &one, int i) {
+                      if (!at.contains(i)) return false;
+                      one = LayerTransform::moved(one, by, false, frame);
+                      return true;
+                  });
+            if (with) l->pixels = *with;
+            return with.has_value();
+        }
+        const auto with = LayerItems::changed(was, frame, [&](PixelContent &one, int i) {
+            if (!at.contains(i)) return false;
+            one = LayerTransform::moved(one, by, false, frame);
+            return true;
+        });
+        if (with) l->pixels = *with;
+        return with.has_value();
+    };
+    bool any = move(activeScope(), from, of);
+    for (const LayerItems::Layer &l : others)
+        any |= move(layerCalled(l.name), l.content, l.selected);
+    return any;
 }
 
 void DevelopProperties::onItemsGrabbed()
@@ -366,12 +569,13 @@ void DevelopProperties::onItemsMoved(QPointF by, bool done)
 {
     /* All that are selected, from where they were when the drag began. */
     const QVector<int> of = selectedItems();
-    if (currentImagePath.isEmpty() || of.isEmpty() || !activeItems()) return;
-    beginItemDrag(of);
-    moveItems(itemDrag.before, of, by);
+    if (currentImagePath.isEmpty() || of.isEmpty()) return;
+    beginItemDrag(of, selectedElsewhere());
+    moveItems(itemDrag.before, of, itemDrag.others, by);
     if (done) endItemDrag();
     else syncLayerPanel();                      // X and Y run along
     emit paramsChanged();
+    if (done) packIfLong();
 }
 
 QVector<int> DevelopProperties::itemsToMove() const
@@ -417,13 +621,22 @@ void DevelopProperties::onItemsNudged(QPointF by)
     /* An arrow key. Those pressed in a row are one step. */
     if (currentImagePath.isEmpty()) return;
     const QVector<int> of = itemsToMove();
-    if (!moveItems(activePixels(), of, by)) return;
-    const int n = int(of.size());
-    noteEdit(MoveName(activePixels(), n), n > 1 ? QString::number(n) : QString(),
-             "layer/nudge" + rowsKey());
+    const QVector<LayerItems::Layer> others = selectedElsewhere();
+    if (!moveItems(activePixels(), of, others, by)) return;
+    const int n = CountOf(of, others);
+    QString key = "layer/nudge" + rowsKey();
+    for (const LayerItems::Layer &l : others) {
+        key += "/" + l.name;
+        for (int i : l.selected) key += "," + QString::number(i);
+    }
+    if (!others.isEmpty())
+        noteScopeEdit(QString(), tr("Move annotations"), QString::number(n), key);
+    else
+        noteEdit(MoveName(activePixels(), n), n > 1 ? QString::number(n) : QString(), key);
     syncLayerPanel();
     showPaintThumbs();
     emit paramsChanged();
+    packIfLong();
 }
 
 /* ---- Several in the Shape tool ---- */
@@ -465,10 +678,14 @@ void DevelopProperties::onShapeTaken(int i)
 void DevelopProperties::fillItemList(LayerPanel::State &st) const
 {
     /* What is on the layer, in the order it was drawn. Those that would read the same are
-       numbered. Paint is one item, as on the photo. */
+       numbered. */
     if (!activeIsPixelLayer()) return;
     if (activePixels().isPaint()) {
-        st.items.append({0, tr("Paint"), !selectedItems().isEmpty()});
+        const QVector<int> now = selectedItems();
+        const int n = itemsOn(activePixels());
+        for (int i = 0; i < n; ++i)
+            st.items.append({i, n > 1 ? tr("Stroke %1").arg(i + 1) : tr("Stroke"),
+                             now.contains(i)});
         return;
     }
     const auto items = activeItems();
@@ -493,8 +710,7 @@ void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
 {
 /*
     From the Select menu: those are selected. Shapes are in the Shape tool, all of them at
-    once, where they can be moved too. Texts have their handles without a tool, and paint
-    shows its border.
+    once, where they can be moved too. Texts and strokes have their handles without a tool.
 */
     if (G::isLogger) G::log("DevelopProperties::onItemsChosen");
     const auto listed = activeItems();

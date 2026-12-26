@@ -104,7 +104,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     paintHeader = makeHeader(tr("Paint Parameters"), "PaintParameters");
     outer->addWidget(paintHeader);
     QVBoxLayout *toolRows = addBody(toolsBody);
-    /* Four at a time. They must not be narrower than their words: the dock is as wide as
+    /* Five at a time. They must not be narrower than their words: the dock is as wide as
        this row at least (MW), and with buttonCss's min-width 0 the row would seem to need
        next to nothing, and the words be cut off in a narrow dock. */
     const QString btnCss = buttonCss(6);
@@ -121,6 +121,9 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
         b->setFocusPolicy(Qt::NoFocus);         // Return and Esc stay the tool's
         return b;
     };
+    newBtn = button(tr("New") + " " + QChar(0x25BE));   // as wide as it gets: of shapes
+    newBtn->setCheckable(true);
+    connect(newBtn, &QPushButton::clicked, this, &LayerPanel::startNew);
     selectBtn = button(tr("Select") + " " + QChar(0x25BE));     // the menu cue
     connect(selectBtn, &QPushButton::clicked, this, &LayerPanel::showSelectMenu);
     moveBtn = button(tr("Move"));
@@ -153,12 +156,13 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                                        QSizePolicy::Maximum));
     tools->addWidget(toolsPad);
     tools->addStretch(1);
+    tools->addWidget(newBtn);
     tools->addWidget(selectBtn);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
     tools->addWidget(alignBtn);
     tools->addWidget(blurBtn);
-    blurBtn->hide();                    // it and Align are never both there (setState)
+    blurBtn->hide();                    // never there with New and Align (setState)
     tools->addStretch(1);
     tools->addWidget(toolsHelp);
     toolRows->addLayout(tools);
@@ -178,7 +182,10 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(colorBtn, &QAbstractButton::clicked, this, [this] {
         colorBtn->edit(tr("Paint Color"));
     });
-    connect(colorBtn, &ColorSwatch::edited, this, &LayerPanel::colorEdited);
+    connect(colorBtn, &ColorSwatch::edited, this, &LayerPanel::editColor);
+    connect(colorBtn, &ColorSwatch::canceled, this, [this] {
+        if (ofStrokes) emit strokesEdited(StrokeItems::Color, QVariant());
+    });
     QWidget *recent = new QWidget(paintRows);
     recent->setAttribute(Qt::WA_TranslucentBackground);
     QHBoxLayout *rl = new QHBoxLayout(recent);
@@ -186,7 +193,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     rl->setSpacing(6);
     for (ColorSwatch *&b : recentBtns) {
         b = new ColorSwatch(QSize(18, 18), recent);
-        connect(b, &QAbstractButton::clicked, this, [this, b] { emit colorEdited(b->color()); });
+        connect(b, &QAbstractButton::clicked, this, [this, b] { editColor(b->color()); });
         rl->addWidget(b);
     }
     paintColor = makeRows();
@@ -195,7 +202,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     paintColor->fitHeight(0);
     pl->addWidget(paintColor);
     for (ColorSwatch *b : recentBtns) b->hide();        // once they have made their row
-    QLabel *pickLbl = new QLabel(tr("Opt/Alt-click the photo to take a color from it."),
+    pickLbl = new QLabel(tr("Opt/Alt-click the photo to take a color from it."),
                                  paintRows);
     pickLbl->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
     pickLbl->setWordWrap(true);
@@ -240,10 +247,17 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                          1, 100);
     brushRows->fitHeight(0);
     connect(brushRows, &PanelEditor::settingChanged, this,
-            [this](const QString &, const QVariant &) {
-        emit brushEdited(brushRows->sliderInt("brushSize") / 10.0,
-                         brushRows->sliderInt("brushFeather"),
-                         brushRows->sliderInt("brushFlow"));
+            [this](const QString &key, const QVariant &) {
+        const double value = brushRows->sliderInt(key) / (key == "brushSize" ? 10.0 : 1.0);
+        if (ofStrokes) {
+            emit strokesEdited(key == "brushSize" ? StrokeItems::Size
+                               : key == "brushFeather" ? StrokeItems::Feather
+                                                       : StrokeItems::Flow, value);
+            return;
+        }
+        (key == "brushSize" ? nextSize : key == "brushFeather" ? nextFeather : nextFlow) =
+            value;
+        emit brushEdited(nextSize, nextFeather, nextFlow);
     });
     addRows(toolRows, brushRows);
     brushRows->hide();
@@ -505,18 +519,22 @@ void LayerPanel::setState(const State &st)
                            (st.shadow.on || mixed.contains(ShadowEdit::On)));
     /* What they are of: the one in hand, selected or the only one there is, or the whole
        layer. */
+    showPaint(st);
     using T = ShapeEdit::Type;
     const bool drawingTool = tool == LayerTool::Text || tool == LayerTool::Shape;
     const bool one = casts && (drawingTool ? st.selected < 2 : st.selected == 1);
     const bool several = casts && !one && st.count > 1;
-    showSizes(!casts || several ? QVector<Field>{Scale}
+    const bool stroke = st.isPaint && !casts && st.selected == 1;
+    showSizes(stroke ? QVector<Field>{}
+            : !casts || several ? QVector<Field>{Scale}
             : st.isText ? QVector<Field>{}
             : st.shape.type == T::Line || st.shape.type == T::Arrow
             ? QVector<Field>{Length} : QVector<Field>{Width, Height});
-    const bool sized = own && (!drawingTool || st.oneInHand) && !(casts && st.selected > 1);
+    const bool sized = own && (!drawingTool || st.oneInHand) && st.selected < 2;
     sizeRows->setVisible(sized);
     corner->setVisible(sourced);
-    const QString what = !one ? tr("the layer") : st.isText ? tr("the text")
+    const QString what = stroke ? tr("the stroke")
+                       : !one ? tr("the layer") : st.isText ? tr("the text")
                                                             : tr("the shape");
     sizeRows->setRowToolTip("Rotation", tr("Degrees clockwise, about the center of %1.")
                                             .arg(what));
@@ -527,7 +545,7 @@ void LayerPanel::setState(const State &st)
              "is shown exactly as it was pasted."));
     /* Below the color, where there is one; but not below the color of a stroke that makes
        a layer of its own, since it is of the one selected. */
-    const bool painted = painting && st.paintsHere;
+    const bool painted = (painting && st.paintsHere) || ofStrokes;
     drawing->setOpacity(st.opacity, own);
     shape->setOpacity(st.opacity, own);
     paintOpacity->setSliderReal("layerOpacity", st.opacity);
@@ -544,7 +562,7 @@ void LayerPanel::setState(const State &st)
        under a header. */
     const bool brushing = tool == LayerTool::Erase || tool == LayerTool::Blur;
     const bool underHeader = casts ? !itemOpen : ofPaint && !paintOpen;
-    placeRule->setVisible(!underHeader && (casts || painting || brushing));
+    placeRule->setVisible(!underHeader && (casts || painting || ofStrokes || brushing));
     placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
     brushRule->setVisible(brushing && casts);   // its Size is not the text's
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
@@ -560,8 +578,8 @@ void LayerPanel::setState(const State &st)
                          "selected on the photo, Tab selects the next annotation.")
         : st.isShape ? tr("Choose a shape on this layer to show its handles, or all of them. "
                           "With one selected on the photo, Tab selects the next one.")
-                     : tr("Select the paint on this layer. Tab then selects the next "
-                          "annotation.")
+                     : tr("Choose a stroke on this layer to change it, or all of them. With "
+                          "one selected on the photo, Tab selects the next annotation.")
         : drawn ? tr("There are no annotations (text, shapes or paint) on this layer to "
                      "select. Use Move for the whole layer.")
                 : why);
@@ -604,6 +622,29 @@ void LayerPanel::setState(const State &st)
                                     .arg(QKeySequence("Alt+B").toString(
                                         QKeySequence::NativeText))
                               : why);
+    /* Another on this layer. A new layer that is starting needs nothing of the one
+       selected. */
+    makes = st.isText ? LayerTool::Text : st.isShape ? LayerTool::Shape : LayerTool::Paint;
+    starting = st.starting;
+    const bool above = st.drawsAbove || (ofPaint && !casts && !st.paintsHere);
+    const bool begins = above || !own || drawn;
+    newBtn->setVisible(headed && !softens);
+    newBtn->setEnabled(begins);
+    newBtn->setChecked(starting);
+    newBtn->setText(makes == LayerTool::Shape ? tr("New") + " " + QChar(0x25BE)
+                                              : tr("New"));
+    const QString away = ' ' + tr("Click New again to put the tool away.");
+    const QString other = ' ' + tr("For another layer, use Annotations at the top of the "
+                                   "Develop panel.");
+    newBtn->setToolTip(!begins ? why
+        : st.isShape ? (above ? tr("Choose a shape, then drag on the photo to draw it.")
+                              : tr("Choose a shape, then drag on the photo to draw it on "
+                                   "this layer.") + other)
+        : st.isText ? (starting ? tr("Click the photo where the text should start, then "
+                                     "type.") + away
+                                : tr("Start a new text on this layer.") + other)
+        : starting ? tr("Drag on the photo to paint.") + away
+                   : tr("Paint more on this layer.") + other);
     QString where, paintWhere;
     if (st.drawsAbove)
         where = (st.isText ? tr("What you type makes a new layer above \"%1\".")
@@ -611,6 +652,23 @@ void LayerPanel::setState(const State &st)
                     .arg(st.name);
     else if (painting && !st.paintsHere)
         paintWhere = tr("The first stroke makes a new layer above \"%1\".").arg(st.name);
+    else if (painting)
+        paintWhere = tr("Drag on the photo to paint on this layer, \"%1\".").arg(st.name);
+    else if (ofStrokes && st.selected > 0 && (st.count > 1 || st.elsewhere > 0))
+        paintWhere = (st.selected == 1
+            ? tr("These settings change the selected stroke.")
+            : tr("These settings change the %1 selected strokes.").arg(st.selected)) + ' ' +
+            (st.elsewhere > 0
+                 ? tr("They do not change what is selected on other layers. Delete deletes "
+                      "all that is selected.")
+                 : tr("Cmd/Ctrl + click adds or removes one, and Esc selects none."));
+    else if (ofStrokes && st.selected == 0 && st.count > 1)
+        paintWhere = (st.count == 2
+            ? tr("These settings change both strokes on this layer.")
+            : tr("These settings change all %1 strokes on this layer.").arg(st.count)) +
+            ' ' + (tool == LayerTool::Move
+                 ? tr("To change one, press Esc and click it on the photo.")
+                 : tr("To change one, click it on the photo."));
     else if (casts && drawingTool && st.selected > 1)
         where = tr("These settings change the %1 selected shapes. Drag a handle to change "
                    "only that one, or click one to select it alone.").arg(st.selected);
@@ -618,15 +676,26 @@ void LayerPanel::setState(const State &st)
         where = st.isText ? st.oneInHand
                           ? tr("Click beside the text to add another to this layer.")
                           : tr("Click the photo to add a text to this layer.")
-                          : tr("Drag beside the shapes to add another to this layer.");
-    else if (casts && st.count > 1 && st.selected > 0)
+                          : !starting
+                          ? tr("Drag beside the shapes to add another to this layer.")
+                          : st.shape.type == T::Ellipse
+                          ? tr("Drag on the photo to add an ellipse to this layer.")
+                          : st.shape.type == T::Line
+                          ? tr("Drag on the photo to add a line to this layer.")
+                          : st.shape.type == T::Arrow
+                          ? tr("Drag on the photo to add an arrow to this layer.")
+                          : tr("Drag on the photo to add a rectangle to this layer.");
+    else if (casts && st.selected > 0 && (st.count > 1 || st.elsewhere > 0))
         where = (st.selected == 1
             ? st.isText ? tr("These settings change the selected text.")
                         : tr("These settings change the selected shape.")
             : (st.isText ? tr("These settings change the %1 selected texts.")
                          : tr("These settings change the %1 selected shapes."))
                   .arg(st.selected)) + ' ' +
-            tr("Cmd/Ctrl + click adds or removes one, and Esc selects none.");
+            (st.elsewhere > 0
+                 ? tr("They do not change what is selected on other layers. Delete deletes "
+                      "all that is selected.")
+                 : tr("Cmd/Ctrl + click adds or removes one, and Esc selects none."));
     else if (several) {
         const QString how = tr("To change one, click it on the photo.");
         where = (st.count == 2
@@ -643,9 +712,10 @@ void LayerPanel::setState(const State &st)
     };
     say(itemLbl, where);
     say(paintLbl, paintWhere);
-    paintRows->setVisible(painting);
+    paintRows->setVisible(painting || ofStrokes);
+    pickLbl->setVisible(painting);              // the click is the Paint tool's
     blurRows->setVisible(tool == LayerTool::Blur);
-    brushRows->setVisible(brushing || painting);
+    brushRows->setVisible(brushing || painting || ofStrokes);
     /* What could not be drawn of a text is told with its rows folded too. */
     const bool baked = say(bakedLbl, st.baked);
     const bool left = say(foldedLbl, st.isText && !itemOpen ? st.text.note : QString());
@@ -655,10 +725,26 @@ void LayerPanel::setState(const State &st)
     populating = false;
 }
 
+void LayerPanel::startNew()
+{
+/*
+    New: another text, or paint, at once; of the shapes the one chosen from its menu.
+*/
+    if (G::isLogger) G::log("LayerPanel::startNew");
+    newBtn->setChecked(starting);           // it follows the tool, not the click
+    if (makes != LayerTool::Shape) { emit newRequested(makes, -1); return; }
+    QMenu menu(this);
+    for (int t = 0; t < ShapeEdit::TypeCount; ++t)
+        menu.addAction(ShapeEdit::nameOf(t))->setData(t);
+    if (const QAction *chosen = menu.exec(newBtn->mapToGlobal(
+            QPoint(0, newBtn->height() + 2))))
+        emit newRequested(LayerTool::Shape, chosen->data().toInt());
+}
+
 void LayerPanel::showSelectMenu()
 {
 /*
-    All, and each text or shape on the layer. The check is on what is selected now.
+    All, and each text, shape or stroke on the layer. The check is on what is selected now.
 */
     if (G::isLogger) G::log("LayerPanel::showSelectMenu");
     /* A copy: closing the menu can settle a text being typed, which comes to setState. */
@@ -743,9 +829,58 @@ void LayerPanel::showAlignMenu()
 
 void LayerPanel::setBrush(double size, double feather, double flow)
 {
+    nextSize = size;
+    nextFeather = feather;
+    nextFlow = flow;
+    if (ofStrokes) return;                      // showPaint has them when it is their turn
     brushRows->setSliderReal("brushSize", size);
     brushRows->setSliderReal("brushFeather", feather);
     brushRows->setSliderReal("brushFlow", flow);
+}
+
+void LayerPanel::editColor(const QColor &color)
+{
+    if (ofStrokes) emit strokesEdited(StrokeItems::Color, color);
+    else emit colorEdited(color);
+}
+
+void LayerPanel::showPaint(const State &st)
+{
+/*
+    Color, Size, Feather and Flow: of the strokes the rows are about, or of the brush in
+    hand.
+*/
+    const bool was = ofStrokes;
+    ofStrokes = st.ofStrokes;
+    if (!ofStrokes && !was) return;             // setPaint and setBrush keep them
+    auto mixed = [&](int f) { return ofStrokes && st.strokes.mixed.contains(f); };
+    colorBtn->setColor(ofStrokes ? st.strokes.color : nextColor, mixed(StrokeItems::Color));
+    colorBtn->setToolTip(!ofStrokes
+        ? tr("The color to paint with. Click to choose another, or hold Opt/Alt and click "
+             "the photo to take one from it.")
+        : mixed(StrokeItems::Color)
+        ? tr("The strokes have different colors. Click to choose one for all.")
+        : tr("The color of the paint. Click to choose another."));
+    auto row = [&](const char *key, int field, double value, const QString &same,
+                   const QString &differ) {
+        brushRows->setSliderReal(key, value);
+        brushRows->setMixed(key, mixed(field));
+        brushRows->setRowToolTip(key, mixed(field) ? differ : same);
+    };
+    row("brushSize", StrokeItems::Size, ofStrokes ? st.strokes.size : nextSize,
+        ofStrokes ? tr("How thick the stroke is, as a percentage of the photo's long edge.")
+                  : tr("Brush diameter, as a percentage of the photo's long edge. The mouse "
+                       "wheel and [ ] on the photo change it too."),
+        tr("The strokes differ in this. Drag or type to make them all as thick."));
+    row("brushFeather", StrokeItems::Feather, ofStrokes ? st.strokes.feather : nextFeather,
+        ofStrokes ? tr("How soft the stroke's edge is.")
+                  : tr("How soft the brush's edge is. Shift with the wheel or [ ] on the "
+                       "photo changes it too."),
+        tr("The strokes differ in this. Drag or type to make them all as soft."));
+    row("brushFlow", StrokeItems::Flow, ofStrokes ? st.strokes.flow : nextFlow,
+        ofStrokes ? tr("How much color the stroke lays down.")
+                  : tr("How much one stroke lays down, takes away or softens."),
+        tr("The strokes differ in this. Drag or type to make them all the same."));
 }
 
 void LayerPanel::setBlur(double amount)
@@ -755,7 +890,8 @@ void LayerPanel::setBlur(double amount)
 
 void LayerPanel::setPaint(const QColor &color, const QVector<QColor> &recent)
 {
-    colorBtn->setColor(color);
+    nextColor = color;
+    if (!ofStrokes) colorBtn->setColor(color);
     paintColor->setRowShown("paintRecent", !recent.isEmpty());
     for (int i = 0; i < kRecentColors; ++i) {
         ColorSwatch *b = recentBtns[i];

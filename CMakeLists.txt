@@ -191,6 +191,7 @@ set(WINNOW_SOURCES
     Develop/Layers/developregroup.cpp
     Develop/Layers/developselect.cpp
     Develop/Layers/developshapes.cpp
+    Develop/Layers/developstrokes.cpp
     Develop/Layers/developstyle.cpp
     Develop/Layers/developtext.cpp
     Develop/Layers/drawingpanel.cpp
@@ -741,6 +742,7 @@ set(WINNOW_HEADERS
     Develop/Layers/itemhandles.h
     Develop/Layers/layertransform.h
     Develop/Layers/layeritems.h
+    Develop/Layers/strokeitems.h
     Develop/Layers/layerrows.h
     Develop/Layers/layerdrawing.h
     Develop/Layers/layersoft.h

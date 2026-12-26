@@ -10,13 +10,15 @@
     a text's corner makes its letters larger with the far corner staying put, a shape's
     handle goes where the pointer takes it with the far side staying put, a line's middle
     bends it, and the round one turns it about its middle. None of them touches the other
-    items or the outline's width. A drag inside a selected one moves all that are selected
+    items or the outline's width. Strokes of paint are hit on the paint, have a text's
+    handles, and larger are thicker too. A drag inside a selected one moves all that are selected
     and nothing else; inside one that is not, it is the view's. A double-click opens a text,
-    also a small one that the first click covered with handles, and nothing else. The texts
-    of the other layers are clicked and opened too, by the name of their layer, but have
-    no handles and are not dragged until theirs is the selected one. Lined up, those that
-    are selected and no others move, only sideways or only up and down, and by what is
-    seen of them: it is measured here on the pixels. Evenly spaced, the outer two stay and
+    also a small one that the first click covered with handles, and nothing else. What is on
+    the other layers that show, texts, shapes and paint, is clicked and opened too, by the
+    name of its layer, but has no handles, and is not dragged until it is selected, alone
+    or along with others. Lined up, those that are selected and no others move, only
+    sideways or only up and down, and by what is seen of them: it is measured here on the
+    pixels. Evenly spaced, the outer two stay and
     the gaps are the same, or their middles are as far apart where there is no room for
     gaps, and never do two change places.
 */
@@ -92,6 +94,35 @@ PixelContent three(double rotation = 0.0)
 {
     return layerOf({boxAt({500, 500}, {2500, 2000}), boxAt({1000, 1000}, {1400, 1200}),
                     lineAt({2800, 600}, {3600, 1400})}, rotation);
+}
+
+/* Strokes through points of the photo, with a brush `size` percent of its long edge. */
+PixelContent paintAlong(const std::vector<std::vector<QPointF>> &paths, double size)
+{
+    LayerStrokes::List all;
+    for (const auto &path : paths) {
+        LayerStrokes::Stroke s;
+        s.what = LayerStrokes::Do::Paint;
+        s.size = size;
+        for (const QPointF &p : path)
+            s.pts.emplace_back(LayerStrokes::Settled(p.x() / kFrame.width()),
+                               LayerStrokes::Settled(p.y() / kFrame.height()));
+        all.push_back(s);
+    }
+    return StrokeItems::withStrokes(freshPaint(kFrame), all);
+}
+
+/* A level stroke that fills each box but for the round ends. */
+PixelContent paintIn(const QVector<QRectF> &boxes)
+{
+    LayerStrokes::List all;
+    for (const QRectF &b : boxes) {
+        const double r = b.height() / 2.0, y = b.center().y();
+        all.push_back(LayerStrokes::FromJson(
+            paintAlong({{{b.left() + r, y}, {b.right() - r, y}}},
+                       b.height() / kFrame.width() * 100.0).strokes).front());
+    }
+    return StrokeItems::withStrokes(freshPaint(kFrame), all);
 }
 
 struct Hand {
@@ -200,7 +231,10 @@ private slots:
     void aLevelLineCanBeHit();
     void toggleIsPassedOn();
     void aPressThatLeavesItIsNoClick();
-    void paintIsOneItem();
+    void strokesAreHitOnThePaint();
+    void aStrokeIsPulled_data();
+    void aStrokeIsPulled();
+    void strokesTakenOut();
     void nothingBesideThePicture();
     void anUnreadableOneKeepsItsPlace();
     void theHoverGoesWithTheItem();
@@ -221,7 +255,10 @@ private slots:
     void aDoubleClickOpensAText();
     void aSmallTextOpensToo();
     void textsOfOtherLayers();
-    void theLayersWithText();
+    void shapesAndPaintOfOtherLayers();
+    void selectedOnSeveralLayers();
+    void theLayersThatShow();
+    void theLayersForAnother();
     void whatIsSeenOfIt();
     void linedUp_data();
     void linedUp();
@@ -316,22 +353,168 @@ void TstItemPicker::aPressThatLeavesItIsNoClick()
     QVERIFY(h.clicked.isEmpty());
 }
 
-void TstItemPicker::paintIsOneItem()
+void TstItemPicker::strokesAreHitOnThePaint()
 {
     PixelContent c = freshPaint(kFrame);
     Hand empty(c);
     QVERIFY(!empty.picker.isActive());                  // nothing painted yet
-    c.strokes = "[{}]";
-    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);        // (1000, 750) to (2000, 1500)
+    /* A corner painted with a brush 80 photo pixels wide, and one that crosses it. */
+    c = paintAlong({{{500, 500}, {500, 2000}, {2500, 2000}}, {{300, 1000}, {1500, 1000}}}, 2.0);
     QVERIFY(c.isPaint());
     Hand h(c);
-    QVERIFY(h.click({1500, 1100}));
+    QVERIFY(h.click({500, 1500}));
     QCOMPARE(h.last(), 0);
-    QVERIFY(!h.click({2500, 1100}));
-    /* A pasted picture has none to select. */
-    c.asset = "0123";
-    Hand pasted(c);
-    QVERIFY(!pasted.picker.isActive());
+    QVERIFY(h.click({2000, 2030}));
+    QCOMPARE(h.last(), 0);
+    QVERIFY(h.click({1200, 1000}));                     // in the first one's box as well
+    QCOMPARE(h.last(), 1);
+    QVERIFY(h.click({500, 1000}));                      // where they cross: the upper one
+    QCOMPARE(h.last(), 1);
+    QVERIFY(!h.click({1500, 1500}));                    // in its box, and not on it
+    /* Selected, it can be taken hold of there, but not where another one is. */
+    h.picker.setContent(c, {0});
+    QVERIFY(h.click({1500, 1500}));
+    QCOMPARE(h.last(), 0);
+    QVERIFY(h.click({1200, 1000}));
+    QCOMPARE(h.last(), 1);
+    /* What was erased is no item, and does not count. */
+    LayerStrokes::List all = LayerStrokes::FromJson(c.strokes);
+    LayerStrokes::Stroke hole;
+    hole.pts = {{0.5, 0.5}};
+    all.insert(all.begin() + 1, hole);
+    h.picker.setContent(StrokeItems::withStrokes(c, all), {});
+    QVERIFY(h.click({1200, 1000}));
+    QCOMPARE(h.last(), 1);
+    /* Words on a wide stroke are reached, and the stroke beside them. */
+    ItemPicker p(makeCanvas());
+    p.setContent(paintIn({{1000, 1000, 2400, 800}}), {},
+                 {{"words", layerOf({wordsAt("Heron", {1500, 1500})})}});
+    QVERIFY(p.itemAt(viewOf({1520, 1480})) >= ItemPicker::kElsewhere);
+    QCOMPARE(p.itemAt(viewOf({3000, 1200})), 0);
+    /* Some of them still in the file: none can be selected. A pasted picture has none. */
+    PixelContent stored = c, pasted = c;
+    stored.strokeAsset = "0123";
+    pasted.asset = "0123";
+    QVERIFY(!Hand(stored).picker.isActive());
+    QVERIFY(!Hand(pasted).picker.isActive());
+}
+
+void TstItemPicker::aStrokeIsPulled_data()
+{
+    onTheBorderAndInside_data();
+}
+
+void TstItemPicker::aStrokeIsPulled()
+{
+    /* Moved, sized and turned by its handles; the others and what was erased stay, to the
+       digit. */
+    QFETCH(double, rotation);
+    PixelContent layer = paintAlong({{{600, 600}, {900, 800}},
+                                     {{1500, 1200}, {2100, 1200}, {2100, 1700}}}, 2.0);
+    LayerStrokes::List made = LayerStrokes::FromJson(layer.strokes);
+    LayerStrokes::Stroke hole;
+    hole.pts = {{0.5, 0.5}};
+    made.push_back(hole);
+    layer = turnedTo(StrokeItems::withStrokes(layer, made), rotation, kFrame);
+    int steps = 0;
+    PixelContent before;
+    ItemPicker p(makeCanvas());
+    p.setContent(layer, {1});
+    QObject::connect(&p, &ItemPicker::grabbed, &p, [&] { before = layer; });
+    auto change = [&](auto what, bool done) {
+        layer = *StrokeItems::changed(before, *StrokeItems::read(before), kFrame, what);
+        steps += done;
+        p.setContent(layer, {1});
+    };
+    QObject::connect(&p, &ItemPicker::placed, &p,
+                     [&](int item, const PixelContent &now, bool done) {
+        change([&, now](PixelContent &one, int i) {
+            if (i != item) return false;
+            one = now;
+            return true;
+        }, done);
+    });
+    QObject::connect(&p, &ItemPicker::moved, &p, [&](QPointF by, bool done) {
+        change([&, by](PixelContent &one, int i) {
+            if (i != 1) return false;
+            one = moved(one, by, false, kFrame);
+            return true;
+        }, done);
+    });
+    auto stroke = [&](size_t k) { return LayerStrokes::FromJson(layer.strokes)[k]; };
+    auto box = [&] { return corners(StrokeItems::alone(layer, stroke(1), kFrame), kFrame); };
+    auto at = [&](size_t k) { return StrokeItems::pathOf(layer, stroke(1), kFrame).pts[k]; };
+    auto handles = [&] {
+        auto q = box();
+        for (QPointF &c : q) c = viewOf(c);
+        return ToolBox::grown(q, ItemHandles::kOut);
+    };
+    auto pull = [&](QPointF from, QPointF to) {
+        if (!p.grab(from)) return false;
+        p.dragTo((from + to) / 2.0, Qt::NoModifier);
+        p.dragTo(to, Qt::NoModifier);
+        p.drop(false);
+        return true;
+    };
+    auto close = [](QPointF a, QPointF b) { return QLineF(a, b).length() < 1.0; };
+
+    /* Moved, from anywhere on it. */
+    const QPointF a = at(0), b = at(2), by(300, -140);
+    p.hoverAt(viewOf(a));
+    QCOMPARE(p.cursor().shape(), Qt::SizeAllCursor);
+    QVERIFY(pull(viewOf(a), viewOf(a + by)));
+    QVERIFY(close(at(0), a + by) && close(at(2), b + by));
+    QCOMPARE(stroke(1).size, 2.0);
+    QCOMPARE(stroke(1).turn, 0.0);
+
+    /* A corner: half as large and half as thick, the far corner staying. */
+    const auto q = box();
+    const auto h = handles();
+    QVERIFY(pull(h[2], h[2] + (viewOf(q[0]) - viewOf(q[2])) / 2.0));
+    QVERIFY(close(box()[0], q[0]) && close(box()[2], (q[0] + q[2]) / 2.0));
+    QVERIFY(std::abs(stroke(1).size - 1.0) < 0.01);
+
+    /* The round one: a quarter turn about its middle. Its box turns with it, and it is as
+       large as before. */
+    const auto r = box();
+    const QPointF middle = (r[0] + r[2]) / 2.0, end = at(2);
+    const QPointF knob = ToolBox::turnHandle(handles()), arm = knob - viewOf(middle);
+    QVERIFY(pull(knob, viewOf(middle) + QPointF(-arm.y(), arm.x())));
+    QVERIFY(std::abs(wrapped(stroke(1).turn - 90.0)) < 0.01);
+    const QPointF off = end - middle;
+    QVERIFY(close(at(2), middle + QPointF(-off.y(), off.x())));
+    QVERIFY(close(box()[0], middle + QPointF(-(r[0] - middle).y(), (r[0] - middle).x())));
+    QVERIFY(std::abs(QLineF(box()[0], box()[1]).length() - QLineF(r[0], r[1]).length()) < 1.0);
+
+    QCOMPARE(steps, 3);
+    QVERIFY(stroke(0) == made[0] && stroke(2) == made[2]);
+}
+
+void TstItemPicker::strokesTakenOut()
+{
+    /* Some of them deleted, and where the others are after that and after its Undo. What
+       was erased stays. */
+    PixelContent c = paintAlong({{{100, 100}}, {{600, 600}}, {{900, 900}}}, 2.0);
+    LayerStrokes::List all = LayerStrokes::FromJson(c.strokes);
+    LayerStrokes::Stroke hole;
+    hole.pts = {{0.5, 0.5}};
+    all.insert(all.begin() + 1, hole);
+    c = StrokeItems::withStrokes(c, all);
+    const PixelContent less = StrokeItems::without(c, all, {1});
+    const LayerStrokes::List left = LayerStrokes::FromJson(less.strokes);
+    QCOMPARE(left.size(), size_t(3));
+    QVERIFY(left[0] == all[0] && left[1] == hole && left[2] == all[3]);
+    using V = QVector<int>;
+    QCOMPARE(StrokeItems::whereNow(all, left, V({2, 1, 0})), V({1, 0}));
+    QCOMPARE(StrokeItems::whereNow(left, all, V({1, 0})), V({2, 0}));
+    /* Another color for one: nothing else of it changes, nor any of the others. */
+    const PixelContent red = StrokeItems::restyled(c, all, {2},
+        [](LayerStrokes::Stroke &s, int) { s.color = qRgb(255, 0, 0); });
+    LayerStrokes::List now = LayerStrokes::FromJson(red.strokes);
+    QCOMPARE(now[3].color, qRgb(255, 0, 0));
+    now[3].color = all[3].color;
+    QVERIFY(now == all);
+    QVERIFY(StrokeItems::restyled(c, all, {2}, [](LayerStrokes::Stroke &, int) {}) == c);
 }
 
 void TstItemPicker::nothingBesideThePicture()
@@ -581,12 +764,15 @@ void TstItemPicker::onlySelectedOnesHaveHandles()
     QCOMPARE(t.clicked.last().at(0).toInt(), 1);
     QCOMPARE(t.layer.drawing, had);
     QCOMPARE(t.steps, 0);
-    /* Nor has paint any, which is one item and has no size of its own. */
-    PixelContent c = freshPaint(kFrame);
-    c.strokes = "[{}]";
-    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    /* A stroke has them when it is selected. */
+    PixelContent c = paintIn({{1000, 750, 1000, 750}});
     ItemPicker paint(makeCanvas());
     paint.setContent(c, {0});
+    QVERIFY(paint.grab(viewOf({1000, 750})));
+    paint.drop(false);
+    QVERIFY(paint.grab(viewOf({2000, 1500})));
+    paint.drop(false);
+    paint.setContent(c, {});
     QVERIFY(!paint.grab(viewOf({1000, 750})) && !paint.grab(viewOf({2000, 1500})));
     /* A shape that is not selected has none, and a click on a handle is one on the
        shape. */
@@ -672,12 +858,10 @@ void TstItemPicker::whatIsNotMoved()
     QCOMPARE(t.picker.cursor().shape(), Qt::SizeAllCursor);
     QVERIFY(t.picker.grab(viewOf({2000, 1700})));
     t.picker.drop(false);
-    /* Paint. */
-    PixelContent c = freshPaint(kFrame);
-    c.strokes = "[{}]";
-    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    /* Paint that is not selected. */
+    PixelContent c = paintIn({{1000, 750, 1000, 750}});
     ItemPicker paint(makeCanvas());
-    paint.setContent(c, {0});
+    paint.setContent(c, {});
     paint.hoverAt(viewOf({1500, 1100}));
     QCOMPARE(paint.cursor().shape(), Qt::PointingHandCursor);
     QVERIFY(!paint.grab(viewOf({1500, 1100})));
@@ -719,9 +903,7 @@ void TstItemPicker::aDoubleClickOpensAText()
     /* Shapes and paint have no words. */
     Hand shapes(three(), {1});
     QVERIFY(!shapes.picker.open(viewOf({1200, 1100})));
-    PixelContent c = freshPaint(kFrame);
-    c.strokes = "[{}]";
-    c.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
+    PixelContent c = paintIn({{1000, 750, 1000, 750}});
     Hand paint(c, {0});
     QVERIFY(!paint.picker.open(viewOf({1500, 1100})));
 }
@@ -810,9 +992,110 @@ void TstItemPicker::textsOfOtherLayers()
     QVERIFY(!p.isActive() && !click(heron));
 }
 
-void TstItemPicker::theLayersWithText()
+void TstItemPicker::shapesAndPaintOfOtherLayers()
+{
+    /* With a text layer selected, or Base: three shapes on one layer and paint on another,
+       inside the biggest of them. */
+    PixelContent paint = paintIn({{1800, 1200, 400, 300}});
+    const QVector<LayerItems::Layer> others{{"shapes", three()}, {"paint", paint}};
+    const PixelContent text = layerOf({wordsAt("Egret", {2700, 2600})});
+    for (const PixelContent &selected : {text, PixelContent()}) {
+        ItemPicker p(makeCanvas());
+        QSignalSpy clicked(&p, &ItemPicker::clicked);
+        QSignalSpy away(&p, &ItemPicker::clickedElsewhere);
+        p.setContent(selected, {}, others);
+        QVERIFY(p.isActive());
+        auto goesTo = [&](QPointF photo, const QString &layer, int item) {
+            p.hoverAt(viewOf(photo));
+            if (!p.isOver() || p.cursor().shape() != Qt::PointingHandCursor) return false;
+            if (p.grab(viewOf(photo)) || p.open(viewOf(photo))) return false;
+            const int had = away.count();
+            if (!p.press(viewOf(photo))) return false;
+            p.release(viewOf(photo), false);
+            return away.count() == had + 1 && away.last().at(0).toString() == layer &&
+                   away.last().at(1).toInt() == item;
+        };
+        QVERIFY(goesTo({600, 1800}, "shapes", 0));      // inside it, where nothing is drawn
+        QVERIFY(goesTo({500, 1200}, "shapes", 0));      // on its line
+        QVERIFY(goesTo({1200, 1100}, "shapes", 1));     // the smaller one
+        QVERIFY(goesTo({3200, 1000}, "shapes", 2));
+        QVERIFY(goesTo({2000, 1350}, "paint", 0));
+        QVERIFY(clicked.isEmpty());
+        /* Beside them all is the view's. */
+        p.hoverAt(viewOf({300, 2700}));
+        QVERIFY(!p.isOver() && !p.press(viewOf({300, 2700})));
+
+        /* Clicked, its layer is the selected one: they can be moved. */
+        p.setContent(three(), {1}, {{"paint", paint}});
+        QVERIFY(p.grab(viewOf({1200, 1100})));
+        p.drop(false);
+        p.setContent(paint, {0}, {{"shapes", three()}});
+        QVERIFY(p.grab(viewOf({2000, 1350})));
+        p.drop(false);
+    }
+    /* A paint layer with nothing painted on it has none, and is not in the way. */
+    paint.strokes = R"({"strokes":[{"do":"erase","pts":[0.5,0.5],"size":4}]})";
+    ItemPicker none(makeCanvas());
+    none.setContent(PixelContent(), {}, {{"paint", paint}});
+    QVERIFY(!none.isActive());
+}
+
+void TstItemPicker::selectedOnSeveralLayers()
+{
+    /* A text on the selected layer, with a shape and paint of two others selected too. */
+    PixelContent paint = paintIn({{1800, 1200, 400, 300}});
+    const PixelContent text = layerOf({wordsAt("Egret", {2700, 2600})});
+    const QVector<LayerItems::Layer> others{{"shapes", three(), {1}}, {"paint", paint, {0}}};
+    ItemPicker p(makeCanvas());
+    QSignalSpy clicked(&p, &ItemPicker::clicked);
+    QSignalSpy away(&p, &ItemPicker::clickedElsewhere);
+    QSignalSpy moved(&p, &ItemPicker::moved);
+    QSignalSpy placed(&p, &ItemPicker::placed);
+    p.setContent(text, {0}, others);
+
+    /* A drag in the shape or the paint moves what is selected. In the one that is not, it
+       is the view's. */
+    const QPointF in(1200, 1100);
+    p.hoverAt(viewOf(in));
+    QCOMPARE(p.cursor().shape(), Qt::SizeAllCursor);
+    QVERIFY(p.grab(viewOf(in)));
+    p.dragTo(viewOf(in + QPointF(200, 80)), Qt::NoModifier);
+    QVERIFY(p.isDragging());
+    p.drop(false);
+    QCOMPARE(moved.count(), 2);
+    QCOMPARE(moved.last().at(0).toPointF(), QPointF(200, 80));
+    QVERIFY(moved.last().at(1).toBool());
+    QVERIFY(placed.isEmpty() && clicked.isEmpty() && away.isEmpty());
+    QVERIFY(!p.grab(viewOf({3200, 1000})) && p.grab(viewOf({2000, 1350})));
+    p.cancel();
+    p.dragTo(viewOf({2100, 1350}), Qt::NoModifier);
+    p.drop(false);
+    QCOMPARE(moved.count(), 4);
+    QVERIFY(placed.isEmpty() && clicked.isEmpty() && away.isEmpty());
+
+    /* A press that does not move is a click on it, by its layer, to take it out. */
+    QVERIFY(p.grab(viewOf(in)));
+    p.drop(true);
+    QCOMPARE(away.count(), 1);
+    QCOMPARE(away.last().at(0).toString(), QString("shapes"));
+    QCOMPARE(away.last().at(1).toInt(), 1);
+    QVERIFY(away.last().at(2).toBool() && clicked.isEmpty());
+
+    /* Not selected any more in the middle of a drag: that is over. */
+    QVERIFY(p.grab(viewOf(in)));
+    p.setContent(text, {0}, {{"shapes", three()}, {"paint", paint}});
+    QVERIFY(!p.isDragging() && !p.grab(viewOf(in)));
+}
+
+void TstItemPicker::theLayersThatShow()
 {
     const PixelContent words = layerOf({wordsAt("Heron", {1000, 1200})});
+    PixelContent paint = freshPaint(kFrame);
+    paint.strokes = "[{}]";
+    PixelContent pasted = paint;                        // painted on, and still a picture
+    pasted.asset = "abc";
+    PixelContent unread = words;
+    unread.drawing = "{";
     EditStack s;
     auto add = [&s](const QString &name, const PixelContent &c, bool shown = true) {
         EditScope l;
@@ -829,17 +1112,58 @@ void TstItemPicker::theLayersWithText()
     EditScope mask;
     mask.name = "a mask";
     s.scopes.append(mask);
+    add("paint", paint);
+    add("pasted", pasted);
+    add("unread", unread);
     add("more", words);
     auto names = [&s](int but, bool usable) {
         QStringList r;
-        for (const LayerItems::Layer &l : LayerItems::textLayersOf(
+        for (const LayerItems::Layer &l : LayerItems::shownLayersOf(
                  s, but, [usable](const PixelContent &) { return usable; }))
             r << l.name;
         return r;
     };
-    QCOMPARE(names(0, true), QStringList({"words", "more"}));
-    QCOMPARE(names(1, true), QStringList({"more"}));            // the selected one
+    QCOMPARE(names(0, true), QStringList({"words", "shapes", "paint", "more"}));
+    QCOMPARE(names(1, true), QStringList({"shapes", "paint", "more"}));     // the selected
+    QCOMPARE(names(2, true), QStringList({"words", "paint", "more"}));      // ...is left out
     QCOMPARE(names(0, false), QStringList());
+}
+
+void TstItemPicker::theLayersForAnother()
+{
+    /* Where another text, shape or paint can go: the Annotations button's menu. */
+    using LayerItems::Holds;
+    EditStack s;
+    auto add = [&s](const PixelContent &c, bool shown = true) {
+        EditScope l;
+        l.kind = int(LayerKind::Pixel);
+        l.enabled = shown;
+        l.pixels = c;
+        s.scopes.append(l);
+    };
+    const PixelContent words = layerOf({wordsAt("Heron", {1000, 1200})});
+    PixelContent paint = LayerTransform::freshPaint(kFrame);
+    paint.strokes = "[{\"do\":\"paint\"}]";
+    PixelContent pasted = paint;                        // painted on, and still pasted
+    pasted.asset = "abc";
+    PixelContent brushed = words;                       // and this one is still text
+    brushed.strokes = paint.strokes;
+    PixelContent unread = words;
+    unread.drawing = "{";
+    s.scopes.append(EditScope());                       // Base
+    QCOMPARE(LayerItems::layersOf(s, Holds::Text), QVector<int>());
+    add(words);                                         // 1
+    add(three());
+    add(paint);                                         // 3
+    s.scopes.append(EditScope());                       // a mask
+    add(pasted);                                        // 5
+    add(brushed, /*shown=*/false);                      // the menu says it is hidden
+    add(unread);                                        // 7
+    add(three());
+    QCOMPARE(LayerItems::layersOf(s, Holds::Text), QVector<int>({1, 6}));
+    QCOMPARE(LayerItems::layersOf(s, Holds::Shapes), QVector<int>({2, 8}));
+    QCOMPARE(LayerItems::layersOf(s, Holds::Paint), QVector<int>({3}));
+    QCOMPARE(LayerItems::layersOf(s, Holds::Nothing), QVector<int>());
 }
 
 /* The box round what is drawn, by the pixels: of a photo at a quarter size. */
@@ -1043,11 +1367,9 @@ void TstItemPicker::theNextOne()
 {
     /* Tab: along a layer in the order drawn, then on to the next layer up, and round. */
     using LayerItems::Spot;
-    PixelContent paint = freshPaint(kFrame);
-    paint.strokes = "[{}]";
-    paint.paintBox = QRectF(0.25, 0.25, 0.25, 0.25);
-    PixelContent nothing = paint;                       // rubbed out: there is no border
-    nothing.paintBox = QRectF();
+    const PixelContent paint = paintIn({{1000, 750, 1000, 750}, {200, 200, 400, 100}});
+    PixelContent nothing = freshPaint(kFrame);          // erased, and never painted on
+    nothing.strokes = R"({"strokes":[{"do":"erase","pts":[0.5,0.5],"size":4}]})";
     PixelContent pasted = freshPaint(kFrame);
     pasted.asset = "0123";
     EditStack s;
@@ -1069,11 +1391,11 @@ void TstItemPicker::theNextOne()
     add(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}));   // 7
     auto fine = [](const PixelContent &) { return true; };
     const auto all = LayerItems::spotsOf(s, false, fine);
-    QCOMPARE(all, (QVector<Spot>{{1, 0}, {1, 1}, {1, 2}, {3, 0}, {7, 0}, {7, 1}}));
+    QCOMPARE(all, (QVector<Spot>{{1, 0}, {1, 1}, {1, 2}, {3, 0}, {3, 1}, {7, 0}, {7, 1}}));
     /* The Shape tool's: shapes only. And none on a layer that cannot be worked on. */
     QCOMPARE(LayerItems::spotsOf(s, true, fine), (QVector<Spot>{{1, 0}, {1, 1}, {1, 2}}));
     QCOMPARE(LayerItems::spotsOf(s, false, [](const PixelContent &c) { return c.isPaint(); }),
-             (QVector<Spot>{{3, 0}}));
+             (QVector<Spot>{{3, 0}, {3, 1}}));
     Spot at = all.first();
     for (int i = 1; i <= all.size(); ++i) {
         at = LayerItems::nextOf(all, at, false);

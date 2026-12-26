@@ -332,7 +332,7 @@ void DevelopProperties::onTextOpened(const QString &layer, int i)
 */
     if (G::isLogger) G::log("DevelopProperties::onTextOpened", QString::number(i));
     if (currentImagePath.isEmpty() || layerToolMode != LayerTool::Off) return;
-    if (!layer.isEmpty() && !selectOn(layer, i)) return;
+    if (!layer.isEmpty() && !selectOn(layer, {i})) return;
     const auto items = activeItems();
     if (!items || i < 0 || i >= int(items->size())) return;
     const auto d = items->at(size_t(i)).drawing;
@@ -381,7 +381,7 @@ void DevelopProperties::onTextPressedAway(QPointF photo, bool onPicture)
                                        frame))
                 continue;
             setLayerTool(LayerTool::Off);
-            if (selectOn(l.name, k)) hintSelected(true);
+            if (selectOn(l.name, {k})) hintSelected();
             return;
         }
     }

@@ -26,7 +26,7 @@
     WHERE THEY ARE. In the recipe as JSON, {"strokes":[...]}, each
 
         {"do": "erase" | "restore" | "paint" | "blur", "pts": [x0,y0,x1,y1,...], "size",
-         "feather", "flow", "color": "#rrggbb" (paint), "blur": (blur)}
+         "feather", "flow", "color": "#rrggbb" (paint), "blur": (blur), "turn": (paint)}
 
     pts are fractions of the layer's own width and height, so the strokes move, scale and
     turn with it, and may lie outside 0..1. size is the brush's diameter as a percentage
@@ -34,7 +34,10 @@
     them. color is sRGB: what a color dialog gives, and what is read off the photo as it
     is shown. It goes on the layer as a pasted picture of that color would. blur is how
     far it softens: the sigma of a Gaussian, a percentage of the layer's long edge as size
-    is, so a layer made larger is as soft as it was for its size.
+    is, so a layer made larger is as soft as it was for its size. turn, left out when 0, is
+    how many degrees the stroke has been turned on its layer: pts are where that put them,
+    so it changes nothing in the picture. It is the angle of the box and the handles the
+    stroke has when it is selected (strokeitems.h).
 
     Every History step holds the recipe, so when the JSON gets long the finished strokes
     go to the .wlayers file, packed (LayerAssets::AddStrokes; PixelContent::strokeAsset):
@@ -52,11 +55,13 @@ struct Stroke {
     double size = 20.0, feather = 0.0, flow = 100.0;
     QRgb   color = 0xff000000;                      // Paint's
     double blur = 0.0;                              // Blur's
+    double turn = 0.0;                              // Paint's, degrees; pts have it already
     std::vector<QPointF> pts;
     bool operator==(const Stroke &o) const
     {
         return what == o.what && size == o.size && feather == o.feather &&
-               flow == o.flow && color == o.color && blur == o.blur && pts == o.pts;
+               flow == o.flow && color == o.color && blur == o.blur && turn == o.turn &&
+               pts == o.pts;
     }
 };
 using List = std::vector<Stroke>;

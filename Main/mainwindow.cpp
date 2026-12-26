@@ -1791,9 +1791,13 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (strokes() != 2) return wrong("Undo did not take back the erasing");
                 dev->stepHistory(-1);
                 if (strokes() != 1) return wrong("Undo did not take back a stroke");
+                if (!devTestKey(imageView, Qt::Key_B, Qt::ShiftModifier) ||
+                    dev->layerTool() != LayerTool::Paint) return wrong("no Paint again");
                 dev->stepHistory(-1);
                 if (dev->pixelLayers().size() != layers - 1)
                     return wrong("Undo did not take back the layer with its first stroke");
+                if (dev->layerTool() != LayerTool::Off)
+                    return wrong("Paint stayed in hand after its layer went");
                 dev->cancelCanvasTools();
                 break;
             }
@@ -2364,9 +2368,12 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (dev->pixelLayers().size() != layers) return wrong("Undo did not restore it");
                 dev->stepHistory(1);
                 if (dev->pixelLayers().size() != layers - 1) return wrong("nor Redo delete it");
-                /* The tool stays in hand on another layer of shapes. Selecting Base puts it
-                   away, and the panel with it. */
+                /* The tool went with its layer. Picked up again it stays in hand on another
+                   layer of shapes. Selecting Base puts it away, and the panel with it. */
                 const auto *panel = developDock->findChild<LayerPanel *>();
+                if (dev->layerTool() != LayerTool::Off || !panel->isHidden())
+                    return wrong("the panel stayed after Redo deleted its layer");
+                devTestKey(imageView, Qt::Key_U, Qt::ShiftModifier);
                 dev->onScopeSelected(ShapeEdit::nameOf(ShapeEdit::Rectangle));
                 if (dev->layerTool() != LayerTool::Shape || panel->isHidden())
                     return wrong("the tool did not go along to the rectangle");
@@ -3994,9 +4001,9 @@ bool MW::developShortcutIntercept(QEvent *event)
         return true;
     }
 
-    /* Annotations (texts, shapes, paint) selected on the photo: Delete deletes those and
+    /* Annotations (texts, shapes, strokes) selected on the photo: Delete deletes those and
        not the photo, Esc selects none, Tab the next one (Shift + Tab the one before), and
-       the arrows move texts and shapes, ten times as far with Shift, where they would step
+       the arrows move them, ten times as far with Shift, where they would step
        to the next photo. Only while their borders show: not in Before, in the grid, or
        under another tool. A Delete that is held down stays theirs to the end: its repeats
        come when they are gone, and would go on to the photo. While one is dragged none of
@@ -4015,8 +4022,7 @@ bool MW::developShortcutIntercept(QEvent *event)
     if ((!nudge.isNull() || tab || (bare && (isDelete || e->key() == Qt::Key_Escape)))
         && imageView && imageView->isVisible() && imageView->showsItems()
         && developProperties && !TextEntry::keepsFromTool(fw, e->key())
-        && !developProperties->selectedItems().isEmpty()
-        && (nudge.isNull() || developProperties->canMoveSelectedItems())) {
+        && !developProperties->selectedItems().isEmpty()) {
         event->accept();
         const bool busy = isOverride || imageView->itemPicker()->isDragging();
         if (!busy && !nudge.isNull()) developProperties->onItemsNudged(nudge);

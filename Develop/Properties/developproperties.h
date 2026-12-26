@@ -467,15 +467,27 @@ public:
     /* Does the next shape, or text, go on the selected layer, or make one? */
     bool drawsOnActive() const;
     bool addsTextToActive() const;
+    bool addsToActive(int tool) const;            // LayerTool::Paint, Text or Shape
+    /* The layers another annotation of a tool's kind can go on, as the Layers list has
+       them, and why one of them cannot take it now (empty = it can). */
+    struct AnnotationLayer {
+        QString name;
+        bool    active;
+        QString why;
+    };
+    QVector<AnnotationLayer> annotationLayers(int tool);
+    /* A new one on the layer called that, or on one of its own when that is empty.
+       shape: a ShapeEdit::Type, for the Shape tool. */
+    void annotate(int tool, int shape, const QString &layer);
     /* Move to New Layer, Merge with Layer Below (developregroup.cpp). */
     DrawnCommands drawnCommands() const;
     void moveToNewLayer();
     void mergeWithLayerBelow();
-    /* The annotations (texts, shapes or paint) selected on the photo with no tool in hand
-       (developselect.cpp), by their place on the selected layer. */
+    /* The annotations (texts, shapes or strokes of paint) selected on the photo with no
+       tool in hand (developselect.cpp), by their place on the selected layer. */
     QVector<int> selectedItems() const;
-    void deleteSelectedItems();
-    bool canMoveSelectedItems() const;            // texts and shapes, not paint
+    QVector<LayerItems::Layer> selectedElsewhere() const;   // and those on other layers
+    void deleteSelectedItems();                   // on all of them
     void selectNoItems();
     int  nextShapeType();                         // what Shift+U draws: the last one
     bool blurInHand() const;                      // on a layer, or in a mask on the photo
@@ -500,7 +512,8 @@ public:
     /* MW stored `was`'s brush strokes, packed, in strokeAsset. */
     bool strokesPacked(const QString &fPath, const PixelContent &was,
                        const QString &strokeAsset);
-    bool layerStrokeUnderWay() const { return layerStrokeOpen; }
+    /* ...or one that is there being dragged, which holds the strokes it began on too. */
+    bool layerStrokeUnderWay() const { return layerStrokeOpen || !itemDrag.of.isEmpty(); }
 
     /* ---- Baked layers (developbake.cpp): the photo and the layers up to one of them
        as a single full-frame pixel layer. ---- */
@@ -883,7 +896,8 @@ public slots:
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
     void onItemClicked(int i, bool toggle);       // developselect.cpp
-    void onTextElsewhereClicked(const QString &layer, int i, bool toggle);
+    void onItemElsewhereClicked(const QString &layer, int i, bool toggle);
+    void onNewWanted(int tool, int shape);        // the panel's New button
     void onItemsChosen(const QVector<int> &at);   // the panel's Select menu
     /* A text or shape changed by its handles; i = its place on the layer, -1 = the text
        in hand. */
@@ -908,6 +922,7 @@ public slots:
     void onShapeClicked(QPointF photo, double reach);
     void onShapeDelete();
     void onShapeStyle(int field, const QVariant &value);    // ShapePanel::Field
+    void onStrokeStyle(int field, const QVariant &value);   // StrokeItems::Field
     void setPaintColor(const QColor &color);
     void setBlurAmount(double amount);            // the Blur brush's, 0 to 100
     /* Section help: every band [:] menu ends with "<section> help", opening that
@@ -1189,7 +1204,7 @@ signals:
     void layerContentChanged(const PixelContent &content);
     /* The layer whose annotations can be clicked on the photo, and which of them are
        selected; an empty content = there are none to click now. `others` are the other
-       layers whose texts can be. */
+       layers whose annotations can be. */
     void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected,
                       const QVector<LayerItems::Layer> &others);
     /* Tab came to one, with these corners on the photo (normalized): it is to be seen. */
@@ -2167,25 +2182,64 @@ private:
     struct { QString path, layer; int at = -1; } inHand;
     /* With no tool, any number can be SELECTED on the photo (developselect.cpp). */
     void selectItems(const QVector<int> &at);
-    bool selectOn(const QString &layer, int i);     // that one alone, and its layer
-    void hintSelected(bool text);
+    struct OnLayer { QString layer; QVector<int> at; };
+    /* Those alone, and their layer, with what is given on other layers. */
+    bool selectOn(const QString &layer, const QVector<int> &at,
+                  const QVector<OnLayer> &others = {});
+    void followElsewhere(const EditStack &was, const EditStack &now);
+    void hintSelected();
     QVector<int> rowItems() const;            // what the panel's rows are about
     QString rowsKey() const;
     void syncItemPicker();
-    struct { QString path, layer; QVector<int> at; } selection;
-    void beginItemDrag(const QVector<int> &of);
+    /* `layer` is the selected one. `others` go with those on it, never alone. */
+    struct { QString path, layer; QVector<int> at; QVector<OnLayer> others; } selection;
+    void beginItemDrag(const QVector<int> &of,
+                       const QVector<LayerItems::Layer> &others = {});
     void endItemDrag();
-    bool moveItems(const PixelContent &from, const QVector<int> &of, QPointF by);
+    bool moveItems(const PixelContent &from, const QVector<int> &of,
+                   const QVector<LayerItems::Layer> &others, QPointF by);
+    EditScope *layerCalled(const QString &name);
     QVector<int> itemsToMove() const;
-    struct { QVector<int> of; PixelContent before; } itemDrag;      // empty = none
+    struct {                                  // empty = none
+        QVector<int> of;
+        PixelContent before;
+        QVector<LayerItems::Layer> others;    // as they were too
+    } itemDrag;
     bool selectionHeld = false;               // the tool that is on began with one
     /* THE SHAPE TOOL CAN HAVE SEVERAL, with one of them in hand: heldShapes, empty when
        it has only that one. */
     QVector<int> heldShapes() const;
     void deleteItems(QVector<int> of);        // some of them, not the last ones
+    void deleteOnLayers(const QVector<LayerItems::Layer> &from);    // one History step
     void syncOthersInHand();
     void fillItemList(LayerPanel::State &st) const;
     QVector<int> together;
+
+    /* The strokes of a paint layer (developstrokes.cpp). Null while some of them are still
+       in the file, or cannot be read; fromFile = read them now. */
+    struct PaintRead {
+        QString asset, strokes;               // what it was read from
+        QString whole;                        // all of them, as in a recipe
+        std::shared_ptr<const LayerStrokes::List> list;
+    };
+    mutable QList<std::shared_ptr<const PaintRead>> paintReads;         // latest first
+    const PaintRead *readPaint(const PixelContent &c, bool fromFile = false) const;
+    std::shared_ptr<const LayerStrokes::List> strokesOf(const PixelContent &c,
+                                                        bool fromFile = false) const;
+    PixelContent wholePaint(PixelContent c) const;      // with none of them in the file
+    int  itemsOn(const PixelContent &c) const;          // texts, shapes or strokes
+    QVector<int> thereOn(const PixelContent &c, const QVector<int> &at) const;
+    void packIfLong();                                  // when the changes have paused
+    QTimer *packTimer = nullptr;
+    QString strokeChangeName(const PixelContent &was, const PixelContent &is, int i,
+                             QString &value) const;
+    double paintScale(const PixelContent &c) const;
+    void fillStrokeState(LayerPanel::State &st) const;
+    void savePaintBrush();
+    struct {                                  // before one color was given to several
+        QString path, layer;
+        std::shared_ptr<const LayerStrokes::List> list;
+    } strokesBefore;
     struct { QString path, layer, drawing; int field = -1; } colorsBefore;
 
     /* Text (developtext.cpp). */
@@ -2270,8 +2324,8 @@ private:
        the panel to the caller. */
     int  dressLayer(const QVariantHash &style, EditScope &l, const QVector<int> &of);
     void rememberStyle(const QVariantHash &style);        // for the next ones
-    static QString styleNote(const QVariantHash &style, const PixelContent &c, bool took,
-                             int trouble);
+    static QString styleNote(const QVariantHash &style, const PixelContent &c,
+                             const QVector<int> &of, bool took, int trouble);
     LayerPanel *layerPanel = nullptr;
     struct LayerBrush { double size = 5.0, feather = 40.0, flow = 100.0; };
     LayerBrush layerEraser;

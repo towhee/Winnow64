@@ -1344,6 +1344,7 @@ private slots:
     bool readyToDraw();                 // can text or a shape go on the photo now?
     void onTextOpened(const QString &layer, int item);      // double-clicked on the photo
     void showDevelopAnnotationMenu();   // the action row's: Paint, Text, Rectangle ...
+    void annotate(const QAction *chosen);       // ...or of New Layer > Annotations
     /* New Layer: Masks, Pixels and Annotations, in the Layers bar's [+] and the Develop
        menu. newLayerFrom does what was chosen in either. */
     void showNewLayerMenu();

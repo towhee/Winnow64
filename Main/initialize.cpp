@@ -3869,7 +3869,7 @@ void MW::createDevelopDock()
             this, &MW::onLayerToolChanged);
     connect(developProperties, &DevelopProperties::layerContentChanged,
             imageView, &ImageView::setLayerContent);
-    /* With no tool: what is on the selected layer, to click, and what that selects. */
+    /* With no tool: what is on the layers, to click, and what that selects. */
     connect(developProperties, &DevelopProperties::itemsOnPhoto, imageView,
             [this](const PixelContent &content, const QVector<int> &selected,
                    const QVector<LayerItems::Layer> &others) {
@@ -3880,7 +3880,7 @@ void MW::createDevelopDock()
     connect(imageView->itemPicker(), &ItemPicker::clicked,
             developProperties, &DevelopProperties::onItemClicked);
     connect(imageView->itemPicker(), &ItemPicker::clickedElsewhere,
-            developProperties, &DevelopProperties::onTextElsewhereClicked);
+            developProperties, &DevelopProperties::onItemElsewhereClicked);
     connect(imageView->itemPicker(), &ItemPicker::opened, this, &MW::onTextOpened);
     connect(imageView->itemPicker(), &ItemPicker::placed,
             developProperties, &DevelopProperties::onItemPlaced);
@@ -4050,7 +4050,8 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developReplaceBtn);
     developActionLayout->addSpacing(10);
 
-    /* Annotations: a click pops Paint, Text and the shapes (MW::showDevelopAnnotationMenu),
+    /* Annotations: a click pops Paint, Text and the shapes, and asks which layer a new one
+       goes on (MW::showDevelopAnnotationMenu),
        as Replace pops its tools. Lit while one of them is in hand. */
     developAnnotationBtn = new BarBtn();
     developAnnotationBtn->setSide(devActSide);

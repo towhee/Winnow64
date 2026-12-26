@@ -1660,6 +1660,20 @@ void TstLayers::damagedStrokesAreRefused()
     QString err;
     QVERIFY(LayerStrokes::Unpack(good, out, &err));
     QVERIFY(out == list);
+    /* A painted one that was turned keeps that, in the recipe as well. The others are packed
+       as they were before there was a turn, to the byte. */
+    LayerStrokes::List turned =
+        LayerStrokes::FromJson(recipe({painted(someStroke(1), qRgb(9, 90, 200)),
+                                       someStroke(2)}));
+    const QByteArray upright = LayerStrokes::Pack(turned);
+    QCOMPARE(int(qUncompress(upright)[0]), 1);
+    turned[0].turn = -12.25;
+    QVERIFY(LayerStrokes::Unpack(LayerStrokes::Pack(turned), out, &err));
+    QVERIFY(out == turned);
+    QVERIFY(LayerStrokes::FromJson(LayerStrokes::ToJson(LayerStrokes::ToArray(turned))) ==
+            turned);
+    turned[0].turn = 0.0;
+    QCOMPARE(LayerStrokes::Pack(turned), upright);
     auto refused = [&out](const QByteArray &raw) {
         QString why;
         return !LayerStrokes::Unpack(qCompress(raw), out, &why) && !why.isEmpty() &&

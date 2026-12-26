@@ -19,7 +19,7 @@ using LayerUtil::PutVar;
 
 namespace {
 
-constexpr quint8 kPackVersion = 1;
+constexpr quint8 kPackVersion = 1, kPackTurned = 2;     // 2: a Paint stroke has its turn
 constexpr double kUnit = 1e6;                       // Settled's six decimals
 
 const char kHead[] = "{\"strokes\":[";
@@ -204,6 +204,7 @@ List FromJson(const QString &json)
             s.what = Do::Paint;
             const QColor color(o.value("color").toString());
             if (color.isValid()) s.color = color.rgb();
+            s.turn = o.value("turn").toDouble();
         }
         else if (what == QLatin1String("blur")) {
             s.what = Do::Blur;
@@ -236,6 +237,7 @@ QJsonArray ToArray(const List &strokes)
                       {"pts", pts}, {"size", s.size}, {"feather", s.feather},
                       {"flow", s.flow}};
         if (s.what == Do::Paint) o.insert("color", QColor(s.color).name());
+        if (s.what == Do::Paint && s.turn != 0.0) o.insert("turn", s.turn);
         if (s.what == Do::Blur) o.insert("blur", s.blur);
         out.append(o);
     }
@@ -278,7 +280,11 @@ QByteArray Pack(const List &strokes)
     QByteArray raw;
     QDataStream out(&raw, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
-    out << kPackVersion << quint32(strokes.size());
+    /* As it was before there was a turn when none has one: the same strokes, the same id. */
+    const bool turned = std::any_of(strokes.cbegin(), strokes.cend(), [](const Stroke &s) {
+        return s.what == Do::Paint && s.turn != 0.0;
+    });
+    out << (turned ? kPackTurned : kPackVersion) << quint32(strokes.size());
     for (const Stroke &s : strokes) {
         QByteArray path;
         qint64 x = 0, y = 0;
@@ -291,6 +297,7 @@ QByteArray Pack(const List &strokes)
         }
         out << quint8(s.what) << s.size << s.feather << s.flow << path;
         if (s.what == Do::Paint) out << quint32(s.color);
+        if (s.what == Do::Paint && turned) out << s.turn;
         if (s.what == Do::Blur) out << s.blur;
     }
     return qCompress(raw, 9);
@@ -311,7 +318,7 @@ bool Unpack(const QByteArray &bytes, List &strokes, QString *err)
     in >> version >> count;
     if (in.status() != QDataStream::Ok)
         return no(QObject::tr("The layer's brush strokes are damaged."));
-    if (version != kPackVersion)
+    if (version != kPackVersion && version != kPackTurned)
         return no(QObject::tr("The layer's brush strokes were made by a newer version of "
                               "Winnow."));
     List list;
@@ -329,6 +336,7 @@ bool Unpack(const QByteArray &bytes, List &strokes, QString *err)
         if (s.what == Do::Paint) {
             quint32 color = 0;
             in >> color;
+            if (version == kPackTurned) in >> s.turn;
             if (in.status() != QDataStream::Ok)
                 return no(QObject::tr("The layer's brush strokes are damaged."));
             s.color = color;

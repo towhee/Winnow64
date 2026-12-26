@@ -248,9 +248,9 @@ public slots:
     void setLayerTool(int mode, const PixelContent &content, const QSizeF &frame);
     void setLayerContent(const PixelContent &content);
     LayerTool *layerTool() const { return layerCanvas; }
-    /* With no tool in hand: the annotations (texts, shapes or paint) of the selected layer,
-       to select by clicking them (Develop/Layers/itempicker.h), and the texts of `others`.
-       An empty content = none. */
+    /* With no tool in hand: the annotations (texts, shapes or paint) of the selected layer
+       and of `others`, to select by clicking them (Develop/Layers/itempicker.h). An empty
+       content = none on the selected one. */
     void setLayerItems(const PixelContent &content, const QVector<int> &selected,
                        const QVector<LayerItems::Layer> &others, const QSizeF &frame);
     ItemPicker *itemPicker() const { return itemCanvas; }

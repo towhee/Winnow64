@@ -12,13 +12,13 @@ using LayerDrawing::Drawing;
     part of "Annotation Settings" under "Develop Presets" (notes/Documentation.md). The
     keys and the arithmetic are in annotationstyle.h.
 
-    THE SAME AS CHANGING THE PANEL'S ROWS, many at once: a style goes to the texts or
-    shapes those are about (rowItems: the selected ones, or all on the layer when none
+    THE SAME AS CHANGING THE PANEL'S ROWS, many at once: a style goes to the texts, shapes
+    or strokes those are about (rowItems: the selected ones, or all on the layer when none
     is), and the next one that is made starts with it. On another layer there is only the
     next one, and the user is told so (styleNote), since nothing on the photo changes.
 
-    PAINT THAT IS THERE KEEPS ITS COLOR, as in the panel: the style is the brush's, for
-    the next stroke. Only the layer's opacity changes what is seen.
+    WITH THE PAINT TOOL IN HAND, as in the panel, the style is the brush's, for the next
+    stroke, and of what is there only the layer's opacity changes.
 */
 
 /* ---- From a layer ---- */
@@ -37,19 +37,22 @@ AnnotationStyle::Shared DevelopProperties::annotationStyle(const EditStack &s,
     const int opacity = qRound(l.opacity * 100.0f);
 
     if (c.isPaint()) {
-        /* The brush may have been changed since: the last stroke says what is there. */
-        LayerStrokes::List paint =
-            LayerStrokes::PaintIn(LayerStrokes::FromJson(c.strokes));
-        if (paint.empty() && !c.strokeAsset.isEmpty())
-            if (const auto packed = LayerAssets::Strokes(currentImagePath, c.strokeAsset))
-                paint = LayerStrokes::PaintIn(*packed);
+        /* The brush may have been changed since: the strokes say what is there. While
+           Paint is in hand it is the last one. */
+        const auto all = strokesOf(c, /*fromFile=*/true);
+        const LayerStrokes::List paint = all ? LayerStrokes::PaintIn(*all)
+                                             : LayerStrokes::List();
+        QVector<int> of;
+        if (scope == activeScopeIndex) of = rowItems();
+        const bool last = scope == activeScopeIndex && layerToolMode == LayerTool::Paint;
         if (paint.empty())
             r.add(AnnotationStyle::paintStyle(paintColor.rgb(), layerPaint.size,
                                               layerPaint.feather, layerPaint.flow));
-        else {
-            const LayerStrokes::Stroke &last = paint.back();
-            r.add(AnnotationStyle::paintStyle(last.color, last.size * longEdges,
-                                              last.feather, last.flow));
+        for (int i = 0; i < int(paint.size()); ++i) {
+            if (last ? i + 1 < int(paint.size()) : !of.isEmpty() && !of.contains(i)) continue;
+            const LayerStrokes::Stroke &s = paint[size_t(i)];
+            r.add(AnnotationStyle::paintStyle(s.color, s.size * longEdges, s.feather,
+                                              s.flow));
         }
         r.style.insert("paintOpacity", opacity);
         return r;
@@ -127,7 +130,9 @@ bool DevelopProperties::takesStyle(const QVariantHash &style, const PixelContent
                                    const QVector<int> &of) const
 {
     using AnnotationStyle::Of;
-    if (c.isPaint()) return !paintFresh && style.contains("paintOpacity");
+    if (c.isPaint())
+        return !paintFresh && (style.contains("paintOpacity") ||
+                               (!of.isEmpty() && AnnotationStyle::has(style, Of::Paint)));
     return c.isDrawing() && !of.isEmpty() &&
            AnnotationStyle::has(style, LayerDrawing::HasText(c.drawing) ? Of::Text
                                                                         : Of::Shape);
@@ -157,8 +162,22 @@ int DevelopProperties::dressLayer(const QVariantHash &style, EditScope &l,
                                     0.0, 100.0, opacity))
             l.opacity = float(opacity / 100.0);
     }
-    else if (AnnotationStyle::number(style, "paintOpacity", 0.0, 100.0, opacity))
-        l.opacity = float(opacity / 100.0);
+    else {
+        const double scale = paintScale(l.pixels);
+        const auto strokes = of.isEmpty() ? nullptr : strokesOf(l.pixels, /*fromFile=*/true);
+        if (strokes && scale > 0.0)
+            l.pixels = StrokeItems::restyled(l.pixels, *strokes, of,
+                                             [&](LayerStrokes::Stroke &s, int) {
+                double size = 0.0;
+                AnnotationStyle::color(style, "paintColor", s.color);
+                if (AnnotationStyle::number(style, "paintSize", 0.1, 100.0, size))
+                    s.size = size / scale;
+                AnnotationStyle::number(style, "paintFeather", 0.0, 100.0, s.feather);
+                AnnotationStyle::number(style, "paintFlow", 1.0, 100.0, s.flow);
+            });
+        if (AnnotationStyle::number(style, "paintOpacity", 0.0, 100.0, opacity))
+            l.opacity = float(opacity / 100.0);
+    }
     return trouble;
 }
 
@@ -189,19 +208,18 @@ void DevelopProperties::rememberStyle(const QVariantHash &style)
         AnnotationStyle::number(style, "paintSize", 0.1, 100.0, layerPaint.size);
         AnnotationStyle::number(style, "paintFeather", 0.0, 100.0, layerPaint.feather);
         AnnotationStyle::number(style, "paintFlow", 1.0, 100.0, layerPaint.flow);
-        setting->setValue("Develop/Paint/size", layerPaint.size);
-        setting->setValue("Develop/Paint/feather", layerPaint.feather);
-        setting->setValue("Develop/Paint/flow", layerPaint.flow);
+        savePaintBrush();
         if (layerToolMode == LayerTool::Paint) sendLayerBrush();
     }
 }
 
 QString DevelopProperties::styleNote(const QVariantHash &style, const PixelContent &c,
-                                     bool took, int trouble)
+                                     const QVector<int> &of, bool took, int trouble)
 {
 /*
     What the photo does not show by itself: that the settings are for the next one, or
-    that some of them could not be used. Empty = nothing to say.
+    that some of them could not be used. of = which on layer c they went to. Empty =
+    nothing to say.
 */
     using AnnotationStyle::Of;
     QStringList say;
@@ -212,10 +230,11 @@ QString DevelopProperties::styleNote(const QVariantHash &style, const PixelConte
     if (!took && AnnotationStyle::has(style, Of::Shape))
         say << tr("The next shape you draw will have these settings. To change a shape that "
                   "is there, select it or its layer and apply them again.");
-    if (AnnotationStyle::has(style, Of::Paint) &&
+    const bool strokes = took && c.isPaint() && !of.isEmpty();
+    if (AnnotationStyle::has(style, Of::Paint) && !strokes &&
         (style.contains("paintColor") || style.contains("paintSize")))
-        say << tr("The Paint brush has these settings now. Paint that is there keeps its "
-                  "color.");
+        say << tr("The next stroke you paint will have these settings. To change paint that "
+                  "is there, press Esc, select a stroke or its layer and apply them again.");
     else if (AnnotationStyle::has(style, Of::Paint) && !c.isPaint())
         say << tr("The opacity is for a paint layer. Select one and apply it again.");
 

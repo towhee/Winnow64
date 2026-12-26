@@ -50,24 +50,39 @@ void ItemPicker::setContent(const PixelContent &c, const QVector<int> &now,
         layOutOthers();
     }
     /* What was being dragged is not selected any more: another photo, or another layer. */
-    if (drag.isOn() && !selected.contains(dragged)) drag = {};
+    if (drag.isOn() && !isSelected(dragged)) drag = {};
     /* The pointer may be on another one now, or on none: they changed, or it is another
        layer. */
     if (over && !drag.isOn()) lookAt(pointer);
     canvas.update();
 }
 
-void ItemPicker::addDrawn(std::vector<One> &to, const PixelContent &layer,
+void ItemPicker::addItems(std::vector<One> &to, const PixelContent &layer,
                           const QString &name) const
 {
+    auto indexOf = [&](int place) {
+        return name.isEmpty() ? place : kElsewhere + int(to.size());
+    };
+    if (const auto strokes = StrokeItems::read(layer)) {
+        int i = 0;
+        for (size_t k : StrokeItems::placesIn(*strokes)) {
+            const LayerStrokes::Stroke &stroke = (*strokes)[k];
+            const PixelContent alone = StrokeItems::alone(layer, stroke, frame);
+            to.push_back({indexOf(i), LayerTransform::corners(alone, frame), alone, nullptr,
+                          name, i, StrokeItems::pathOf(layer, stroke, frame)});
+            ++i;
+        }
+        return;
+    }
+    if (!layer.isDrawing()) return;
     const auto all = LayerDrawing::ReadItems(layer.drawing);
     for (int i = 0; all && i < int(all->size()); ++i) {
         const LayerDrawing::Item &item = all->at(size_t(i));
         if (!item.drawing || LayerDrawing::Bounds(*item.drawing).isEmpty())
             continue;                               // one that cannot be read
         const PixelContent alone = LayerItems::alone(layer, item, frame);
-        to.push_back({name.isEmpty() ? i : kElsewhere + int(to.size()),
-                      LayerTransform::corners(alone, frame), alone, item.drawing, name, i});
+        to.push_back({indexOf(i), LayerTransform::corners(alone, frame), alone, item.drawing,
+                      name, i, {}});
     }
 }
 
@@ -76,18 +91,30 @@ void ItemPicker::layOutOthers()
     elsewhere.clear();
     if (pressed >= kElsewhere) pressed = -1;
     if (frame.isEmpty()) return;
-    for (const LayerItems::Layer &l : others) addDrawn(elsewhere, l.content, l.name);
+    for (const LayerItems::Layer &l : others) {
+        const size_t from = elsewhere.size();
+        addItems(elsewhere, l.content, l.name);
+        for (size_t i = from; i < elsewhere.size(); ++i)
+            elsewhere[i].chosen = l.selected.contains(elsewhere[i].place);
+    }
+}
+
+bool ItemPicker::isSelected(const One &one) const
+{
+    return one.layer.isEmpty() ? selected.contains(one.place) : one.chosen;
+}
+
+bool ItemPicker::isSelected(int index) const
+{
+    const One *one = oneAt(index);
+    return one && isSelected(*one);
 }
 
 void ItemPicker::layOut()
 {
     const auto had = items.size();
     items.clear();
-    if (content.w > 0 && !frame.isEmpty()) {
-        if (content.isDrawing()) addDrawn(items, content, QString());
-        else if (content.isPaint() && !content.paintBox.isEmpty())
-            items.push_back({0, LayerTransform::corners(content, frame), {}, {}, {}, 0});
-    }
+    if (content.w > 0 && !frame.isEmpty()) addItems(items, content, QString());
     if (items.size() == had) return;
     pressed = -1;
     drag = {};
@@ -111,18 +138,31 @@ int ItemPicker::itemAt(QPointF at) const
 {
     /* Beside the picture, or in what the crop takes off, there is nothing to see. */
     if (canvas.onPicture && !canvas.onPicture(at)) return -1;
-    int best = -1;
-    double least = 0.0;
+    const One *box = nullptr, *stroke = nullptr;
+    double least = 0.0, across = 0.0;
+    int within = -1;                                    // in a selected stroke's border
+    const QPointF photo = ToolBox::photoAt(canvas, at);
+    const double reach = kReach * ToolBox::photoPerPixel(canvas, at);
     for (const auto *some : {&elsewhere, &items})
         for (const One &one : *some) {
             const Quad q = border(one);
             if (!Holds(ToolBox::grown(q, kReach), at)) continue;
             const double area = AreaOf(q);
-            if (best >= 0 && area > least) continue;    // of two as large, the upper one
-            best = one.index;                           // ...and the selected layer's
+            if (!one.drawing) {
+                if (StrokeItems::isOn(one.path, photo, reach)) {
+                    stroke = &one;                      // the upper one
+                    across = area;
+                }
+                else if (isSelected(one)) within = one.index;
+                continue;
+            }
+            if (box && area > least) continue;          // of two as large, the upper one
+            box = &one;                                 // ...and the selected layer's
             least = area;
         }
-    return best;
+    /* Words on a wide stroke are inside it, and a stroke in a frame inside that. */
+    if (stroke && (!box || across <= least)) return stroke->index;
+    return box ? box->index : within;
 }
 
 int ItemPicker::textAt(QPointF at) const
@@ -158,13 +198,15 @@ bool ItemPicker::isOn(QPointF at) const
 
 bool ItemPicker::hasHandles(const One &one) const
 {
-    return one.drawing && selected.contains(one.index) &&
-           (one.drawing->kind != LayerDrawing::Kind::Text ||
+    /* Those of the selected layer only: a handle changes one there (placed). */
+    return one.layer.isEmpty() && isSelected(one) &&
+           (!one.drawing || one.drawing->kind != LayerDrawing::Kind::Text ||
             !one.drawing->letters.box.isEmpty());
 }
 
 ItemHandles::Place ItemPicker::placeOf(const One &one) const
 {
+    if (!one.drawing) return ItemHandles::ofText(border(one));      // a stroke
     switch (one.drawing->kind) {
     case LayerDrawing::Kind::Text: return ItemHandles::ofText(border(one));
     case LayerDrawing::Kind::Line: return ItemHandles::ofLine(one.alone, *one.drawing, canvas);
@@ -188,7 +230,7 @@ int ItemPicker::handleAt(QPointF at, int *item) const
 bool ItemPicker::canMove(int index) const
 {
     const One *one = oneAt(index);
-    return one && one->drawing && selected.contains(index);
+    return one && isSelected(*one);
 }
 
 QCursor ItemPicker::cursor() const
@@ -197,8 +239,8 @@ QCursor ItemPicker::cursor() const
     if (drag.isOn()) { h = drag.handle; of = dragged; }
     else if (h == ShapeEdit::None && canMove(hover)) { h = ShapeEdit::Inside; of = hover; }
     const One *one = h == ShapeEdit::None ? nullptr : oneAt(of);
-    return one && one->drawing ? ItemHandles::cursor(placeOf(*one), h, drag.isOn())
-                               : Qt::PointingHandCursor;
+    return one ? ItemHandles::cursor(placeOf(*one), h, drag.isOn())
+               : Qt::PointingHandCursor;
 }
 
 /* ---- Mouse ---- */
@@ -237,7 +279,8 @@ bool ItemPicker::grab(QPointF at)
     const One *one = h == ShapeEdit::None ? nullptr : oneAt(item);
     if (!one) return false;
     dragged = item;
-    drag = ItemHandles::grab(h, one->alone, one->drawing->letters.box, at);
+    drag = ItemHandles::grab(h, one->alone,
+                             one->drawing ? one->drawing->letters.box : QRectF(), at);
     pressed = hover = -1;
     knob = ShapeEdit::None;
     emit grabbed();
@@ -261,7 +304,11 @@ void ItemPicker::drop(bool toggle)
     if (!was.isOn()) return;
     if (was.moved && was.handle == ShapeEdit::Inside) emit moved(was.by, true);
     else if (was.moved) emit placed(dragged, was.now, true);
-    else if (itemAt(was.pressed) == dragged) emit clicked(dragged, toggle);
+    else if (const One *one = itemAt(was.pressed) == dragged ? oneAt(dragged) : nullptr) {
+        const QString layer = one->layer;           // setContent may take it away
+        if (layer.isEmpty()) emit clicked(dragged, toggle);
+        else emit clickedElsewhere(layer, one->place, toggle);
+    }
     lookAt(pointer);
     canvas.update();
 }
@@ -304,7 +351,7 @@ void ItemPicker::paint(QPainter *p)
     /* Dark under light, as the tools draw theirs. A selected one is blue, as the handle
        in hand is, so that it differs from one the pointer is only on. */
     auto draw = [&](const One &one) {
-        const bool on = selected.contains(one.index);
+        const bool on = isSelected(one);
         if (!on && one.index != hover) return;
         const Quad q = border(one);
         const QPolygonF box(QList<QPointF>{q[0], q[1], q[2], q[3]});

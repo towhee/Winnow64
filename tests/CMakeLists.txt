@@ -517,7 +517,7 @@ winnow_add_unit_test(tst_shapetool unit/tst_shapetool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/texttool.h)
 target_link_libraries(tst_shapetool PRIVATE winnow_test_develop)
-# tst_itempicker selects texts, shapes and paint on the photo with no tool in hand.
+# tst_itempicker selects texts, shapes and strokes of paint on the photo with no tool in hand.
 winnow_add_unit_test(tst_itempicker unit/tst_itempicker.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/itempicker.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/itempicker.h)

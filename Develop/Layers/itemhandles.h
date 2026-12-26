@@ -13,7 +13,8 @@
     notes/Documentation.md.
 
     A TEXT has its corners, which size it, and a round one that turns it. A RECTANGLE OR AN
-    ELLIPSE has its sides too. A LINE has its two ends and its middle, which bends it.
+    ELLIPSE has its sides too. A LINE has its two ends and its middle, which bends it. A
+    STROKE of paint has a text's; larger, it is thicker as well (StrokeItems).
 
     THEY SAY THE SAME AS THE PANEL: the outline and the shadow stay as they are, where the
     Move tool scales them with the layer. A text's corner changes the Size row, a shape's
@@ -46,7 +47,7 @@ struct Place {
     bool bends = false;                     // is there room for the middle one?
 };
 
-inline Place ofText(const Quad &box)
+inline Place ofText(const Quad &box)                    // and of a stroke
 {
     Place p;
     p.box = box;
@@ -208,14 +209,21 @@ inline PixelContent pulled(const PixelContent &was, int h, const QRectF &ems, QP
                            QPointF view, Qt::KeyboardModifiers mods, const ToolCanvas &canvas)
 {
     const auto now = LayerDrawing::Read(was.drawing);
+    const bool stroke = was.isPaint();
     const QSizeF frame = canvas.frame();
-    if (!now || frame.isEmpty()) return was;
-    const Drawing &d = *now;
+    if ((!now && !stroke) || frame.isEmpty()) return was;
     const bool shift = mods & Qt::ShiftModifier, opt = mods & Qt::AltModifier;
     const QPointF from = ToolBox::photoAt(canvas, pressed);
     const QPointF to = ToolBox::photoAt(canvas, view), by = to - from;
     if (h == ShapeEdit::Inside) return LayerTransform::moved(was, by, shift, frame);
     if (h == ShapeEdit::Turn) return LayerTransform::rotated(was, from, to, shift, frame);
+    if (stroke) {
+        if (h < SelectionMask::TopLeft || h > SelectionMask::BottomLeft) return was;
+        const int corner = h - SelectionMask::TopLeft;
+        return LayerTransform::scaled(
+            was, corner, LayerTransform::corners(was, frame)[size_t(corner)] + by, opt, frame);
+    }
+    const Drawing &d = *now;
     if (h == ShapeEdit::Bend)
         return ShapeEdit::bentTo(was, d, ShapeEdit::middleOf(was, d, frame) + by, shift,
                                  kStraight * ToolBox::photoPerPixel(canvas, view), frame);

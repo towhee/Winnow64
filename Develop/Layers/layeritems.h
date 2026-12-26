@@ -2,6 +2,7 @@
 #define LAYERITEMS_H
 
 #include "Develop/Layers/layertransform.h"
+#include "Develop/Layers/strokeitems.h"
 #include <QVector>
 #include <algorithm>
 #include <optional>
@@ -304,7 +305,7 @@ inline QVector<int> whereNow(const LayerDrawing::Items &was, const LayerDrawing:
     return r;
 }
 
-/* Where an annotation is (a text, a shape or a layer's paint): which scope of the stack,
+/* Where an annotation is (a text, a shape or a stroke of paint): which scope of the stack,
    and its place on that layer. */
 struct Spot {
     int scope = -1, item = -1;
@@ -312,8 +313,8 @@ struct Spot {
 };
 
 /* All that can be selected on the photo, in the order drawn, the lowest layer first. Those
-   on hidden layers cannot, nor what shows nothing. usable(content) = can that layer be
-   worked on? */
+   on hidden layers cannot, nor what shows nothing, nor strokes that are not in the recipe
+   (StrokeItems::read). usable(content) = can that layer be worked on? */
 template <class Usable>
 QVector<Spot> spotsOf(const EditStack &stack, bool shapesOnly, Usable usable)
 {
@@ -324,7 +325,9 @@ QVector<Spot> spotsOf(const EditStack &stack, bool shapesOnly, Usable usable)
         if (!l.enabled || !l.isPixelLayer() || !(c.isPaint() || c.isDrawing()) || !usable(c))
             continue;
         if (c.isPaint()) {
-            if (!shapesOnly && !c.paintBox.isEmpty()) all.append({i, 0});
+            const auto strokes = shapesOnly ? nullptr : StrokeItems::read(c);
+            const int n = strokes ? StrokeItems::countIn(*strokes) : 0;
+            for (int k = 0; k < n; ++k) all.append({i, k});
             continue;
         }
         const auto items = LayerDrawing::ReadItems(c.drawing);
@@ -338,25 +341,48 @@ QVector<Spot> spotsOf(const EditStack &stack, bool shapesOnly, Usable usable)
     return all;
 }
 
-/* A layer and what it is called. */
+/* A layer and what it is called, and which on it are selected, when that is asked for. */
 struct Layer {
     QString name;
     PixelContent content;
+    QVector<int> selected = {};
     bool operator==(const Layer &) const = default;
 };
 
-/* The layers of text that show, but for scope `but`, the lowest first: their texts can be
-   clicked without selecting the layer first. usable: see spotsOf. */
+/* What a layer of annotations has on it: only ever one kind. */
+enum class Holds { Nothing, Paint, Text, Shapes };
+
+/* Nothing also for one whose drawing cannot be read, since it does not say what it is. */
+inline Holds heldBy(const EditScope &l)
+{
+    if (!l.isPixelLayer()) return Holds::Nothing;
+    if (l.pixels.isPaint()) return Holds::Paint;
+    if (!l.pixels.isDrawing() || !LayerDrawing::ReadItems(l.pixels.drawing))
+        return Holds::Nothing;
+    return LayerDrawing::HasText(l.pixels.drawing) ? Holds::Text : Holds::Shapes;
+}
+
+/* The layers of annotations that show, but for scope `but`, the lowest first: what is on
+   them can be clicked without selecting the layer first. usable: see spotsOf. */
 template <class Usable>
-QVector<Layer> textLayersOf(const EditStack &stack, int but, Usable usable)
+QVector<Layer> shownLayersOf(const EditStack &stack, int but, Usable usable)
 {
     QVector<Layer> r;
     for (int i = 1; i < int(stack.scopes.size()); ++i) {
         const EditScope &l = stack.scopes.at(i);
-        if (i != but && l.enabled && l.isPixelLayer() && l.pixels.isDrawing() &&
-            LayerDrawing::HasText(l.pixels.drawing) && usable(l.pixels))
+        if (i != but && l.enabled && heldBy(l) != Holds::Nothing && usable(l.pixels))
             r.append({l.name, l.pixels});
     }
+    return r;
+}
+
+/* The layers another of a kind can go on, by scope, the lowest first as in the Layers
+   list. Hidden ones too. */
+inline QVector<int> layersOf(const EditStack &stack, Holds kind)
+{
+    QVector<int> r;
+    for (int i = 1; i < int(stack.scopes.size()); ++i)
+        if (kind != Holds::Nothing && heldBy(stack.scopes.at(i)) == kind) r << i;
     return r;
 }
 

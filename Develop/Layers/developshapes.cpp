@@ -187,7 +187,7 @@ void DevelopProperties::newShape(int type)
 
 void DevelopProperties::drawShape(int type)
 {
-    startShape(type, false);        // the action row
+    startShape(type, false);        // on the selected layer, if that is one of shapes
 }
 
 void DevelopProperties::startShape(int type, bool ownLayer)

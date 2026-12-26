@@ -7637,7 +7637,7 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
         isLeftMouseBtnPressed = true;
         mousePressPt.setX(event->position().toPoint().x());
         mousePressPt.setY(event->position().toPoint().y());
-        /* On an item of the layer it is two clicks on it, as in mousePressEvent. */
+        /* On an annotation it is two clicks on it, as in mousePressEvent. */
         if (!spacePanOverride && showsItems()) itemCanvas->press(event->position());
         QGraphicsView::mousePressEvent(event);
         return;
@@ -8062,7 +8062,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         mousePressPt.setY(event->position().toPoint().y());
         mouseDragPt.setX(event->position().toPoint().x());
         mouseDragPt.setY(event->position().toPoint().y());
-        /* On an annotation of the selected layer it may be a click that selects it: the
+        /* On an annotation, of whatever layer, it may be a click that selects it: the
            release says. A drag pans, unless it began on a selected one (grabItem). */
         itemCanvas->cancel();
         if (!spacePanOverride && showsItems()) itemCanvas->press(event->position());
@@ -8512,7 +8512,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         }
     }
 
-    /* What a click would select on the layer shows its border. The move goes on to the
+    /* What a click would select shows its border. The move goes on to the
        scopes readout. */
     if (event->buttons() == Qt::NoButton) {
         const bool was = itemCanvas->isOver();
@@ -8820,8 +8820,8 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         ;
     //*/
 
-    /* A click on an annotation of the selected layer selects it, with Cmd / Ctrl
-       one more or one less, and does not zoom. A pan of a few pixels is still a click. */
+    /* A click on an annotation selects it, and its layer, with Cmd / Ctrl one more or
+       one less, and does not zoom. A pan of a few pixels is still a click. */
     if (event->button() == Qt::LeftButton && itemCanvas->isPressed()) {
         if (isMouseDrag && px >= 4) itemCanvas->cancel();
         else itemCanvas->release(event->position(),

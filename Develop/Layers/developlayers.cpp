@@ -132,6 +132,11 @@ PixelContent DevelopProperties::oneItem(int i) const
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     const PixelContent c = activePixels();
     const auto items = activeItems();
+    if (const auto strokes = frame.isEmpty() ? nullptr : strokesOf(c)) {
+        const std::vector<size_t> places = StrokeItems::placesIn(*strokes);
+        return i < 0 || i >= int(places.size())
+            ? c : StrokeItems::alone(c, (*strokes)[places[size_t(i)]], frame);
+    }
     if (!items || i < 0 || i >= int(items->size()) || frame.isEmpty()) return c;
     return LayerItems::alone(c, items->at(size_t(i)), frame);
 }
@@ -139,7 +144,10 @@ PixelContent DevelopProperties::oneItem(int i) const
 PixelContent DevelopProperties::placedContent() const
 {
     /* The one in hand, or the only one there is: a line's rotation is the way it runs.
-       Of several without their tool, the layer. */
+       Of several without their tool, the layer. A stroke only when it is selected: Scale
+       is the layer's. */
+    if (const QVector<int> of = selectedItems(); of.size() == 1 && activePixels().isPaint())
+        return oneItem(of.first());
     const auto items = activeItems();
     return items && (oneIsInHand() || items->size() == 1) ? oneItem(itemInHand())
                                                           : activePixels();
@@ -208,6 +216,7 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
         if (shaping) shapeFresh = shapeNew = false;
         return;
     }
+    if (chosen) followElsewhere(was, now);
     if (shaping && now.scopes.size() > was.scopes.size())
         for (int i = 1; i < now.scopes.size(); ++i) {
             /* A shape that comes back with its layer. */
@@ -222,6 +231,10 @@ void DevelopProperties::followItem(const EditStack &was, const PixelContent &had
             shapeFresh = shapeNew = false;
             return;
         }
+    if (had.isPaint() && chosen && selection.layer == activeLayerName()) {
+        const auto a = strokesOf(had), b = strokesOf(activePixels());
+        if (a && b) selection.at = StrokeItems::whereNow(*a, *b, selection.at);
+    }
     const auto before = had.isDrawing() ? LayerDrawing::ReadItems(had.drawing) : nullptr;
     const auto items = activeItems();
     if (now.scopes.size() < was.scopes.size() || !before || !items) {
@@ -355,6 +368,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
         emit paramsChanged();
     });
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
+    connect(layerPanel, &LayerPanel::newRequested, this, &DevelopProperties::onNewWanted);
     connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
     connect(layerPanel, &LayerPanel::itemsAligned, this, &DevelopProperties::onItemsAligned);
     connect(layerPanel, &LayerPanel::brushEdited, this,
@@ -364,6 +378,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
         emit layerBrushChanged(size, feather, flow);
     });
     connect(layerPanel, &LayerPanel::colorEdited, this, &DevelopProperties::setPaintColor);
+    connect(layerPanel, &LayerPanel::strokesEdited, this, &DevelopProperties::onStrokeStyle);
     connect(layerPanel, &LayerPanel::blurEdited, this, &DevelopProperties::setBlurAmount);
     connect(layerPanel, &LayerPanel::helpRequested, this, &DevelopProperties::layersHelp);
     connect(layerPanel, &LayerPanel::folded, this, &DevelopProperties::syncLayerPanel);
@@ -587,11 +602,17 @@ void DevelopProperties::syncLayerPanel()
     st.isShape = shaping || (!texting && activeShape());
     st.drawsAbove = texting ? textFresh && !addsTextToActive()
                             : shaping && !drawsOnActive();
+    /* Of the layer's own kind: with Paint in hand over a text, none of those is started. */
+    st.starting = texting ? textFresh : shaping ? !shapeInHand()
+                : layerToolMode == LayerTool::Paint && !st.isText && !st.isShape;
     st.oneInHand = oneIsInHand();
     if (const auto items = activeItems()) {
         st.count = int(items->size());
         st.selected = int(shaping ? heldShapes().size() : selectedItems().size());
     }
+    else fillStrokeState(st);
+    for (const LayerItems::Layer &other : selectedElsewhere())
+        st.elsewhere += int(other.selected.size());
     fillItemList(st);
     if (st.isText) fillTextState(st.text);
     if (st.isShape) fillShapeState(st.shape);
@@ -739,6 +760,73 @@ void DevelopProperties::paintNewLayer()
     if (layerToolMode != LayerTool::Paint) paintFresh = false;
 }
 
+bool DevelopProperties::addsToActive(int tool) const
+{
+    return tool == LayerTool::Paint ? paintsOnActive()
+         : tool == LayerTool::Text ? addsTextToActive() : drawsOnActive();
+}
+
+QVector<DevelopProperties::AnnotationLayer> DevelopProperties::annotationLayers(int tool)
+{
+/*
+    For the Annotations button, which asks where a new one should go. What is being typed
+    is settled first: that can rename its layer, or take it away.
+*/
+    endText();
+    using LayerItems::Holds;
+    QVector<AnnotationLayer> r;
+    const EditStack s = stackCache.value(currentImagePath);
+    for (int i : LayerItems::layersOf(s, tool == LayerTool::Paint ? Holds::Paint
+                                       : tool == LayerTool::Text ? Holds::Text
+                                                                 : Holds::Shapes)) {
+        const EditScope &l = s.scopes.at(i);
+        const auto items = LayerDrawing::ReadItems(l.pixels.drawing);
+        QString why;
+        if (!l.enabled) why = tr("hidden");
+        else if (!layerProblem(l.pixels, /*toWorkOn=*/true).isEmpty())
+            why = tr("cannot be read");
+        else if (l.pixels.isDrawing() && items &&
+                 int(items->size()) >= LayerDrawing::kMostItems)
+            why = tr("full");
+        r.append({l.name, i == activeScopeIndex, why});
+    }
+    return r;
+}
+
+void DevelopProperties::annotate(int tool, int shape, const QString &layer)
+{
+/*
+    A new text or shape, or paint, where the user said: on that layer, which is selected
+    for it, or on one of its own directly above the selected one. A layer of its own is
+    made by the first letter, drag or stroke, so that none is ever left empty.
+*/
+    if (G::isLogger) G::log("DevelopProperties::annotate", layer);
+    if (currentImagePath.isEmpty()) return;
+    setLayerTool(LayerTool::Off);                   // or it would go along to the layer
+    if (!layer.isEmpty() && layer != activeLayerName()) onScopeSelected(layer);
+    const bool own = layer.isEmpty() || layer != activeLayerName();     // or it is gone
+    if (tool == LayerTool::Shape) own ? newShape(shape) : drawShape(shape);
+    else if (!own) setLayerTool(tool);
+    else if (tool == LayerTool::Text) newText();
+    else paintNewLayer();
+}
+
+void DevelopProperties::onNewWanted(int tool, int shape)
+{
+/*
+    New in the panel: another text or shape on the layer the panel is of, or paint on it.
+    Where one is being started already it stays where it was going, on that layer or a new
+    one, and only the kind of shape changes. New is pressed in while a text or paint is
+    started, and then puts the tool away, as Move and Eraser do.
+*/
+    if (G::isLogger) G::log("DevelopProperties::onNewWanted", QString::number(tool));
+    const bool started = tool == LayerTool::Text ? textFresh : tool == LayerTool::Paint;
+    if (layerToolMode == tool && started) { setLayerTool(LayerTool::Off); return; }
+    endText();                                      // as in annotationLayers
+    const bool here = layerToolMode != tool || addsToActive(tool);
+    annotate(tool, shape, here ? activeLayerName() : QString());
+}
+
 static QString layerChangeName(const PixelContent &was, const PixelContent &is,
                                const QSizeF &frame, QString &value)
 {
@@ -791,6 +879,28 @@ void DevelopProperties::onLayerField(int field, double value)
     const QSizeF frame = layerFrame ? layerFrame() : QSizeF();
     if (!l || !l->isPixelLayer() || frame.isEmpty()) return;
     const PixelContent was = l->pixels, shown = placedContent();
+    if (const QVector<int> of = selectedItems(); was.isPaint() && of.size() == 1) {
+        /* Of one stroke there is only Rotation. */
+        const auto strokes = strokesOf(was);
+        const auto with = !strokes || field != LayerPanel::Rotation
+            ? std::nullopt
+            : StrokeItems::changed(was, *strokes, frame, [&](PixelContent &one, int i) {
+                  if (i != of.first()) return false;
+                  one = LayerTransform::turnedTo(one, value, frame);
+                  return true;
+              });
+        if (!with || *with == was) { syncLayerPanel(); return; }
+        l->pixels = *with;
+        QString text;
+        const QString name = strokeChangeName(was, *with, of.first(), text);
+        noteEdit(name.isEmpty() ? tr("Rotate stroke") : name, text,
+                 "layer/field" + QString::number(field) + rowsKey());
+        syncLayerPanel();
+        showPaintThumbs();
+        emit paramsChanged();
+        packIfLong();
+        return;
+    }
     const bool size = field == LayerPanel::Width || field == LayerPanel::Height ||
                       field == LayerPanel::Length;
     const bool one = oneIsInHand() || (size && activeShape());
