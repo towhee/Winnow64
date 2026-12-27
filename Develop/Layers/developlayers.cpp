@@ -646,9 +646,6 @@ void DevelopProperties::syncLayerPanel()
     const PixelContent c = placedContent();
     st.rotation = c.rotation;
     if (!frame.isEmpty()) {
-        const QRectF b = LayerTransform::bounds(c, frame);
-        st.x = b.x();
-        st.y = b.y();
         st.scale = LayerTransform::scaleOf(c, frame) * 100.0;
         if (const auto d = activeShape()) {
             const QSizeF size = ShapeEdit::sizeOf(c, *d, frame);
@@ -914,14 +911,7 @@ void DevelopProperties::onLayerField(int field, double value)
                       field == LayerPanel::Length;
     const bool one = oneIsInHand() || (size && activeShape());
     PixelContent c = one ? shown : was;
-    const QRectF b = LayerTransform::bounds(shown, frame);
     switch (field) {
-    case LayerPanel::X:
-        c = LayerTransform::moved(c, QPointF(value - b.x(), 0), false, frame);
-        break;
-    case LayerPanel::Y:
-        c = LayerTransform::moved(c, QPointF(0, value - b.y()), false, frame);
-        break;
     case LayerPanel::Scale:
         c = LayerTransform::scaledTo(c, value / 100.0, frame);
         break;

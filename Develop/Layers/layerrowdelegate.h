@@ -5,13 +5,13 @@
 #include <QStyledItemDelegate>
 
 /*
-    ONE LAYER'S ROW: | eye | thumbnail | name ............ type |
-                     |     |           | source                 |
+    ONE LAYER'S ROW: | thumbnail | name ............ type | eye |
+                     |           | source                 |     |
 
     The same delegate draws the layers bar's drop-down and its always-visible list
     (ScopeHeader, "Show layers list"), so the two ways of showing the stack cannot
-    drift apart. Only the list has the eye: in one-line mode the bar's own eye acts on the
-    selected layer.
+    drift apart. The eye is in the column of the headers' [:]. Only the list has it: in
+    one-line mode the bar's own eye acts on the selected layer.
 
     The view's owner handles every click (eyeAt says when one is on the eye). Renaming is
     the one edit, and it goes out as renamed() rather than into the model, which only
@@ -58,6 +58,8 @@ signals:
     void renamed(int layer, const QString &name) const;
 
 private:
+    int textRight(const QRect &row) const;      // where the type and source end
+    QRect eyeRect(const QRect &row) const;
     QRect thumbRect(const QRect &row) const;
     QRect nameRect(const QRect &row, const QFontMetrics &fm, const QModelIndex &index) const;
 

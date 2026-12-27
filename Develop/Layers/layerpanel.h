@@ -14,7 +14,6 @@ class BarBtn;
 class ColorSwatch;
 class GradientHeader;
 class PanelEditor;
-class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -23,8 +22,8 @@ class QPushButton;
     THE SELECTED PIXEL LAYER'S SETTINGS, under the layers bar, where a mask has its
     submasks:
 
+        v Kestrel Image Parameters       (or Text, Shapes or Paint Parameters)
         Source    [ heron_0412.NEF             ] [?]     (a pasted or baked layer)
-        v Text Parameters                (or Shapes or Paint Parameters: an annotation)
            [ New v ] [ Select v ] [ Move ] [ Eraser ] [ Align v ]
                                          (a pasted or copied layer: Blur, and no New or
                                          Align)
@@ -43,7 +42,6 @@ class QPushButton;
         Shadow     [x]                   (of either)
         Strength / Softness / Distance   (while it is ticked)
         ----------------------------------
-        X [ 1840 px ]    Y [ 960 px ]    (not of paint, text or a shape)
         Scale      --------o--------  100.0             (a shape: Width and Height, or
         Rotation   --------o--------  0.0                Length)
         Opacity    -----------------o  100
@@ -51,16 +49,18 @@ class QPushButton;
         why its pixels cannot be drawn   (when they cannot)
 
     PAINT, TEXT AND SHAPES (annotations) have no Source, and the [?] is then beside the
-    tools. They have no X and Y either: they are dragged to where they go. Text has no
-    Scale: its Size says it. Where there is a color, Opacity is right below it (in their
+    tools. No layer has X and Y: it is dragged to where it goes. Text has no Scale: its
+    Size says it. Where there is a color, Opacity is right below it (in their
     own panels, or the paint's rows), and not at the end.
 
-    EACH KIND OF ANNOTATION HAS A HEADER that folds everything else away, the tool buttons
+    THE HEADERS BEGIN WITH THE LAYER'S NAME, unless what they are of has yet to make its
+    layer (setLayerName).
+
+    EACH KIND OF LAYER HAS A HEADER that folds everything else away, the tool buttons
     too, and remembers it by itself (Develop/SectionExpanded). Expand all and Collapse all
     have them too; Solo mode leaves them alone, as it does a mask's. Two are up when Paint
-    is on over a layer of text or shapes: the paint's and then the other, with the tool
-    buttons under the first. A pasted or baked layer has none, and when Paint is on over
-    one, folding that leaves the layer's own X to Opacity. What is wrong always shows. The
+    is on over a layer that is not paint: the paint's and then the other, with the tool
+    buttons and the [?] under the first. What is wrong always shows. The
     words can be typed on the photo with the rows folded (setState, `keys`).
 
     A PARAMETER HAS ONE ROW, and all rows start at the same two edges (panelparts.h). The
@@ -108,9 +108,6 @@ class QPushButton;
     and its color and size are chosen before that. Of a photo or a mask it has nothing to
     show but the tools (State::isLayer false) and what the new one will look like, above
     the mask's own panel.
-
-    X and Y are the top left corner of the upright box around the layer, in photo pixels
-    (LayerTransform::bounds).
 */
 class LayerPanel : public QWidget
 {
@@ -122,7 +119,7 @@ public:
         QString name;
         bool    selected;               // on the photo, or in the tool's hand
     };
-    enum Field { X, Y, Scale, Width, Height, Length, Rotation, FieldCount };
+    enum Field { Scale, Width, Height, Length, Rotation, FieldCount };
 
     struct State {
         bool    isLayer = true;         // a pixel layer is selected
@@ -153,7 +150,6 @@ public:
         QString name;                   // of what is selected
         QString source;
         double  longEdge = 0;           // the photo's, px; 0 = not known yet
-        double  x = 0, y = 0;           // photo px
         double  scale = 100.0;          // % of the photo's pixels
         double  width = 0, height = 0;  // a shape's, photo px; a line's length
         double  rotation = 0.0;         // degrees clockwise
@@ -178,7 +174,8 @@ public:
     DrawingPanel *textRows() const { return drawing; }
     ShapePanel *shapeRows() const { return shape; }
     bool showsText() const { return ofText; }   // or a shape: whose shadow it is
-    void setAllExpanded(bool expand);           // the annotation headers
+    void setLayerName(const QString &name);     // the headers say it; setState too
+    void setAllExpanded(bool expand);           // the headers
     bool startsWithHeader() const { return headerFirst; }
 
     /* A text button on this dock's panels. min-width 0: the application's 100 px minimum
@@ -215,7 +212,6 @@ private:
     void settle();
     void showPaint(const State &st);
     void editColor(const QColor &color);
-    QDoubleSpinBox *makeCorner(Field field);
     void showSizes(const QVector<Field> &wanted);
     void startNew();
     void showSelectMenu();
@@ -223,6 +219,7 @@ private:
 
     QWidget        *sourceRow   = nullptr;
     QLineEdit      *sourceEdit  = nullptr;
+    BarBtn         *sourceHelp  = nullptr;      // one [?] at a time
     BarBtn         *toolsHelp   = nullptr;
     QWidget        *toolsPad    = nullptr;      // balances it, to center the tools
     QPushButton    *newBtn      = nullptr;
@@ -234,6 +231,7 @@ private:
     GradientHeader *paintHeader  = nullptr;
     GradientHeader *textHeader   = nullptr;
     GradientHeader *shapesHeader = nullptr;
+    GradientHeader *imageHeader  = nullptr;     // a pasted or baked layer
     /* What is under the headers: the tool buttons with the rows of the tool in hand, a
        text or a shape, and where it sits. */
     QWidget        *toolsBody   = nullptr;
@@ -252,9 +250,6 @@ private:
     ShapePanel     *shape       = nullptr;
     PanelEditor    *shadowOn    = nullptr;
     PanelEditor    *shadowRows  = nullptr;
-    QWidget        *corner      = nullptr;      // X and Y
-    QDoubleSpinBox *cornerX     = nullptr;
-    QDoubleSpinBox *cornerY     = nullptr;
     PanelEditor    *sizeRows    = nullptr;      // Scale to Rotation
     QWidget        *paintRows   = nullptr;
     PanelEditor    *paintColor  = nullptr;
@@ -278,6 +273,8 @@ private:
     double          nextSize = 0, nextFeather = 0, nextFlow = 0;            // strokes
     bool            ofText      = false;
     bool            headerFirst = false;
+    bool            ownLayer    = false;        // the rows are of the selected layer
+    bool            paintIsHere = false;        // ...and the paint's too
     bool            populating  = false;
 };
 

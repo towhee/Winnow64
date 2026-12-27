@@ -4362,7 +4362,7 @@ void DevelopProperties::setAllSectionsExpanded(bool expand)
     setTreeCollapsed(!expand);                          // show/hide the scope's own items
     if (scopeHeader) scopeHeader->setCollapsed(!expand);
     if (rawPanel) rawPanel->setCollapsed(!expand);
-    if (layerPanel) layerPanel->setAllExpanded(expand);     // the annotations' headers
+    if (layerPanel) layerPanel->setAllExpanded(expand);     // the layer's headers
     isBulkExpandCollapse = false;
 }
 
@@ -10826,6 +10826,7 @@ void DevelopProperties::refreshScopeList()
         }
         scopeHeader->setScopeRows(rows, activeScopeIndex);
     }
+    if (layerPanel) layerPanel->setLayerName(scopeList.value(activeScopeIndex));
     updateMaskMenuBtn();        // hide [M] + disable rename/remove on the Global scope
     updateSectionHeaderCaptions();
     syncLayerNotice();

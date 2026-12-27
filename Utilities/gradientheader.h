@@ -62,7 +62,19 @@ public:
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     }
 
-    void setText(const QString &text) { label->setText(text); }
+    void setText(const QString &text) { name.clear(); label->setText(text); }
+
+    /*  "<name> <text>", where the name is the user's and can be long: in a narrow panel
+        the name is cut short, never the text, and the tooltip has all of it. */
+    void setNamedText(const QString &name, const QString &text)
+    {
+        if (name == this->name && text == nameSuffix) return;
+        this->name = name;
+        nameSuffix = text;
+        label->setTextFormat(Qt::PlainText);
+        label->setMinimumWidth(1);          // the name does not set the panel's width
+        fitName();
+    }
 
     /*  A band under another one, as Basic and Color are under Develop's Layers bar: as
         high as those, with its arrow and caption in line with theirs (MaskPanel's). */
@@ -116,6 +128,12 @@ public:
     }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        if (!name.isEmpty()) fitName();
+    }
+
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         if (collapsible && event->button() == Qt::LeftButton
@@ -134,6 +152,25 @@ protected:
     }
 
 private:
+    void fitName()
+    {
+        QString shown = nameSuffix, whole;
+        if (!name.isEmpty()) {
+            label->ensurePolished();
+            const QFontMetrics fm = label->fontMetrics();
+            const QMargins m = layout()->contentsMargins();
+            const int room = width() - m.left() - m.right() - arrow->width()
+                             - arrowGap->width() - fm.horizontalAdvance(' ' + nameSuffix) - 2;
+            const QString fits = fm.elidedText(name, Qt::ElideRight, qMax(0, room));
+            shown = fits.isEmpty() ? nameSuffix : fits + ' ' + nameSuffix;
+            if (fits != name) whole = (name + ' ' + nameSuffix).toHtmlEscaped();
+        }
+        label->setText(shown);
+        label->setToolTip(whole);
+    }
+
+    QString name;                           // setNamedText
+    QString nameSuffix;
     QLabel *label = nullptr;
     QLabel *arrow = nullptr;
     QWidget *arrowGap = nullptr;

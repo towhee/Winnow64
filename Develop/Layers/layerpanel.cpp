@@ -10,7 +10,6 @@
 #include "Main/dockwidget.h"                    // BarBtn
 #include "Main/global.h"
 #include "Utilities/gradientheader.h"
-#include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -97,8 +96,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     });
     src->addWidget(Caption(tr("Source"), sourceRow));
     src->addWidget(sourceEdit, 1);
-    src->addWidget(help());
-    outer->addWidget(sourceRow);
+    src->addWidget(sourceHelp = help());
 
     /* ---- Tools: under the first header there is, which setState sees to ---- */
     paintHeader = makeHeader(tr("Paint Parameters"), "PaintParameters");
@@ -269,6 +267,9 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(textHeader);
     shapesHeader = makeHeader(tr("Shapes Parameters"), "ShapesParameters");
     outer->addWidget(shapesHeader);
+    imageHeader = makeHeader(tr("Image Parameters"), "ImageParameters");
+    outer->addWidget(imageHeader);
+    outer->addWidget(sourceRow);
     QVBoxLayout *item = addBody(itemBody);
     itemBody->hide();
     itemLbl = addNote(item, G::textColor);
@@ -320,18 +321,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     QVBoxLayout *place = addBody(placeBody);
     placeRule = addRule(place);
     placeRule->hide();
-    corner = new QWidget(this);
-    corner->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *xy = new QHBoxLayout(corner);
-    xy->setContentsMargins(PanelParts::Inset(), 2, 10 + G::propertyWidgetMarginRight, 0);
-    xy->setSpacing(10);
-    xy->addWidget(Caption(tr("X"), corner));
-    xy->addWidget(cornerX = makeCorner(X), 1);
-    xy->addSpacing(6);
-    xy->addWidget(Caption(tr("Y"), corner));
-    xy->addWidget(cornerY = makeCorner(Y), 1);
-    place->addWidget(corner);
-
     sizeRows = makeRows();
     sizeRows->addLength("Scale", tr("Scale"), QString(), 0.1, 6400, true);
     sizeRows->setRamp("Scale", 10, 1000);               // 100 in the middle
@@ -392,9 +381,27 @@ void LayerPanel::settle()
     drawing->backToWords();
 }
 
+void LayerPanel::setLayerName(const QString &name)
+{
+/*
+    "Kestrel Image Parameters". A new text, shape or paint that will make a layer of its own
+    is not the selected layer's, so its header has no name; nor is a name said twice ("Paint
+    Paint Parameters") on a layer that is still called after its kind.
+*/
+    auto title = [&name](GradientHeader *h, const QString &kind, const QString &text,
+                         bool named) {
+        h->setNamedText(named && name.compare(kind, Qt::CaseInsensitive) != 0
+                            ? name : QString(), text);
+    };
+    title(paintHeader, tr("Paint"), tr("Paint Parameters"), ownLayer && paintIsHere);
+    title(textHeader, tr("Text"), tr("Text Parameters"), ownLayer);
+    title(shapesHeader, tr("Shapes"), tr("Shapes Parameters"), ownLayer);
+    title(imageHeader, tr("Image"), tr("Image Parameters"), ownLayer);
+}
+
 void LayerPanel::setAllExpanded(bool expand)
 {
-    for (GradientHeader *h : {paintHeader, textHeader, shapesHeader})
+    for (GradientHeader *h : {paintHeader, textHeader, shapesHeader, imageHeader})
         if (h->isExpanded() != expand) h->setExpanded(expand);
 }
 
@@ -403,24 +410,6 @@ PanelEditor *LayerPanel::makeRows()
     PanelEditor *rows = PanelParts::Rows(this);
     everyRows << rows;
     return rows;
-}
-
-QDoubleSpinBox *LayerPanel::makeCorner(Field field)
-{
-    /* It is used once it is whole, not at every digit. */
-    QDoubleSpinBox *s = new QDoubleSpinBox(this);
-    s->setDecimals(0);
-    s->setRange(-99999, 99999);
-    s->setSuffix(tr(" px"));
-    s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    s->setKeyboardTracking(false);
-    s->setMinimumWidth(s->fontMetrics().horizontalAdvance("-10000 px") + 16);
-    s->setToolTip(field == X ? tr("Left edge of the layer, in photo pixels.")
-                             : tr("Top edge of the layer, in photo pixels."));
-    connect(s, &QDoubleSpinBox::valueChanged, this, [this, field](double v) {
-        if (!populating) emit fieldEdited(field, v);
-    });
-    return s;
 }
 
 void LayerPanel::showSizes(const QVector<Field> &wanted)
@@ -439,8 +428,6 @@ void LayerPanel::setState(const State &st)
         sourceEdit->setText(st.source);
         sourceEdit->setCursorPosition(0);
     }
-    cornerX->setValue(st.x);
-    cornerY->setValue(st.y);
     if (st.longEdge > 0.0) {
         drawing->setLongEdge(st.longEdge);
         shape->setLongEdge(st.longEdge);
@@ -465,9 +452,6 @@ void LayerPanel::setState(const State &st)
        about. */
     const bool own = st.isLayer && !st.drawsAbove;
     const bool sourced = own && st.hasSource;
-    sourceRow->setVisible(sourced);
-    toolsHelp->setVisible(!sourced);
-    toolsPad->setVisible(!sourced);
     ofText = st.isText;
     const bool casts = st.isText || st.isShape;
     const bool painting = tool == LayerTool::Paint;
@@ -475,6 +459,17 @@ void LayerPanel::setState(const State &st)
     paintHeader->setVisible(ofPaint);
     textHeader->setVisible(st.isText);
     shapesHeader->setVisible(st.isShape);
+    imageHeader->setVisible(sourced);
+    ownLayer = own;
+    paintIsHere = !painting || st.paintsHere;
+    setLayerName(st.name);
+    const bool imageOpen = imageHeader->isExpanded();
+    sourceRow->setVisible(sourced && imageOpen);
+    /* The [?] is in the top row: Source's, but with Paint in hand the tools'. */
+    const bool sourceFirst = sourced && !ofPaint;
+    sourceHelp->setVisible(sourceFirst);
+    toolsHelp->setVisible(!sourceFirst);
+    toolsPad->setVisible(!sourceFirst);
     const bool paintOpen = paintHeader->isExpanded();
     const bool itemOpen = (st.isText ? textHeader : shapesHeader)->isExpanded();
     /* Folded while words are typed on the photo: the box they go to stays, without any
@@ -489,20 +484,21 @@ void LayerPanel::setState(const State &st)
     itemBody->setMaximumHeight(keys ? 0 : QWIDGETSIZE_MAX);
     itemBody->setVisible(casts && (itemOpen || keys));
 
-    /* The tool buttons are under the first header, and go with it. */
+    /* The tool buttons are under the first header, below Source, and go with it. */
     const bool headed = ofPaint || casts;
     QBoxLayout *all = static_cast<QBoxLayout *>(layout());
-    const QWidget *over = casts && !ofPaint ? shapesHeader : paintHeader;
+    const QWidget *over = ofPaint ? paintHeader : casts ? shapesHeader : sourceRow;
     if (all->indexOf(toolsBody) != all->indexOf(over) + 1) {
         all->removeWidget(toolsBody);
         all->insertWidget(all->indexOf(over) + 1, toolsBody);
     }
-    toolsBody->setVisible(ofPaint ? paintOpen : !casts || itemOpen);
-    headerFirst = headed && !sourced;
+    toolsBody->setVisible(ofPaint ? paintOpen : casts ? itemOpen
+                                  : !sourced || imageOpen);
+    headerFirst = headed || sourced;
     all->setContentsMargins(0, headerFirst ? 4 : 0, 0, 0);     // a mask's has it too
     sourceRow->layout()->setContentsMargins(PanelParts::Inset(), 6, G::headerBtnRightInset,
                                             headed ? kGap : 0);
-    toolsBody->layout()->setContentsMargins(0, sourced && !headed ? kGap : 6, 0, kGap);
+    toolsBody->layout()->setContentsMargins(0, sourceFirst ? kGap : 6, 0, kGap);
     itemBody->layout()->setContentsMargins(0, ofPaint ? kGap : 0, 0, kGap);
     shadowOn->setCheckboxValue("shadow", st.shadow.on);
     shadowRows->setSliderReal("shadowStrength", st.shadow.strength);
@@ -532,7 +528,6 @@ void LayerPanel::setState(const State &st)
             ? QVector<Field>{Length} : QVector<Field>{Width, Height});
     const bool sized = own && (!drawingTool || st.oneInHand) && st.selected < 2;
     sizeRows->setVisible(sized);
-    corner->setVisible(sourced);
     const QString what = stroke ? tr("the stroke")
                        : !one ? tr("the layer") : st.isText ? tr("the text")
                                                             : tr("the shape");
@@ -556,13 +551,17 @@ void LayerPanel::setState(const State &st)
     opacityRow->setVisible(last);
     /* A pasted layer's are not the paint's, though Paint is in hand: they stay. */
     const bool placed = (sized || last) &&
-                        (casts ? itemOpen : !st.isPaint || paintOpen);
+                        (casts ? itemOpen : sourced ? imageOpen
+                                               : !st.isPaint || paintOpen);
     placeBody->setVisible(placed);
     /* With no rows between them it would be a second line under the tools' own, or one
        under a header. */
     const bool brushing = tool == LayerTool::Erase || tool == LayerTool::Blur;
-    const bool underHeader = casts ? !itemOpen : ofPaint && !paintOpen;
-    placeRule->setVisible(!underHeader && (casts || painting || ofStrokes || brushing));
+    const bool underHeader = casts ? !itemOpen : sourced ? !imageOpen
+                                                     : ofPaint && !paintOpen;
+    const bool underSource = sourced && ofPaint;        // the tools are further up
+    placeRule->setVisible(!underHeader && !underSource &&
+                          (casts || painting || ofStrokes || brushing));
     placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
     brushRule->setVisible(brushing && casts);   // its Size is not the text's
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);

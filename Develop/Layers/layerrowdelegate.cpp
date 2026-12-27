@@ -8,7 +8,7 @@
 
 namespace {
 constexpr int kInset  = 8;          // each side of the row
-constexpr int kEyeW   = 24;         // the eye's column, list mode only
+constexpr int kEye    = 16;         // the eye, list mode only
 constexpr int kThumbW = 42, kThumbH = 30;
 constexpr int kGap    = 10;
 }
@@ -38,13 +38,24 @@ QSize LayerRowDelegate::sizeHint(const QStyleOptionViewItem &option,
                               + 2 * kGap
                               + fm.horizontalAdvance(index.data(TypeRole).toString()),
                           fm.horizontalAdvance(index.data(SourceRole).toString()));
-    return QSize(2 * kInset + (withEye ? kEyeW : 0) + kThumbW + kGap + text, rowHeight());
+    const int right = withEye ? kGap + kEye + G::headerBtnRightInset : kInset;
+    return QSize(kInset + kThumbW + kGap + text + right, rowHeight());
+}
+
+QRect LayerRowDelegate::eyeRect(const QRect &row) const
+{
+    return QRect(row.right() + 1 - G::headerBtnRightInset - kEye, row.center().y() - 7,
+                 kEye, kEye);
+}
+
+int LayerRowDelegate::textRight(const QRect &row) const
+{
+    return withEye ? eyeRect(row).left() - kGap : row.right() - kInset;
 }
 
 QRect LayerRowDelegate::thumbRect(const QRect &row) const
 {
-    const int x = row.left() + kInset + (withEye ? kEyeW : 0);
-    return QRect(x, row.top() + (row.height() - kThumbH) / 2, kThumbW, kThumbH);
+    return QRect(row.left() + kInset, row.top() + (row.height() - kThumbH) / 2, kThumbW, kThumbH);
 }
 
 QRect LayerRowDelegate::nameRect(const QRect &row, const QFontMetrics &fm,
@@ -55,12 +66,12 @@ QRect LayerRowDelegate::nameRect(const QRect &row, const QFontMetrics &fm,
     const bool twoLines = !index.data(SourceRole).toString().isEmpty();
     const int h = fm.height();
     const int y = twoLines ? row.center().y() - h + 1 : row.center().y() - h / 2;
-    return QRect(x, y, row.right() - kInset - typeW - kGap - x, h);
+    return QRect(x, y, textRight(row) - typeW - kGap - x, h);
 }
 
 bool LayerRowDelegate::eyeAt(const QPoint &pos, const QRect &row) const
 {
-    return withEye && row.contains(pos) && pos.x() < row.left() + kInset + kEyeW;
+    return withEye && row.contains(pos) && pos.x() >= eyeRect(row).left() - kGap / 2;
 }
 
 void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
@@ -78,8 +89,7 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
 
     if (withEye) {
         p->setOpacity(usable ? G::iconOpacity : G::iconOpacity * 0.5);
-        p->drawPixmap(QRect(r.left() + kInset, r.center().y() - 7, 16, 16),
-                      shown ? eyeOn : eyeOff);
+        p->drawPixmap(eyeRect(r), shown ? eyeOn : eyeOff);
     }
 
     /* The thumbnail, fitted, on a checkerboard where it is transparent. A hidden layer's
@@ -117,11 +127,11 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
                               nr.width()));
     /* G::disabledColor is only 10 shades from the lit row's fill, too close to read. */
     p->setPen(lit && usable ? G::textColor : G::disabledColor);
-    p->drawText(QRect(nr.right(), nr.top(), r.right() - kInset - nr.right(), nr.height()),
+    p->drawText(QRect(nr.right(), nr.top(), textRight(r) - nr.right(), nr.height()),
                 Qt::AlignRight | Qt::AlignVCenter, index.data(TypeRole).toString());
     const QString source = index.data(SourceRole).toString();
     if (!source.isEmpty()) {
-        const QRect sr(nr.left(), nr.bottom() + 1, r.right() - kInset - nr.left(),
+        const QRect sr(nr.left(), nr.bottom() + 1, textRight(r) - nr.left(),
                        nr.height());
         p->drawText(sr, Qt::AlignLeft | Qt::AlignVCenter,
                     fm.elidedText(source, Qt::ElideMiddle, sr.width()));
