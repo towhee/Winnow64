@@ -34,9 +34,9 @@ struct DrawnCommands {
         |   MaskPanel / LayerPanel               |   <- details: a mask's / a pixel layer's
         |   Basic / Color / ...                  |   <- detail, slot EditsDetail (the tree)
 
-    ONE LINE OR A LIST ("Compact layers", setSingleLine; the bar's [:] and the Develop
+    ONE LINE OR A LIST ("Show layers list", setSingleLine; the bar's [:] and the Develop
     context menu).
-    Off, the combo and the bar's eye give way to a list under the bar that is always
+    On, the combo and the bar's eye give way to a list under the bar that is always
     open, a row a layer, each with its own eye:
 
         | v Layers: 3                [+] [-] [:] |
@@ -122,7 +122,7 @@ public:
     /* The combo (true) or the always-open list (false). */
     void setSingleLine(bool on);
     bool isSingleLine() const { return singleLine; }
-    static QString compactLayersName() { return tr("Compact layers"); }
+    static QString layersListName() { return tr("Show layers list"); }
 
     /* The editor widgets, drawn top to bottom in slot order: NoticeDetail is the
        LayerNotice (a line about a baked layer), LayerDetail the LayerPanel, MaskDetail
@@ -179,7 +179,7 @@ signals:
     void addScopeRequested();                    // menu: add a mask
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
-    void compactLayersToggled(bool on);     // menu: "Compact layers"
+    void layersListToggled(bool on);        // menu: "Show layers list"
     void addMaskRequested();                     // menu: add a mask tool to this scope
     void maskOverlayToggled();                   // show/hide the mask overlay
     void previewToggled(bool shown);             // show/ignore the whole scope

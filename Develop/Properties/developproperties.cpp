@@ -626,8 +626,8 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::resetAllEditsRequested, this, &DevelopProperties::resetAllEdits);
     connect(scopeHeader, &ScopeHeader::maskedOnlyToggled,
             this, &DevelopProperties::setMaskedOnly);
-    connect(scopeHeader, &ScopeHeader::compactLayersToggled,
-            this, &DevelopProperties::setCompactLayers);
+    connect(scopeHeader, &ScopeHeader::layersListToggled,
+            this, &DevelopProperties::setShowLayersList);
     connect(scopeHeader, &ScopeHeader::maskOverlayToggled,  this,
             &DevelopProperties::maskOverlayToggleRequested);
     connect(scopeHeader, &ScopeHeader::previewToggled,      this, &DevelopProperties::onScopePreviewToggled);
@@ -4189,7 +4189,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     /* Also offered from a gap in the dock (SectionOther): blank space belongs to no band,
        so the panel-wide layout items are what it can do. */
     QAction *aExpandAll = nullptr, *aCollapseAll = nullptr, *aSolo = nullptr;
-    QAction *aAboveBelow = nullptr, *aCompactLayers = nullptr;
+    QAction *aAboveBelow = nullptr, *aLayersList = nullptr;
     if (section == SectionEdits || section == SectionScopeBar || section == SectionMask
         || section == SectionRaw || section == SectionOther) {
         aExpandAll = menu.addAction(tr("Expand all"));
@@ -4200,9 +4200,9 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         menu.addSeparator();
         // the Layers bar: one line with a drop-down, or a list that is always open
         // (also in the bar's own [:] menu)
-        aCompactLayers = menu.addAction(ScopeHeader::compactLayersName());
-        aCompactLayers->setCheckable(true);
-        aCompactLayers->setChecked(scopeHeader && scopeHeader->isSingleLine());
+        aLayersList = menu.addAction(ScopeHeader::layersListName());
+        aLayersList->setCheckable(true);
+        aLayersList->setChecked(scopeHeader && !scopeHeader->isSingleLine());
         // the Develop-only slider layout override
         aAboveBelow = menu.addAction(tr("Above:below sliders"));
         aAboveBelow->setCheckable(true);
@@ -4286,16 +4286,17 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         setSolo(aSolo->isChecked());
         setting->setValue("Develop/isSolo", aSolo->isChecked());
     }
-    else if (chosen == aCompactLayers) setCompactLayers(aCompactLayers->isChecked());
+    else if (chosen == aLayersList) setShowLayersList(aLayersList->isChecked());
     else if (chosen == aAboveBelow)    setDevelopSlidersAboveBelow(aAboveBelow->isChecked());
 }
 
-void DevelopProperties::setCompactLayers(bool on)
+void DevelopProperties::setShowLayersList(bool on)
 {
-    /* The key keeps the name the item had at first ("Single line layer bar"). */
-    if (G::isLogger) G::log("DevelopProperties::setCompactLayers", on ? "on" : "off");
-    setting->setValue("Develop/singleLineLayerBar", on);
-    if (scopeHeader) scopeHeader->setSingleLine(on);
+    /* The key keeps the name and the sense the item had at first ("Single line layer
+       bar"), so it is stored as the opposite of the tick. */
+    if (G::isLogger) G::log("DevelopProperties::setShowLayersList", on ? "on" : "off");
+    setting->setValue("Develop/singleLineLayerBar", !on);
+    if (scopeHeader) scopeHeader->setSingleLine(!on);
     refreshScopeList();                     // the rows' tooltips differ between the two
 }
 

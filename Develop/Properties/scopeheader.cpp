@@ -188,19 +188,15 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         QTimer::singleShot(0, this, [this]{ emit newLayerRequested(); });
     });
 
-    /* [-] deletes the active layer. Shown only while one is active (Base cannot be
-       deleted), but it keeps its place when hidden so the combo does not jump wider and
-       narrower as the selection moves between Base and a layer. No confirmation: the
-       delete is a History step, so Undo brings the layer back. minus.png is new.png with
-       the vertical stroke removed, so the pair reads alike. */
+    /* [-] deletes the active layer. Disabled on Base, which cannot be deleted; the
+       tooltip then says why (updateScopeBar sets both). No confirmation: the delete is a
+       History step, so Undo brings the layer back. minus.png is new.png with the vertical
+       stroke removed, so the pair reads alike. */
     barRemoveBtn = new BarBtn();
-    barRemoveBtn->setToolTip(tr("Delete the selected layer"));
     barRemoveBtn->setIcon(":/images/icon16/minus.png", G::iconOpacity);
     barRemoveBtn->setIconSize(QSize(16, 16));
-    QSizePolicy removeSp = barRemoveBtn->sizePolicy();
-    removeSp.setRetainSizeWhenHidden(true);
-    barRemoveBtn->setSizePolicy(removeSp);
-    barRemoveBtn->setVisible(false);         // Base is active until setScopeRows says not
+    barRemoveBtn->setEnabled(false);         // Base is active until setScopeRows says not
+    barRemoveBtn->setToolTip(tr("Base cannot be deleted"));
     connect(barRemoveBtn, &BarBtn::clicked, this, [this]{
         QTimer::singleShot(0, this, [this]{ emit removeScopeRequested(); });
     });
@@ -254,7 +250,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     hb->addWidget(barMenuBtn, 0, vc);
     outer->addWidget(scopeBar);
 
-    /* The always-open list ("Compact layers" off). Every press, click and drag is
+    /* The always-open list ("Show layers list" on). Every press, click and drag is
        handled in listEvent: the view would select on the press, and a drag to reorder
        must not switch layers. */
     layerList = new QListView(this);
@@ -455,7 +451,12 @@ void ScopeHeader::updateScopeBar()
         barCountLabel->setText(": " + QString::number(qMax(0, int(names.size()) - 1)));
     fitLayerList();
     setEyeIcon(barEyeBtn, enabledStates.value(activeIndex, true));
-    if (barRemoveBtn) barRemoveBtn->setVisible(activeIndex != 0);
+    if (barRemoveBtn) {
+        const bool canDelete = activeIndex != 0;
+        barRemoveBtn->setEnabled(canDelete);
+        barRemoveBtn->setToolTip(canDelete ? tr("Delete the selected layer")
+                                           : tr("Base cannot be deleted"));
+    }
 }
 
 bool ScopeHeader::rowDragEvent(QAbstractItemView *v, QEvent *event)
@@ -911,13 +912,13 @@ void ScopeHeader::showScopeMenu()
 
     /* How the bar shows the stack; also in the Develop context menu. Next tick, once the
        menu has closed: it hides the combo or the list. */
-    QAction *aCompact = menu.addAction(compactLayersName());
-    aCompact->setCheckable(true);
-    aCompact->setChecked(singleLine);
-    aCompact->setToolTip(tr("Keep the layers in a dropdown on one line. Off, they are all "
-                            "listed under the bar."));
-    connect(aCompact, &QAction::triggered, this, [this](bool on){
-        QTimer::singleShot(0, this, [this, on]{ emit compactLayersToggled(on); });
+    QAction *aList = menu.addAction(layersListName());
+    aList->setCheckable(true);
+    aList->setChecked(!singleLine);
+    aList->setToolTip(tr("List all the layers under the bar. Off, they are in a dropdown "
+                         "on one line."));
+    connect(aList, &QAction::triggered, this, [this](bool on){
+        QTimer::singleShot(0, this, [this, on]{ emit layersListToggled(on); });
     });
 
     /* Wipes the whole recipe (every scope, the geometry and the spots), the history and

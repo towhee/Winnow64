@@ -742,9 +742,9 @@ public:
     /* Menu "Above:below sliders" (Scope header [:] and the dock context menu): set the
        Develop-only slider layout override, persist it and re-lay the Develop trees. */
     void setDevelopSlidersAboveBelow(bool on);
-    /* Menu "Compact layers" (the Layers bar's [:] and the dock context menu): the bar on
-       one line, or with the layers listed under it. Persisted. */
-    void setCompactLayers(bool on);
+    /* Menu "Show layers list" (the Layers bar's [:] and the dock context menu): the
+       layers listed under the bar, or the bar on one line. Persisted. */
+    void setShowLayersList(bool on);
 
 protected:
     /* PropertyEditor::mousePressEvent does not select rows (it only handles expand/collapse), so we
