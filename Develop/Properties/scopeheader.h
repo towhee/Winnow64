@@ -110,7 +110,10 @@ public:
     /* The two commands in the menu of a layer of text or shapes, asked for as it opens. */
     std::function<DrawnCommands()> drawnCommands;
     static QString baseName();      // "Base": what index 0 is called on screen
-    static QString resetPlacementName();    // the menus' second reset for a pixel layer
+    /* The menus' two resets: a layer's adjustments, and (pixel layers only) its size,
+       eraser and so on. An annotation layer (text, shapes, paint) words them its own way. */
+    static QString resetName(const QString &layer, bool annotation);
+    static QString resetPlacementName(const QString &layer, bool annotation);
 
     /* Refill the combo and select currentIndex WITHOUT emitting scopeSelected. */
     void setScopes(const QStringList &names, int currentIndex);
@@ -279,6 +282,7 @@ private:
        the ACTIVE scope without asking the owner. */
     QVector<bool> enabledStates;
     QVector<bool> pixelLayers;             // which are pixel layers (the menu differs)
+    QVector<bool> annotationLayers;        // ...which of those are text, shapes or paint
     QVector<bool> bakedLayers;             // ...and which of those are baked ones
     int  activeIndex  = 0;
     bool previewShown = true;

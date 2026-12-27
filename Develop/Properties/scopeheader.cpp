@@ -286,9 +286,15 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     updateEditsCollapseIcon();
 }
 
-QString ScopeHeader::resetPlacementName()
+QString ScopeHeader::resetName(const QString &layer, bool annotation)
 {
-    return tr("Reset size, rotation, opacity, eraser and blur");
+    return annotation ? tr("Reset all %1 edits").arg(layer) : tr("Reset %1").arg(layer);
+}
+
+QString ScopeHeader::resetPlacementName(const QString &layer, bool annotation)
+{
+    return annotation ? tr("Reset %1 parameters").arg(layer)
+                      : tr("Reset size, rotation, opacity, eraser and blur");
 }
 
 QString ScopeHeader::baseName()
@@ -702,11 +708,13 @@ void ScopeHeader::setScopeRows(const QVector<ScopeRowInfo> &rows, int active)
     names.clear();
     enabledStates.clear();
     pixelLayers.clear();
+    annotationLayers.clear();
     bakedLayers.clear();
     for (const ScopeRowInfo &r : rows) {
         names << r.name;
         enabledStates << r.enabled;
         pixelLayers << r.isPixels;
+        annotationLayers << (r.isPaint || r.isText || r.isShape);
         bakedLayers << r.isBaked;
     }
     /* The rows are updated in place, never cleared: a refresh must not throw away the
@@ -825,6 +833,7 @@ void ScopeHeader::showScopeMenu()
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
     const bool isPixels = pixelLayers.value(index);
+    const bool isAnnotation = annotationLayers.value(index);
 
     QMenu menu(this);
     menu.setToolTipsVisible(true);       // the disabled "Show masked areas only" says why
@@ -842,8 +851,9 @@ void ScopeHeader::showScopeMenu()
             aMask->setData(AddMask);
             menu.addSeparator();
         }
-        menu.addAction(tr("Reset %1").arg(name))->setData(Reset);
-        if (isPixels) menu.addAction(resetPlacementName())->setData(ResetPlacement);
+        menu.addAction(resetName(name, isAnnotation))->setData(Reset);
+        if (isPixels)
+            menu.addAction(resetPlacementName(name, isAnnotation))->setData(ResetPlacement);
         menu.addAction(tr("Rename %1").arg(name))->setData(Rename);
         const QString copyKey =
             "\t" + QKeySequence("Ctrl+J").toString(QKeySequence::NativeText);

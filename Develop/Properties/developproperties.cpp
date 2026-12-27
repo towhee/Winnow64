@@ -4162,10 +4162,13 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
             aResetMask = menu.addAction(tr("Reset mask Feather, Edge, Halo and Opacity"));
             aResetMask->setEnabled(haveImage && l != nullptr);
         }
-        aResetScope = menu.addAction(tr("Reset %1").arg(scopeName));
+        const bool annotation = l && l->isPixelLayer()
+                                && (l->pixels.isPaint() || l->pixels.isDrawing());
+        aResetScope = menu.addAction(ScopeHeader::resetName(scopeName, annotation));
         aResetScope->setEnabled(haveImage && l != nullptr);
         if (l && l->isPixelLayer())
-            aResetLayer = menu.addAction(ScopeHeader::resetPlacementName());
+            aResetLayer = menu.addAction(
+                ScopeHeader::resetPlacementName(scopeName, annotation));
         menu.addSeparator();
     }
 
