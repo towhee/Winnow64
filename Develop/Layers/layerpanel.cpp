@@ -44,10 +44,12 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
         to->addWidget(rule);
         return rule;
     };
-    auto addRows = [](QVBoxLayout *to, PanelEditor *rows) {
+    /* Rows given together are as close as if they were in one editor. */
+    auto addRows = [](QVBoxLayout *to, std::initializer_list<PanelEditor *> group) {
         QVBoxLayout *l = new QVBoxLayout;
         l->setContentsMargins(0, 0, 10, 0);
-        l->addWidget(rows);
+        l->setSpacing(0);
+        for (PanelEditor *rows : group) l->addWidget(rows);
         to->addLayout(l);
     };
     auto addNote = [this](QVBoxLayout *to, const QColor &color) {
@@ -228,7 +230,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             [this](const QString &, const QVariant &) {
         emit blurEdited(blurRows->sliderInt("blurBrushAmount") / 10.0);
     });
-    addRows(toolRows, blurRows);
     blurRows->hide();
 
     /* ---- The brush. Sliders are drawn by the tree's own delegate. ---- */
@@ -257,7 +258,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             value;
         emit brushEdited(nextSize, nextFeather, nextFlow);
     });
-    addRows(toolRows, brushRows);
+    addRows(toolRows, {blurRows, brushRows});
     brushRows->hide();
     brushRule = addRule(toolRows);
     brushRule->hide();
@@ -294,7 +295,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             [this](const QString &, const QVariant &v) {
         emit shadowEdited(ShadowEdit::On, v.toBool());
     });
-    addRows(item, shadowOn);
+    addRows(item, {shadowOn});
     shadowRows = makeRows();
     shadowRows->addSlider("shadowStrength", tr("Strength"),
                           tr("How dark the shadow is. At 100 it is black where it is not "
@@ -313,7 +314,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                                                                    : ShadowEdit::Distance,
                           v.toDouble());
     });
-    addRows(item, shadowRows);
+    addRows(item, {shadowRows});
     shadowOn->hide();
     shadowRows->hide();
 
@@ -343,14 +344,13 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                          : key == QLatin1String("Length") ? Length : Rotation,
                          v.toDouble());
     });
-    addRows(place, sizeRows);
 
     opacityRow = makeRows();
     PanelParts::AddOpacity(opacityRow,
                            tr("How much of the picture below the layer hides."));
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this, opacity);
-    addRows(place, opacityRow);
+    addRows(place, {sizeRows, opacityRow});
 
     /* ---- A baked layer says what it is, and any layer what is wrong ---- */
     QVBoxLayout *notes = addBody(notesBody);
@@ -611,9 +611,10 @@ void LayerPanel::setState(const State &st)
                     : tr("Select two or more shapes on one layer to line them up. With no "
                          "tool, Cmd/Ctrl + click each one on the photo, or choose All under "
                          "Select."));
-    /* A pasted layer is one picture, with nothing on it to line up. */
+    /* A pasted or baked layer is one picture, with nothing on it to select or line up. */
     const bool softens = own && st.pasted;
-    alignBtn->setVisible(!softens);
+    selectBtn->setVisible(!sourced);
+    alignBtn->setVisible(!sourced);
     blurBtn->setVisible(softens);
     blurBtn->setEnabled(drawn);
     blurBtn->setToolTip(drawn ? tr("Paint on the layer to soften its pixels and its edge. "

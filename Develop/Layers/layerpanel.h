@@ -25,8 +25,8 @@ class QPushButton;
         v Kestrel Image Parameters       (or Text, Shapes or Paint Parameters)
         Source    [ heron_0412.NEF             ] [?]     (a pasted or baked layer)
            [ New v ] [ Select v ] [ Move ] [ Eraser ] [ Align v ]
-                                         (a pasted or copied layer: Blur, and no New or
-                                         Align)
+                                         (an image layer: no New, Select or Align, and
+                                         Blur if it is a pasted or copied one)
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will)
         Color      [ color ]             (of paint, but while the eraser is on)
@@ -81,7 +81,8 @@ class QPushButton;
     there instead. A selected stroke has Rotation and no Scale, as a text has: its corners
     are dragged.
 
-    SELECT lists the texts, shapes or strokes on the layer, with All above them.
+    SELECT lists the texts, shapes or strokes on the layer, with All above them. An image
+    layer has none, and so no button.
 
     ALIGN lines up those that are selected, two or more, with each other, or spaces three
     or more evenly. The Align in a text's own rows is something else: its lines, within
