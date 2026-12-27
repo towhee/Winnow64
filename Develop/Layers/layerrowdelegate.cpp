@@ -73,8 +73,8 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
     p->save();
     /* The drop-down highlights the row under the pointer; the list, the layer being
        edited. */
-    if (withEye ? active : bool(option.state & QStyle::State_Selected))
-        p->fillRect(r, G::groupSeparatorColor);
+    const bool lit = withEye ? active : bool(option.state & QStyle::State_Selected);
+    if (lit) p->fillRect(r, G::groupSeparatorColor);
 
     if (withEye) {
         p->setOpacity(usable ? G::iconOpacity : G::iconOpacity * 0.5);
@@ -115,7 +115,8 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
     p->drawText(nr, Qt::AlignLeft | Qt::AlignVCenter,
                 fm.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight,
                               nr.width()));
-    p->setPen(G::disabledColor);
+    /* G::disabledColor is only 10 shades from the lit row's fill, too close to read. */
+    p->setPen(lit && usable ? G::textColor : G::disabledColor);
     p->drawText(QRect(nr.right(), nr.top(), r.right() - kInset - nr.right(), nr.height()),
                 Qt::AlignRight | Qt::AlignVCenter, index.data(TypeRole).toString());
     const QString source = index.data(SourceRole).toString();
