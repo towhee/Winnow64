@@ -2780,7 +2780,11 @@ void DevelopProperties::resetActiveScope()
         l->showLens = l->showVignette = l->showGrain = l->showKaleido =
         l->showBlur = l->showOrton = true;
     l->maskedOnly = false;
-    noteEdit("Reset all");
+    /* An annotation layer's caption is the menu's, which has the layer's name in it: no
+       scope, or History would put the name in front of it as well. */
+    if (l->isPixelLayer() && (l->pixels.isPaint() || l->pixels.isDrawing()))
+        noteScopeEdit(QString(), ScopeHeader::resetName(l->name, true));
+    else noteEdit("Reset all");
     buildTree();                 // repopulate the sliders at their defaults + the eyes
     emit paramsChanged();
 }

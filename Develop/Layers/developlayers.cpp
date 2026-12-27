@@ -1316,7 +1316,10 @@ void DevelopProperties::resetPixelLayer()
         c.strokeAsset.clear();
     }
     l->opacity = 1.0f;
-    noteEdit("Reset size, rotation, opacity, eraser and blur");
+    /* The menu's own words; an annotation layer's have its name in them, so no scope. */
+    const bool annotation = c.isPaint() || c.isDrawing();
+    noteScopeEdit(annotation ? QString() : historyScopeLabel(),
+                  ScopeHeader::resetPlacementName(l->name, annotation));
     syncLayerPanel();
     showPaintThumbs();
     emit paramsChanged();
