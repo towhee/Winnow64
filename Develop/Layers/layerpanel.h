@@ -23,8 +23,7 @@ class QPushButton;
     submasks:
 
         v Kestrel Image Parameters       (or Text, Shapes or Paint Parameters)
-        Source    [ heron_0412.NEF             ] [?]     (a pasted or baked layer)
-           [ New v ] [ Select v ] [ Move ] [ Eraser ] [ Align v ]
+           [ New v ] [ Select v ] [ Move ] [ Eraser ] [ Align v ]   [?]
                                          (an image layer: no New, Select or Align, and
                                          Blur if it is a pasted or copied one)
         ----------------------------------
@@ -42,16 +41,20 @@ class QPushButton;
         Shadow     [x]                   (of either)
         Strength / Softness / Distance   (while it is ticked)
         ----------------------------------
+        what the image is, and what the tool does        (an image layer)
+        Source     [ heron_0412.NEF    ]                 (an image layer)
         Scale      --------o--------  100.0             (a shape: Width and Height, or
         Rotation   --------o--------  0.0                Length)
         Opacity    -----------------o  100
-        a picture of everything under it (a baked layer)
         why its pixels cannot be drawn   (when they cannot)
 
-    PAINT, TEXT AND SHAPES (annotations) have no Source, and the [?] is then beside the
-    tools. No layer has X and Y: it is dragged to where it goes. Text has no Scale: its
-    Size says it. Where there is a color, Opacity is right below it (in their
-    own panels, or the paint's rows), and not at the end.
+    EVERY LAYER'S PANEL HAS ONE ORDER: the tool buttons, a line, what the rows are about,
+    and the rows.
+
+    PAINT, TEXT AND SHAPES (annotations) have no Source. No layer has X and Y: it is
+    dragged to where it goes. Text has no Scale: its Size says it. Where there is a color,
+    Opacity is right below it (in their own panels, or the paint's rows), and not at the
+    end.
 
     THE HEADERS BEGIN WITH THE LAYER'S NAME, unless what they are of has yet to make its
     layer (setLayerName).
@@ -218,9 +221,8 @@ private:
     void showSelectMenu();
     void showAlignMenu();
 
-    QWidget        *sourceRow   = nullptr;
+    PanelEditor    *sourceRow   = nullptr;
     QLineEdit      *sourceEdit  = nullptr;
-    BarBtn         *sourceHelp  = nullptr;      // one [?] at a time
     BarBtn         *toolsHelp   = nullptr;
     QWidget        *toolsPad    = nullptr;      // balances it, to center the tools
     QPushButton    *newBtn      = nullptr;
@@ -260,7 +262,7 @@ private:
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *blurRows    = nullptr;
     PanelEditor    *brushRows   = nullptr;
-    QLabel         *bakedLbl    = nullptr;
+    QLabel         *imageLbl    = nullptr;      // an image layer's explanation
     QLabel         *foldedLbl   = nullptr;      // a folded text's note
     QLabel         *problemLbl  = nullptr;
     QVector<PanelEditor *> everyRows;           // for the caption's width

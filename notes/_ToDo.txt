@@ -12,6 +12,7 @@ BUGS / TO DO
 - Pixels action button?
 - Spline curves?
 - Add caption paramter to arrow.
+- Add metadata template option to test layer item
 - Include 'Open export folder' in export presets
 - On raw photos shot in portrait, the white balance dropper seems to ignore the rotation,
   so it would sample the wrong spot.

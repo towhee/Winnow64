@@ -19,8 +19,6 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
-using PanelParts::Caption;
-
 QString LayerPanel::buttonCss(int padding)
 {
     return "QPushButton { background: transparent; min-width: 0; padding: 3px " +
@@ -72,7 +70,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
         return l;
     };
 
-    /* The [?] sits under the bar's [:], in whichever row is the top one. */
+    /* The [?] sits under the bar's [:], beside the tools. */
     auto help = [this] {
         BarBtn *b = new BarBtn();
         b->setIcon(":/images/icon16/questionmark.png", G::iconOpacity);
@@ -81,24 +79,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
         connect(b, &BarBtn::clicked, this, &LayerPanel::helpRequested);
         return b;
     };
-
-    /* ---- Where the pixels came from. Not of paint, nor with no layer yet. ---- */
-    sourceRow = new QWidget(this);
-    sourceRow->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *src = new QHBoxLayout(sourceRow);
-    src->setContentsMargins(PanelParts::Inset(), 6, G::headerBtnRightInset, 0);
-    src->setSpacing(10);
-    sourceEdit = new QLineEdit(sourceRow);
-    sourceEdit->setPlaceholderText(tr("Image the pixels came from"));
-    sourceEdit->setToolTip(tr("A note of where this layer's pixels came from, such as the "
-                              "name of the image. Kept with the layer and shown in the "
-                              "layers list."));
-    connect(sourceEdit, &QLineEdit::editingFinished, this, [this] {
-        if (!populating) emit sourceEdited(sourceEdit->text().trimmed());
-    });
-    src->addWidget(Caption(tr("Source"), sourceRow));
-    src->addWidget(sourceEdit, 1);
-    src->addWidget(sourceHelp = help());
 
     /* ---- Tools: under the first header there is, which setState sees to ---- */
     paintHeader = makeHeader(tr("Paint Parameters"), "PaintParameters");
@@ -270,7 +250,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(shapesHeader);
     imageHeader = makeHeader(tr("Image Parameters"), "ImageParameters");
     outer->addWidget(imageHeader);
-    outer->addWidget(sourceRow);
     QVBoxLayout *item = addBody(itemBody);
     itemBody->hide();
     itemLbl = addNote(item, G::textColor);
@@ -322,6 +301,20 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     QVBoxLayout *place = addBody(placeBody);
     placeRule = addRule(place);
     placeRule->hide();
+    imageLbl = addNote(place, G::textColor);
+    /* Where the pixels came from: of an image layer only. */
+    sourceEdit = new QLineEdit;
+    sourceEdit->setPlaceholderText(tr("Image the pixels came from"));
+    sourceEdit->setToolTip(tr("A note of where this layer's pixels came from, such as the "
+                              "name of the image. Kept with the layer and shown in the "
+                              "layers list."));
+    connect(sourceEdit, &QLineEdit::editingFinished, this, [this] {
+        if (!populating) emit sourceEdited(sourceEdit->text().trimmed());
+    });
+    sourceRow = makeRows();
+    sourceRow->addRow("layerSource", tr("Source"), QString(), {sourceEdit});
+    sourceRow->fitHeight(0);
+    sourceRow->hide();
     sizeRows = makeRows();
     sizeRows->addLength("Scale", tr("Scale"), QString(), 0.1, 6400, true);
     sizeRows->setRamp("Scale", 10, 1000);               // 100 in the middle
@@ -350,12 +343,11 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                            tr("How much of the picture below the layer hides."));
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this, opacity);
-    addRows(place, {sizeRows, opacityRow});
+    addRows(place, {sourceRow, sizeRows, opacityRow});
 
-    /* ---- A baked layer says what it is, and any layer what is wrong ---- */
+    /* ---- What is wrong ---- */
     QVBoxLayout *notes = addBody(notesBody);
     notesBody->hide();
-    bakedLbl = addNote(notes, G::textColor);
     foldedLbl = addNote(notes, QColor(255, 160, 70));
     problemLbl = addNote(notes, QColor(255, 92, 92));
 }
@@ -464,12 +456,7 @@ void LayerPanel::setState(const State &st)
     paintIsHere = !painting || st.paintsHere;
     setLayerName(st.name);
     const bool imageOpen = imageHeader->isExpanded();
-    sourceRow->setVisible(sourced && imageOpen);
-    /* The [?] is in the top row: Source's, but with Paint in hand the tools'. */
-    const bool sourceFirst = sourced && !ofPaint;
-    sourceHelp->setVisible(sourceFirst);
-    toolsHelp->setVisible(!sourceFirst);
-    toolsPad->setVisible(!sourceFirst);
+    sourceRow->setVisible(sourced);
     const bool paintOpen = paintHeader->isExpanded();
     const bool itemOpen = (st.isText ? textHeader : shapesHeader)->isExpanded();
     /* Folded while words are typed on the photo: the box they go to stays, without any
@@ -484,10 +471,10 @@ void LayerPanel::setState(const State &st)
     itemBody->setMaximumHeight(keys ? 0 : QWIDGETSIZE_MAX);
     itemBody->setVisible(casts && (itemOpen || keys));
 
-    /* The tool buttons are under the first header, below Source, and go with it. */
+    /* The tool buttons are under the first header, and go with it. */
     const bool headed = ofPaint || casts;
     QBoxLayout *all = static_cast<QBoxLayout *>(layout());
-    const QWidget *over = ofPaint ? paintHeader : casts ? shapesHeader : sourceRow;
+    const QWidget *over = ofPaint ? paintHeader : casts ? shapesHeader : imageHeader;
     if (all->indexOf(toolsBody) != all->indexOf(over) + 1) {
         all->removeWidget(toolsBody);
         all->insertWidget(all->indexOf(over) + 1, toolsBody);
@@ -496,9 +483,7 @@ void LayerPanel::setState(const State &st)
                                   : !sourced || imageOpen);
     headerFirst = headed || sourced;
     all->setContentsMargins(0, headerFirst ? 4 : 0, 0, 0);     // a mask's has it too
-    sourceRow->layout()->setContentsMargins(PanelParts::Inset(), 6, G::headerBtnRightInset,
-                                            headed ? kGap : 0);
-    toolsBody->layout()->setContentsMargins(0, sourceFirst ? kGap : 6, 0, kGap);
+    toolsBody->layout()->setContentsMargins(0, 6, 0, kGap);
     itemBody->layout()->setContentsMargins(0, ofPaint ? kGap : 0, 0, kGap);
     shadowOn->setCheckboxValue("shadow", st.shadow.on);
     shadowRows->setSliderReal("shadowStrength", st.shadow.strength);
@@ -557,10 +542,9 @@ void LayerPanel::setState(const State &st)
     /* With no rows between them it would be a second line under the tools' own, or one
        under a header. */
     const bool brushing = tool == LayerTool::Erase || tool == LayerTool::Blur;
-    const bool underHeader = casts ? !itemOpen : sourced ? !imageOpen
+    const bool underHeader = casts ? !itemOpen : sourced ? ofPaint || !imageOpen
                                                      : ofPaint && !paintOpen;
-    const bool underSource = sourced && ofPaint;        // the tools are further up
-    placeRule->setVisible(!underHeader && !underSource &&
+    placeRule->setVisible(!underHeader &&
                           (casts || painting || ofStrokes || brushing));
     placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
     brushRule->setVisible(brushing && casts);   // its Size is not the text's
@@ -712,16 +696,30 @@ void LayerPanel::setState(const State &st)
     };
     say(itemLbl, where);
     say(paintLbl, paintWhere);
+    QString image;
+    if (sourced) {
+        image = tool == LayerTool::Move
+            ? tr("Drag the image to move it, a corner to resize it, or the round handle to "
+                 "turn it.")
+            : tool == LayerTool::Erase
+            ? tr("Paint on the photo to erase the image. Hold Opt/Alt to bring it back.")
+            : tool == LayerTool::Blur
+            ? tr("Paint on the image to soften it.")
+            : drawn ? tr("These settings change the image on this layer. To move it, click "
+                         "Move and drag it on the photo.")
+                    : tr("These settings change the image on this layer.");
+        if (!st.baked.isEmpty()) image = st.baked + ' ' + image;
+    }
+    say(imageLbl, image);
     paintRows->setVisible(painting || ofStrokes);
     pickLbl->setVisible(painting);              // the click is the Paint tool's
     blurRows->setVisible(tool == LayerTool::Blur);
     brushRows->setVisible(brushing || painting || ofStrokes);
     /* What could not be drawn of a text is told with its rows folded too. */
-    const bool baked = say(bakedLbl, st.baked);
     const bool left = say(foldedLbl, st.isText && !itemOpen ? st.text.note : QString());
     const bool wrong = say(problemLbl, st.problem);
     notesBody->layout()->setContentsMargins(0, underHeader && !placed ? kGap : 0, 0, kGap);
-    notesBody->setVisible(baked || left || wrong);
+    notesBody->setVisible(left || wrong);
     populating = false;
 }
 
