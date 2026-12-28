@@ -110,9 +110,10 @@ QJsonObject sweep(const cv::Rect &r, bool erase = false)
             {"pts", QJsonArray{double(r.x) / W, y, double(r.x + r.width) / W, y}}};
 }
 
+/* A copy: r is often a temporary, and its coverage goes with it. */
 cv::Mat matOf(const SkyPaint::Ref &r)
 {
-    return cv::Mat(r->h, r->w, CV_8U, const_cast<uint8_t *>(r->cov.data()));
+    return cv::Mat(r->h, r->w, CV_8U, const_cast<uint8_t *>(r->cov.data())).clone();
 }
 
 double meanCover(const cv::Mat &cov, const cv::Mat &where)

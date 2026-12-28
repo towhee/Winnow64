@@ -1334,6 +1334,37 @@ static QString devTestSelection(int step, ImageView *view, DevelopProperties *de
     return QString();
 }
 
+namespace {
+
+/* What a runDevelopStressTest run reached, printed at the end. A run that never pasted,
+   dragged or packed would otherwise pass like one that did. Not local to that function:
+   its lambdas take pointers to members of this, and MSVC 2022 crashes (C1001) on those of
+   a local struct. */
+struct Reached {
+    int brush = 0, layer = 0;
+    QSet<QString> pasted, packs, paintLayers;
+    int painted = 0;
+    int paintPhase = 0, paintWorst = 0;         // paintTurn
+    int textPhase = 0, textMost = 0, textPast = 0;      // textTurn
+    QString textPath;
+    int shapePhase = 0, shapeMost = 0, shapePast = 0;   // shapeTurn
+    int shapeDark = 0;
+    int regroupPhase = 0, regroupWorst = 0;             // regroupTurn
+    QString regroupMenu, grouped;
+    QImage screen;
+    int step = 0, wait = 0;                     // devTestSelection
+    QString wrong;
+    /* The copy of what each of the two selected. */
+    int phase = 0, copies = 0, mask = 0, worst = 0;
+    bool rendering = false;
+    QImage before, after;
+    /* The bake (bakeTurn), and how many were made during the drag. */
+    int bakePhase = 0, bakeWorst = 0, underBake = 0;
+    bool baked = false;
+};
+
+} // namespace
+
 void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
 {
 /*
@@ -1445,30 +1476,6 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         drag->setInterval(tickMs);
         int *tick = new int(0);
 
-        /* What the run reached, printed at the end. A run that never pasted, dragged or
-           packed would otherwise pass like one that did. */
-        struct Reached {
-            int brush = 0, layer = 0;
-            QSet<QString> pasted, packs, paintLayers;
-            int painted = 0;
-            int paintPhase = 0, paintWorst = 0;         // paintTurn
-            int textPhase = 0, textMost = 0, textPast = 0;      // textTurn
-            QString textPath;
-            int shapePhase = 0, shapeMost = 0, shapePast = 0;   // shapeTurn
-            int shapeDark = 0;
-            int regroupPhase = 0, regroupWorst = 0;             // regroupTurn
-            QString regroupMenu, grouped;
-            QImage screen;
-            int step = 0, wait = 0;                     // devTestSelection
-            QString wrong;
-            /* The copy of what each of the two selected. */
-            int phase = 0, copies = 0, mask = 0, worst = 0;
-            bool rendering = false;
-            QImage before, after;
-            /* The bake (bakeTurn), and how many were made during the drag. */
-            int bakePhase = 0, bakeWorst = 0, underBake = 0;
-            bool baked = false;
-        };
         Reached *reached = new Reached;
 
         /* A pixel layer selected. False while the image has none yet: the first call pastes

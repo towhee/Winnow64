@@ -295,6 +295,13 @@ void TstTextTool::everyDevelopKeyIsTyped()
     Session s("ab");
     QShortcut cut(QKeySequence(QKeyCombination(held, Qt::Key(key))), &s.window);
     QSignalSpy fired(&cut, &QShortcut::activated);
+#ifndef Q_OS_MAC
+    /* keyClick makes up a "v" for Ctrl+Alt+V. A keyboard sends no character with it, and
+       one that did would be AltGr, which types (TextEntry::types). */
+    if ((held & Qt::ControlModifier) && (held & Qt::AltModifier))
+        QTest::sendKeyEvent(QTest::Click, &s.box, Qt::Key(key), QString(), held);
+    else
+#endif
     QTest::keyClick(&s.box, Qt::Key(key), held);
     const QString now = s.box.toPlainText();
     bool types = !(held & ~Qt::ShiftModifier);
@@ -421,12 +428,17 @@ void TstTextTool::theBoxGrowsToThreeLines()
     s.box.setWords("");
     QVERIFY(fits(1));
 
-    /* Lines higher than the font's own are still all in view. */
+    /* Lines that are not as high as the font's own (an emoji is higher on a Mac, and can
+       be lower elsewhere) are still all in view. */
     s.box.setWords(QString::fromUtf8("\xF0\x9F\xA6\x85\n\xF0\x9F\xA6\x85\n"
                                      "\xF0\x9F\xA6\x85"));
     QCoreApplication::processEvents();
-    QVERIFY(s.box.height() >= s.box.heightOf(3));
+    QCOMPARE(s.box.document()->blockCount(), 3);
     QCOMPARE(s.box.verticalScrollBar()->maximum(), 0);
+    for (const auto to : {QTextCursor::Start, QTextCursor::End}) {
+        s.box.moveCursor(to);
+        QVERIFY(s.box.viewport()->rect().contains(s.box.cursorRect()));
+    }
 }
 
 void TstTextTool::theBoxHasItsOwnUndo()

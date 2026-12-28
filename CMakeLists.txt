@@ -1249,7 +1249,8 @@ target_compile_options(Winnow PRIVATE
 
 # Suppress MSVC warning C4138 ("*/ found outside of comment") to match the .pro
 if(MSVC)
-    target_compile_options(Winnow PRIVATE /wd4138 /Zc:__cplusplus)
+    # /bigobj: mainwindow.cpp has more sections than a plain .obj can hold (C1128).
+    target_compile_options(Winnow PRIVATE /wd4138 /Zc:__cplusplus /bigobj)
 endif()
 
 # =============================================================================

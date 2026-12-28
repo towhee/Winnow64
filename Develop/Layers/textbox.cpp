@@ -51,8 +51,12 @@ int TextBox::heightFor(double text) const
 
 int TextBox::heightOf(int lines) const
 {
-    /* Each line is laid out a whole number of pixels high. */
-    return heightFor(lines * std::ceil(QFontMetricsF(font()).lineSpacing()));
+    /* Each line is laid out a whole number of pixels high. Not lineSpacing: a font can ask
+       for its lines to overlap (negative leading, seen on Windows), and Qt's layout does
+       not do that. */
+    const QFontMetricsF fm(font());
+    return heightFor(lines * std::ceil(fm.ascent() + fm.descent() +
+                                       std::max(0.0, fm.leading())));
 }
 
 void TextBox::fitLines()

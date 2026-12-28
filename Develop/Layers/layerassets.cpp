@@ -42,6 +42,32 @@ QRecursiveMutex &FileLock()
     return m;
 }
 
+/*
+    How many times this session has rewritten each .wlayers file. Size and modified time
+    do not always show a rewrite: baking a damaged picture again writes the same number of
+    bytes, and can do it within one tick of the file system's clock (2 s on FAT). Its own
+    lock, held for nothing else, so it can be asked under either of the others.
+*/
+struct Writes {
+    QMutex mutex;
+    QHash<QString, quint64> counts;     // by PathFor
+    quint64 of(const QString &path)
+    {
+        QMutexLocker lk(&mutex);
+        return counts.value(path);
+    }
+    void add(const QString &path)
+    {
+        QMutexLocker lk(&mutex);
+        ++counts[path];
+    }
+};
+Writes &WritesTo()
+{
+    static Writes w;
+    return w;
+}
+
 struct Record {
     QByteArray type;            // 4 bytes
     QString id;
@@ -211,6 +237,7 @@ bool Rewrite(const QString &path, const std::function<bool(const Record &)> &kee
                      .arg(out.errorString()));
         return false;
     }
+    WritesTo().add(path);
     return true;
 }
 
@@ -318,6 +345,7 @@ PixelLayer::Bitmap FromBaked(const QByteArray &bytes, QString *err)
 struct Known {
     qint64 size = -1;
     QDateTime modified;
+    quint64 writes = 0;                 // WritesTo, when it was read
     QSet<QString> ids, bad;
 };
 struct KnownFiles {
@@ -327,14 +355,17 @@ struct KnownFiles {
     /* fPath's, read again if the file has changed. mutex held. */
     Known &of(const QString &fPath)
     {
-        const QFileInfo info(LayerAssets::PathFor(fPath));
-        Known &k = files[info.filePath()];
+        const QString path = LayerAssets::PathFor(fPath);
+        const quint64 writes = WritesTo().of(path);     // before the file is looked at
+        const QFileInfo info(path);
+        Known &k = files[path];
         const qint64 size = info.exists() ? info.size() : -1;
         const QDateTime modified = size < 0 ? QDateTime() : info.lastModified();
-        if (k.size != size || k.modified != modified) {
+        if (k.size != size || k.modified != modified || k.writes != writes) {
             k = Known();
             k.size = size;
             k.modified = modified;
+            k.writes = writes;
             if (size >= 0) k.ids = LayerAssets::Ids(fPath);
         }
         return k;
@@ -581,6 +612,7 @@ LayerAssets::Pixels(const QString &fPath, const QString &id, QString *err)
     if (auto hit = Decoded().get(key).pixels) return hit;
     QImage img;
     PixelLayer::Bitmap bmp;
+    const quint64 writes = WritesTo().of(file);
     const bool read = ReadPixels(fPath, id, &img, &bmp, err);
     if (read && !bmp.isValid()) {
         bmp = ToBitmap(img);
@@ -589,7 +621,9 @@ LayerAssets::Pixels(const QString &fPath, const QString &id, QString *err)
     }
     if (!bmp.isValid()) {
         QMutexLocker lk(&Files().mutex);
-        Files().of(fPath).bad.insert(id);       // while the file stays as it is
+        /* While the file stays as it is: not if it was written again since the read. */
+        Known &k = Files().of(fPath);
+        if (k.writes == writes) k.bad.insert(id);
         return nullptr;
     }
     Cached c;
