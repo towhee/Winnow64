@@ -13,6 +13,7 @@
 #include "Utilities/visualaudit.h"
 
 #include <QApplication>
+#include <QCollator>
 #include <QCompleter>
 #include <QContextMenuEvent>
 #include <QDrag>
@@ -715,10 +716,11 @@ void KeywordTags::rebuild()
         layout, a label and a button each, built and torn down on every selection change.
         That was slow enough to be felt while browsing and again on quit.
 
-        FULL-COVERAGE KEYWORDS COME FIRST because they are the actionable ones: a keyword
+        FULL-COVERAGE KEYWORDS ARE KEPT FIRST because they are the actionable ones: a keyword
         every selected image carries is one you might remove from all of them. A keyword
         on three images out of eight hundred is noise at that scale, and if it is cut off
-        by the cap the count in the legend says so. */
+        by the cap the count in the legend says so. This decides only WHICH tags are
+        shown; they are then listed alphabetically (below). */
     const int kMaxTags = 60;
 
     QStringList full, partialPaths;
@@ -757,15 +759,36 @@ void KeywordTags::rebuild()
     for (int i = 0; i < shown; ++i)
         leafUses[keywordFold(keywordLeafOf(ordered.at(i)))]++;
 
-    bool anyPartial = false, anyUnfiled = false;
-
+    struct TagItem { QString path; QString label; bool unfiled; };
+    QList<TagItem> items;
+    items.reserve(shown);
     for (int i = 0; i < shown; ++i) {
         const QString path = ordered.at(i);
         const QString leaf = keywordLeafOf(path);
-        const bool partial = counts.value(path) < selectionSize;
         const bool unfiled = !vocab->indexForPath(path).isValid();
         const bool collides = leafUses.value(keywordFold(leaf)) > 1;
-        const QString label = (unfiled || collides) ? path : leaf;
+        items << TagItem{path, (unfiled || collides) ? path : leaf, unfiled};
+    }
+
+    /*  Alphabetical by the label ON SCREEN, ignoring case and with numbers in order
+        (Site 2 before Site 10), as in Places. Not by path: a filed tag shows only its
+        leaf, so path order would look random. */
+    QCollator collator;
+    if (collator.locale().language() == QLocale::C) collator.setLocale(QLocale::English);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::stable_sort(items.begin(), items.end(),
+                     [&collator](const TagItem &a, const TagItem &b) {
+        return collator.compare(a.label, b.label) < 0;
+    });
+
+    bool anyPartial = false, anyUnfiled = false;
+
+    for (const TagItem &tagItem : std::as_const(items)) {
+        const QString path = tagItem.path;
+        const QString label = tagItem.label;
+        const bool unfiled = tagItem.unfiled;
+        const bool partial = counts.value(path) < selectionSize;
         anyPartial |= partial;
         anyUnfiled |= unfiled;
 

@@ -1,10 +1,11 @@
 WHAT'S NEW
 - Keyword groups.
+- Fixed: faster raw render could create fringe artifacts
 - Improved subject(detailed) mask.
 - Improved sky mask with touchup brush.
-- Refine edges and refine edges brush.
-- Layers (images, masks, text, shapes, painting).
-- Tools: move, resize, rotate, align, lasso, marquee, eraser, paint, blur. text, shapes.
+- Refine edges and refine edges brush for masks.
+- Layers: images, masks and annotations (Text, Shapes, Painting).
+- Annotation tools: move, resize, rotate, align, eraser.
 - Bake parametric edits.
 - Copy and paste image selections from other programs and Winnow masks.
 
