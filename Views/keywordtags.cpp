@@ -40,13 +40,15 @@
 const char *kVocabNodeMime = "application/x-winnow-vocab-node";
 /*  The other direction: a TAG dragged up onto the Keyword list, carrying its path. */
 const char *kKeywordTagMime = "application/x-winnow-keyword-tag";
+/*  The selected FILED tags, newline-joined paths, dragged onto the Shelf
+    (Views/keywordshelf.cpp). Its own type, so the Keyword list never re-files them. */
+const char *kKeywordTagsMime = "application/x-winnow-keyword-tags";
 
 namespace {
 
 /*  One keyword on the selection. A widget rather than a styled QPushButton because it has
-    two hit targets that mean different things -- the label (show it in the list, or for
-    a red tag, replace it) and the x (remove from all) -- and one button cannot offer
-    both. */
+    two hit targets that mean different things -- the label (select the tag) and the x
+    (remove from all) -- and one button cannot offer both. */
 class Tag : public QFrame
 {
 public:
@@ -56,7 +58,6 @@ public:
     {
         setObjectName("KeywordTag");
         setFrameShape(QFrame::StyledPanel);
-        setCursor(Qt::PointingHandCursor);
 
         QHBoxLayout *l = new QHBoxLayout(this);
         l->setContentsMargins(6, 1, 2, 1);
@@ -71,10 +72,10 @@ public:
             name->setStyleSheet("color:" + G::unfiledKeywordColor.name() + ";");
         /*  The full path in the tooltip is how two tags showing the same leaf are told
             apart -- and they will, because that is the case path identity exists for. */
-        name->setToolTip(unfiled ? path + "\n\nNot in your keyword list. Click to pick "
-                                   "a similar keyword from your list to replace it, "
-                                   "drop a keyword from the list on it, or drag it "
-                                   "onto the list to file it there."
+        name->setToolTip(unfiled ? path + "\n\nNot in your keyword list. Right-click and "
+                                   "choose Replace to pick a similar keyword from your "
+                                   "list, drop a keyword from the list on it, or drag "
+                                   "it onto the list to file it there."
                                  : path);
         l->addWidget(name);
 
@@ -91,43 +92,63 @@ public:
     }
 
     std::function<void(const QString &)> onRemove;
-    std::function<void(const QString &)> onClick;
-    /*  Right-click on a partial ("*") tag: add it to every selected image. */
-    std::function<void(const QString &)> onPromote;
+    /*  Left press, with its modifiers: select (KeywordTags::pressTag). */
+    std::function<void(const QString &, Qt::KeyboardModifiers)> onPress;
+    /*  A plain press released without a drag: this tag alone stays selected. */
+    std::function<void(const QString &)> onPlainClick;
+    /*  Right-click: the tag menu, at globalPos. */
+    std::function<void(const QString &, const QPoint &globalPos)> onMenu;
+    /*  The filed keywords a drag from this tag carries to the Shelf. */
+    std::function<QStringList(const QString &)> dragPaths;
 
     /*  The drop target while a vocabulary keyword is dragged over an unfiled tag: an
         outline, so "this one gets replaced" is visible before the mouse is released. */
     void setDropTarget(bool on)
     {
-        setStyleSheet(on ? "QFrame#KeywordTag { border: 1px solid "
-                           + G::unfiledKeywordColor.name() + "; }"
-                         : QString());
+        if (dropTarget == on) return;
+        dropTarget = on;
+        updateStyle();
+    }
+
+    void setSelected(bool on)
+    {
+        if (selected == on) return;
+        selected = on;
+        updateStyle();
     }
 
     const QString path;
     const bool unfiled;
 
 protected:
-    /*  A RED tag is DRAGGABLE onto the Keyword list, which files it there (see
+    /*  A click SELECTS. A drag takes the selected filed tags to the Shelf, and a RED tag
+        can also be dragged onto the Keyword list, which files it there (see
         KeywordTree::dropEvent). Only red: a filed tag is already in the list, and
-        dragging it would re-file images behind the user's back. The click still means
-        what it did; a press that turns into a drag is not also a click. */
+        dropping it there would re-file images behind the user's back. */
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (event->button() != Qt::LeftButton) return;
         pressPos = event->position().toPoint();
+        pressMods = event->modifiers();
         dragged = false;
+        if (onPress) onPress(path, pressMods);
     }
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
-        if (!unfiled || !(event->buttons() & Qt::LeftButton) || dragged) return;
+        if (!(event->buttons() & Qt::LeftButton) || dragged) return;
         if ((event->position().toPoint() - pressPos).manhattanLength()
             < QApplication::startDragDistance()) return;
+        const QStringList filed = dragPaths ? dragPaths(path) : QStringList();
+        if (!unfiled && filed.isEmpty()) return;
         dragged = true;
 
         QMimeData *mime = new QMimeData;
-        mime->setData(kKeywordTagMime, path.toUtf8());
-        mime->setText(path);
+        if (!filed.isEmpty()) mime->setData(kKeywordTagsMime, filed.join('\n').toUtf8());
+        if (unfiled) {
+            mime->setData(kKeywordTagMime, path.toUtf8());
+            mime->setText(path);
+        }
         /*  Parented on the tag zone, not this tag: the drop rebuilds the tags (queued,
             see MW's tagFiled connection), and a drag owned by a deleted widget is a
             use-after-free waiting for exec() to return. */
@@ -141,22 +162,35 @@ protected:
     {
         if (dragged) { dragged = false; return; }
         if (event->button() != Qt::LeftButton) return;
-        if (onClick) onClick(path);
+        if (!(pressMods & (Qt::ControlModifier | Qt::ShiftModifier)) && onPlainClick)
+            onPlainClick(path);
     }
 
     void contextMenuEvent(QContextMenuEvent *event) override
     {
-        if (!onPromote) return;
-        QMenu menu(this);
-        QAction *all = menu.addAction("Add to all selected images");
-        if (menu.exec(event->globalPos()) == all) onPromote(path);
+        event->accept();
+        if (onMenu) onMenu(path, event->globalPos());
     }
 
 private:
-    QPoint pressPos;
-    bool dragged = false;
-public:
+    void updateStyle()
+    {
+        QString css;
+        if (selected)
+            css += "QFrame#KeywordTag { background-color: " + G::selectionColor.name()
+                   + "; } QFrame#KeywordTag QLabel, QFrame#KeywordTag QToolButton "
+                     "{ background-color: transparent; }";
+        if (dropTarget)
+            css += "QFrame#KeywordTag { border: 1px solid "
+                   + G::unfiledKeywordColor.name() + "; }";
+        setStyleSheet(css);
+    }
 
+    QPoint pressPos;
+    Qt::KeyboardModifiers pressMods;
+    bool dragged = false;
+    bool selected = false;
+    bool dropTarget = false;
 };
 
 /*  One suggested keyword: "+ Heron", click to add, x to say "not this keyword". Not a
@@ -305,7 +339,15 @@ KeywordTags::KeywordTags(KeywordVocab *vocab, QWidget *parent)
             KeywordsPanelMenu::Show(b, b->mapToGlobal(QPoint(0, b->height())));
         });
     };
-    addPanelMenuBtn(header);
+    /*  The tags' own [:]: Select all, then the panel items (showTagsMenu). */
+    BarBtn *tagsMenuBtn = new BarBtn();
+    tagsMenuBtn->setIcon(":/images/icon16/ellipsis_vertical.png", G::iconOpacity);
+    tagsMenuBtn->setIconSize(QSize(16, 16));
+    tagsMenuBtn->setToolTip(tr("Select all tags, Keywords panel actions and help"));
+    header->addTrailingWidget(tagsMenuBtn);
+    connect(tagsMenuBtn, &BarBtn::clicked, this, [this, tagsMenuBtn] {
+        showTagsMenu(tagsMenuBtn->mapToGlobal(QPoint(0, tagsMenuBtn->height())));
+    });
     outer->addWidget(header);
     auto [tagBody, tagLayout] = section();
 
@@ -538,8 +580,8 @@ QList<const VocabNode *> KeywordTags::similarNodes(const QString &text) const
 void KeywordTags::startReplace(const QString &unfiledPath)
 {
 /*
-    A red tag was clicked. Keywords are only CREATED in the Keyword list, so the click no
-    longer files the stray into it; instead it offers the list keywords that look like it,
+    Replace was chosen on a red tag. Keywords are only CREATED in the Keyword list, so this
+    does not file the stray into it; instead it offers the list keywords that look like it,
     in the Add field's own popup, and picking one replaces the red keyword on the
     selected images that carry it (the same swap as dropping a list keyword on the tag).
 
@@ -636,9 +678,7 @@ void KeywordTags::setSelection(const QMap<QString, int> &counts, int selectionSi
     if (selectionSize == this->selectionSize && counts == this->counts) return;
 
     /*  A replace belongs to the red tag it was started from, and survives a selection
-        change only while the new selection still carries it -- filtering on the red
-        keyword (a red tag click) usually trims the selection, and must not cancel the
-        replace that same click started. */
+        change only while the new selection still carries it. */
     if (!replacing.isEmpty() && !counts.contains(replacing)) {
         replacing.clear();
         addEdit->clear();
@@ -659,7 +699,9 @@ void KeywordTags::rebuild()
         delete item;
     }
 
+    shownTags.clear();
     if (selectionSize == 0) {
+        selectedTags.clear();
         legendBase = "No images selected.";
         updateLegend();
         addEdit->setEnabled(false);
@@ -728,23 +770,25 @@ void KeywordTags::rebuild()
         anyUnfiled |= unfiled;
 
         Tag *tag = new Tag(path, label, partial, unfiled, tagArea);
-        tag->onRemove = [this](const QString &p) { emit removeRequested(p); };
-        tag->onClick = [this, unfiled](const QString &p) {
-            /*  A white (filed) tag SHOWS ITSELF in the Keyword list -- where it lives is
-                the question a leaf-only label leaves open. A red one offers similar
-                keywords from the list to REPLACE it with (via MW, which filters on it
-                first); it is never added to the list from here, because keywords are
-                created in the Keyword list only. Both filter the images on the tag. */
-            if (unfiled) emit redTagClicked(p);
-            else emit showRequested(p);
+        tag->onRemove = [this](const QString &p) { emit removeRequested({p}); };
+        tag->onPress = [this](const QString &p, Qt::KeyboardModifiers mods) {
+            pressTag(p, mods);
         };
-        /*  Promoting a partial tag to the whole selection WRITES FILES, so it is a menu
-            choice rather than the click -- a click that only meant "where is this?"
-            must not rewrite a hundred sidecars. */
-        if (partial)
-            tag->onPromote = [this](const QString &p) { emit addRequested(p); };
+        tag->onPlainClick = [this](const QString &p) { selectOnly(p); };
+        tag->onMenu = [this](const QString &p, const QPoint &pos) {
+            showTagMenu(p, pos);
+        };
+        tag->dragPaths = [this](const QString &p) {
+            return filedOf(selectedTags.contains(p) ? selectedTagPaths()
+                                                    : QStringList{p});
+        };
         flow->addWidget(tag);
+        shownTags << path;
     }
+    /*  The tag selection survives a rebuild for the tags still on screen, and only
+        those: a menu command must never act on a tag the user cannot see. */
+    selectedTags.intersect(QSet<QString>(shownTags.cbegin(), shownTags.cend()));
+    updateTagSelection();
 
     QStringList notes;
     if (selectionSize > 1)
@@ -754,11 +798,200 @@ void KeywordTags::rebuild()
     if (anyPartial) notes << "* on some (right-click to add to all)";
     if (anyUnfiled) {
         notes << QString("<span style='color:%1'>red</span> not in your keyword list "
-                         "(click it, or drop a keyword on it, to replace it)")
+                         "(right-click it, or drop a keyword on it, to replace it)")
                  .arg(G::unfiledKeywordColor.name());
     }
     legendBase = notes.join("   ·   ");
     updateLegend();
+}
+
+QStringList KeywordTags::selectedTagPaths() const
+{
+    QStringList out;
+    for (const QString &p : shownTags)
+        if (selectedTags.contains(p)) out << p;
+    return out;
+}
+
+QStringList KeywordTags::filedOf(const QStringList &paths) const
+{
+    QStringList out;
+    for (const QString &p : paths)
+        if (vocab->indexForPath(p).isValid()) out << p;
+    return out;
+}
+
+void KeywordTags::updateTagSelection()
+{
+    for (int i = 0; i < flow->count(); ++i)
+        if (Tag *t = dynamic_cast<Tag *>(flow->itemAt(i)->widget()))
+            t->setSelected(selectedTags.contains(t->path));
+}
+
+void KeywordTags::selectOnly(const QString &path)
+{
+    selectedTags = {path};
+    anchorTag = path;
+    updateTagSelection();
+}
+
+void KeywordTags::pressTag(const QString &path, Qt::KeyboardModifiers mods)
+{
+/*
+    The usual list gestures. Click: this tag alone. Cmd+click (Ctrl on Windows and
+    Linux): add or take out this tag. Shift+click: every tag from the last one clicked to
+    this one; with Cmd as well, added to what is selected.
+
+    A PLAIN PRESS ON A SELECTED TAG CHANGES NOTHING YET, so the whole selection can be
+    dragged; the release narrows it to this tag (Tag::onPlainClick).
+*/
+    const bool toggle = mods & Qt::ControlModifier;
+    const int from = shownTags.indexOf(anchorTag);
+    const int to = shownTags.indexOf(path);
+    if ((mods & Qt::ShiftModifier) && from >= 0 && to >= 0) {
+        if (!toggle) selectedTags.clear();
+        for (int i = qMin(from, to); i <= qMax(from, to); ++i)
+            selectedTags.insert(shownTags.at(i));
+        updateTagSelection();
+        return;
+    }
+    if (toggle) {
+        if (!selectedTags.remove(path)) selectedTags.insert(path);
+        anchorTag = path;
+        updateTagSelection();
+        return;
+    }
+    if (!selectedTags.contains(path)) selectOnly(path);
+}
+
+QAction *KeywordTags::addSelectAll(QMenu *menu)
+{
+    const QString blocker =
+        shownTags.isEmpty() ? (selectionSize == 0 ? tr("No images are selected.")
+                                                  : tr("There are no tags to select."))
+        : !tagScroll->isVisibleTo(this) ? tr("Open the tags first: click their band.")
+        : selectedTags.size() == shownTags.size() ? tr("Every tag is already selected.")
+        : QString();
+    QAction *a = menu->addAction(tr("Select all"));
+    a->setEnabled(blocker.isEmpty());
+    a->setToolTip(blocker.isEmpty() ? tr("Select every tag shown here.") : blocker);
+    return a;
+}
+
+void KeywordTags::selectAllTags()
+{
+    selectedTags = QSet<QString>(shownTags.cbegin(), shownTags.cend());
+    updateTagSelection();
+}
+
+void KeywordTags::showTagsMenu(const QPoint &globalPos)
+{
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    QAction *aSelectAll = addSelectAll(&menu);
+    KeywordsPanelMenu::AddPanelItems(&menu, this);
+    menu.addSeparator();
+    QAction *aHelp = menu.addAction(tr("Keywords help"));
+    QAction *chosen = menu.exec(globalPos);
+    if (!chosen) return;
+    if (chosen == aSelectAll) selectAllTags();
+    else if (chosen == aHelp) KeywordsPanelMenu::ShowHelp(this);
+}
+
+void KeywordTags::showTagMenu(const QString &path, const QPoint &globalPos)
+{
+/*
+    A tag's menu, acting on the SELECTED tags (a right-click on one outside the selection
+    selects it first). Every item is always listed; one that cannot act is greyed with
+    its reason.
+
+    THE CHOICE RUNS QUEUED: this is called from inside the clicked Tag's event, and every
+    command here can rebuild the zone, which deletes that Tag.
+*/
+    if (!selectedTags.contains(path)) selectOnly(path);
+    const QStringList sel = selectedTagPaths();
+    if (sel.isEmpty()) return;
+    const QStringList filed = filedOf(sel);
+    QStringList partial;
+    for (const QString &p : sel)
+        if (counts.value(p) < selectionSize) partial << p;
+    const bool one = sel.size() == 1;
+    const bool red = one && filed.isEmpty();
+
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    auto add = [&menu](const QString &text, const QString &blocker, const QString &tip) {
+        QAction *a = menu.addAction(text);
+        a->setEnabled(blocker.isEmpty());
+        a->setToolTip(blocker.isEmpty() ? tip : blocker);
+        return a;
+    };
+    QAction *aSelectAll = addSelectAll(&menu);
+    menu.addSeparator();
+    QAction *aShelf = add(tr("Add to Shelf"),
+        filed.isEmpty() ? tr("Only keywords in your keyword list can go on the Shelf.")
+                        : QString(),
+        tr("Put the selected keywords on the Shelf."));
+    QAction *aPromote = add(tr("Add to all selected images"),
+        partial.isEmpty() ? tr("Every selected image already has the selected keywords.")
+                          : QString(),
+        tr("Give the selected keywords to every selected image."));
+    QAction *aRemove = add(tr("Remove from selected images"), QString(),
+        tr("Take the selected keywords off every selected image."));
+    menu.addSeparator();
+    QAction *aFilter = add(tr("Filter"), QString(),
+        tr("Clear every other filter and show only the images carrying any of the "
+           "selected keywords."));
+    QAction *aShow = add(tr("Show in Keyword list"),
+        !one ? tr("Select one tag to show it in the list.")
+        : red ? tr("This keyword is not in your keyword list.") : QString(),
+        tr("Find and select this keyword in the Keyword list."));
+    QAction *aReplace = add(tr("Replace..."),
+        red ? QString() : tr("Select one red tag to replace it. A red keyword is not in "
+                             "your keyword list."),
+        tr("Pick a similar keyword from your list to replace this one on the selected "
+           "images."));
+
+    QAction *chosen = menu.exec(globalPos);
+    if (!chosen) return;
+    if (chosen == aSelectAll) { selectAllTags(); return; }
+    std::function<void()> run;
+    if (chosen == aShelf) run = [this, filed, skipped = sel.size() - filed.size()] {
+        shelf->addPaths(filed);
+        if (skipped > 0)
+            G::popup->showPopup(tr("%1 red keyword(s) not in your keyword list were not "
+                                   "put on the Shelf.").arg(skipped), 3500);
+    };
+    else if (chosen == aPromote) run = [this, partial] { emit addManyRequested(partial); };
+    else if (chosen == aRemove) run = [this, sel] { emit removeRequested(sel); };
+    else if (chosen == aFilter) run = [this, sel] { emit filterRequested(sel); };
+    else if (chosen == aShow) run = [this, sel] { emit showRequested(sel.first()); };
+    else if (chosen == aReplace) run = [this, sel] { startReplace(sel.first()); };
+    if (run) QMetaObject::invokeMethod(this, run, Qt::QueuedConnection);
+}
+
+void KeywordTags::contextMenuEvent(QContextMenuEvent *event)
+{
+    /*  Blank space in the tags' section, or its band: the same menu as its [:]. Below
+        it (Suggested) the event goes on up to the dock's own panel menu. */
+    if (event->pos().y() >= shelf->geometry().top()) { event->ignore(); return; }
+    showTagsMenu(event->globalPos());
+    event->accept();
+}
+
+void KeywordTags::mousePressEvent(QMouseEvent *event)
+{
+    /*  A plain click on the blank space around the tags selects none of them. */
+    const QRect area(tagScroll->mapTo(this, QPoint(0, 0)), tagScroll->size());
+    if (event->button() == Qt::LeftButton && tagScroll->isVisibleTo(this)
+        && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
+        && area.contains(event->position().toPoint())) {
+        selectedTags.clear();
+        updateTagSelection();
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
 }
 
 void KeywordTags::dragEnterEvent(QDragEnterEvent *event)

@@ -17,7 +17,8 @@ class QWidget;
                             already; the Keyword list takes the rest
 
     Each section's [:] flyout and its right-click menu are the SAME menu:
-      Selected image tags, Suggested   Show (these items + Keywords help)
+      Selected image tags              KeywordTags::showTagsMenu (Select all + these)
+      Suggested                        Show (these items + Keywords help)
       Shelf                            KeywordShelf::showGroupMenu (groups + these)
       Keyword list                     KeywordTree::showMenu (keyword items + these)
 

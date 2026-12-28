@@ -733,7 +733,7 @@ public:
         not name a keyword to move. */
     QStringList checkedKeywordPaths() const;
     /*  Include the keyword item at path and bring it into view. No filterChange: the
-        caller (MW::filterOnKeyword) clears the other filters first and runs ONE. False
+        caller (MW::filterOnKeywords) clears the other filters first and runs ONE. False
         when there is no such item -- nothing loaded carries the keyword. */
     bool checkKeywordItem(const QString &path);
 

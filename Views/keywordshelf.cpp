@@ -41,6 +41,7 @@
     defines it); the shelf takes it in, and sends out its own.
 */
 extern const char *kVocabNodeMime;
+extern const char *kKeywordTagsMime;     // Views/keywordtags.cpp
 const char *KeywordShelf::mimeType = "application/x-winnow-keyword-shelf";
 
 namespace {
@@ -261,11 +262,15 @@ protected:
     {
         const QMimeData *mime = event->mimeData();
         if (!accepts(mime)) { event->ignore(); return; }
-        /*  A list keyword: shelve it. The shelf's own drag: put back, nothing to do --
-            but ACCEPTED, so the drag does not read it as "dropped elsewhere". */
-        if (mime->hasFormat(kVocabNodeMime) && onAdd) {
+        /*  A list keyword, or the selected image tags: shelve them. The shelf's own
+            drag: put back, nothing to do -- but ACCEPTED, so the drag does not read it
+            as "dropped elsewhere". */
+        const char *source = mime->hasFormat(kVocabNodeMime) ? kVocabNodeMime
+                             : mime->hasFormat(kKeywordTagsMime) ? kKeywordTagsMime
+                             : nullptr;
+        if (source && onAdd) {
             QStringList paths;
-            for (const QByteArray &p : mime->data(kVocabNodeMime).split('\n'))
+            for (const QByteArray &p : mime->data(source).split('\n'))
                 if (!p.isEmpty()) paths << QString::fromUtf8(p);
             onAdd(paths);
         }
@@ -286,7 +291,8 @@ protected:
 private:
     static bool accepts(const QMimeData *mime)
     {
-        return mime->hasFormat(kVocabNodeMime) || mime->hasFormat(KeywordShelf::mimeType);
+        return mime->hasFormat(kVocabNodeMime) || mime->hasFormat(kKeywordTagsMime)
+               || mime->hasFormat(KeywordShelf::mimeType);
     }
 };
 
@@ -567,6 +573,26 @@ void KeywordShelf::rebuild()
     }
     updateButtons();
     updateGroupUi();
+}
+
+QAction *KeywordShelf::addSelectAll(QMenu *menu)
+{
+    const QString blocker =
+        paths.isEmpty() ? tr("The shelf is empty.")
+        : !list->isVisibleTo(this) ? tr("Open the Shelf first: click its band.")
+        : list->selectedItems().size() == list->count()
+            ? tr("Every shelf keyword is already selected.")
+        : QString();
+    QAction *a = menu->addAction(tr("Select all"));
+    a->setEnabled(blocker.isEmpty());
+    a->setToolTip(blocker.isEmpty() ? tr("Select every keyword on the shelf.") : blocker);
+    return a;
+}
+
+void KeywordShelf::selectAllKeywords()
+{
+    list->selectAll();
+    list->setFocus();       // so Return tags with them, as after a click
 }
 
 void KeywordShelf::updateButtons()
@@ -871,6 +897,8 @@ void KeywordShelf::showGroupMenu(const QPoint &globalPos)
     const QString name = currentGroup.isEmpty() ? QString()
                                                 : " \"" + currentGroup + "\"";
 
+    QAction *aSelectAll = addSelectAll(&menu);
+    menu.addSeparator();
     QAction *aAdd = add(tr("Add group..."), addGroupBlocker(),
                         tr("Name a new group and clear the shelf, ready for the group's "
                            "keywords."));
@@ -891,7 +919,8 @@ void KeywordShelf::showGroupMenu(const QPoint &globalPos)
 
     QAction *chosen = menu.exec(globalPos);
     if (!chosen) return;
-    if (chosen == aAdd) addGroup();
+    if (chosen == aSelectAll) selectAllKeywords();
+    else if (chosen == aAdd) addGroup();
     else if (chosen == aSaveAs) saveShelfAsGroup();
     else if (chosen == aRemove) removeGroup();
     else if (chosen == aRename) renameGroup();
@@ -991,8 +1020,11 @@ void KeywordShelf::showItemMenu(const QPoint &globalPos)
                  "not changed.").arg(kw)
             : tr("Take the selected %1 off the shelf and out of the group \"%2\". Your "
                  "keyword list and images are not changed.").arg(kw, currentGroup));
+    menu.addSeparator();
+    QAction *aSelectAll = addSelectAll(&menu);
     QAction *chosen = menu.exec(globalPos);
     if (chosen == aTag) tagSelected();
+    else if (chosen == aSelectAll) selectAllKeywords();
     /*  Queued: the list is still inside its context-menu event. */
     else if (chosen == aRemove)
         QMetaObject::invokeMethod(this, [this, sel] { removePaths(sel); },

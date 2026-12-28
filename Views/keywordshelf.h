@@ -8,6 +8,8 @@
 
 class BarBtn;
 class KeywordVocab;
+class QAction;
+class QMenu;
 class QComboBox;
 class QListWidget;
 class QPushButton;
@@ -83,6 +85,10 @@ private:
     /*  Right-click on a shelf keyword: Tag, Remove. */
     void showItemMenu(const QPoint &globalPos);
     QStringList selectedPaths() const;
+    /*  "Select all" in both of the Shelf's menus: add the item, greyed with its reason
+        when it cannot act, and what it does. */
+    QAction *addSelectAll(QMenu *menu);
+    void selectAllKeywords();
     /*  A keyword renamed or re-filed in the list: follow it, and its descendants. */
     void onPathChanged(const QString &oldPath, const QString &newPath);
 

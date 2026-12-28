@@ -4843,7 +4843,7 @@ void MW::createKeywordsDock()
     findRow->addWidget(prevMatchBtn);
     findRow->addWidget(nextMatchBtn);
 
-    /*  A white tag clicked: show it in the list. If Filter list is hiding it, clear
+    /*  A tag's Show in Keyword list. If Filter list is hiding it, clear
         the Find text rather than fail silently -- the user asked to SEE that keyword. */
     connect(keywordTags, &KeywordTags::showRequested, this,
             [this, filterEdit](const QString &p) {
@@ -4851,20 +4851,8 @@ void MW::createKeywordsDock()
             filterEdit->clear();
             keywordTree->revealPath(p);
         }
-        /*  And filter on it, clearing every other filter. DEFERRED: this runs inside
-            the clicked Tag's mouseReleaseEvent, and the filter change can change the
-            selection, which rebuilds the tag zone and deletes that Tag. */
-        QTimer::singleShot(0, this, [this, p] { filterOnKeyword(p); });
     });
-    connect(keywordTags, &KeywordTags::redTagClicked, this, [this](const QString &p) {
-        /*  Deferred for the same reason as a white tag. Filter FIRST, then open the
-            replace list, so the filter's selection change lands before the replace
-            starts rather than after it. */
-        QTimer::singleShot(0, this, [this, p] {
-            filterOnKeyword(p);
-            keywordTags->startReplace(p);
-        });
-    });
+    connect(keywordTags, &KeywordTags::filterRequested, this, &MW::filterOnKeywords);
     treeLayout->addLayout(findRow);
     keywordTree->setParent(treePane);
     treeLayout->addWidget(keywordTree, 1);
@@ -5004,8 +4992,9 @@ void MW::createKeywordsDock()
         applyKeywordsToSelection(paths, {});
         refreshKeywordsDock();
     });
-    connect(keywordTags, &KeywordTags::removeRequested, this, [this](const QString &p) {
-        applyKeywordsToSelection({}, {p});
+    connect(keywordTags, &KeywordTags::removeRequested, this,
+            [this](const QStringList &paths) {
+        applyKeywordsToSelection({}, paths);
         refreshKeywordsDock();
     });
     connect(keywordTags, &KeywordTags::replaceRequested, this,

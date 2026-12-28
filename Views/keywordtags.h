@@ -3,13 +3,17 @@
 
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 class FlowLayout;
 class GradientHeader;
 class KeywordShelf;
 class KeywordVocab;
+class QAction;
+class QMenu;
 class QScrollArea;
 class QCompleter;
 class QLineEdit;
@@ -27,18 +31,21 @@ namespace VisualAudit { struct Suggestion; }
       *       on SOME of them. Right-click > "Add to all selected images" promotes it
               to all; the x removes it from all. Without this marker a tag would be a
               lie the moment more than one image is selected, which is most of the time.
-              CLICKING any white (filed) tag shows it in the Keyword list.
       red     on the image but NOT in the vocabulary -- a keyword some other application
               wrote, or one on an image the catalog did not hold when its node was
               renamed.
               Drawn in G::unfiledKeywordColor, the red Filters uses for the same
               keywords. It is never filed into the list from here -- keywords are
-              created in the Keyword list only. CLICKING it offers similar list keywords
-              in the Add field's popup and picking one REPLACES it (startReplace);
+              created in the Keyword list only. Right-click > Replace offers similar list
+              keywords in the Add field's popup and picking one REPLACES it (startReplace);
               DROPPING a list keyword on it replaces it too (replaceRequested). Bridge
               calls these "Other Keywords" and gives them their own group; inline is
               better, because the user is looking at this image's keywords and that is
               where the odd one out belongs.
+
+    A CLICK SELECTS (2026-12-28; it used to filter): click, Cmd+click, Shift+click and
+    Select all, as in any list (pressTag). The right-click menu acts on the selected tags
+    (showTagMenu), and dragging them onto the Shelf puts them there.
 
     THE ADD FIELD ONLY ADDS KEYWORDS ALREADY IN THE LIST -- keywords are created in the
     Keyword list, nowhere else (see commitTyped). THE ADD FIELD IS THE FAST PATH. A tree
@@ -58,11 +65,6 @@ class KeywordTags : public QWidget
 
 public:
     explicit KeywordTags(KeywordVocab *vocab, QWidget *parent = nullptr);
-
-    /*  Clicked red tag: offer the list keywords that look like it in the Add field's
-        popup; picking one REPLACES the red keyword (see `replacing`). Public because MW
-        calls it AFTER filtering on the red keyword (see redTagClicked). */
-    void startReplace(const QString &unfiledPath);
 
     /*  Rebuild from the selection: path -> how many of the selected images carry it,
         which is what MW::keywordsInSelection returns. selectionSize decides which tags
@@ -86,15 +88,14 @@ signals:
         the same rule MW::applyKeywordMoves obeys by hoisting its rebuild out of the
         loop. */
     void addManyRequested(const QStringList &paths);
-    void removeRequested(const QString &path);
-    /*  A white (filed) tag was clicked: reveal and select it in the Keyword list. */
+    /*  A tag's x, or Remove on the selected tags: one pass, as addManyRequested. */
+    void removeRequested(const QStringList &paths);
+    /*  Reveal and select a filed tag's keyword in the Keyword list. */
     void showRequested(const QString &path);
-    /*  A red tag was clicked. MW filters on it, THEN calls startReplace -- in that order,
-        so the filter's selection change cannot cancel the replace it would otherwise
-        race with. */
-    void redTagClicked(const QString &path);
-    /*  Vocabulary keyword(s) dropped on an unfiled tag, or picked for it after clicking
-        it: swap unfiledPath for them on the selected images that carry it. */
+    /*  Show only the images carrying any of these. */
+    void filterRequested(const QStringList &paths);
+    /*  Vocabulary keyword(s) dropped on an unfiled tag, or picked for it after
+        Replace: swap unfiledPath for them on the selected images that carry it. */
     void replaceRequested(const QString &unfiledPath, const QStringList &paths);
     /* A suggestion was clicked: add it to the selected images. */
     void suggestionAccepted(const QString &path);
@@ -110,9 +111,28 @@ protected:
     void dragMoveEvent(QDragMoveEvent *event) override;
     void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
 
 private:
     void rebuild();
+    /*  THE TAG SELECTION: which tags the tag menu and a drag act on. Nothing to do with
+        the image selection the zone describes. */
+    void pressTag(const QString &path, Qt::KeyboardModifiers mods);
+    void selectOnly(const QString &path);
+    void selectAllTags();
+    void updateTagSelection();              // draw selectedTags on the tags
+    QStringList selectedTagPaths() const;   // in the order shown
+    QStringList filedOf(const QStringList &paths) const;    // those in the Keyword list
+    /*  "Select all", greyed with its reason when it cannot act. */
+    QAction *addSelectAll(QMenu *menu);
+    /*  The section's menu: its [:], and a right-click on its band or blank space. */
+    void showTagsMenu(const QPoint &globalPos);
+    /*  Right-click on a tag: acts on the selected tags. */
+    void showTagMenu(const QString &path, const QPoint &globalPos);
+    /*  Replace on a red tag: offer the list keywords that look like it in the Add
+        field's popup; picking one REPLACES the red keyword (see `replacing`). */
+    void startReplace(const QString &unfiledPath);
     void setDropTarget(QWidget *tag);        // outline the unfiled tag a drop would hit
     /*  Is pos (this widget's coordinates) over the tags band -- header, Add field or the
         tags themselves? Only there does a Shelf drag tag the images; anywhere else it
@@ -147,12 +167,15 @@ private:
     QLabel *suggestStatus = nullptr;
     QCompleter *completer = nullptr;
     QString legendBase;
-    /*  The red keyword a click put the Add field into REPLACE mode for; empty = ADD
+    /*  The red keyword Replace put the Add field into REPLACE mode for; empty = ADD
         mode. Cleared by a pick, by emptying the field, and by a selection change. */
     QString replacing;
 
     QMap<QString, int> counts;
     int selectionSize = 0;
+    QStringList shownTags;                  // the tags on screen, in order
+    QSet<QString> selectedTags;             // always a subset of shownTags
+    QString anchorTag;                      // where a Shift+click range starts
     QPointer<QWidget> dropTarget;           // a Tag; QPointer because rebuild deletes it
 };
 

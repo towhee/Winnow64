@@ -1684,11 +1684,8 @@ private slots:
     void toggleReject();
     void uncheckAllFilters();
     void clearAllFilters();
-    /*  Clear every filter, then filter on this one keyword path. A Keywords dock tag
-        click. */
-    void filterOnKeyword(const QString &path);
     /*  Clear every filter, then filter on any of these keyword paths. The keyword
-        list's Filter button. */
+        list's Filter button, and Filter in the Keywords dock's tag menu. */
     void filterOnKeywords(const QStringList &paths);
     /*  Clear every filter, then include this one Filters item. Cmd/Ctrl+Opt/Alt+click
         in the Filters panel; with Shift on a Folders row, thisFolderOnly also excludes

@@ -1272,12 +1272,6 @@ void MW::clearAllFilters()
     filterChange("MW::clearAllFilters");
 }
 
-void MW::filterOnKeyword(const QString &path)
-{
-    if (G::isLogger) G::log("MW::filterOnKeyword", path);
-    filterOnKeywords({path});
-}
-
 void MW::filterOnKeywords(const QStringList &paths)
 {
 /*
