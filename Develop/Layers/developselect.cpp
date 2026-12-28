@@ -706,6 +706,15 @@ void DevelopProperties::fillItemList(LayerPanel::State &st) const
             item.name += QLatin1Char(' ') + QString::number(++nth[item.name]);
 }
 
+void DevelopProperties::onItemsPointed(const QVector<int> &at)
+{
+    /* In the Select menu. While the photo shows something else than the recipe (Before)
+       they may not be there. */
+    const bool there = !at.isEmpty() && activeIsPixelLayer() && !previewActive;
+    emit itemsPointed(there ? wholePaint(activePixels()) : PixelContent(),
+                      there ? at : QVector<int>());
+}
+
 void DevelopProperties::onItemsChosen(const QVector<int> &chosen)
 {
 /*

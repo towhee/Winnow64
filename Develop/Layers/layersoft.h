@@ -12,8 +12,7 @@
 /*
     A GAUSSIAN BLUR OF PART OF A PLANE of 16-bit numbers, the same whichever part is asked
     for but for its last bit: the Detail patch must match the photo it is a part of. Used
-    by the Blur brush (layerstrokes.cpp) and by the shadow of text and shapes
-    (pixellayer.cpp).
+    by the shadow of text and shapes (pixellayer.cpp).
 */
 namespace LayerSoft {
 

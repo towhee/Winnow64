@@ -123,7 +123,7 @@ undo does not take it back.
 `WINNOW_DEVTEST_SHOT=<folder>` saves a picture of each, and of the Develop dock while a
 baked layer is out of date.
 
-**Paint, Blur, Text and Shapes** are worked by hand in the same way. Text is typed with
+**Paint, Text and Shapes** are worked by hand in the same way. Text is typed with
 letters that are Develop's keys, undone, picked up again with a click, and left for
 another photo in the middle of a word. A rectangle and an arrow in it are drawn, sized and
 nudged, the arrow is curved by its middle and deleted (and only that, not the photo), and

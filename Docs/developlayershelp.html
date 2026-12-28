@@ -11,7 +11,7 @@
 <p>An image layer is another picture laid over your photo. It can be a selection you
 copied in Photoshop, a picture file, or a part of the photo itself.</p>
 
-<p>You can move it, resize it, turn it, fade it, and erase or blur parts of it. The
+<p>You can move it, resize it, turn it, fade it, and erase parts of it. The
 photo under it is never changed.</p>
 
 <p>A common use is to fix something in Photoshop, copy just that part, paste it here,
@@ -106,36 +106,6 @@ feather. <b>Flow</b> is how much each pass removes.</p>
 
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
-<h2>Blurring</h2>
-<p>Press <b>Opt/Alt + B</b>, then drag over what should be soft. What it blurs depends on what is
-selected.</p>
-
-<p><b>An image layer.</b> You soften that layer's own pixels and its edge. This
-helps a cutout sit in the photo. The photo under it is not touched. You can also click
-<b>Blur</b> in the layer's panel.</p>
-
-<p><b>A text or shape layer.</b> You soften the text or shape. The photo under it is not
-touched.</p>
-
-<p><b>Base, a mask or a baked layer.</b> You blur the photo. You can also click <b>Brush</b> in
-<b>Effects &gt; Blur</b>.</p>
-
-<p><b>A paint layer.</b> You blur the photo here too, and the paint with it.</p>
-
-<p>When you blur the photo, Winnow makes a
-mask named <b>Blur</b> above the selected layer, and you paint where the photo should be soft.
-The mask's overlay is off so you can see the blur. Press <b>O</b> to show it.</p>
-
-<p><b>Amount</b> sets how soft. For an image, text or shape layer it is in the layer's panel, and it applies to the
-strokes you make next. For the photo it is <b>Effects &gt; Blur &gt; Amount</b>, and you can
-change it at any time.</p>
-
-<p>To blur more of the photo, select the Blur mask and press <b>Opt/Alt + B</b> again. Hold
-<b>Opt/Alt</b> while you paint to take blur away from the photo.</p>
-
-<p>On an image, text or shape layer, use <b>Undo</b> to take a blur stroke back. The eraser removes the layer, not
-the blur.</p>
-
 <h2>Baking the layers into one picture</h2>
 <p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
 a while to show. <b>Develop &gt; Layer &gt; Bake All Layers</b> makes one picture of the
@@ -196,12 +166,12 @@ order.</p>
 <p>Spot and Inpaint repairs, and Lens Blur, act on the photo under the layer, not on the
 layer. The crop applies to everything.</p>
 
-<p><b>Reset</b> in an image layer's menu clears its adjustments. <b>Reset size, rotation, opacity,
-eraser and blur</b> puts the layer back as it was when you added it.</p>
+<p><b>Reset</b> in an image layer's menu clears its adjustments. <b>Reset size, rotation, opacity
+and eraser</b> puts the layer back as it was when you added it.</p>
 
 <p>An annotation layer's menu has the same two, with the layer's name in them. For a layer named
 Text 1, <b>Reset all Text 1 edits</b> clears its adjustments. <b>Reset Text 1 parameters</b> resets
-its size, rotation, opacity, eraser and blur. Paint stays, and each text or shape keeps its own
+its size, rotation, opacity and eraser. Paint stays, and each text or shape keeps its own
 place and angle on the layer.</p>
 
 <p>Color, luminance and AI masks above a layer still find their area on the photo, not on the
@@ -221,7 +191,7 @@ stays on that layer.</p>
 name, such as <b>IMG_1.NEF.wlayers</b>. Winnow copies, moves, renames and deletes it with the
 photo. If you move photos in another app, take that file along: without it the layer cannot be shown.</p>
 
-<p>Everything else about a layer is saved with the photo's other edits: its place, size, erasing, blur, text and shapes. The original photo is never modified.</p>
+<p>Everything else about a layer is saved with the photo's other edits: its place, size, erasing, text and shapes. The original photo is never modified.</p>
 
 <p>A picture that no version and no History step uses any more is removed from the file after you leave the photo.</p>
 

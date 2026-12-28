@@ -490,7 +490,6 @@ public:
     void deleteSelectedItems();                   // on all of them
     void selectNoItems();
     int  nextShapeType();                         // what Shift+U draws: the last one
-    bool blurInHand() const;                      // on a layer, or in a mask on the photo
     QColor layerPaintColor() const { return paintColor; }
     void showPaintThumbs();                       // their strokes have been read
     /* A new pixel layer on top of fPath's stack, made active; false when fPath is no
@@ -874,8 +873,6 @@ public slots:
     void resetAllEdits();
     void newScope();                              // M: tools menu, then a mask with one
     void toggleSelectionTool(int tool);           // L, Shift+L: a new Lasso / Marquee mask
-    void toggleBlurTool();                        // Opt+B: whichever Blur fits the layer
-    void addBlurMask();                           // a brush mask that blurs the photo
     void deleteScope();                           // [-] remove the selected scope (not Global)
     /* The combo's drag-to-reorder: move mask scope from -> to (both >= 1). The active
        scope stays active wherever it lands. One History step; per image only. */
@@ -899,6 +896,7 @@ public slots:
     void onItemClicked(int i, bool toggle);       // developselect.cpp
     void onItemElsewhereClicked(const QString &layer, int i, bool toggle);
     void onNewWanted(int tool, int shape);        // the panel's New button
+    void onItemsPointed(const QVector<int> &at);  // the pointer is on them there
     void onItemsChosen(const QVector<int> &at);   // the panel's Select menu
     /* A text or shape changed by its handles; i = its place on the layer, -1 = the text
        in hand. */
@@ -925,7 +923,6 @@ public slots:
     void onShapeStyle(int field, const QVariant &value);    // ShapePanel::Field
     void onStrokeStyle(int field, const QVariant &value);   // StrokeItems::Field
     void setPaintColor(const QColor &color);
-    void setBlurAmount(double amount);            // the Blur brush's, 0 to 100
     /* Section help: every band [:] menu ends with "<section> help", opening that
        section's own page (Docs/develop<section>help.html). sectionHelp takes a PV_*
        group; editsHelp / submasksHelp serve the two bands that are not tree sections. */
@@ -1198,7 +1195,6 @@ signals:
        on every change, so MW redraws it at the new radius. */
     void refineBandShown(bool on);
     void detailRoiNeeded();
-    void blurBrushRequested();          // Effects > Blur > Brush, the same as Opt+B
     /* Pixel layers. layerToolChanged arms, swaps or (Off) retires ImageView's tool;
        layerContentChanged moves the handles when the recipe changed some other way. */
     void layerToolChanged(int mode, const PixelContent &content);
@@ -1208,6 +1204,8 @@ signals:
        layers whose annotations can be. */
     void itemsOnPhoto(const PixelContent &content, const QVector<int> &selected,
                       const QVector<LayerItems::Layer> &others);
+    /* Those on this layer the pointer is on in the Select menu; none = on none of them. */
+    void itemsPointed(const PixelContent &content, const QVector<int> &at);
     /* Tab came to one, with these corners on the photo (normalized): it is to be seen. */
     void annotationReached(const QPolygonF &photoNorm);
     /* The shapes the Shape tool has besides the one in hand. */
@@ -1215,7 +1213,6 @@ signals:
     void textCaretChanged(int anchor, int position, bool typing);
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
-    void layerBlurChanged(double sigma);        // a percentage of the photo's long edge
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
@@ -1389,7 +1386,6 @@ private:
     /* Effects > Blur's type picker (EditParams::blurType) and the rows each type uses
        (applyBlurTypeRows hides the rest, like applyEffectsChoice). */
     QPointer<QComboBox> blurTypeCombo;
-    QPointer<QPushButton> blurBrushBtn;    // beside it: paint a blur (syncBlurBrush)
     /* Effects > Kaleidoscope's type picker (EditParams::kaleidoType: Mirror /
        Hyperbolic); applyKaleidoTypeRows shows the type's own rows. */
     QPointer<QComboBox> kaleidoTypeCombo;
@@ -2136,16 +2132,9 @@ private:
     void saveLayerBrush();
     void resetPixelLayer();
     bool paintsOnActive() const;
-    bool blursOnActive() const;
     bool toolSuitsActive(int tool);             // to go along when a layer is selected
     bool activeIsPasted() const;
     int  aboveActive(const EditStack &s) const;
-    int  blurBrushIn(const EditScope *l) const;
-    bool dropBlankBlur();
-    bool blurMissed(const EditScope &l, const QJsonObject &stroke) const;
-    void showBlurEffect();                                  // choose Blur under Effects
-    void openEffects();                                     // unfold the section
-    void syncBlurBrush();                                   // its Brush button
     QString layerBrushKey() const;
     PixelContent toolContent() const;
     bool insertPaintLayer();
@@ -2331,10 +2320,6 @@ private:
     struct LayerBrush { double size = 5.0, feather = 40.0, flow = 100.0; };
     LayerBrush layerEraser;
     LayerBrush layerPaint{2.0, 40.0, 100.0};
-    LayerBrush layerBlur{5.0, 60.0, 100.0};
-    double blurAmount = 3.0;                  // on the scale of Effects > Blur > Amount
-    bool blurFresh = false;                   // the pending brush is a new Blur mask's
-    int  blurFrom = 0;                        // the layer that was active before it
     LayerBrush &layerBrush();                 // the one in hand
     QColor paintColor = Qt::black;
     QVector<QColor> paintRecent;              // latest first

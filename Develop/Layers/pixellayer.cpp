@@ -744,29 +744,13 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
 
     LayerStrokes::Place onWindow;
     onWindow.toRaster = StrokesTo(c, ww, wh, degrees, window, &onWindow.longEdge);
-    /* A blur brings in what lies outside the window, as far as this: the layer is drawn
-       with that much round it. In powers of two, so a further stroke does not always make
-       a new size of it, for which nothing drawn before could be used. */
-    int margin = 0;
-    if (const double reach = LayerStrokes::BlurReach(
-            QRectF(QPointF(0, 0), window.size()), strokes, onWindow); reach > 0.0) {
-        margin = 16;
-        while (margin < reach && margin < std::max(ww, wh)) margin *= 2;
-        where += "|r" + QByteArray::number(margin);
-    }
     const QByteArray key = where + HashOf(c.strokes.toUtf8());
     if (auto hit = Drawn().get(key)) return hit;
-    const QRect about = QRect(QPoint(0, 0), window.size())
-                            .adjusted(-margin, -margin, margin, margin);
+    const QRect about(QPoint(0, 0), window.size());
     auto plain = [&] {
         if (!src && !drawing) return Raster(*none());
-        const QRect part = about.translated(window.topLeft());
-        Raster r = src ? DrawPlain(*src, c, ww, wh, degrees, part)
-                       : DrawItems(*drawing, c, ww, wh, degrees, part,
-                                   margin ? place + "|r" + QByteArray::number(margin)
-                                          : place);
-        if (!r.isEmpty()) { r.x -= margin; r.y -= margin; }
-        return r;
+        return src ? DrawPlain(*src, c, ww, wh, degrees, window)
+                   : DrawItems(*drawing, c, ww, wh, degrees, window, place);
     };
     /* What a box of the layer comes to with strokes from `from` up to `to` on it, in whole
        pixels of the window. One at a time, so it is the same however many were drawn
@@ -784,11 +768,10 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
         return LayerStrokes::Planes{r.px.data(),
                                     r.painted.empty() ? nullptr : r.painted.data()};
     };
-    /* `whole` is written only when a stroke laid changes it (LayerStrokes::Changes). */
+    /* `whole` is written only when a stroke laid changes it (LayerStrokes::Paints). */
     auto lay = [&](Raster &on, const Raster *whole, size_t from, size_t to) {
         LayerStrokes::Place at = onWindow;
         at.toRaster *= QTransform::fromTranslate(-on.x, -on.y);
-        at.origin = window.topLeft() + QPoint(on.x, on.y);
         LayerStrokes::Lay(planes(on),
                           whole ? planes(const_cast<Raster &>(*whole))
                                 : LayerStrokes::Planes(),
@@ -808,14 +791,14 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
         belowKey = where + HashOf(LayerStrokes::ToJson(but).toUtf8());
         below = Drawn().get(belowKey);
     }
-    /* What a Restore brings back: the layer with everything painted and blurred on it and
+    /* What a Restore brings back: the layer with everything painted on it and
        nothing taken away. It is the same all through the drag. */
     const bool restores = !belowKey.isEmpty() && LayerStrokes::Restores(strokes, n - 1, n);
     std::shared_ptr<const Raster> whole;
     QByteArray wholeKey;
     if (restores) {
         const LayerStrokes::List kept =
-            LayerStrokes::Kept(LayerStrokes::List(strokes.begin(), strokes.end() - 1));
+            LayerStrokes::PaintIn(LayerStrokes::List(strokes.begin(), strokes.end() - 1));
         wholeKey = where + "bare";
         if (!kept.empty())
             wholeKey += HashOf(LayerStrokes::ToJson(LayerStrokes::ToArray(kept)).toUtf8());
@@ -848,10 +831,10 @@ drawShared(const Source *src, const PixelContent &c, const LayerStrokes::List *p
         }
         auto before = std::make_shared<Raster>(
             Grown(*bare, filled(boxOf(*bare), 0, n - 1), share(n - 1)));
-        /* Paint and Blur go on both, so with one of them it is a picture of its own. */
+        /* Paint goes on both, so with any it is a picture of its own. */
         const bool back = LayerStrokes::Restores(strokes, 0, n);
         whole = bare;
-        if (back && LayerStrokes::Changes(strokes, 0, n - 1))
+        if (back && LayerStrokes::Paints(strokes, 0, n - 1))
             whole = std::make_shared<Raster>(*before);
         lay(*before, back ? whole.get() : nullptr, 0, n - 1);
         below = before;

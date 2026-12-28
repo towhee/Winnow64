@@ -311,18 +311,6 @@ inline LayerStrokes::Place onItself(const PixelContent &c)
     return at;
 }
 
-/* Does the stroke go over anything there is of the layer, its paint and what was blurred
-   past its edge among it? What was erased still counts. */
-inline bool touches(const PixelContent &c, const LayerStrokes::List &before,
-                    const LayerStrokes::Stroke &stroke)
-{
-    if (c.w <= 0 || c.h <= 0) return false;
-    const LayerStrokes::Place at = onItself(c);
-    QRectF box = c.asset.isEmpty() && c.drawing.isEmpty() ? QRectF() : boxOf(c);
-    for (const LayerStrokes::Stroke &s : before) box = LayerStrokes::Filled(box, s, at);
-    return !box.isEmpty() && LayerStrokes::Touches(stroke, box, at);
-}
-
 /* What the paint among the strokes can touch, in the layer's own normalized coordinates:
    PixelContent::paintBox. */
 inline QRectF paintedBox(const PixelContent &c, const LayerStrokes::List &strokes)

@@ -14,10 +14,53 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <functional>
+#include <utility>
+
+namespace {
+
+/* Tells which action of a menu the pointer is on, or null when it is on none: QMenu says
+   nothing when the pointer leaves an action for a separator or for outside the menu. */
+class MenuPointer : public QObject
+{
+public:
+    MenuPointer(QMenu *menu, std::function<void(const QAction *)> on)
+        : QObject(menu), menu(menu), on(std::move(on))
+    {
+        menu->installEventFilter(this);
+        /* The arrow keys too. */
+        connect(menu, &QMenu::hovered, this, [this](QAction *a) { tell(a); });
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Leave) tell(nullptr);
+        else if (event->type() == QEvent::MouseMove)
+            tell(menu->actionAt(static_cast<QMouseEvent *>(event)->position().toPoint()));
+        return false;
+    }
+
+private:
+    void tell(const QAction *a)
+    {
+        if (a && a->isSeparator()) a = nullptr;
+        if (a == was) return;
+        was = a;
+        on(a);
+    }
+
+    QMenu *menu;
+    std::function<void(const QAction *)> on;
+    const QAction *was = nullptr;
+};
+
+} // namespace
 
 QString LayerPanel::buttonCss(int padding)
 {
@@ -119,11 +162,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     });
     alignBtn = button(tr("Align") + " " + QChar(0x25BE));
     connect(alignBtn, &QPushButton::clicked, this, &LayerPanel::showAlignMenu);
-    blurBtn = button(tr("Blur"));
-    blurBtn->setCheckable(true);
-    connect(blurBtn, &QPushButton::clicked, this, [this] {
-        emit toolRequested(tool == LayerTool::Blur ? LayerTool::Off : LayerTool::Blur);
-    });
     /* In the middle of the panel: the pad is as wide as the [?] at the other end, and is
        there when it is. In a narrow dock it gives way. */
     toolsHelp = help();                 // shown until setState: counts in the dock's width
@@ -141,8 +179,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
     tools->addWidget(alignBtn);
-    tools->addWidget(blurBtn);
-    blurBtn->hide();                    // never there with New and Align (setState)
     tools->addStretch(1);
     tools->addWidget(toolsHelp);
     toolRows->addLayout(tools);
@@ -155,7 +191,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     paintRows->setAttribute(Qt::WA_TranslucentBackground);
     QVBoxLayout *pl = new QVBoxLayout(paintRows);
     pl->setContentsMargins(0, 2, 10, 0);
-    pl->setSpacing(6);
+    pl->setSpacing(0);
     colorBtn = new ColorSwatch(QSize(52, 22), paintRows);
     colorBtn->setToolTip(tr("The color to paint with. Click to choose another, or hold "
                             "Opt/Alt and click the photo to take one from it."));
@@ -186,7 +222,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                                  paintRows);
     pickLbl->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
     pickLbl->setWordWrap(true);
-    pickLbl->setContentsMargins(PanelParts::Inset(), 0, 0, 0);
+    pickLbl->setContentsMargins(PanelParts::Inset(), 6, 0, 6);
     pl->addWidget(pickLbl);
     const auto opacity = [this](const QString &, const QVariant &v) {
         emit opacityEdited(v.toInt());
@@ -196,21 +232,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                                             "it is for all the paint on the layer."));
     paintOpacity->fitHeight(0);
     connect(paintOpacity, &PanelEditor::settingChanged, this, opacity);
-    pl->addWidget(paintOpacity);
-    toolRows->addWidget(paintRows);
+    paintOpacity->hide();
     paintRows->hide();
-
-    /* ---- How soft Blur makes it ---- */
-    blurRows = makeRows();
-    blurRows->addSlider("blurBrushAmount", tr("Amount"),
-                        tr("How soft the brush makes the layer. The same scale as "
-                           "Effects > Blur > Amount."), 1, 1000, 10);
-    blurRows->fitHeight(0);
-    connect(blurRows, &PanelEditor::settingChanged, this,
-            [this](const QString &, const QVariant &) {
-        emit blurEdited(blurRows->sliderInt("blurBrushAmount") / 10.0);
-    });
-    blurRows->hide();
 
     /* ---- The brush. Sliders are drawn by the tree's own delegate. ---- */
     brushRows = makeRows();
@@ -222,7 +245,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                          tr("How soft the brush's edge is. Shift with the wheel or [ ] "
                             "on the photo changes it too."), 0, 100);
     brushRows->addSlider("brushFlow", tr("Flow"),
-                         tr("How much one stroke lays down, takes away or softens."),
+                         tr("How much one stroke lays down or takes away."),
                          1, 100);
     brushRows->fitHeight(0);
     connect(brushRows, &PanelEditor::settingChanged, this,
@@ -238,7 +261,11 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             value;
         emit brushEdited(nextSize, nextFeather, nextFlow);
     });
-    addRows(toolRows, {blurRows, brushRows});
+    QVBoxLayout *brush = new QVBoxLayout;       // Color to Flow, as one list
+    brush->setSpacing(0);
+    brush->addWidget(paintRows);
+    addRows(brush, {paintOpacity, brushRows});
+    toolRows->addLayout(brush);
     brushRows->hide();
     brushRule = addRule(toolRows);
     brushRule->hide();
@@ -274,7 +301,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             [this](const QString &, const QVariant &v) {
         emit shadowEdited(ShadowEdit::On, v.toBool());
     });
-    addRows(item, {shadowOn});
     shadowRows = makeRows();
     shadowRows->addSlider("shadowStrength", tr("Strength"),
                           tr("How dark the shadow is. At 100 it is black where it is not "
@@ -293,7 +319,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
                                                                    : ShadowEdit::Distance,
                           v.toDouble());
     });
-    addRows(item, {shadowRows});
+    addRows(item, {shadowOn, shadowRows});
     shadowOn->hide();
     shadowRows->hide();
 
@@ -439,7 +465,6 @@ void LayerPanel::setState(const State &st)
     items = st.items;
     moveBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
-    blurBtn->setChecked(tool == LayerTool::Blur);
     /* With a new text or shape starting, what is selected is not what the rows are
        about. */
     const bool own = st.isLayer && !st.drawsAbove;
@@ -541,7 +566,7 @@ void LayerPanel::setState(const State &st)
     placeBody->setVisible(placed);
     /* With no rows between them it would be a second line under the tools' own, or one
        under a header. */
-    const bool brushing = tool == LayerTool::Erase || tool == LayerTool::Blur;
+    const bool brushing = tool == LayerTool::Erase;
     const bool underHeader = casts ? !itemOpen : sourced ? ofPaint || !imageOpen
                                                      : ofPaint && !paintOpen;
     placeRule->setVisible(!underHeader &&
@@ -596,23 +621,16 @@ void LayerPanel::setState(const State &st)
                          "tool, Cmd/Ctrl + click each one on the photo, or choose All under "
                          "Select."));
     /* A pasted or baked layer is one picture, with nothing on it to select or line up. */
-    const bool softens = own && st.pasted;
+    const bool pasted = own && st.pasted;
     selectBtn->setVisible(!sourced);
     alignBtn->setVisible(!sourced);
-    blurBtn->setVisible(softens);
-    blurBtn->setEnabled(drawn);
-    blurBtn->setToolTip(drawn ? tr("Paint on the layer to soften its pixels and its edge. "
-                                   "The photo under it is not touched.  (%1)")
-                                    .arg(QKeySequence("Alt+B").toString(
-                                        QKeySequence::NativeText))
-                              : why);
     /* Another on this layer. A new layer that is starting needs nothing of the one
        selected. */
     makes = st.isText ? LayerTool::Text : st.isShape ? LayerTool::Shape : LayerTool::Paint;
     starting = st.starting;
     const bool above = st.drawsAbove || (ofPaint && !casts && !st.paintsHere);
     const bool begins = above || !own || drawn;
-    newBtn->setVisible(headed && !softens);
+    newBtn->setVisible(headed && !pasted);
     newBtn->setEnabled(begins);
     newBtn->setChecked(starting);
     newBtn->setText(makes == LayerTool::Shape ? tr("New") + " " + QChar(0x25BE)
@@ -703,8 +721,6 @@ void LayerPanel::setState(const State &st)
                  "turn it.")
             : tool == LayerTool::Erase
             ? tr("Paint on the photo to erase the image. Hold Opt/Alt to bring it back.")
-            : tool == LayerTool::Blur
-            ? tr("Paint on the image to soften it.")
             : drawn ? tr("These settings change the image on this layer. To move it, click "
                          "Move and drag it on the photo.")
                     : tr("These settings change the image on this layer.");
@@ -713,7 +729,6 @@ void LayerPanel::setState(const State &st)
     say(imageLbl, image);
     paintRows->setVisible(painting || ofStrokes);
     pickLbl->setVisible(painting);              // the click is the Paint tool's
-    blurRows->setVisible(tool == LayerTool::Blur);
     brushRows->setVisible(brushing || painting || ofStrokes);
     /* What could not be drawn of a text is told with its rows folded too. */
     const bool left = say(foldedLbl, st.isText && !itemOpen ? st.text.note : QString());
@@ -743,6 +758,7 @@ void LayerPanel::showSelectMenu()
 {
 /*
     All, and each text, shape or stroke on the layer. The check is on what is selected now.
+    What the pointer is on is shown on the photo.
 */
     if (G::isLogger) G::log("LayerPanel::showSelectMenu");
     /* A copy: closing the menu can settle a text being typed, which comes to setState. */
@@ -765,11 +781,16 @@ void LayerPanel::showSelectMenu()
     menu.addSeparator();
     QVector<const QAction *> each;
     for (const Item &item : listed) each << add(item.name, item.selected && !allOn);
+    auto itemsOf = [&](const QAction *a) {
+        if (a && a == all) return every;
+        const auto i = a ? each.indexOf(a) : -1;
+        return i >= 0 ? QVector<int>{listed.at(i).at} : QVector<int>();
+    };
+    new MenuPointer(&menu, [&](const QAction *a) { emit itemsPointed(itemsOf(a)); });
     const QAction *chosen = menu.exec(selectBtn->mapToGlobal(
         QPoint(0, selectBtn->height() + 2)));
-    if (!chosen) return;
-    if (chosen == all) emit itemsChosen(every);
-    else if (const auto i = each.indexOf(chosen); i >= 0) emit itemsChosen({listed.at(i).at});
+    emit itemsPointed({});
+    if (const QVector<int> at = itemsOf(chosen); !at.isEmpty()) emit itemsChosen(at);
 }
 
 QString LayerPanel::alignName(int how)
@@ -877,13 +898,8 @@ void LayerPanel::showPaint(const State &st)
         tr("The strokes differ in this. Drag or type to make them all as soft."));
     row("brushFlow", StrokeItems::Flow, ofStrokes ? st.strokes.flow : nextFlow,
         ofStrokes ? tr("How much color the stroke lays down.")
-                  : tr("How much one stroke lays down, takes away or softens."),
+                  : tr("How much one stroke lays down or takes away."),
         tr("The strokes differ in this. Drag or type to make them all the same."));
-}
-
-void LayerPanel::setBlur(double amount)
-{
-    blurRows->setSliderReal("blurBrushAmount", amount);
 }
 
 void LayerPanel::setPaint(const QColor &color, const QVector<QColor> &recent)

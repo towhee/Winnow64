@@ -12,7 +12,6 @@
 #include "Develop/Layers/layerrows.h"
 #include "Develop/Layers/shapeedit.h"
 #include "Develop/workingimagecache.h"
-#include "Develop/artblur.h"            // the scale of Blur's Amount
 #include "Utilities/versionkey.h"
 #include "Metadata/versions.h"
 #include "Utilities/fileops.h"
@@ -334,10 +333,6 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     };
     saved("Eraser", layerEraser);
     saved("Paint", layerPaint);
-    saved("Blur", layerBlur);
-    blurAmount = qBound(0.1, setting->value("Develop/Blur/amount", blurAmount).toDouble(),
-                        100.0);
-    layerPanel->setBlur(blurAmount);
     const QColor color(setting->value("Develop/Paint/color").toString());
     if (color.isValid()) paintColor = color;
     paintRecent.clear();
@@ -369,6 +364,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
     connect(layerPanel, &LayerPanel::newRequested, this, &DevelopProperties::onNewWanted);
     connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
+    connect(layerPanel, &LayerPanel::itemsPointed, this, &DevelopProperties::onItemsPointed);
     connect(layerPanel, &LayerPanel::itemsAligned, this, &DevelopProperties::onItemsAligned);
     connect(layerPanel, &LayerPanel::brushEdited, this,
             [this](double size, double feather, double flow) {
@@ -378,7 +374,6 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     });
     connect(layerPanel, &LayerPanel::colorEdited, this, &DevelopProperties::setPaintColor);
     connect(layerPanel, &LayerPanel::strokesEdited, this, &DevelopProperties::onStrokeStyle);
-    connect(layerPanel, &LayerPanel::blurEdited, this, &DevelopProperties::setBlurAmount);
     /* The page for what the panel is showing: an annotation layer, or the settings of an
        annotation tool that has yet to make its layer. */
     connect(layerPanel, &LayerPanel::helpRequested, this, [this] {
@@ -442,14 +437,12 @@ void DevelopProperties::onTextWord(int position)
 
 DevelopProperties::LayerBrush &DevelopProperties::layerBrush()
 {
-    return layerToolMode == LayerTool::Paint ? layerPaint
-         : layerToolMode == LayerTool::Blur ? layerBlur : layerEraser;
+    return layerToolMode == LayerTool::Paint ? layerPaint : layerEraser;
 }
 
 QString DevelopProperties::layerBrushKey() const
 {
-    return layerToolMode == LayerTool::Paint ? "Paint"
-         : layerToolMode == LayerTool::Blur ? "Blur" : "Eraser";
+    return layerToolMode == LayerTool::Paint ? "Paint" : "Eraser";
 }
 
 void DevelopProperties::setLayerBrush(double size, double feather)
@@ -467,7 +460,6 @@ void DevelopProperties::sendLayerBrush()
     if (layerPanel) layerPanel->setBrush(b.size, b.feather, b.flow);
     emit layerBrushChanged(b.size, b.feather, b.flow);
     emit layerPaintColorChanged(paintColor);
-    emit layerBlurChanged(blurAmount * ArtBlur::kGaussianSigmaMax);
 }
 
 void DevelopProperties::saveLayerBrush()
@@ -486,18 +478,6 @@ void DevelopProperties::setPaintColor(const QColor &color)
     setting->setValue("Develop/Paint/color", paintColor.name());
     if (layerPanel) layerPanel->setPaint(paintColor, paintRecent);
     emit layerPaintColorChanged(paintColor);
-}
-
-void DevelopProperties::setBlurAmount(double amount)
-{
-    /* One Amount for both ways of blurring: the brush on a pasted layer, and what a new
-       Blur mask on the photo starts with (its own Effects slider sets it too). */
-    amount = qBound(0.1, amount, 100.0);
-    if (amount == blurAmount) return;
-    blurAmount = amount;
-    setting->setValue("Develop/Blur/amount", blurAmount);
-    if (layerPanel) layerPanel->setBlur(blurAmount);
-    emit layerBlurChanged(blurAmount * ArtBlur::kGaussianSigmaMax);
 }
 
 void DevelopProperties::notePaintUsed(const QColor &color)
@@ -521,15 +501,6 @@ bool DevelopProperties::paintsOnActive() const
     return !paintFresh && activeIsPixelLayer() && !activePixels().isBaked();
 }
 
-/* Does Blur soften the selected layer's own pixels? A baked layer is the photo as far as
-   anyone can see, and paint is put on, not pasted: over those it blurs the photo. */
-bool DevelopProperties::blursOnActive() const
-{
-    if (!activeIsPixelLayer()) return false;
-    const PixelContent c = activePixels();
-    return !c.isBaked() && !c.isPaint();
-}
-
 /* Does this tool go along to the layer that was just selected? Paint and Shape only to
    one of their own kind: anywhere else they would start a new layer, and the panel would be
    about that and not about the one selected. Text never does: the next keys would be typed
@@ -540,7 +511,6 @@ bool DevelopProperties::toolSuitsActive(int tool)
     switch (tool) {
     case LayerTool::Move:
     case LayerTool::Erase: return true;
-    case LayerTool::Blur:  return blursOnActive();
     case LayerTool::Paint: return activePixels().isPaint();
     case LayerTool::Shape: return activeShape() != nullptr;
     default:               return false;
@@ -589,7 +559,6 @@ void DevelopProperties::syncLayerPanel()
                          : layerToolMode == LayerTool::Shape ? !drawsOnActive()
                          : layerToolMode == LayerTool::Paint && !paintsOnActive();
         if ((!above && (!l || !l->enabled)) || layerToolPath != currentImagePath ||
-            (layerToolMode == LayerTool::Blur && !blursOnActive()) ||
             (text && !textFresh && !typesOnActive()))
             setLayerTool(LayerTool::Off);                   // comes back here
         else emit layerContentChanged(toolContent());
@@ -708,7 +677,6 @@ void DevelopProperties::setLayerTool(int mode)
            color on it could be judged. */
         if (mode == LayerTool::Paint || mode == LayerTool::Text ||
             mode == LayerTool::Shape) {
-            dropBlankBlur();
             flushMaskAutoCommit();
             for (int i = 0; i < 4 && escapeMaskTool(); ++i) {}
             noteNonMaskInteraction();
@@ -952,23 +920,12 @@ void DevelopProperties::onLayerStroked(const QJsonObject &stroke, bool done)
         layerStrokeOpen = true;
         layerStrokesBefore = LayerStrokes::ArrayOf(l->pixels.strokes);
         layerBoxBefore = l->pixels.paintBox;
-        layerStrokeName = paint ? tr("Paint") : what == QLatin1String("blur") ? tr("Blur")
+        layerStrokeName = paint ? tr("Paint")
                         : what == QLatin1String("restore") ? tr("Restore") : tr("Erase");
     }
     EditScope *l = activeScope();
     if (!l || !l->isPixelLayer()) return;
     QJsonArray strokes = layerStrokesBefore;
-    if (done && what == QLatin1String("blur") && blurMissed(*l, stroke)) {
-        l->pixels.strokes = LayerStrokes::ToJson(strokes);
-        layerStrokeOpen = false;
-        emit paramsChanged();
-        if (G::popup)
-            G::popup->showPopup(tr("That stroke missed the layer. Blur softens the "
-                                   "selected layer, %1. To blur the photo, select %2 under "
-                                   "Layers first.").arg(l->name, ScopeHeader::baseName()),
-                                4000);
-        return;
-    }
     strokes.append(stroke);
     l->pixels.strokes = LayerStrokes::ToJson(strokes);
     if (paint && l->pixels.isPaint())
@@ -982,20 +939,6 @@ void DevelopProperties::onLayerStroked(const QJsonObject &stroke, bool done)
     l = activeScope();
     if (done && l && l->pixels.strokes.size() > LayerStrokes::kLongJson)
         emit layerStrokesLong();
-}
-
-bool DevelopProperties::blurMissed(const EditScope &l, const QJsonObject &stroke) const
-{
-    const LayerStrokes::List last =
-        LayerStrokes::FromJson(LayerStrokes::ToJson(QJsonArray{stroke}));
-    if (last.empty()) return true;
-    LayerStrokes::List before;
-    if (const auto packed = LayerAssets::Strokes(currentImagePath, l.pixels.strokeAsset))
-        before = *packed;
-    for (const LayerStrokes::Stroke &s :
-         LayerStrokes::FromJson(LayerStrokes::ToJson(layerStrokesBefore)))
-        before.push_back(s);
-    return !LayerTransform::touches(l.pixels, before, last.front());
 }
 
 void DevelopProperties::endLayerStroke()
@@ -1092,166 +1035,6 @@ void DevelopProperties::insertLayer(int at, const EditScope &l)
     maskLatched = false;
 }
 
-/* ---- Blur ---- */
-
-int DevelopProperties::blurBrushIn(const EditScope *l) const
-{
-    /* The brush in a mask that blurs: the last one that adds. -1 = the mask does not. */
-    if (!l || activeScopeIndex <= 0 || l->isPixelLayer()) return -1;
-    if (l->params.blurType != ArtBlur::Gaussian || l->params.blurAmount <= 0.0f) return -1;
-    for (int i = int(l->components.size()) - 1; i >= 0; --i) {
-        const MaskComponent &m = l->components.at(i);
-        if (m.tool == int(MaskTool::Brush) && m.enabled && !m.inverted &&
-            (i == 0 || m.op == int(MaskOp::Add)))
-            return i;
-    }
-    return -1;
-}
-
-bool DevelopProperties::blurInHand() const
-{
-    if (layerToolMode == LayerTool::Blur) return true;
-    const auto it = stackCache.constFind(currentImagePath);
-    if (selectedMaskIndex < 0 || it == stackCache.constEnd() ||
-        activeScopeIndex >= it->scopes.size())
-        return false;
-    return blurBrushIn(&it->scopes.at(activeScopeIndex)) == selectedMaskIndex;
-}
-
-void DevelopProperties::toggleBlurTool()
-{
-/*
-    Blur, in the way that fits the selected layer. On a pasted or copied layer it is a
-    brush on that layer's pixels (LayerTool). Anywhere else the photo is blurred, by a
-    brush mask with Effects > Blur: it follows whatever is changed under it, and how soft
-    it is can be changed later. With such a mask selected, its brush is taken up again.
-
-    The same again puts it down, and takes away a mask nothing was drawn in.
-*/
-    if (G::isLogger) G::log("DevelopProperties::toggleBlurTool");
-    if (currentImagePath.isEmpty()) return;
-    if (blurInHand()) {
-        if (layerToolMode == LayerTool::Blur) setLayerTool(LayerTool::Off);
-        else finishSubmaskEditing();
-        return;
-    }
-    if (blursOnActive()) { setLayerTool(LayerTool::Blur); return; }
-    const EditScope *l = activeScope();
-    const int brush = blurBrushIn(l);
-    if (brush < 0) { addBlurMask(); return; }
-    if (!l->enabled) {
-        if (G::popup)
-            G::popup->showPopup(tr("%1 is hidden. Click its eye in Layers to show it first.")
-                                    .arg(l->name), 3500);
-        return;
-    }
-    reopenSubmask(brush);
-    noteNonMaskInteraction();
-    emit maskTintHideRequested();           // the blur is what to look at; O shows it
-}
-
-void DevelopProperties::syncBlurBrush()
-{
-/*
-    The Brush button in Effects > Blur, for the photo: with Base, a mask or a baked layer
-    selected it does what Opt+B does. A pasted layer has its own Blur, beside the Eraser,
-    and an annotation has none, so there it is greyed and says where to go.
-
-    Called by applyBlurTypeRows: whenever Blur's rows are built or chosen.
-*/
-    if (!blurBrushBtn) return;
-    const bool pasted = activeIsPasted();
-    const bool annotation = !pasted && activeIsPixelLayer() && !activePixels().isBaked();
-    const bool blurs = !pasted && !annotation;
-    const QString key = QKeySequence("Alt+B").toString(QKeySequence::NativeText);
-    blurBrushBtn->setEnabled(blurs);
-    blurBrushBtn->setChecked(blurs && blurInHand());
-    blurBrushBtn->setToolTip(
-        pasted ? tr("This brush blurs the photo. To soften the selected layer where you "
-                    "paint, click Blur beside Eraser under Layers.")
-        : annotation ? tr("This brush blurs the photo. Select Base or a mask under Layers "
-                          "first.")
-        : blurBrushIn(activeScope()) >= 0
-        ? tr("Paint on the photo to blur more of it, in the selected mask. Hold Opt/Alt to "
-             "take blur away.  (%1)").arg(key)
-        : tr("Paint on the photo where it should be soft. This makes a new mask with a "
-             "Gaussian blur, above the selected layer.  (%1)").arg(key));
-}
-
-void DevelopProperties::addBlurMask()
-{
-/*
-    A new mask over the selected layer, with a brush in hand and Effects > Blur at the
-    last Amount used. One History step, and the first stroke is another.
-
-    The brush is in the mask from the start: a mask without a submask is the whole photo,
-    and an Undo to such a step would blur all of it. For the same reason a mask nothing is
-    drawn in does not stay (dropBlankBlur, cancelMaskTool).
-*/
-    if (G::isLogger) G::log("DevelopProperties::addBlurMask");
-    if (currentImagePath.isEmpty()) return;
-    setLayerTool(LayerTool::Off);
-    dropBlankBlur();
-    flushMaskAutoCommit();
-    for (int i = 0; i < 4 && escapeMaskTool(); ++i) {}
-    if (spotMode) onSpotToolToggled(false);
-    cancelWbDropper();
-    cancelPointColorPick();
-    endHistoryPreview();
-    flushPropagation();
-
-    EditScope l;
-    l.name = uniqueScopeName(tr("Blur"));
-    l.params.blurType = ArtBlur::Gaussian;
-    l.params.blurAmount = float(blurAmount / 100.0);
-    const int from = activeScopeIndex;
-    insertAboveActive(l);
-
-    MaskComponent m;
-    m.op = int(MaskOp::Add);
-    m.tool = int(MaskTool::Brush);
-    m.paramsJson = defaultMaskParams(m.tool);
-    loadBrushSettings(m);
-    openPendingSubmask(m, int(MaskOp::Add));
-    blurFresh = true;
-    blurFrom = from;
-    noteScopeEdit(l.name, tr("New Blur mask"));
-    showBlurEffect();                       // where its Amount is
-    refreshScopeList();
-    buildTree();
-    openEffects();
-    noteNonMaskInteraction();
-    emit paramsChanged();
-    emit maskTintHideRequested();           // the blur is what to look at; O shows it
-    hintToolUse(tr("Paint where the photo should be soft. Effects > Blur > Amount sets how "
-                   "soft."), "Develop/blurHintCount");
-}
-
-bool DevelopProperties::dropBlankBlur()
-{
-    /* The new Blur mask nothing was drawn in: gone, and back to the layer before it. */
-    const EditScope *l = activeScope();
-    if (!blurFresh || !l || pendingIdx != 0 || l->components.size() != 1 ||
-        !pendingMaskCoversNothing(l->components.first()))
-        return false;
-    if (G::isLogger) G::log("DevelopProperties::dropBlankBlur");
-    maskCommitTimer->stop();
-    blurFresh = false;
-    pendingIdx = selectedMaskIndex = -1;
-    pendingOp = latchedMaskOp = int(MaskOp::Add);
-    maskPanelOpen = maskLatched = false;
-    const QString name = l->name;
-    EditStack &s = stackCache[currentImagePath];
-    s.scopes.removeAt(activeScopeIndex);
-    activeScopeIndex = qBound(0, blurFrom, int(s.scopes.size()) - 1);
-    noteScopeEdit(QString(), "Delete " + name);
-    refreshScopeList();
-    buildTree();
-    syncMaskVeilEngagement();
-    emit paramsChanged();
-    return true;
-}
-
 void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &start)
 {
     EditScope *l = activeScope();
@@ -1272,7 +1055,7 @@ void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &sta
 void DevelopProperties::resetPixelLayer()
 {
     /* The layer as it was pasted but for where it was put: full size, upright, opaque,
-       nothing erased or blurred. What was painted is what there is of a paint layer, and
+       nothing erased. What was painted is what there is of a paint layer, and
        stays on any; texts and shapes keep the place and the angle they have on it. Its
        adjustments are resetActiveScope's. */
     EditScope *l = activeScope();
@@ -1379,7 +1162,6 @@ bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &
 */
     if (G::isLogger) G::log("DevelopProperties::addPixelLayer", fPath);
     if (currentImagePath.isEmpty() || fPath != currentImagePath) return false;
-    dropBlankBlur();
     flushMaskAutoCommit();
     flushPropagation();
     EditStack &s = stackCache[currentImagePath];

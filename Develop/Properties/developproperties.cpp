@@ -2000,7 +2000,6 @@ void DevelopProperties::openPendingSubmask(const MaskComponent &m, int op)
     EditScope *scope = activeScope();
     if (!scope) return;
     const bool first = scope->components.isEmpty();
-    blurFresh = false;
     scope->components.append(m);
     selectedMaskIndex = scope->components.size() - 1;
     pendingIdx = selectedMaskIndex;
@@ -2184,7 +2183,6 @@ void DevelopProperties::commitPendingMask(bool keepVeil)
                                : pendingOp;
     scope->components[pendingIdx].op = op;        // fold the submask in (sequential)
     const QString toolName = maskToolName(scope->components[pendingIdx]);
-    blurFresh = false;
     pendingIdx = -1;
     pendingOp = int(MaskOp::Add);
     latchedMaskOp = int(MaskOp::Add);
@@ -2278,7 +2276,6 @@ void DevelopProperties::flushMaskAutoCommit()
 void DevelopProperties::finishSubmaskEditing()
 {
     if (G::isLogger) G::log("DevelopProperties::finishSubmaskEditing");
-    if (dropBlankBlur()) return;
     flushMaskAutoCommit();       // do not make the user wait out the settle window
     closeSubmaskEditing();
 }
@@ -2320,9 +2317,6 @@ void DevelopProperties::cancelMaskTool()
        edits stay in the mask. */
     if (scope && pendingIdx >= 0 && pendingIdx < scope->components.size())
         scope->components.removeAt(pendingIdx);
-    /* A mask with no submask in it is the whole photo, which nobody asked to blur. */
-    if (scope && blurFresh && scope->components.isEmpty()) scope->params.blurAmount = 0.0f;
-    blurFresh = false;
     pendingIdx = -1;
     pendingOp = int(MaskOp::Add);
     latchedMaskOp = int(MaskOp::Add);
@@ -2414,10 +2408,6 @@ void DevelopProperties::onScopeSelected(const QString &name)
     if (currentImagePath.isEmpty()) return;
     int idx = currentScopeNames().indexOf(name);
     if (idx < 0 || idx == activeScopeIndex) return;
-    if (dropBlankBlur()) {
-        idx = currentScopeNames().indexOf(name);
-        if (idx < 0 || idx == activeScopeIndex) return;
-    }
     /* A submask still inside its settle window on the scope being LEFT: land it before
        the switch, so the timer cannot fire into a scope the user has moved on from. */
     flushMaskAutoCommit();
@@ -3080,7 +3070,6 @@ void DevelopProperties::addMaskLayer(int tool)
 {
     if (currentImagePath.isEmpty()) return;
     setLayerTool(0);                // a layer's Move or Eraser gives up the canvas
-    dropBlankBlur();
     QString autoName = maskToolName(tool);
     if (tool == int(MaskTool::Embedded) && !chosenEmbeddedMatte.isEmpty())
         autoName = "Embedded " + EmbeddedMask::label(chosenEmbeddedMatte);
@@ -4673,7 +4662,6 @@ bool DevelopProperties::escapeMaskTool()
     /* Refine Edge painting is the innermost tool when it is on. */
     if (refinePainting) { setRefinePainting(false); return true; }
     if (skyPainting) { setSkyPainting(false); return true; }
-    if (dropBlankBlur()) return true;
     if (maskPanelOpen) { cancelMaskTool(); return true; }
     /* A committed submask has nothing to discard: Esc just closes its editing session. */
     if (selectedMaskIndex >= 0) {
@@ -9057,21 +9045,8 @@ void DevelopProperties::addEffects()
             emit kaleidoToolChanged();       // the canvas handles depend on the type
         });
         blurTypeCombo = combo;
-        /* The brush that blurs the photo, beside the Amount it is painted with. It is
-           Opt+B, which rebuilds this tree, so MW takes the signal queued. Checked by
-           syncBlurBrush and not by the click, which may be refused. */
-        QPushButton *brush = new QPushButton(tr("Brush"), rw);
-        brush->setStyleSheet(LayerPanel::buttonCss());
-        brush->setCheckable(true);
-        brush->setFocusPolicy(Qt::NoFocus);      // Return and Esc stay the brush's
-        connect(brush, &QPushButton::clicked, this, [this] {
-            syncBlurBrush();
-            emit blurBrushRequested();
-        });
-        blurBrushBtn = brush;
         hb->addWidget(lbl);
         hb->addWidget(combo);
-        hb->addWidget(brush);
         hb->addStretch(1);
         setIndexWidget(typeIdx, rw);
     }
@@ -9107,19 +9082,6 @@ void DevelopProperties::addEffects()
     addGroupDivider(parIdx, "EffectsHeader", "EndDivider");
 
     applyEffectsChoice();
-}
-
-void DevelopProperties::showBlurEffect()
-{
-    /* Before a buildTree, which reads it. */
-    effectsChoice = EffectBlur;
-    setting->setValue("Develop/effectsChoice", effectsChoice);
-}
-
-void DevelopProperties::openEffects()
-{
-    const QModelIndex idx = findCaptionIndex("EffectsHeader");
-    if (idx.isValid() && !isExpanded(idx)) setExpanded(idx, true);
 }
 
 void DevelopProperties::applyEffectsChoice()
@@ -9164,7 +9126,6 @@ void DevelopProperties::applyBlurTypeRows()
         model->setData(idx, hide, UR_isHidden);
         setRowHidden(idx.row(), idx.parent(), hide);
     }
-    syncBlurBrush();
     scheduleContentFit();
 }
 
@@ -10461,10 +10422,6 @@ void DevelopProperties::itemChange(QModelIndex idx)
            Color/Effects sliders and any future adjustment key via applyKeyToParams. */
         noteNonMaskInteraction();   // not a mask edit: the veil gets out of the way
         applyKeyToParams(source, v, activeParams());
-        /* A Blur mask's: what the next one starts with. */
-        if (source == "blurAmount" && blurBrushIn(activeScope()) >= 0)
-            setBlurAmount(v.toDouble());
-        if (source == "blurAmount") syncBlurBrush();    // at 0 the mask blurs no more
         /* The Curves panel's Parametric view DRAWS Basic's tone sliders, so any of them
            moving has to redraw the plot. Cheap (a copy + an update), and it keeps the two
            views of the same params from disagreeing. */
@@ -10872,7 +10829,6 @@ void DevelopProperties::setCurrentImage(const QString &fPath)
        happens on its own two seconds later: navigating away a moment early is not a
        decision to throw the work out. An untouched tool is still dropped (that branch is
        inside flushMaskAutoCommit). Must run BEFORE flushImage so the sidecar gets it. */
-    dropBlankBlur();
     flushMaskAutoCommit();
     setLayerTool(0);             // nor does a layer's Move or Eraser follow the image
     selection = {};              // ...nor what is selected on it

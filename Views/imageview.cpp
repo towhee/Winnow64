@@ -176,6 +176,7 @@ QCursor buildDropperCursor()
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QScopeGuard>
 #include "Develop/brushstamp.h"
 #include "Develop/objectmask.h"
 #include "Develop/objecttrace.h"
@@ -4362,6 +4363,15 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
     maskLegendActionRect = QRect();         // drawMaskLegend sets it when it draws one
+    /* The annotation the pointer is on in the panel's Select menu: whatever tool is up, and
+       over what it draws. */
+    const auto pointed = qScopeGuard([this, painter] {
+        if (!itemCanvas->isPointing() || !pmItem || !pmItem->isVisible()) return;
+        painter->save();
+        painter->resetTransform();
+        itemCanvas->paintPointed(painter);
+        painter->restore();
+    });
     if (cropActive()) {
         const QRectF br = pmItem->boundingRect();
         if (br.width() > 0 && br.height() > 0) cropDrawOverlay(painter, br);

@@ -26,6 +26,17 @@ double AreaOf(const std::array<QPointF, 4> &q)
     return QLineF(q[0], q[1]).length() * QLineF(q[0], q[3]).length();
 }
 
+/* Dark under light, as the tools draw theirs. A selected one is blue, as the handle in hand
+   is, so that it differs from one the pointer is only on. */
+void PaintBorder(QPainter *p, const std::array<QPointF, 4> &q, bool on)
+{
+    const QPolygonF box(QList<QPointF>{q[0], q[1], q[2], q[3]});
+    p->setPen(QPen(QColor(0, 0, 0, on ? 170 : 110), on ? 4.0 : 3.0));
+    p->drawPolygon(box);
+    p->setPen(QPen(on ? G::appleBlue : QColor(255, 255, 255, 220), on ? 2.0 : 1.2));
+    p->drawPolygon(box);
+}
+
 } // namespace
 
 ItemPicker::ItemPicker(const ToolCanvas &canvas, QObject *parent)
@@ -41,6 +52,7 @@ void ItemPicker::setContent(const PixelContent &c, const QVector<int> &now,
     const bool sameOthers = rest == others && f == frame;
     if (same && sameOthers && now == selected) return;
     content = c;
+    if (f != frame) pointed.clear();                // of another photo
     frame = f;
     selected = now;
     const bool over = hover >= 0 || knob != ShapeEdit::None;
@@ -344,21 +356,14 @@ bool ItemPicker::open(QPointF at)
 
 void ItemPicker::paint(QPainter *p)
 {
-    if (!isActive()) return;
+    if (!isActive() || isPointing()) return;
     p->save();
     p->setRenderHint(QPainter::Antialiasing, true);
     p->setBrush(Qt::NoBrush);
-    /* Dark under light, as the tools draw theirs. A selected one is blue, as the handle
-       in hand is, so that it differs from one the pointer is only on. */
     auto draw = [&](const One &one) {
         const bool on = isSelected(one);
         if (!on && one.index != hover) return;
-        const Quad q = border(one);
-        const QPolygonF box(QList<QPointF>{q[0], q[1], q[2], q[3]});
-        p->setPen(QPen(QColor(0, 0, 0, on ? 170 : 110), on ? 4.0 : 3.0));
-        p->drawPolygon(box);
-        p->setPen(QPen(on ? G::appleBlue : QColor(255, 255, 255, 220), on ? 2.0 : 1.2));
-        p->drawPolygon(box);
+        PaintBorder(p, border(one), on);
         if (!hasHandles(one)) return;
         ItemHandles::paint(p, placeOf(one), drag.isOn() ? dragged == one.index ? drag.handle
                                                                     : ShapeEdit::None
@@ -366,5 +371,28 @@ void ItemPicker::paint(QPainter *p)
     };
     for (const One &one : elsewhere) draw(one);
     for (const One &one : items) draw(one);
+    p->restore();
+}
+
+/* ---- The Select menu ---- */
+
+void ItemPicker::point(const PixelContent &layer, const QVector<int> &places)
+{
+    if (places.isEmpty() && pointed.empty()) return;
+    pointed.clear();
+    if (!places.isEmpty() && layer.w > 0 && !frame.isEmpty()) {
+        addItems(pointed, layer, QString());
+        std::erase_if(pointed, [&](const One &one) { return !places.contains(one.place); });
+    }
+    canvas.update();
+}
+
+void ItemPicker::paintPointed(QPainter *p) const
+{
+    if (!isPointing()) return;
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing, true);
+    p->setBrush(Qt::NoBrush);
+    for (const One &one : pointed) PaintBorder(p, border(one), true);
     p->restore();
 }

@@ -1353,7 +1353,6 @@ private slots:
     void addNewPixels(QMenu *menu);
     void addNewAnnotations(QMenu *menu);
     void newLayerFrom(const QAction *chosen);
-    void toggleBlur();                  // Blur, on a layer or the photo; again: away
     void packStrokes();                 // the active layer's, to the .wlayers file
     void usePackedStrokes(const QString &fPath, const PixelContent &was,
                           const QString &asset);
@@ -2470,7 +2469,6 @@ private:
     QAction *developShapeLayerAction;   // Shift+U
     QAction *developMoveToLayerAction;  // the text or shape in hand, to a layer of its own
     QAction *developMergeLayerAction;
-    QAction *developBlurLayerAction;    // Opt+B
     QAction *developCopyToLayerAction = nullptr;    // Cmd+J
     QAction *developCopyPixelsAction = nullptr;     // Cmd+C, a Lasso or Marquee open
     QAction *developBakeLayersAction = nullptr;

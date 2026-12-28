@@ -24,15 +24,13 @@ class QPushButton;
 
         v Kestrel Image Parameters       (or Text, Shapes or Paint Parameters)
            [ New v ] [ Select v ] [ Move ] [ Eraser ] [ Align v ]   [?]
-                                         (an image layer: no New, Select or Align, and
-                                         Blur if it is a pasted or copied one)
+                                         (an image layer: no New, Select or Align)
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will)
         Color      [ color ]             (of paint, but while the eraser is on)
         Recent     [][][][][][][][]
         Opacity    -----------------o  100
-        Amount                           (while Blur is on)
-        Size / Feather / Flow            (of paint, or while the eraser or Blur is on)
+        Size / Feather / Flow            (of paint, or while the eraser is on)
         ----------------------------------
         what the rows are about, and where the next one goes
         Text, Font, Style, Size ...      (of text: DrawingPanel)
@@ -84,7 +82,8 @@ class QPushButton;
     there instead. A selected stroke has Rotation and no Scale, as a text has: its corners
     are dragged.
 
-    SELECT lists the texts, shapes or strokes on the layer, with All above them. An image
+    SELECT lists the texts, shapes or strokes on the layer, with All above them. The
+    one the pointer is on in the list has its border on the photo (itemsPointed). An image
     layer has none, and so no button.
 
     ALIGN lines up those that are selected, two or more, with each other, or spaces three
@@ -93,8 +92,6 @@ class QPushButton;
 
     PAINT HAS NO BUTTON OF ITS OWN HERE: on a paint layer it is New, and anywhere else it
     is in the menu of the Annotations button, which is always in sight, and on Shift+B.
-    BLUR has one only where it softens the layer's own pixels. The brush that blurs the
-    photo is in Effects > Blur, beside its Amount (DevelopProperties::syncBlurBrush).
 
     A LAYER OF SEVERAL TEXTS OR SHAPES: with the Text or Shape tool in hand the rows are
     about the one that is in hand, and its size and Rotation too. With neither, the rows
@@ -130,7 +127,7 @@ public:
         bool    hasSource = true;       // ...of pixels from somewhere: not paint or text
         bool    isPaint = false;        // ...that is only paint
         bool    paintsHere = true;      // paint goes on it, not on a new one above
-        bool    pasted = false;         // a pasted or copied layer: it has Blur
+        bool    pasted = false;         // a pasted or copied layer
         bool    isText = false;         // text is selected, or being started
         bool    isShape = false;        // ...or a shape
         bool    drawsAbove = false;     // ...a new one, above what is selected
@@ -170,7 +167,6 @@ public:
     void setState(const State &state);
     /* The brush in hand; size is a percentage of the photo's long edge. Silent. */
     void setBrush(double size, double feather, double flow);
-    void setBlur(double amount);        // Blur's Amount, 0 to 100. Silent.
     /* The paint, and the colors last painted with, latest first. Silent. */
     void setPaint(const QColor &color, const QVector<QColor> &recent);
     static constexpr int kRecentColors = 8;
@@ -197,13 +193,13 @@ signals:
     /* New: LayerTool::Paint, Text or Shape, and which shape (ShapeEdit::Type) or -1. */
     void newRequested(int tool, int shape);
     void itemsChosen(const QVector<int> &at);                   // from the Select menu
+    void itemsPointed(const QVector<int> &at);  // ...the pointer is on them; empty = on none
     void itemsAligned(int how);         // the selected ones; LayerItems::LineUp
     void brushEdited(double size, double feather, double flow);
     void colorEdited(const QColor &color);
     /* Of strokes that are there: a StrokeItems::Field. No value = the color dialog was
        canceled over several colors. */
     void strokesEdited(int field, const QVariant &value);
-    void blurEdited(double amount);
     void helpRequested();
     void folded();                      // a header was: setState shows it
 
@@ -230,7 +226,6 @@ private:
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *alignBtn    = nullptr;
-    QPushButton    *blurBtn     = nullptr;
     GradientHeader *paintHeader  = nullptr;
     GradientHeader *textHeader   = nullptr;
     GradientHeader *shapesHeader = nullptr;
@@ -260,7 +255,6 @@ private:
     ColorSwatch    *colorBtn    = nullptr;
     ColorSwatch    *recentBtns[kRecentColors] = {};
     PanelEditor    *opacityRow  = nullptr;
-    PanelEditor    *blurRows    = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *imageLbl    = nullptr;      // an image layer's explanation
     QLabel         *foldedLbl   = nullptr;      // a folded text's note

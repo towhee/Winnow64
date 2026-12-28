@@ -1404,12 +1404,6 @@ void MW::createUtilActions()
     connect(developPaintLayerAction, &QAction::triggered, this,
             [this] { toggleLayerTool(LayerTool::Paint); });
 
-    developBlurLayerAction = new QAction(tr("Blur Brush") + developKeyHint("Alt+B"), this);
-    developBlurLayerAction->setObjectName("developBlurLayer");
-    developBlurLayerAction->setShortcutVisibleInContextMenu(true);
-    addAction(developBlurLayerAction);
-    connect(developBlurLayerAction, &QAction::triggered, this, &MW::toggleBlur);
-
     /* Shift+T, because T is Table view. */
     developTextLayerAction = new QAction(tr("Layer Text") + developKeyHint("Shift+T"), this);
     developTextLayerAction->setObjectName("developTextLayer");
@@ -3526,7 +3520,6 @@ void MW::createDevelopMenu()
     developMenu->addAction(developAutoToneAction);
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
-    developMenu->addAction(developBlurLayerAction);
     developMenu->addAction(developWbSamplerAction);
     developMenu->addAction(screenSamplerAction);
     developMenu->addSeparator();
@@ -5131,7 +5124,6 @@ void MW::loadDevelopShortcuts()
     bind(developMoveLayerAction,     Qt::Key_T, cmd);                       // unbound
     bind(developEraseLayerAction,    Qt::Key_E, Qt::ShiftModifier);         // unbound
     bind(developPaintLayerAction,    Qt::Key_B, Qt::ShiftModifier);         // unbound
-    bind(developBlurLayerAction,     Qt::Key_B, Qt::AltModifier);           // unbound
     bind(developTextLayerAction,     Qt::Key_T, Qt::ShiftModifier);         // unbound
     bind(developShapeLayerAction,    Qt::Key_U, Qt::ShiftModifier);         // unbound
 
@@ -5175,7 +5167,7 @@ void MW::syncDevelopMenuEnabled()
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
         developPasteLayerAction, developMoveLayerAction,
-        developEraseLayerAction, developPaintLayerAction, developBlurLayerAction,
+        developEraseLayerAction, developPaintLayerAction,
         developTextLayerAction, developShapeLayerAction,
         developMoveToLayerAction, developMergeLayerAction,
         developCopyToLayerAction,

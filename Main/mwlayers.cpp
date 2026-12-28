@@ -932,28 +932,6 @@ void MW::showDevelopAnnotationMenu()
     else annotate(chosen);
 }
 
-void MW::toggleBlur()
-{
-/*
-    Opt+B, the Develop menu, and Brush in Effects > Blur. DevelopProperties decides which
-    Blur fits the selected layer: a brush on its pixels, or a mask that blurs the photo.
-*/
-    if (!developMode()) {
-        if (G::popup)
-            G::popup->showPopup(tr("Layers are part of Develop. Press D to enter Develop "
-                                   "first."), 3000);
-        return;
-    }
-    if (!developProperties) return;
-    if (!developProperties->blurInHand()) {
-        if (!canAddLayer()) return;             // it may make one
-        if (developTransformVisible) toggleDevelopTransform();
-        /* The mask's Amount is there. */
-        if (developDock) { developDock->setVisible(true); developDock->raise(); }
-    }
-    developProperties->toggleBlurTool();
-}
-
 void MW::onPaintColorWanted(double xFraction, double yFraction)
 {
 /*

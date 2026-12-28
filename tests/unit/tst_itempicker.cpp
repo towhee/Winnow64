@@ -29,6 +29,7 @@
 #include "Develop/Layers/itempicker.h"
 #include "Develop/Layers/layeritems.h"
 #include "Develop/Layers/shapeedit.h"
+#include "Main/global.h"
 
 using namespace LayerTransform;
 
@@ -223,6 +224,7 @@ class TstItemPicker : public QObject
 {
     Q_OBJECT
 private slots:
+    void pointedAtInTheMenu();
     void onTheBorderAndInside_data();
     void onTheBorderAndInside();
     void theSmallestIsReached();
@@ -1459,6 +1461,46 @@ void TstItemPicker::itIsDrawn()
     const QImage both = drawn(h.picker);
     QVERIFY(any(both, {1000, 1100}) && any(both, {500, 1300}));
     QVERIFY(both != im);
+}
+
+void TstItemPicker::pointedAtInTheMenu()
+{
+    /* The border is blue at an item's left edge while the menu is on it, with a tool in
+       hand (no content to click) as without, and what is selected has none meanwhile. */
+    G::appleBlue = QColor(21, 113, 211);                        // set as the app starts
+    auto bluer = [](ItemPicker &picker, QPointF photo) {
+        QImage image(1100, 800, QImage::Format_RGB32);
+        image.fill(Qt::gray);
+        QPainter p(&image);
+        picker.paint(&p);
+        picker.paintPointed(&p);
+        p.end();
+        const QPoint at = viewOf(photo).toPoint();
+        for (int x = -12; x <= 0; ++x) {
+            const QColor c = image.pixelColor(at + QPoint(x, 0));
+            if (c.blue() > c.red() + 60) return true;
+        }
+        return false;
+    };
+    const QPointF outer(500, 1700), inner(1000, 1100);          // on their left edges
+    Hand hand(three(), {0});
+    QVERIFY(bluer(hand.picker, outer) && !bluer(hand.picker, inner));
+    hand.picker.point(three(), {1});
+    QVERIFY(!bluer(hand.picker, outer) && bluer(hand.picker, inner));
+    hand.picker.point(three(), {0, 1, 2});
+    QVERIFY(bluer(hand.picker, outer) && bluer(hand.picker, inner));
+    hand.picker.point({}, {});
+    QVERIFY(bluer(hand.picker, outer) && !bluer(hand.picker, inner));
+
+    hand.picker.setContent({}, {});
+    QVERIFY(!hand.picker.isActive());
+    hand.picker.point(three(), {1});
+    QVERIFY(!bluer(hand.picker, outer) && bluer(hand.picker, inner));
+    QCOMPARE(hand.picker.itemAt(viewOf(inner)), -1);            // to see, not to click
+
+    const PixelContent paint = paintIn({{600, 600, 800, 80}, {600, 1600, 800, 80}});
+    hand.picker.point(paint, {1});
+    QVERIFY(!bluer(hand.picker, {600, 640}) && bluer(hand.picker, {600, 1640}));
 }
 
 QTEST_MAIN(TstItemPicker)

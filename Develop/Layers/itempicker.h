@@ -43,6 +43,10 @@ class QPainter;
     A PRESS BESIDE EVERY ITEM IS NOT ITS BUSINESS, and neither is a drag that began on one
     that is not selected: ImageView zooms and pans as if this were not there.
 
+    POINTED AT IN THE SELECT MENU (point), items have the border of selected ones, and no
+    others have one: it shows what choosing would select. That is with any tool in hand
+    too, when there is nothing here to click, so it goes by a content of its own.
+
     It holds no recipe and does not decide what is selected: DevelopProperties is told of
     the click (clicked, opened) or the drag (placed, moved) and says what there is now (setContent).
 */
@@ -89,6 +93,12 @@ public:
     bool isOn(QPointF at) const;            // is a press there not the view's?
     void paint(QPainter *painter);          // viewport coordinates
 
+    /* The items at these places on this layer; no places = the menu is on none. The photo's
+       size is setContent's. */
+    void point(const PixelContent &layer, const QVector<int> &places);
+    bool isPointing() const { return !pointed.empty(); }
+    void paintPointed(QPainter *painter) const;
+
 signals:
     void clicked(int item, bool toggle);
     void clickedElsewhere(const QString &layer, int item, bool toggle);
@@ -134,6 +144,7 @@ private:
     std::vector<One> items;
     QVector<LayerItems::Layer> others;
     std::vector<One> elsewhere;                     // what is on them
+    std::vector<One> pointed;                       // from the Select menu
     QVector<int> selected;
     int hover = -1, pressed = -1;
     int knob = ShapeEdit::None, knobOf = -1;        // the handle under the pointer

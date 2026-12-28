@@ -13,7 +13,7 @@
 
     NEITHER CHANGES HOW THE PHOTO LOOKS, but for which of them is on top. So one that gets
     a layer of its own takes along what its layer does to it: the adjustments, the opacity
-    and what was erased or blurred. And two layers are only merged when neither does
+    and what was erased. And two layers are only merged when neither does
     anything the other does not, or the user is told why not (drawnCommands).
 
     The layer's menu greys a command that cannot be used, and says why. The Develop menu,
@@ -82,7 +82,7 @@ DrawnCommands DevelopProperties::drawnCommands() const
                 return tr("\"%1\" has adjustments, which would change what is on the other "
                           "layer too. Reset them first.").arg(one->name);
             if (one->pixels.hasStrokes())
-                return tr("\"%1\" was erased, painted or blurred on, which would reach what is "
+                return tr("\"%1\" was erased or painted on, which would reach what is "
                           "on the other layer too.").arg(one->name);
         }
         const int a = qRound(l.opacity * 100.0f), b = qRound(below.opacity * 100.0f);

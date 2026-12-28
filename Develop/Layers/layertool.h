@@ -16,7 +16,7 @@ class TextTool;
 
 /*
     THE LAYER TOOLS ON THE CANVAS: Move (place, scale and turn a pixel layer by handles),
-    Eraser, Paint, Blur, Text and Shape. "Layers in Develop" in notes/Documentation.md.
+    Eraser, Paint, Text and Shape. "Layers in Develop" in notes/Documentation.md.
 
     A class of its own rather than more branches in ImageView. The view owns one, hands it
     the mouse, keys and wheel while it is on, and lets it paint last. It knows the canvas
@@ -35,8 +35,6 @@ class TextTool;
     PAINT drag = paint, with Opt = take the color under the pointer instead. The keys and
           the wheel are the eraser's. It may be given a layer that is not there yet
           (LayerTransform::freshPaint): DevelopProperties makes it at the first stroke.
-    BLUR  drag = soften the layer's own pixels and edge. The keys and the wheel are the
-          eraser's; Opt means nothing. The photo is blurred by a mask, not by this.
     TEXT  is a class of its own (texttool.h), handed everything from here, so that the
           view has one tool to ask. Return and Esc put it down.
     SHAPE is another (shapetool.h). Return and Esc put it down too.
@@ -45,7 +43,7 @@ class LayerTool : public QObject
 {
     Q_OBJECT
 public:
-    enum Mode { Off, Move, Erase, Paint, Blur, Text, Shape };
+    enum Mode { Off, Move, Erase, Paint, Text, Shape };
 
     using Canvas = ToolCanvas;
 
@@ -58,7 +56,7 @@ public:
     void setContent(const PixelContent &content);
     Mode mode() const { return on; }
     bool isActive() const { return on != Off; }
-    bool isBrush() const { return on == Erase || on == Paint || on == Blur; }
+    bool isBrush() const { return on == Erase || on == Paint; }
     bool isDragging() const;
     TextTool *textTool() const { return text; }
     ShapeTool *shapeTool() const { return shape; }
@@ -67,7 +65,6 @@ public:
        flow 0 to 100. Silent; the canvas's own changes go out as brushChanged. */
     void setBrush(double size, double feather, double flow);
     void setColor(const QColor &color);                     // Paint's
-    void setBlur(double sigma);     // Blur's, as a percentage of the photo's long edge
     double brushSize() const { return size; }
     double brushFeather() const { return feather; }
 
@@ -119,7 +116,6 @@ private:
 
     double size = 5.0, feather = 40.0, flow = 100.0;
     QColor color = Qt::black;
-    double blur = 0.15;
     bool stroking = false, restoring = false;
     bool picking = false;           // the button is down to take a color, not to paint
     QJsonArray strokePts;

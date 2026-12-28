@@ -3366,9 +3366,6 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::cancelPointColorPick);
     connect(developProperties, &DevelopProperties::detailRoiNeeded,
             this, &MW::onDetailRoiNeeded);
-    /* Queued: it rebuilds the tree the button is in. */
-    connect(developProperties, &DevelopProperties::blurBrushRequested,
-            this, &MW::toggleBlur, Qt::QueuedConnection);
     connect(developProperties, &DevelopProperties::detailPointNudged,
             this, &MW::onDetailPointNudged);
     /* The dropper / Auto WB need the pre-develop WorkingImage before the image has been
@@ -3875,6 +3872,8 @@ void MW::createDevelopDock()
                    const QVector<LayerItems::Layer> &others) {
         imageView->setLayerItems(content, selected, others, layerFrameSize());
     });
+    connect(developProperties, &DevelopProperties::itemsPointed,
+            imageView->itemPicker(), &ItemPicker::point);
     connect(developProperties, &DevelopProperties::annotationReached,
             imageView, &ImageView::panToShow);
     connect(imageView->itemPicker(), &ItemPicker::clicked,
@@ -3892,8 +3891,6 @@ void MW::createDevelopDock()
             layerTool, &LayerTool::setBrush);
     connect(developProperties, &DevelopProperties::layerPaintColorChanged,
             layerTool, &LayerTool::setColor);
-    connect(developProperties, &DevelopProperties::layerBlurChanged,
-            layerTool, &LayerTool::setBlur);
     connect(imageView, &ImageView::paintColorWanted, this, &MW::onPaintColorWanted);
     developProperties->sendLayerBrush();
     connect(layerTool, &LayerTool::brushChanged,
