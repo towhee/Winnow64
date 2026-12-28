@@ -741,8 +741,8 @@ public:
     /* Menu "Above:below sliders" (Scope header [:] and the dock context menu): set the
        Develop-only slider layout override, persist it and re-lay the Develop trees. */
     void setDevelopSlidersAboveBelow(bool on);
-    /* Menu "Show layers list" (the Layers bar's [:] and the dock context menu): the
-       layers listed under the bar, or the bar on one line. Persisted. */
+    /* The Layers bar's arrow: all the layers listed under the bar, or the bar on one
+       line with only the selected one. Persisted. */
     void setShowLayersList(bool on);
 
 protected:
@@ -1819,6 +1819,7 @@ private:
     void onToneSplitsChanged(double shadow, double crossover, double highlight);
     static void applyKeyToParams(const QString &key, const QVariant &v, EditParams &p);
     QStringList currentScopeNames() const;        // names of the current image's scopes (>=1)
+    void syncBaseEye();                          // grayed out while Base has no edits
     void refreshScopeList();                     // rebuild the combo's list/value from the stack
     void updateMaskMenuBtn();                     // tell the header whether Global is active (per-scope actions)
     void updateMaskEdit();                        // emit maskEditBegin/End for the active mask tool

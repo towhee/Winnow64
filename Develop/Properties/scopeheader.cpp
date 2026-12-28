@@ -63,15 +63,14 @@ ScopeHeader::ScopeHeader(QWidget *parent) : QWidget(parent)
 
 void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
 {
-    /* "v Layers: 3 [Base v] [+] [-] [eye] [:]" -- the whole control on one line. It
+    /* "> Layers: 3 [Base v] [+] [-] [eye] [:]" -- the whole control on one line. It
        stands in for a panel header band, so it carries the band's gradient (painted in
        paintEvent) and the trailing [eye] [:] pair, plus a [+] that promotes New layer
        out of the menu it would otherwise be buried in. The combo lists every layer; the
        pair acts on whichever it has selected.
-       The LEADING arrow folds the details below away -- the Mask panel and the whole
-       adjustment tree, headers and all -- the same 9px glyph every band in this dock
-       uses, sitting in the same gutter so the sub-headers it hides line up offset right
-       of it. */
+       The LEADING arrow opens the list of all the layers under the bar, or closes it
+       to the one in the combo -- the same 9px glyph every band in this dock uses,
+       sitting in the same gutter so the sub-headers below line up offset right of it. */
     scopeBar = new QWidget(this);
     scopeBar->setAttribute(Qt::WA_TranslucentBackground);
     QHBoxLayout *hb = new QHBoxLayout(scopeBar);
@@ -88,12 +87,11 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     /* Collapse arrow, 9px in the tree's gutter like RawPanel's and the Mask bands' --
        the ONE control here that acts on the panel rather than on a scope, so it leads. */
     barCollapseBtn = new BarBtn();
-    barCollapseBtn->setToolTip("Hide or show the edits below");
     barCollapseBtn->setIconSize(QSize(9, 9));
     barCollapseBtn->setFixedSize(9, 16);
     barCollapseBtn->setStyleSheet("QToolButton { border: none; padding: 0;"
                                   " background: transparent; }");
-    connect(barCollapseBtn, &BarBtn::clicked, this, [this]{ toggleEditsCollapsed(); });
+    connect(barCollapseBtn, &BarBtn::clicked, this, [this]{ toggleLayersList(); });
 
     /* Captioned "Layers" (2026-12-23, when pixel layers joined the masks; "Masks"
        before that). In code the unit is still an EditScope. */
@@ -103,16 +101,17 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
                             "photo, and its edits cover the whole image. A mask's edits "
                             "apply only where the mask covers. An image layer is a picture "
                             "laid over the photo, and an annotation layer holds text, "
-                            "shapes or paint. Click to hide or show the settings below."));
-    /* The caption toggles too, as a band click does everywhere else in this dock. Only
-       the caption: the rest of the bar is combo and buttons with their own jobs. */
-    barLabel->setCursor(Qt::PointingHandCursor);
-    barLabel->installEventFilter(this);
+                            "shapes or paint. Click to list all the layers, or only "
+                            "the selected one."));
+    /* A click anywhere on the bar that is not a button or the combo toggles too, as a
+       band click does everywhere else in this dock (eventFilter). */
+    scopeBar->setCursor(Qt::PointingHandCursor);
+    scopeBar->installEventFilter(this);
 
     /* ": n" -- how many layers this image has, Base excluded (2026-12-03). Painted in
        the [+] glyph's own grey (G::glyphColor, #b8b8b8 in new.png) at the same G::iconOpacity BarBtn::setIcon
        draws it with, so the count reads as part of the bar's "add" affordance rather than
-       as more caption. Refilled by updateScopeBar. A click folds, like the caption. */
+       as more caption. Refilled by updateScopeBar. */
     barCountLabel = new QLabel(scopeBar);
     /* Written out rather than via G::labelCss, whose color.name() drops the alpha. */
     barCountLabel->setStyleSheet(
@@ -123,10 +122,9 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
         " background: transparent; font-size: " + G::strFontSize + "pt; }"
         " QLabel:disabled { color: " + G::disabledColor.name() + "; }");
     barCountLabel->setToolTip(tr("Layers on this image, Base not counted"));
-    barCountLabel->setCursor(Qt::PointingHandCursor);
-    barCountLabel->installEventFilter(this);
 
     scopeCombo = new QComboBox(scopeBar);
+    scopeCombo->setCursor(Qt::ArrowCursor);         // not the bar's hand
     scopeCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     scopeCombo->setToolTip(tr("The layer the settings below belong to. Type over its name "
                               "to rename it (Enter to keep, Esc to cancel). In the open "
@@ -250,7 +248,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     hb->addWidget(barMenuBtn, 0, vc);
     outer->addWidget(scopeBar);
 
-    /* The always-open list ("Show layers list" on). Every press, click and drag is
+    /* The list of all the layers (the arrow open). Every press, click and drag is
        handled in listEvent: the view would select on the press, and a drag to reorder
        must not switch layers. */
     layerList = new QListView(this);
@@ -266,6 +264,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     layerList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     layerList->setStyleSheet("QListView { border: none; background: "
                              + G::panelContentBg.name() + "; }");
+    layerList->viewport()->setAttribute(Qt::WA_Hover);      // the row under the pointer
     layerList->viewport()->installEventFilter(this);
     layerList->setVisible(false);
     connect(listDelegate, &LayerRowDelegate::renamed, this,
@@ -283,7 +282,7 @@ void ScopeHeader::buildScopeBar(QVBoxLayout *outer)
     listRule->setFixedHeight(G::groupSeparatorWidth);
     listRule->hide();
     outer->addWidget(listRule);
-    updateEditsCollapseIcon();
+    updateListArrow();
 }
 
 QString ScopeHeader::resetName(const QString &layer, bool annotation)
@@ -309,8 +308,6 @@ int ScopeHeader::rowOf(int layer) const
 
 void ScopeHeader::setSingleLine(bool on)
 {
-    /* The list stays when the details are folded away: it takes the combo's place, and
-       the combo stays too. */
     if (singleLine == on) return;
     if (G::isLogger) G::log("ScopeHeader::setSingleLine", on ? "on" : "off");
     singleLine = on;
@@ -320,13 +317,14 @@ void ScopeHeader::setSingleLine(bool on)
     fitLayerList();
     layerList->setVisible(!on);
     syncListRule();
+    updateListArrow();
 }
 
 void ScopeHeader::syncListRule()
 {
     /* isHidden, not isVisible: whether they are up in the dock, wherever the dock is. */
     auto up = [this](int slot) { return rowDetail[slot] && !rowDetail[slot]->isHidden(); };
-    listRule->setVisible(!singleLine && !editsCollapsed &&
+    listRule->setVisible(!singleLine &&
                          (up(NoticeDetail) || (up(LayerDetail) && !layerHeaded)));
 }
 
@@ -355,6 +353,29 @@ void ScopeHeader::setRowTips(int layer, const ScopeRowInfo &info)
     rowModel->item(rowOf(layer))->setToolTip(tip);
 }
 
+QString ScopeHeader::eyeOffReason(int layer) const
+{
+    if (layer != 0 || baseHasEdits || !enabledStates.value(0, true)) return QString();
+    return tr("Base has no edits to hide");
+}
+
+void ScopeHeader::setBaseHasEdits(bool on)
+{
+    if (baseHasEdits == on) return;
+    baseHasEdits = on;
+    syncEyes();
+}
+
+void ScopeHeader::syncEyes()
+{
+    const QString why = eyeOffReason(activeIndex);
+    setEyeIcon(barEyeBtn, enabledStates.value(activeIndex, true));
+    barEyeBtn->setEnabled(why.isEmpty());
+    barEyeBtn->setToolTip(why.isEmpty() ? tr("Show or hide the selected layer") : why);
+    if (QStandardItem *base = names.isEmpty() ? nullptr : rowModel->item(rowOf(0)))
+        base->setData(eyeOffReason(0), LayerRowDelegate::EyeOffReasonRole);
+}
+
 void ScopeHeader::setThumb(int layer, const QImage &thumb)
 {
     if (layer < 0 || layer >= names.size()) return;
@@ -368,33 +389,24 @@ int ScopeHeader::barMinimumWidth() const
     return scopeBar->layout()->minimumSize().width();
 }
 
-void ScopeHeader::toggleEditsCollapsed()
+void ScopeHeader::toggleLayersList()
 {
-    setEditsCollapsed(!editsCollapsed);
-    /* A USER fold only: setEditsCollapsed stays silent so a programmatic sync cannot loop
-       back through the owner. Deferred like every other emission here. */
-    const bool c = editsCollapsed;
-    QTimer::singleShot(0, this, [this, c]{ emit editsCollapseToggled(c); });
+    /* The owner saves the choice and calls setSingleLine. Next tick: that hides the combo
+       or the list, and refills the rows. */
+    const bool on = singleLine;
+    QTimer::singleShot(0, this, [this, on]{ emit layersListToggled(on); });
 }
 
-void ScopeHeader::setEditsCollapsed(bool c)
-{
-    /* Hide the DETAILS (the Mask panel and the adjustment tree), never the bar: the scope
-       combo and its actions have to stay reachable to unfold them again. */
-    editsCollapsed = c;
-    if (rowsContainer) rowsContainer->setVisible(!editsCollapsed);
-    syncListRule();
-    updateEditsCollapseIcon();
-}
-
-void ScopeHeader::updateEditsCollapseIcon()
+void ScopeHeader::updateListArrow()
 {
     if (!barCollapseBtn) return;
-    /* The tree's own branch arrows: open (down) when the details show, closed (right)
-       when they are hidden. */
-    const QString path = editsCollapsed ? ":/images/branch-closed-winnow.png"
-                                        : ":/images/branch-open-winnow.png";
+    /* The tree's own branch arrows: open (down) over the list of all the layers, closed
+       (right) when the bar shows only the selected one. */
+    const QString path = singleLine ? ":/images/branch-closed-winnow.png"
+                                    : ":/images/branch-open-winnow.png";
     barCollapseBtn->setIcon(QIcon(QPixmap(path)));
+    barCollapseBtn->setToolTip(singleLine ? tr("List all the layers")
+                                          : tr("Show only the selected layer"));
 }
 
 bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
@@ -406,8 +418,6 @@ bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
     if ((event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent)
         && (obj == rowDetail[NoticeDetail] || obj == rowDetail[LayerDetail]))
         syncListRule();
-    /* A click on the "Layers" caption folds the details, like a band click in every other
-       Develop panel. */
     /* The rename edit's Enter and Esc are handled HERE, on the COMBO, and consumed. The
        combo keeps the keyboard focus (its line edit is only a focus proxy) and forwards
        keys by calling lineEdit->event() directly, which bypasses any filter on the line
@@ -432,10 +442,17 @@ bool ScopeHeader::eventFilter(QObject *obj, QEvent *event)
             return true;
         }
     }
-    if ((obj == barLabel || obj == barCountLabel)
-        && event->type() == QEvent::MouseButtonPress) {
+    /* A click on the bar works the arrow, like a band click in every other Develop panel.
+       The captions pass theirs up to the bar. So does a DISABLED button ([-] on Base),
+       hence the look at what is under the pointer: that click must do nothing. DblClick
+       is included because Qt sends it INSTEAD of the second press. */
+    if (obj == scopeBar && scopeBar->isEnabled()
+        && (event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::MouseButtonDblClick)) {
         QMouseEvent *me = static_cast<QMouseEvent*>(event);
-        if (me->button() == Qt::LeftButton) { toggleEditsCollapsed(); return true; }
+        const QWidget *on = scopeBar->childAt(me->position().toPoint());
+        const bool blank = !on || on == barLabel || on == barCountLabel || on == barFiller;
+        if (blank && me->button() == Qt::LeftButton) { toggleLayersList(); return true; }
     }
     return QWidget::eventFilter(obj, event);
 }
@@ -456,7 +473,7 @@ void ScopeHeader::updateScopeBar()
     if (barCountLabel)
         barCountLabel->setText(": " + QString::number(qMax(0, int(names.size()) - 1)));
     fitLayerList();
-    setEyeIcon(barEyeBtn, enabledStates.value(activeIndex, true));
+    syncEyes();
     if (barRemoveBtn) {
         const bool canDelete = activeIndex != 0;
         barRemoveBtn->setEnabled(canDelete);
@@ -539,6 +556,8 @@ bool ScopeHeader::listEvent(QEvent *event)
     eye it shows or hides that layer, elsewhere it makes the layer the one being edited. A
     double click renames it. All of it is consumed, so the view selects nothing itself.
 */
+    /* While a row is dragged the gray stays on it, not on the rows it passes over. */
+    if (dragging && event->type() == QEvent::HoverMove) return true;
     if (rowDragEvent(layerList, event)) { pressedRow = -1; return true; }
     switch (event->type()) {
     case QEvent::MouseButtonPress: {
@@ -560,6 +579,7 @@ bool ScopeHeader::listEvent(QEvent *event)
         if (!idx.isValid() || idx.row() != row) return true;
         const int layer = layerOf(row);
         if (listDelegate->eyeAt(pos, layerList->visualRect(idx))) {
+            if (!eyeOffReason(layer).isEmpty()) return true;
             const bool on = enabledStates.value(layer, true);
             QTimer::singleShot(0, this,
                                [this, layer, on]{ emit scopeEnabledToggled(layer, !on); });
@@ -734,6 +754,7 @@ void ScopeHeader::setScopeRows(const QVector<ScopeRowInfo> &rows, int active)
             item->setData(r.enabled, LayerRowDelegate::EnabledRole);
             item->setData(i == activeIndex, LayerRowDelegate::ActiveRole);
             item->setData(r.thumb, LayerRowDelegate::ThumbRole);
+            item->setData(QString(), LayerRowDelegate::EyeOffReasonRole);   // syncEyes: Base's
             setRowTips(i, r);
         }
         /* The open list is as wide as its longest row, not as the bar's combo. */
@@ -919,17 +940,6 @@ void ScopeHeader::showScopeMenu()
         : tr("No masks on this image: add one with New mask (M)"));
     connect(aMaskedOnly, &QAction::triggered, this,
             [this](bool on){ emit maskedOnlyToggled(on); });
-
-    /* How the bar shows the stack; also in the Develop context menu. Next tick, once the
-       menu has closed: it hides the combo or the list. */
-    QAction *aList = menu.addAction(layersListName());
-    aList->setCheckable(true);
-    aList->setChecked(!singleLine);
-    aList->setToolTip(tr("List all the layers under the bar. Off, they are in a dropdown "
-                         "on one line."));
-    connect(aList, &QAction::triggered, this, [this](bool on){
-        QTimer::singleShot(0, this, [this, on]{ emit layersListToggled(on); });
-    });
 
     /* Wipes the whole recipe (every scope, the geometry and the spots), the history and
        the sidecar record, on every selected image. DevelopProperties confirms first.

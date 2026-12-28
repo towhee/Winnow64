@@ -231,16 +231,16 @@ void WidgetCSS::styleGlobals()
        every line. */
     G::headerBtnGap = 6;
     G::headerBtnRightInset = 6;
-    /* Develop SUB-HEADER OFFSET: the Edits header (ScopeHeader) collapses everything below
-       it, so the headers it hides -- the Mask and Submasks bands and the tree's Basic /
-       Color / ... sections -- are offset this far right of it, arrow AND title, to read as
+    /* Develop SUB-HEADER OFFSET: what is below the Layers bar (ScopeHeader) belongs to
+       the layer it names, so the headers there -- the Mask and Submasks bands and
+       the tree's Basic / Color / ... sections -- are offset this far right of it, arrow AND title, to read as
        its children. Only the header content shifts: the rows under each sub-header keep
        their own indentation, so the sliders keep their full width. 0 lines them all up flush
        again. */
     G::subHeaderIndent = 10;
     /* Develop HEADER LEFT INSET: clear space from the panel's left edge to the expand/
        collapse arrow of EVERY header in the dock -- the Raw band, the Edits (scope) band and
-       the sub-headers it folds away (Mask, Submasks and the tree's Basic / Color / ...
+       the sub-headers below it (Mask, Submasks and the tree's Basic / Color / ...
        sections). The arrows otherwise start hard against the edge. Applied on top of
        subHeaderIndent for the sub-headers, so they keep their offset under the Edits arrow,
        and only to the header content: the rows under each header are untouched. 0 puts the

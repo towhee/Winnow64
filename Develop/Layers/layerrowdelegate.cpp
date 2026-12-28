@@ -1,10 +1,13 @@
 #include "Develop/Layers/layerrowdelegate.h"
 #include "Main/global.h"
+#include <QAbstractItemView>
+#include <QHelpEvent>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPainter>
 #include <QPixmap>
+#include <QToolTip>
 
 namespace {
 constexpr int kInset  = 8;          // each side of the row
@@ -82,13 +85,19 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
     const bool shown = index.data(EnabledRole).toBool();
     const bool usable = option.state & QStyle::State_Enabled;
     p->save();
-    /* The drop-down highlights the row under the pointer; the list, the layer being
-       edited. */
-    const bool lit = withEye ? active : bool(option.state & QStyle::State_Selected);
-    if (lit) p->fillRect(r, G::groupSeparatorColor);
+    /* The list shows the layer being edited in the selection blue and the row under the
+       pointer in gray, as the Folders panel does. The drop-down has only the latter, its
+       popup's current row. */
+    const bool selected = withEye && active;
+    const bool hovered = withEye ? usable && (option.state & QStyle::State_MouseOver)
+                                 : bool(option.state & QStyle::State_Selected);
+    const bool lit = selected || hovered;
+    if (lit) p->fillRect(r, selected && usable ? G::selectionColor
+                                               : G::groupSeparatorColor);
 
     if (withEye) {
-        p->setOpacity(usable ? G::iconOpacity : G::iconOpacity * 0.5);
+        const bool works = usable && index.data(EyeOffReasonRole).toString().isEmpty();
+        p->setOpacity(works ? G::iconOpacity : G::iconOpacity * 0.5);
         p->drawPixmap(eyeRect(r), shown ? eyeOn : eyeOff);
     }
 
@@ -125,7 +134,7 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
     p->drawText(nr, Qt::AlignLeft | Qt::AlignVCenter,
                 fm.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight,
                               nr.width()));
-    /* G::disabledColor is only 10 shades from the lit row's fill, too close to read. */
+    /* G::disabledColor is only 10 shades from the gray fill, too close to read. */
     p->setPen(lit && usable ? G::textColor : G::disabledColor);
     p->drawText(QRect(nr.right(), nr.top(), textRight(r) - nr.right(), nr.height()),
                 Qt::AlignRight | Qt::AlignVCenter, index.data(TypeRole).toString());
@@ -137,6 +146,19 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
                     fm.elidedText(source, Qt::ElideMiddle, sr.width()));
     }
     p->restore();
+}
+
+bool LayerRowDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
+                                 const QStyleOptionViewItem &option,
+                                 const QModelIndex &index)
+{
+    const QString why = index.data(EyeOffReasonRole).toString();
+    if (event && view && event->type() == QEvent::ToolTip && !why.isEmpty()
+        && eyeAt(event->pos(), option.rect)) {
+        QToolTip::showText(event->globalPos(), why, view->viewport(), eyeRect(option.rect));
+        return true;
+    }
+    return QStyledItemDelegate::helpEvent(event, view, option, index);
 }
 
 QWidget *LayerRowDelegate::createEditor(QWidget *parent, const QStyleOptionViewItem &,

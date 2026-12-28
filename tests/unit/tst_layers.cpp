@@ -460,6 +460,8 @@ private slots:
     void stackRoundTrip();
     void stackRepairsLayers();
     void layerIsAnEditEvenWhenHidden();
+    void baseEditsAreSavedWhenHidden();
+    void maskIsSavedWhenHidden();
 
     void assetsComeBackAsStored();
     void sameContentIsStoredOnce();
@@ -2944,6 +2946,36 @@ void TstLayers::layerIsAnEditEvenWhenHidden()
     QVERIFY(!s.isIdentity());
     s.scopes[1].enabled = false;
     QVERIFY(!s.isIdentity());
+}
+
+void TstLayers::baseEditsAreSavedWhenHidden()
+{
+    EditStack s;
+    s.scopes.append(EditScope());
+    s.scopes[0].enabled = false;
+    QVERIFY(s.isIdentity());                    // hidden, with nothing on it to lose
+    s.scopes[0].params.exposure = 1.5f;
+    QVERIFY(!s.isIdentity());                   // else flushImage writes an empty recipe
+    const EditStack t = EditStack::fromBase64(s.toBase64());
+    QVERIFY(!t.scopes.isEmpty());
+    QVERIFY(!t.scopes[0].enabled);
+    QCOMPARE(t.scopes[0].params.exposure, 1.5f);
+}
+
+void TstLayers::maskIsSavedWhenHidden()
+{
+    EditStack s;
+    s.scopes.append(EditScope());
+    EditScope mask;
+    mask.name = "Mask 1";
+    mask.enabled = false;
+    mask.components.append(MaskComponent());
+    s.scopes.append(mask);
+    QVERIFY(!s.isIdentity());
+    const EditStack t = EditStack::fromBase64(s.toBase64());
+    QCOMPARE(int(t.scopes.size()), 2);
+    QVERIFY(!t.scopes[1].enabled);
+    QCOMPARE(int(t.scopes[1].components.size()), 1);
 }
 
 /* ---- The file ---- */

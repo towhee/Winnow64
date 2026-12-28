@@ -30,14 +30,14 @@ struct DrawnCommands {
     ScopeHeader -- the Develop dock's scope control: ONE gradient-headed line naming the
     layer everything below it edits. In code a layer is an EditScope.
 
-        | v Layers: 3 [Base v] [+] [-] [eye] [:] |   <- the whole control
+        | > Layers: 3 [Base v] [+] [-] [eye] [:] |   <- the whole control
         |   MaskPanel / LayerPanel               |   <- details: a mask's / a pixel layer's
         |   Basic / Color / ...                  |   <- detail, slot EditsDetail (the tree)
 
-    ONE LINE OR A LIST ("Show layers list", setSingleLine; the bar's [:] and the Develop
-    context menu).
-    On, the combo and the bar's eye give way to a list under the bar that is always
-    open, a row a layer, each with its own eye:
+    ONE LAYER OR ALL OF THEM (the leading arrow, or a click on the bar; setSingleLine).
+    Closed, the bar is one line and the combo names the selected layer. Open, the combo
+    and the bar's eye give way to a list under the bar, a row a layer, each with its own
+    eye:
 
         | v Layers: 3                [+] [-] [:] |
         | (o) [thumb] Heron            pixels    |
@@ -51,9 +51,9 @@ struct DrawnCommands {
     OF THE STACK, as in every layers panel, so a row is not a scope index: rowOf /
     layerOf convert, and Base (index 0, applied first) is always the last row.
 
-    The leading arrow hides/shows everything below the bar -- the MaskPanel and the
-    adjustment tree, so the sub-headers it folds away (Mask, Submasks, Basic, Color, ...)
-    are offset G::subHeaderIndent right of it, arrow and title, to read as its children.
+    The arrow never hides the panels below the bar: each has an arrow of its own. Their
+    headers (Mask, Submasks, Basic, Color, ...) are offset G::subHeaderIndent right of
+    this one, arrow and title, to read as belonging to the selected layer.
     The combo carries every layer on the image (index 0 is always Base, "Global" in code
     and in the recipe); [+] adds a layer; the trailing [eye] [:] pair -- eye then menu, the order every band and row in
     this dock uses -- acts on whichever layer is selected. There is NO containment rail:
@@ -68,7 +68,7 @@ struct DrawnCommands {
 
     Interaction (emissions that loop back into setScopeRows are DEFERRED a tick, so a
     widget is never deleted inside its own signal handler):
-      - Arrow / label click -> editsCollapseToggled(on)  (folds the details away)
+      - Arrow / bar click -> layersListToggled(on)  (all the layers, or one)
       - Combo pick / row click -> scopeSelected(name) (makes it the active layer)
       - Combo typing, or a double click in the list -> renameToRequested(name)
                         (Enter / focus-out renames it, Escape reverts; never Base)
@@ -120,12 +120,14 @@ public:
     /* Primary refresh: names + per-scope enabled + which is Global. rows are in stack
        order, Base first. */
     void setScopeRows(const QVector<ScopeRowInfo> &rows, int active);
+    /* Are there edits on Base? With none its eye has nothing to hide, so it is grayed out
+       and says why -- unless it is off already, when it must still turn back on. */
+    void setBaseHasEdits(bool on);
     /* A thumbnail that was ready later than its row. */
     void setThumb(int layer, const QImage &thumb);
     /* The combo (true) or the always-open list (false). */
     void setSingleLine(bool on);
     bool isSingleLine() const { return singleLine; }
-    static QString layersListName() { return tr("Show layers list"); }
 
     /* The editor widgets, drawn top to bottom in slot order: NoticeDetail is the
        LayerNotice (a line about a baked layer), LayerDetail the LayerPanel, MaskDetail
@@ -149,10 +151,6 @@ public:
     void setMaskOverlayShown(bool shown) { maskOverlayShown = shown; }
     void setCollapsed(bool collapsed);      // state only -- the bar never hides
     bool isCollapsed() const { return collapsed; }
-    /* The bar's own arrow: hide/show the details below it (the bar itself always stays
-       visible). Silent -- editsCollapseToggled is a USER click only. */
-    void setEditsCollapsed(bool collapsed);
-    bool isEditsCollapsed() const { return editsCollapsed; }
     QString currentScopeName() const;
 
     /* The narrowest the BAR can be drawn whole -- arrow, "Layers", the combo at
@@ -182,13 +180,11 @@ signals:
     void addScopeRequested();                    // menu: add a mask
     void resetAllEditsRequested();               // menu: wipe every edit on this image
     void maskedOnlyToggled(bool hide);      // menu: "Show masked areas only"
-    void layersListToggled(bool on);        // menu: "Show layers list"
+    void layersListToggled(bool on);        // the bar's arrow: all the layers, or one
     void addMaskRequested();                     // menu: add a mask tool to this scope
     void maskOverlayToggled();                   // show/hide the mask overlay
     void previewToggled(bool shown);             // show/ignore the whole scope
     void collapseToggled(bool collapsed);        // hide/show the scope's tree items
-    /* The bar's arrow was clicked: the details below are now hidden (true) or shown. */
-    void editsCollapseToggled(bool collapsed);
     /* A scope's show/hide eye was toggled (index into the scope stack, 0 = Global). */
     void scopeEnabledToggled(int index, bool on);
     /* A row was dragged to a new place in the list. from and to are scope indices, both
@@ -201,12 +197,12 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent *) override;         // gradient behind the scope bar
-    bool eventFilter(QObject *obj, QEvent *event) override;   // "Layers" click -> toggle
+    bool eventFilter(QObject *obj, QEvent *event) override;   // bar click -> toggle
 
 private:
     void buildScopeBar(QVBoxLayout *outer);   // the one-line scope selector
-    void toggleEditsCollapsed();              // the bar's arrow (emits)
-    void updateEditsCollapseIcon();           // arrow glyph <-> editsCollapsed
+    void toggleLayersList();                  // the bar's arrow (emits)
+    void updateListArrow();                   // arrow glyph and tooltip <-> singleLine
     void updateScopeBar();                    // refill the combo + eye (emits nothing)
     void showScopeMenu();                     // the bar's [:]
     void addHelpAction(QMenu *menu);          // trailing "Edits help"
@@ -219,6 +215,9 @@ private:
     int  rowOf(int layer) const;
     int  layerOf(int row) const { return rowOf(row); }
     void setRowTips(int layer, const ScopeRowInfo &info);
+    QString eyeOffReason(int layer) const;    // why its eye is grayed out; empty = it works
+    void syncEyes();                          // the bar's eye and Base's in the list
+    bool         baseHasEdits    = false;
     void fitLayerList();                      // up to kListRows tall, then it scrolls
     /* Drag-to-reorder, in the combo's open list or the layers list (event filters on
        their viewports). Rows and gaps are VIEW rows: gap g is above row g. */
@@ -232,8 +231,8 @@ private:
        in for a panel header band, so paintEvent draws the property-header gradient
        behind it. */
     QWidget     *scopeBar        = nullptr;
-    BarBtn      *barCollapseBtn  = nullptr;   // leading arrow: fold the details away
-    QLabel      *barLabel        = nullptr;   // "Layers" -- a click toggles the arrow
+    BarBtn      *barCollapseBtn  = nullptr;   // leading arrow: one layer or all
+    QLabel      *barLabel        = nullptr;   // "Layers"
     QLabel      *barCountLabel   = nullptr;   // ": n" layer count, Base not counted
     QComboBox   *scopeCombo      = nullptr;
     QWidget     *barFiller       = nullptr;   // the combo's stretch, in list mode
@@ -288,7 +287,6 @@ private:
     bool previewShown = true;
     bool maskedOnly = false;
     bool collapsed    = false;             // setCollapsed state (inert)
-    bool editsCollapsed = false;           // the bar's arrow: details below hidden
     bool globalActive = true;
     bool maskOverlayAvailable = false;
     bool maskOverlayShown     = false;     // matches ImageView: the tint starts hidden

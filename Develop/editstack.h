@@ -428,8 +428,8 @@ struct EditStack {
         return EditParams();
     }
 
-    /* True when nothing would change a pixel -- lets callers skip Develop entirely and avoids
-       writing a sidecar for an untouched image. */
+    /* True when the image has no edits, so there is nothing to save. NOT the same as "nothing
+       would change a pixel": edits that are hidden (EditScope::enabled off) are still edits. */
     bool isIdentity() const {
         if (!geometry.isIdentity() || !geometry.show) return false;
         for (const FillSpot &s : spots)
@@ -438,16 +438,15 @@ struct EditStack {
            switched off, too, or an image whose only edit is a hidden layer would be
            written back as unedited and the layer lost. */
         if (hasContentLayers()) return false;
+        /* So are the adjustments on Base and on a mask, shown or hidden: an eye that is
+           off keeps them, so they must still be saved. */
         for (const EditScope &l : scopes)
-            if (l.enabled && (!l.params.isIdentity() || !l.components.isEmpty() ||
-                              !l.showScope || !l.showBasic || !l.showCurves ||
-                              !l.showColor ||
-                              !l.showCalibrate || !l.showColorGrade ||
-                              !l.showPointColor || !l.showMixer ||
-                              !l.showDetail || !l.showEffects || !l.showLens ||
-                              !l.showVignette || !l.showGrain || !l.showKaleido ||
-                              !l.showBlur || !l.showOrton ||
-                              l.maskedOnly))
+            if (!l.params.isIdentity() || !l.components.isEmpty() ||
+                !l.showScope || !l.showBasic || !l.showCurves || !l.showColor ||
+                !l.showCalibrate || !l.showColorGrade || !l.showPointColor ||
+                !l.showMixer || !l.showDetail || !l.showEffects || !l.showLens ||
+                !l.showVignette || !l.showGrain || !l.showKaleido ||
+                !l.showBlur || !l.showOrton || l.maskedOnly)
                 return false;
         return true;
     }

@@ -635,6 +635,9 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::scopeEnabledToggled, this, &DevelopProperties::onScopeEnabledToggled);
     connect(scopeHeader, &ScopeHeader::helpRequested,       this, &DevelopProperties::editsHelp);
 
+    // every adjustment ends in paramsChanged
+    connect(this, &DevelopProperties::paramsChanged, this, &DevelopProperties::syncBaseEye);
+
     /* Seed the combo + eye from the current stack. */
     refreshScopeList();
     refreshPreviewButtons();
@@ -4185,7 +4188,7 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
     /* Also offered from a gap in the dock (SectionOther): blank space belongs to no band,
        so the panel-wide layout items are what it can do. */
     QAction *aExpandAll = nullptr, *aCollapseAll = nullptr, *aSolo = nullptr;
-    QAction *aAboveBelow = nullptr, *aLayersList = nullptr;
+    QAction *aAboveBelow = nullptr;
     if (section == SectionEdits || section == SectionScopeBar || section == SectionMask
         || section == SectionRaw || section == SectionOther) {
         aExpandAll = menu.addAction(tr("Expand all"));
@@ -4194,11 +4197,6 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         aSolo->setCheckable(true);
         aSolo->setChecked(setting->value("Develop/isSolo", false).toBool());
         menu.addSeparator();
-        // the Layers bar: one line with a drop-down, or a list that is always open
-        // (also in the bar's own [:] menu)
-        aLayersList = menu.addAction(ScopeHeader::layersListName());
-        aLayersList->setCheckable(true);
-        aLayersList->setChecked(scopeHeader && !scopeHeader->isSingleLine());
         // the Develop-only slider layout override
         aAboveBelow = menu.addAction(tr("Above:below sliders"));
         aAboveBelow->setCheckable(true);
@@ -4282,14 +4280,13 @@ void DevelopProperties::showPanelContextMenu(PanelSection section, const QPoint 
         setSolo(aSolo->isChecked());
         setting->setValue("Develop/isSolo", aSolo->isChecked());
     }
-    else if (chosen == aLayersList) setShowLayersList(aLayersList->isChecked());
     else if (chosen == aAboveBelow)    setDevelopSlidersAboveBelow(aAboveBelow->isChecked());
 }
 
 void DevelopProperties::setShowLayersList(bool on)
 {
-    /* The key keeps the name and the sense the item had at first ("Single line layer
-       bar"), so it is stored as the opposite of the tick. */
+    /* The key keeps the name and the sense this had as a menu item at first ("Single
+       line layer bar"), so it is stored as the opposite of on. */
     if (G::isLogger) G::log("DevelopProperties::setShowLayersList", on ? "on" : "off");
     setting->setValue("Develop/singleLineLayerBar", !on);
     if (scopeHeader) scopeHeader->setSingleLine(!on);
@@ -10750,6 +10747,14 @@ EditParams &DevelopProperties::activeParams()
     return s.scopes[activeScopeIndex].params;
 }
 
+void DevelopProperties::syncBaseEye()
+{
+    if (!scopeHeader) return;
+    const auto it = stackCache.constFind(currentImagePath);
+    scopeHeader->setBaseHasEdits(it != stackCache.constEnd() && !it->scopes.isEmpty()
+                                 && !it->scopes.at(0).params.isIdentity());
+}
+
 void DevelopProperties::refreshScopeList()
 {
     scopeList = currentScopeNames();
@@ -10782,6 +10787,7 @@ void DevelopProperties::refreshScopeList()
             rows.append(r);
         }
         scopeHeader->setScopeRows(rows, activeScopeIndex);
+        syncBaseEye();
     }
     if (layerPanel) layerPanel->setLayerName(scopeList.value(activeScopeIndex));
     updateMaskMenuBtn();        // hide [M] + disable rename/remove on the Global scope

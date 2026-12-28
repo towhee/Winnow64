@@ -9,7 +9,7 @@
                      |           | source                 |     |
 
     The same delegate draws the layers bar's drop-down and its always-visible list
-    (ScopeHeader, "Show layers list"), so the two ways of showing the stack cannot
+    (ScopeHeader, the bar's arrow), so the two ways of showing the stack cannot
     drift apart. The eye is in the column of the headers' [:]. Only the list has it: in
     one-line mode the bar's own eye acts on the selected layer.
 
@@ -28,7 +28,8 @@ public:
         SourceRole,                     // where a pixel layer came from; may be empty
         ThumbRole,                      // QImage
         EnabledRole,                    // the layer's eye
-        ActiveRole                      // the layer the panel below is editing
+        ActiveRole,                     // the layer the panel below is editing
+        EyeOffReasonRole                // why the eye is grayed out; empty = it works
     };
 
     explicit LayerRowDelegate(bool withEye, QObject *parent = nullptr);
@@ -40,6 +41,10 @@ public:
                const QModelIndex &index) const override;
     /* pos and row in the viewport's coordinates. */
     bool eyeAt(const QPoint &pos, const QRect &row) const;
+
+    /* Over a grayed-out eye the tooltip is the reason, elsewhere the row's own. */
+    bool helpEvent(QHelpEvent *event, QAbstractItemView *view,
+                   const QStyleOptionViewItem &option, const QModelIndex &index) override;
 
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
                           const QModelIndex &index) const override;
