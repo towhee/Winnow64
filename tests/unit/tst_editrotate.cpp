@@ -18,7 +18,7 @@ QJsonObject obj(const QString &json)
     return QJsonDocument::fromJson(json.toUtf8()).object();
 }
 
-bool near(double a, double b) { return qAbs(a - b) < 1e-9; }
+bool isNear(double a, double b) { return qAbs(a - b) < 1e-9; }
 
 EditStack sample()
 {
@@ -74,7 +74,7 @@ bool samePositions(const EditStack &a, const EditStack &b)
 {
     const QList<double> x = positions(a), y = positions(b);
     if (x.size() != y.size()) return false;
-    for (int i = 0; i < x.size(); ++i) if (!near(x[i], y[i])) return false;
+    for (int i = 0; i < x.size(); ++i) if (!isNear(x[i], y[i])) return false;
     return true;
 }
 
@@ -117,10 +117,10 @@ void tst_editrotate::linearGradientPointsTurn()
 {
     const QJsonObject o = obj(EditRotate::maskParams(int(MaskTool::LinearGradient),
         R"({"x1":0.2,"y1":0.1,"x2":0.7,"y2":0.4})", 90));
-    QVERIFY(near(o.value("x1").toDouble(), 0.9));
-    QVERIFY(near(o.value("y1").toDouble(), 0.2));
-    QVERIFY(near(o.value("x2").toDouble(), 0.6));
-    QVERIFY(near(o.value("y2").toDouble(), 0.7));
+    QVERIFY(isNear(o.value("x1").toDouble(), 0.9));
+    QVERIFY(isNear(o.value("y1").toDouble(), 0.2));
+    QVERIFY(isNear(o.value("x2").toDouble(), 0.6));
+    QVERIFY(isNear(o.value("y2").toDouble(), 0.7));
 }
 
 void tst_editrotate::beamTurnsAndKeepsWidthAndTaper()
@@ -129,12 +129,12 @@ void tst_editrotate::beamTurnsAndKeepsWidthAndTaper()
        side and taper is relative to p1 -> p2, so neither changes. */
     const QJsonObject o = obj(EditRotate::maskParams(int(MaskTool::Beam),
         R"({"x1":0.2,"y1":0.1,"x2":0.7,"y2":0.4,"width":0.15,"taper":-30})", 90));
-    QVERIFY(near(o.value("x1").toDouble(), 0.9));
-    QVERIFY(near(o.value("y1").toDouble(), 0.2));
-    QVERIFY(near(o.value("x2").toDouble(), 0.6));
-    QVERIFY(near(o.value("y2").toDouble(), 0.7));
-    QVERIFY(near(o.value("width").toDouble(), 0.15));
-    QVERIFY(near(o.value("taper").toDouble(), -30));
+    QVERIFY(isNear(o.value("x1").toDouble(), 0.9));
+    QVERIFY(isNear(o.value("y1").toDouble(), 0.2));
+    QVERIFY(isNear(o.value("x2").toDouble(), 0.6));
+    QVERIFY(isNear(o.value("y2").toDouble(), 0.7));
+    QVERIFY(isNear(o.value("width").toDouble(), 0.15));
+    QVERIFY(isNear(o.value("taper").toDouble(), -30));
 }
 
 void tst_editrotate::radialSwapsRadiiOnQuarterTurnsOnly()
@@ -146,15 +146,15 @@ void tst_editrotate::radialSwapsRadiiOnQuarterTurnsOnly()
 */
     const QString src = R"({"cx":0.3,"cy":0.6,"rx":0.1,"ry":0.25,"angle":30})";
     const QJsonObject q = obj(EditRotate::maskParams(int(MaskTool::RadialGradient), src, 90));
-    QVERIFY(near(q.value("cx").toDouble(), 0.4));
-    QVERIFY(near(q.value("cy").toDouble(), 0.3));
-    QVERIFY(near(q.value("rx").toDouble(), 0.25));
-    QVERIFY(near(q.value("ry").toDouble(), 0.1));
-    QVERIFY(near(q.value("angle").toDouble(), 30));
+    QVERIFY(isNear(q.value("cx").toDouble(), 0.4));
+    QVERIFY(isNear(q.value("cy").toDouble(), 0.3));
+    QVERIFY(isNear(q.value("rx").toDouble(), 0.25));
+    QVERIFY(isNear(q.value("ry").toDouble(), 0.1));
+    QVERIFY(isNear(q.value("angle").toDouble(), 30));
 
     const QJsonObject h = obj(EditRotate::maskParams(int(MaskTool::RadialGradient), src, 180));
-    QVERIFY(near(h.value("rx").toDouble(), 0.1));
-    QVERIFY(near(h.value("ry").toDouble(), 0.25));
+    QVERIFY(isNear(h.value("rx").toDouble(), 0.1));
+    QVERIFY(isNear(h.value("ry").toDouble(), 0.25));
 }
 
 void tst_editrotate::strokesTurnAndKeepTheirSettings()
@@ -172,10 +172,10 @@ void tst_editrotate::strokesTurnAndKeepTheirSettings()
         QCOMPARE(st.value("size").toInt(), 15);         // % of the long edge: unchanged
         QCOMPARE(st.value("erase").toBool(), true);
         const QJsonArray p = st.value("pts").toArray();
-        QVERIFY(near(p.at(0).toDouble(), 0.2));         // (0.1,0.2) -> (0.2, 0.9)
-        QVERIFY(near(p.at(1).toDouble(), 0.9));
-        QVERIFY(near(p.at(2).toDouble(), 0.4));         // (0.3,0.4) -> (0.4, 0.7)
-        QVERIFY(near(p.at(3).toDouble(), 0.7));
+        QVERIFY(isNear(p.at(0).toDouble(), 0.2));         // (0.1,0.2) -> (0.2, 0.9)
+        QVERIFY(isNear(p.at(1).toDouble(), 0.9));
+        QVERIFY(isNear(p.at(2).toDouble(), 0.4));         // (0.3,0.4) -> (0.4, 0.7)
+        QVERIFY(isNear(p.at(3).toDouble(), 0.7));
     }
 }
 
@@ -193,22 +193,22 @@ void tst_editrotate::segmenterOutlinesTurn()
     QCOMPARE(r0.size(), 1);
     const QJsonArray p = r0.at(0).toArray();
     QCOMPARE(p.size(), 6);
-    QVERIFY(near(p.at(0).toDouble(), 0.8));             // (0.1,0.2) -> (0.8, 0.1)
-    QVERIFY(near(p.at(1).toDouble(), 0.1));
-    QVERIFY(near(p.at(4).toDouble(), 0.6));             // (0.3,0.4) -> (0.6, 0.3)
-    QVERIFY(near(p.at(5).toDouble(), 0.3));
+    QVERIFY(isNear(p.at(0).toDouble(), 0.8));             // (0.1,0.2) -> (0.8, 0.1)
+    QVERIFY(isNear(p.at(1).toDouble(), 0.1));
+    QVERIFY(isNear(p.at(4).toDouble(), 0.6));             // (0.3,0.4) -> (0.6, 0.3)
+    QVERIFY(isNear(p.at(5).toDouble(), 0.3));
     const QJsonArray r1 = segs.at(1).toObject().value("rings").toArray();
     QCOMPARE(r1.size(), 2);
     const QJsonArray hole = r1.at(1).toArray();
-    QVERIFY(near(hole.at(0).toDouble(), 0.4));          // (0.6,0.6) -> (0.4, 0.6)
-    QVERIFY(near(hole.at(1).toDouble(), 0.6));
+    QVERIFY(isNear(hole.at(0).toDouble(), 0.4));          // (0.6,0.6) -> (0.4, 0.6)
+    QVERIFY(isNear(hole.at(1).toDouble(), 0.6));
     /* A quarter turn there and back is the identity. */
     const QString back = EditRotate::maskParams(int(MaskTool::Segmenter),
         EditRotate::maskParams(int(MaskTool::Segmenter), src, 90), 270);
     const QJsonArray b = obj(back).value("segments").toArray().at(1).toObject()
                              .value("rings").toArray().at(1).toArray();
-    QVERIFY(near(b.at(0).toDouble(), 0.6));
-    QVERIFY(near(b.at(1).toDouble(), 0.6));
+    QVERIFY(isNear(b.at(0).toDouble(), 0.6));
+    QVERIFY(isNear(b.at(1).toDouble(), 0.6));
 }
 
 void tst_editrotate::spotTurns()
@@ -216,13 +216,13 @@ void tst_editrotate::spotTurns()
     const QJsonObject o = obj(EditRotate::spotParams(
         R"({"size":0.05,"kind":"fill","pts":[0.8,0.9],"strokes":[{"size":0.1,"pts":[0.5,0.25]}]})",
         180));
-    QVERIFY(near(o.value("pts").toArray().at(0).toDouble(), 0.2));
-    QVERIFY(near(o.value("pts").toArray().at(1).toDouble(), 0.1));
+    QVERIFY(isNear(o.value("pts").toArray().at(0).toDouble(), 0.2));
+    QVERIFY(isNear(o.value("pts").toArray().at(1).toDouble(), 0.1));
     const QJsonArray sp = o.value("strokes").toArray().at(0).toObject().value("pts").toArray();
-    QVERIFY(near(sp.at(0).toDouble(), 0.5));
-    QVERIFY(near(sp.at(1).toDouble(), 0.75));
+    QVERIFY(isNear(sp.at(0).toDouble(), 0.5));
+    QVERIFY(isNear(sp.at(1).toDouble(), 0.75));
     QCOMPARE(o.value("kind").toString(), QString("fill"));
-    QVERIFY(near(o.value("size").toDouble(), 0.05));
+    QVERIFY(isNear(o.value("size").toDouble(), 0.05));
 }
 
 void tst_editrotate::cropCoversTheSameContent()
@@ -244,8 +244,8 @@ void tst_editrotate::cropCoversTheSameContent()
                                          before.cropY + before.cropH)}) {
             const QPointF t = EditRotate::point(c.x(), c.y(), deg);
             const bool onCorner =
-                (near(t.x(), after.left()) || near(t.x(), after.left() + after.width()))
-                && (near(t.y(), after.top()) || near(t.y(), after.top() + after.height()));
+                (isNear(t.x(), after.left()) || isNear(t.x(), after.left() + after.width()))
+                && (isNear(t.y(), after.top()) || isNear(t.y(), after.top() + after.height()));
             QVERIFY2(onCorner, qPrintable(QString("deg %1").arg(deg)));
         }
     }
@@ -263,7 +263,7 @@ void tst_editrotate::quadIsRelabelled()
     EditRotate::geometry(g, 90);
     // clockwise: the old BL (0.1,0.97) is the new TL
     const QPointF tl = EditRotate::point(0.1, 0.97, 90);
-    QVERIFY(near(g.quad[0], tl.x()) && near(g.quad[1], tl.y()));
+    QVERIFY(isNear(g.quad[0], tl.x()) && isNear(g.quad[1], tl.y()));
     // and it really is the top-left-most corner
     QVERIFY(g.quad[0] < 0.5 && g.quad[1] < 0.5);
     QVERIFY(g.quad[2] > 0.5 && g.quad[3] < 0.5);    // TR
@@ -335,22 +335,22 @@ void tst_editrotate::pixelLayerTurnsWithThePhoto()
     const PixelContent before = l.pixels;
 
     QVERIFY(EditRotate::stack(s, 90));
-    QVERIFY(near(l.pixels.cx, 0.7));
-    QVERIFY(near(l.pixels.cy, 0.2));
-    QVERIFY(near(l.pixels.rotation, -100.0));           // 260, wrapped
+    QVERIFY(isNear(l.pixels.cx, 0.7));
+    QVERIFY(isNear(l.pixels.cy, 0.2));
+    QVERIFY(isNear(l.pixels.rotation, -100.0));           // 260, wrapped
     QCOMPARE(l.pixels.size, before.size);
     QCOMPARE(l.pixels.strokes, before.strokes);
     EditRotate::stack(s, 270);
-    QVERIFY(near(l.pixels.cx, before.cx));
-    QVERIFY(near(l.pixels.cy, before.cy));
-    QVERIFY(near(l.pixels.rotation, before.rotation));
+    QVERIFY(isNear(l.pixels.cx, before.cx));
+    QVERIFY(isNear(l.pixels.cy, before.cy));
+    QVERIFY(isNear(l.pixels.rotation, before.rotation));
 
     /* Text and shapes are placed on the layer, so they turn with it. */
     l.pixels.asset.clear();
     l.pixels.drawing = R"({"type":"line","from":[0.1,0.2],"to":[0.5,0.4]})";
     const QString drawing = l.pixels.drawing;
     QVERIFY(EditRotate::stack(s, 90));
-    QVERIFY(near(l.pixels.rotation, -100.0));
+    QVERIFY(isNear(l.pixels.rotation, -100.0));
     QCOMPARE(l.pixels.drawing, drawing);
 }
 

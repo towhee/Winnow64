@@ -682,7 +682,7 @@ void TstItemPicker::aShapeIsSizedByItsHandles()
         const auto q = t.box(1);
         const bool corner = h <= SelectionMask::BottomLeft;
         const int side = h - SelectionMask::Top;
-        const int far = corner ? h ^ 2 : SelectionMask::Top + (side ^ 2);
+        const int farSide = corner ? h ^ 2 : SelectionMask::Top + (side ^ 2);
         const QPointF from = corner ? q[size_t(h)]
                                     : (q[size_t(side)] + q[size_t((side + 1) % 4)]) / 2.0;
         const auto had = points(t.one(1));
@@ -694,7 +694,7 @@ void TstItemPicker::aShapeIsSizedByItsHandles()
         QCOMPARE(t.steps, 1);
         const auto now = points(t.one(1));
         QVERIFY(QLineF(now[size_t(h)], had[size_t(h)] + by).length() < 0.5);
-        QVERIFY(QLineF(now[size_t(far)], had[size_t(far)]).length() < 0.5);
+        QVERIFY(QLineF(now[size_t(farSide)], had[size_t(farSide)]).length() < 0.5);
         QVERIFY(std::abs(LayerDrawing::Read(t.one(1).drawing)->width - wide) < 1e-6);
         QCOMPARE(itemsOf(t.layer)[0].json, other);
         /* The border goes along, so the next drag begins where this one ended. */
@@ -732,24 +732,24 @@ void TstItemPicker::aLineIsHeldByItsEndsAndMiddle()
     const QPointF a(1000, 1000), b(2200, 1300);
     Joined t(layerOf({boxAt({300, 300}, {700, 600}), lineAt(a, b)}), {1});
     auto line = [&t] { return *LayerDrawing::Read(t.one(1).drawing); };
-    auto near = [](QPointF p, QPointF to) { return QLineF(p, to).length() < 0.5; };
+    auto isNear = [](QPointF p, QPointF to) { return QLineF(p, to).length() < 0.5; };
     /* Its ends, on the line itself and not on the border round it. */
     const QPointF to(2400, 1700);
     QVERIFY(t.pull(viewOf(b), viewOf(to)));
-    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, a));
-    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
+    QVERIFY(isNear(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, a));
+    QVERIFY(isNear(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
     const QPointF from(900, 1200);
     QVERIFY(t.pull(viewOf(a), viewOf(from)));
-    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, from));
-    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
+    QVERIFY(isNear(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, from));
+    QVERIFY(isNear(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
     /* Its middle bends it, and the ends stay. */
     const QPointF middle = (from + to) / 2.0, up = middle + QPointF(60, -300);
     QVERIFY(line().bend.isNull());
     QVERIFY(t.pull(viewOf(middle), viewOf(up)));
     QVERIFY(!line().bend.isNull());
-    QVERIFY(near(ShapeEdit::middleOf(t.one(1), line(), kFrame), up));
-    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, from));
-    QVERIFY(near(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
+    QVERIFY(isNear(ShapeEdit::middleOf(t.one(1), line(), kFrame), up));
+    QVERIFY(isNear(ShapeEdit::endsOf(t.one(1), line(), kFrame).first, from));
+    QVERIFY(isNear(ShapeEdit::endsOf(t.one(1), line(), kFrame).second, to));
     QCOMPARE(t.steps, 3);
 }
 
@@ -1272,7 +1272,7 @@ static PixelContent slanted(double rotation = 0.0)
 void TstItemPicker::whatIsSeenOfIt()
 {
     /* Within the pixels of the quarter size, which are 4 of the photo's. */
-    auto near = [](const QRectF &a, const QRectF &b) {
+    auto isNear = [](const QRectF &a, const QRectF &b) {
         return std::abs(a.left() - b.left()) < 6 && std::abs(a.right() - b.right()) < 6 &&
                std::abs(a.top() - b.top()) < 6 && std::abs(a.bottom() - b.bottom()) < 6;
     };
@@ -1281,17 +1281,17 @@ void TstItemPicker::whatIsSeenOfIt()
     for (double turned : {0.0, 25.0}) {
         const PixelContent shapes = slanted(turned);
         for (int i = 0; i < 5; ++i)
-            QVERIFY2(near(boundsOn(shapes, i), seen(shapes, i)),
+            QVERIFY2(isNear(boundsOn(shapes, i), seen(shapes, i)),
                      qPrintable(QString("shape %1 at %2").arg(i).arg(turned)));
     }
-    for (int i = 0; i < 2; ++i) QVERIFY(near(boundsOn(texts, i), seen(texts, i)));
+    for (int i = 0; i < 2; ++i) QVERIFY(isNear(boundsOn(texts, i), seen(texts, i)));
     /* The corners of a turned ellipse's box are well outside it. */
     const QRectF loose = bounds(LayerItems::alone(slanted(),
         LayerDrawing::ReadItems(slanted().drawing)->at(0), kFrame), kFrame);
     QVERIFY(loose.left() < boundsOn(slanted(), 0).left() - 50);
     /* Upright they are the same thing. */
     const PixelContent up = layerOf({boxAt({2900, 1000}, {3200, 1300})});
-    QVERIFY(near(boundsOn(up, 0), bounds(up, kFrame)));
+    QVERIFY(isNear(boundsOn(up, 0), bounds(up, kFrame)));
 }
 
 void TstItemPicker::linedUp_data()

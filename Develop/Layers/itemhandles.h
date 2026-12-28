@@ -96,8 +96,8 @@ inline int at(const Place &p, QPointF view)
     int best = ShapeEdit::None;
     double least = kReach;
     auto tryOne = [&](int h, QPointF knob) {
-        const double far = QLineF(view, knob).length();
-        if (far <= least) { best = h; least = far; }
+        const double dist = QLineF(view, knob).length();
+        if (dist <= least) { best = h; least = dist; }
     };
     if (p.line) {
         if (p.bends) tryOne(ShapeEdit::Bend, p.middle);

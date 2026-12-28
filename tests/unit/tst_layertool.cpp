@@ -54,7 +54,7 @@ LayerTool::Canvas makeCanvas()
     return c;
 }
 
-bool near(QPointF a, QPointF b, double tol = 1e-3)
+bool isNear(QPointF a, QPointF b, double tol = 1e-3)
 {
     return std::abs(a.x() - b.x()) <= tol && std::abs(a.y() - b.y()) <= tol;
 }
@@ -100,15 +100,15 @@ private slots:
 void TstLayerTool::movingFollowsThePointer()
 {
     const PixelContent c = moved(makeContent(), QPointF(30, -12), false, kFrame);
-    QVERIFY(near(bounds(c, kFrame).topLeft(), QPointF(1030, 788)));
+    QVERIFY(isNear(bounds(c, kFrame).topLeft(), QPointF(1030, 788)));
     QCOMPARE(scaleOf(c, kFrame), 1.0);
 }
 
 void TstLayerTool::straightKeepsTheLongerPart()
 {
-    QVERIFY(near(bounds(moved(makeContent(), QPointF(30, -12), true, kFrame), kFrame)
+    QVERIFY(isNear(bounds(moved(makeContent(), QPointF(30, -12), true, kFrame), kFrame)
                      .topLeft(), QPointF(1030, 800)));
-    QVERIFY(near(bounds(moved(makeContent(), QPointF(5, -12), true, kFrame), kFrame)
+    QVERIFY(isNear(bounds(moved(makeContent(), QPointF(5, -12), true, kFrame), kFrame)
                      .topLeft(), QPointF(1000, 788)));
 }
 
@@ -117,11 +117,11 @@ void TstLayerTool::fullSizeStaysOnWholePixels()
     /* Between pixels it would be resampled, and lose its sharpness for nothing. */
     const QPointF at = bounds(moved(makeContent(), QPointF(0.4, 7.7), false, kFrame), kFrame)
                            .topLeft();
-    QVERIFY(near(at, QPointF(1000, 808)));
+    QVERIFY(isNear(at, QPointF(1000, 808)));
     /* At any other size it goes where it is put. */
     const PixelContent half = scaledTo(makeContent(), 0.5, kFrame);
     const QPointF was = bounds(half, kFrame).topLeft();
-    QVERIFY(near(bounds(moved(half, QPointF(0.4, 7.7), false, kFrame), kFrame).topLeft(),
+    QVERIFY(isNear(bounds(moved(half, QPointF(0.4, 7.7), false, kFrame), kFrame).topLeft(),
                  was + QPointF(0.4, 7.7)));
 }
 
@@ -145,8 +145,8 @@ void TstLayerTool::scalingHoldsTheOppositeCorner()
     const QPointF to = held + (before[size_t(corner)] - held) * 1.7;
     c = scaled(c, corner, to, false, kFrame);
     const auto after = corners(c, kFrame);
-    QVERIFY(near(after[size_t(corner ^ 2)], held));
-    QVERIFY(near(after[size_t(corner)], to));
+    QVERIFY(isNear(after[size_t(corner ^ 2)], held));
+    QVERIFY(isNear(after[size_t(corner)], to));
     QVERIFY(std::abs(scaleOf(c, kFrame) - 1.7) < 1e-6);
     QCOMPARE(c.rotation, rotation);
 }
@@ -157,7 +157,7 @@ void TstLayerTool::scalingAboutTheCenterHoldsIt()
     const QPointF mid = centerOf(c, kFrame);
     const QPointF corner = corners(c, kFrame)[BottomRight];
     const PixelContent d = scaled(c, BottomRight, mid + (corner - mid) * 0.6, true, kFrame);
-    QVERIFY(near(centerOf(d, kFrame), mid));
+    QVERIFY(isNear(centerOf(d, kFrame), mid));
     QVERIFY(std::abs(scaleOf(d, kFrame) - 0.6) < 1e-6);
 }
 
@@ -169,7 +169,7 @@ void TstLayerTool::scalingSnapsToFullSize()
                kFrame);
     QCOMPARE(scaleOf(c, kFrame), 1.0);
     const QPointF at = bounds(c, kFrame).topLeft();
-    QVERIFY(near(at, QPointF(std::round(at.x()), std::round(at.y())), 1e-6));
+    QVERIFY(isNear(at, QPointF(std::round(at.x()), std::round(at.y())), 1e-6));
 }
 
 void TstLayerTool::scalingNeverTurnsInsideOut()
@@ -237,7 +237,7 @@ void TstLayerTool::oneDragIsOneStep()
     for (const auto &s : placed) steps += s.at(1).toBool();
     QCOMPARE(steps, 1);
     QVERIFY(placed.last().at(1).toBool());
-    QVERIFY(near(bounds(lastPlaced(placed), kFrame).topLeft(), QPointF(1100, 820)));
+    QVERIFY(isNear(bounds(lastPlaced(placed), kFrame).topLeft(), QPointF(1100, 820)));
 }
 
 void TstLayerTool::aClickIsNoStep()
@@ -295,9 +295,9 @@ void TstLayerTool::arrowsNudge()
     QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::KeypadModifier);
     QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::KeypadModifier | Qt::ShiftModifier);
     QVERIFY(t.key(&right));
-    QVERIFY(near(bounds(lastPlaced(placed), kFrame).topLeft(), QPointF(1001, 800)));
+    QVERIFY(isNear(bounds(lastPlaced(placed), kFrame).topLeft(), QPointF(1001, 800)));
     QVERIFY(t.key(&up));
-    QVERIFY(near(bounds(lastPlaced(placed), kFrame).topLeft(), QPointF(1001, 790)));
+    QVERIFY(isNear(bounds(lastPlaced(placed), kFrame).topLeft(), QPointF(1001, 790)));
     QCOMPARE(placed.size(), 2);
 }
 
@@ -318,8 +318,8 @@ void TstLayerTool::eraserMarksTheLayerUnderThePointer()
     const QJsonObject s = stroked.last().at(0).toJsonObject();
     const QJsonArray pts = s.value("pts").toArray();
     QCOMPARE(pts.size(), 4);
-    QVERIFY(near(QPointF(pts[0].toDouble(), pts[1].toDouble()), QPointF(0, 0)));
-    QVERIFY(near(QPointF(pts[2].toDouble(), pts[3].toDouble()), QPointF(0.5, 0.5)));
+    QVERIFY(isNear(QPointF(pts[0].toDouble(), pts[1].toDouble()), QPointF(0, 0)));
+    QVERIFY(isNear(QPointF(pts[2].toDouble(), pts[3].toDouble()), QPointF(0.5, 0.5)));
     QVERIFY(std::abs(s.value("size").toDouble() - 25.0) < 1e-6);        // 200 px of 800
     QCOMPARE(s.value("flow").toDouble(), 80.0);
     QCOMPARE(s.value("do").toString(), QString("erase"));
@@ -413,7 +413,7 @@ void TstLayerTool::paintMarksUnderThePointer()
         QCOMPARE(pts.size(), 4);
         for (int k = 0; k < 2; ++k) {
             const QPointF want = toLayer(c, k ? to : from, kFrame);
-            QVERIFY(near(QPointF(pts[2 * k].toDouble(), pts[2 * k + 1].toDouble()), want,
+            QVERIFY(isNear(QPointF(pts[2 * k].toDouble(), pts[2 * k + 1].toDouble()), want,
                          1e-5));
         }
         /* The same width on the photo, whatever it is measured against. */
@@ -434,7 +434,7 @@ void TstLayerTool::altTakesAColor()
     tool.release();
     QCOMPARE(strokes.count(), 0);
     QCOMPARE(wanted.count(), 2);
-    QVERIFY(near(wanted.last().at(0).toPointF(), viewOf(QPointF(700, 600))));
+    QVERIFY(isNear(wanted.last().at(0).toPointF(), viewOf(QPointF(700, 600))));
     tool.move(viewOf(QPointF(900, 600)), Qt::AltModifier);
     QCOMPARE(wanted.count(), 2);                        // the button is up
     /* Opt pressed with the stroke under way changes nothing: that is still paint. */
@@ -457,20 +457,20 @@ void TstLayerTool::aPaintLayerIsHeldByItsPaint()
     c.paintBox = paintedBox(c, strokes);
     const QRectF box(900, 1400, 1200, 200);             // 5 % of 4000 across
     const QRectF b = bounds(c, kFrame);
-    QVERIFY(near(b.topLeft(), box.topLeft()) && near(b.bottomRight(), box.bottomRight()));
-    QVERIFY(near(centerOf(c, kFrame), box.center()));
+    QVERIFY(isNear(b.topLeft(), box.topLeft()) && isNear(b.bottomRight(), box.bottomRight()));
+    QVERIFY(isNear(centerOf(c, kFrame), box.center()));
 
     /* A turn keeps its middle, a scale its middle or the opposite corner. */
     const PixelContent turned = turnedTo(c, 90.0, kFrame);
-    QVERIFY(near(centerOf(turned, kFrame), box.center()));
-    QVERIFY(near(bounds(turned, kFrame).topLeft(), QPointF(1400, 900)));
+    QVERIFY(isNear(centerOf(turned, kFrame), box.center()));
+    QVERIFY(isNear(bounds(turned, kFrame).topLeft(), QPointF(1400, 900)));
     const PixelContent half = scaledTo(turned, 0.5, kFrame);
-    QVERIFY(near(centerOf(half, kFrame), box.center()));
-    QVERIFY(near(bounds(half, kFrame).topLeft(), QPointF(1450, 1200)));
+    QVERIFY(isNear(centerOf(half, kFrame), box.center()));
+    QVERIFY(isNear(bounds(half, kFrame).topLeft(), QPointF(1450, 1200)));
     const PixelContent dragged =
         scaled(c, BottomRight, QPointF(3300, 1800), false, kFrame);
-    QVERIFY(near(corners(dragged, kFrame)[TopLeft], box.topLeft()));
-    QVERIFY(near(corners(dragged, kFrame)[BottomRight], QPointF(3300, 1800)));
+    QVERIFY(isNear(corners(dragged, kFrame)[TopLeft], box.topLeft()));
+    QVERIFY(isNear(corners(dragged, kFrame)[BottomRight], QPointF(3300, 1800)));
 
     /* The handle is where it is drawn, and off the paint there is nothing to grab. */
     LayerTool tool(makeCanvas());
@@ -481,7 +481,7 @@ void TstLayerTool::aPaintLayerIsHeldByItsPaint()
 
     /* A stroke lands where it was before the layer was moved, moved with it. */
     const PixelContent away = moved(c, QPointF(300, -200), false, kFrame);
-    QVERIFY(near(toLayer(away, QPointF(1300, 1300), kFrame), QPointF(0.25, 0.5), 1e-9));
+    QVERIFY(isNear(toLayer(away, QPointF(1300, 1300), kFrame), QPointF(0.25, 0.5), 1e-9));
 }
 
 /* ...and round a drawing, wherever on the layer it is. */
@@ -491,14 +491,14 @@ void TstLayerTool::aDrawingIsHeldByItsBox()
     c.drawing = R"({"type":"rect","box":[0.25,0.25,0.5,0.375],"fill":"#ff0000"})";
     const QRectF box(1000, 1000, 1000, 500);                // of a long edge of 4000
     const QRectF b = bounds(c, kFrame);
-    QVERIFY(near(b.topLeft(), box.topLeft()) && near(b.bottomRight(), box.bottomRight()));
+    QVERIFY(isNear(b.topLeft(), box.topLeft()) && isNear(b.bottomRight(), box.bottomRight()));
     const PixelContent turned = turnedTo(c, 90.0, kFrame);
-    QVERIFY(near(centerOf(turned, kFrame), box.center()));
-    QVERIFY(near(bounds(turned, kFrame).topLeft(), QPointF(1250, 750)));
+    QVERIFY(isNear(centerOf(turned, kFrame), box.center()));
+    QVERIFY(isNear(bounds(turned, kFrame).topLeft(), QPointF(1250, 750)));
     const PixelContent dragged =
         scaled(c, BottomRight, QPointF(3000, 2000), false, kFrame);
-    QVERIFY(near(corners(dragged, kFrame)[TopLeft], box.topLeft()));
-    QVERIFY(near(corners(dragged, kFrame)[BottomRight], QPointF(3000, 2000)));
+    QVERIFY(isNear(corners(dragged, kFrame)[TopLeft], box.topLeft()));
+    QVERIFY(isNear(corners(dragged, kFrame)[BottomRight], QPointF(3000, 2000)));
 
     LayerTool tool(makeCanvas());
     tool.begin(LayerTool::Move, c);
@@ -507,7 +507,7 @@ void TstLayerTool::aDrawingIsHeldByItsBox()
 
     /* One that cannot be read is held by the whole layer, so it can still be deleted. */
     c.drawing = R"({"type":"star"})";
-    QVERIFY(near(bounds(c, kFrame).bottomRight(), QPointF(4000, 3000)));
+    QVERIFY(isNear(bounds(c, kFrame).bottomRight(), QPointF(4000, 3000)));
 }
 
 void TstLayerTool::keysAreClaimedOnlyWhileActive()

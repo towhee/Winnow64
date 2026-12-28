@@ -51,10 +51,10 @@ ToolCanvas makeCanvas()
     return c;
 }
 
-bool near(double a, double b, double tol = 1e-3) { return std::abs(a - b) <= tol; }
-bool near(QPointF a, QPointF b, double tol = 1e-3)
+bool isNear(double a, double b, double tol = 1e-3) { return std::abs(a - b) <= tol; }
+bool isNear(QPointF a, QPointF b, double tol = 1e-3)
 {
-    return near(a.x(), b.x(), tol) && near(a.y(), b.y(), tol);
+    return isNear(a.x(), b.x(), tol) && isNear(a.y(), b.y(), tol);
 }
 
 Box boxOf(const QString &params)
@@ -127,21 +127,21 @@ private slots:
         BoxCoverage c;
         const Box b = boxOf(marquee(2000, 1500, 1000, 600));
         QVERIFY(coverageOf(b, 0.0, 0.0, kFrame, c));
-        QVERIFY(near(c.at(2000, 1500), 1.0));
-        QVERIFY(near(c.at(1501, 1201), 1.0));
-        QVERIFY(near(c.at(1499, 1500), 0.0));
-        QVERIFY(near(c.at(2000, 1801), 0.0));
-        QVERIFY(near(c.at(1500, 1500), 0.5));           // the edge through a pixel
+        QVERIFY(isNear(c.at(2000, 1500), 1.0));
+        QVERIFY(isNear(c.at(1501, 1201), 1.0));
+        QVERIFY(isNear(c.at(1499, 1500), 0.0));
+        QVERIFY(isNear(c.at(2000, 1801), 0.0));
+        QVERIFY(isNear(c.at(1500, 1500), 0.5));           // the edge through a pixel
         /* Turned a quarter, it is as wide as it was high. */
         QVERIFY(coverageOf(boxOf(marquee(2000, 1500, 1000, 600, 90)), 0, 0, kFrame, c));
-        QVERIFY(near(c.at(2000, 1950), 1.0));
-        QVERIFY(near(c.at(2400, 1500), 0.0));
+        QVERIFY(isNear(c.at(2000, 1950), 1.0));
+        QVERIFY(isNear(c.at(2400, 1500), 0.0));
         /* Edge moves the sides. Shrunk past nothing it is empty, which is not the same
            as no rectangle: Intersect with it must clear the mask. */
         QVERIFY(coverageOf(b, 0.0, 50.0, kFrame, c));
-        QVERIFY(near(c.at(1451, 1500), 1.0));
+        QVERIFY(isNear(c.at(1451, 1500), 1.0));
         QVERIFY(coverageOf(b, 0.0, -400.0, kFrame, c));
-        QVERIFY(near(c.at(2000, 1500), 0.0));
+        QVERIFY(isNear(c.at(2000, 1500), 0.0));
         QVERIFY(!coverageOf(Box(), 0.0, 0.0, kFrame, c));
     }
 
@@ -173,7 +173,7 @@ private slots:
                                                  - blurred[size_t(y) * w + x]));
         QVERIFY2(worst < 0.02, qPrintable(QString::number(worst)));
         /* Softening keeps the drawn line at half. */
-        QVERIFY(near(c.at(400, 600), 0.5, 0.01));
+        QVERIFY(isNear(c.at(400, 600), 0.5, 0.01));
     }
 
     void outlinesAddAndCutInOrder()
@@ -242,7 +242,7 @@ private slots:
         for (int y = 5; y < h; y += 10)
             for (int x = 5; x < w; x += 10) {
                 const QPointF t = EditRotate::point(double(x) / w, double(y) / h, degrees);
-                QVERIFY(near(a.at(x, y), b.at(t.x() * is.width(), t.y() * is.height()), 1e-6));
+                QVERIFY(isNear(a.at(x, y), b.at(t.x() * is.width(), t.y() * is.height()), 1e-6));
             }
     }
 
@@ -256,8 +256,8 @@ private slots:
         const QVector<Outline> back = outlinesFrom(json);
         QCOMPARE(back.size(), 2);
         QVERIFY(!back[0].cut && back[1].cut);
-        QVERIFY(near(back[0].pts[0], a.pts[0], 1e-6));
-        QVERIFY(near(back[0].pts[2], a.pts[2], 1e-6));
+        QVERIFY(isNear(back[0].pts[0], a.pts[0], 1e-6));
+        QVERIFY(isNear(back[0].pts[2], a.pts[2], 1e-6));
         QCOMPARE(paramsOf(back), json);                 // written again, not a new edit
         QVERIFY(outlinesFrom(QString()).isEmpty());
         QVERIFY(outlinesFrom("{\"outlines\":[{\"pts\":[0.1,0.1]}]}").isEmpty());
@@ -279,35 +279,35 @@ private slots:
         QCOMPARE(op.size(), 1);
         QVERIFY(shaped.last().at(1).toBool());
         Box b = boxOf(shaped.last().at(0).toString());
-        QVERIFY(near(b.c, {1500, 1100}));
-        QVERIFY(near(b.hw, 500) && near(b.hh, 300) && near(b.angle, 0));
+        QVERIFY(isNear(b.c, {1500, 1100}));
+        QVERIFY(isNear(b.hw, 500) && isNear(b.hh, 300) && isNear(b.angle, 0));
 
         drag(t, {1500, 1000}, {1600, 1200});            // inside
         b = boxOf(t.params());
-        QVERIFY(near(b.c, {1600, 1300}));
+        QVERIFY(isNear(b.c, {1600, 1300}));
         drag(t, {1600, 1300}, {1900, 1340}, Qt::ShiftModifier);
         b = boxOf(t.params());
-        QVERIFY(near(b.c, {1900, 1300}));               // straight
+        QVERIFY(isNear(b.c, {1900, 1300}));               // straight
 
         drag(t, {2400, 1600}, {2600, 1700});            // the bottom right corner
         b = boxOf(t.params());
-        QVERIFY(near(handlePoint(b, TopLeft), {1400, 1000}));
-        QVERIFY(near(handlePoint(b, BottomRight), {2600, 1700}));
+        QVERIFY(isNear(handlePoint(b, TopLeft), {1400, 1000}));
+        QVERIFY(isNear(handlePoint(b, BottomRight), {2600, 1700}));
         drag(t, {1400, 1350}, {1200, 1500});            // the left side
         b = boxOf(t.params());
-        QVERIFY(near(handlePoint(b, TopLeft), {1200, 1000}));
-        QVERIFY(near(handlePoint(b, BottomRight), {2600, 1700}));
+        QVERIFY(isNear(handlePoint(b, TopLeft), {1200, 1000}));
+        QVERIFY(isNear(handlePoint(b, BottomRight), {2600, 1700}));
         /* Past the far side it turns over. */
         drag(t, {1200, 1000}, {3000, 2000});
         b = boxOf(t.params());
-        QVERIFY(near(b.c, {2800, 1850}) && near(b.hw, 200) && near(b.hh, 150));
+        QVERIFY(isNear(b.c, {2800, 1850}) && isNear(b.hw, 200) && isNear(b.hh, 150));
 
         /* A click outside keeps it, a drag there draws a new one, Shift a square one. */
         click(t, {500, 500});
-        QVERIFY(near(boxOf(t.params()).c, {2800, 1850}));
+        QVERIFY(isNear(boxOf(t.params()).c, {2800, 1850}));
         drag(t, {500, 500}, {900, 600}, Qt::ShiftModifier);
         b = boxOf(t.params());
-        QVERIFY(near(b.c, {700, 700}) && near(b.hw, 200) && near(b.hh, 200));
+        QVERIFY(isNear(b.c, {700, 700}) && isNear(b.hw, 200) && isNear(b.hh, 200));
         QVERIFY(!t.canUndo());                          // History's
     }
 
@@ -319,14 +319,14 @@ private slots:
         b.hh = 100;
         b.angle = 30;
         const Box r = resized(b, BottomRight, b.fromLocal({400, 130}), true);
-        QVERIFY(near(r.hw / r.hh, 2.0));
-        QVERIFY(near(handlePoint(r, TopLeft), handlePoint(b, TopLeft)));
+        QVERIFY(isNear(r.hw / r.hh, 2.0));
+        QVERIFY(isNear(handlePoint(r, TopLeft), handlePoint(b, TopLeft)));
         const Box side = resized(b, Right, b.fromLocal({400, 77}), false);
-        QVERIFY(near(side.hw, 300) && near(side.hh, 100));
-        QVERIFY(near(handlePoint(side, Left), handlePoint(b, Left)));
-        QVERIFY(near(turned(b, {100, 0}, {0, 100}, false).angle, 120));
-        QVERIFY(near(turned(b, {100, 0}, spun({100, 0}, 20), true).angle, 45));
-        QVERIFY(near(turned(b, {100, 0}, spun({100, 0}, 170), false).angle, -160));
+        QVERIFY(isNear(side.hw, 300) && isNear(side.hh, 100));
+        QVERIFY(isNear(handlePoint(side, Left), handlePoint(b, Left)));
+        QVERIFY(isNear(turned(b, {100, 0}, {0, 100}, false).angle, 120));
+        QVERIFY(isNear(turned(b, {100, 0}, spun({100, 0}, 20), true).angle, 45));
+        QVERIFY(isNear(turned(b, {100, 0}, spun({100, 0}, 170), false).angle, -160));
     }
 
     /* On a straightened photo the rectangle is square to the screen, as it is drawn. */
@@ -340,10 +340,10 @@ private slots:
         t.move({500, 300}, kNone);
         t.release();
         const Box b = boxOf(t.params());
-        QVERIFY(near(b.angle, 7.0));
-        QVERIFY(near(b.hw, 400) && near(b.hh, 200));    // 200 x 100 on screen, at a quarter
-        QVERIFY(near(viewOf(handlePoint(b, TopLeft)), {300, 200}));
-        QVERIFY(near(viewOf(handlePoint(b, BottomRight)), {500, 300}));
+        QVERIFY(isNear(b.angle, 7.0));
+        QVERIFY(isNear(b.hw, 400) && isNear(b.hh, 200));    // 200 x 100 on screen, at a quarter
+        QVERIFY(isNear(viewOf(handlePoint(b, TopLeft)), {300, 200}));
+        QVERIFY(isNear(viewOf(handlePoint(b, BottomRight)), {500, 300}));
     }
 
     /* The photo's preview is replaced by the developed photo, at another size, while the
@@ -355,8 +355,8 @@ private slots:
         t.begin(SelectionTool::Marquee, marquee(2000, 1500, 1000, 600, 20), false);
         frameNow = kFrame;
         Box b = boxOf(t.params());
-        QVERIFY(near(b.c, {2000, 1500}));
-        QVERIFY(near(b.hw, 500) && near(b.hh, 300) && near(b.angle, 20));
+        QVERIFY(isNear(b.c, {2000, 1500}));
+        QVERIFY(isNear(b.hw, 500) && isNear(b.hh, 300) && isNear(b.angle, 20));
         QCOMPARE(t.handleAt(viewOf(handlePoint(b, BottomRight))), int(BottomRight));
 
         t.press(viewOf({2000, 1500}), kNone);
@@ -365,8 +365,8 @@ private slots:
         t.move(viewOf({2200, 1600}), kNone);
         t.release();
         b = boxOf(t.params());
-        QVERIFY(near(b.c, {2200, 1600}));
-        QVERIFY(near(b.hw, 500) && near(b.hh, 300) && near(b.angle, 20));
+        QVERIFY(isNear(b.c, {2200, 1600}));
+        QVERIFY(isNear(b.hw, 500) && isNear(b.hh, 300) && isNear(b.angle, 20));
     }
 
     void hiddenHandlesCannotBeDragged()
@@ -382,7 +382,7 @@ private slots:
         QCOMPARE(shaped.size(), 0);
         t.setHidden(false);
         drag(t, {2000, 1500}, {2300, 1500});
-        QVERIFY(near(boxOf(t.params()).c, {2300, 1500}));
+        QVERIFY(isNear(boxOf(t.params()).c, {2300, 1500}));
     }
 
     /* ---- the Lasso's gestures ---- */
@@ -472,7 +472,7 @@ private slots:
         drag(t, {1500, 1500}, {1900, 1500});
         QVector<Outline> o = outlinesFrom(t.params());
         QCOMPARE(o.size(), 1);
-        QVERIFY(near(o[0].pts.boundingRect().left() * kFrame.width(), 1400, 6));
+        QVERIFY(isNear(o[0].pts.boundingRect().left() * kFrame.width(), 1400, 6));
         path(t, {{1500, 1500}, {3000, 1500}, {3000, 2500}, {1500, 1510}}, Qt::ShiftModifier);
         o = outlinesFrom(t.params());
         QCOMPARE(o.size(), 2);
@@ -514,7 +514,7 @@ private slots:
         t.begin(SelectionTool::Marquee, "{}", true);
         t.move(viewOf({2000, 2000}), kNone);
         t.release();
-        QVERIFY(near(boxOf(t.params()).c, {1500, 1500}));
+        QVERIFY(isNear(boxOf(t.params()).c, {1500, 1500}));
     }
 
     void backspaceNeverReachesThePhoto()
