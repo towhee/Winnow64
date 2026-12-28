@@ -16,6 +16,8 @@
         (the reason they exist), and nobody falls below a floor on a smooth scene;
       o flat noise does not turn into a maze under AHD (the outright-pick failure that
         LightCraft fixed with the blend);
+      o thin dark lines on white stay grey under AHD whatever the camera's balance (on
+        unbalanced values they came out teal);
       o the result does not depend on the thread count (AHD runs in independent tiles,
         PPG in independent rows) and tiles join without seams;
       o tiny mosaics and an abort behave;
@@ -394,6 +396,7 @@ private slots:
     void psnrThresholdsAndRanking();
     void flatNoiseDoesNotTurnIntoAMaze();
     void whiteBalanceIsDividedBackOut();
+    void ahdKeepsThinGreyLinesGrey();
     void amazeKeepsGreyAndHighlightsAcrossTiles();
     void resultIsIndependentOfThreadCount();
     void tinyMosaicsFallBackAndStayFinite();
@@ -564,7 +567,7 @@ void TestDemosaic::flatNoiseDoesNotTurnIntoAMaze()
 void TestDemosaic::whiteBalanceIsDividedBackOut()
 {
 /*
-    RCD, VNG4 and Dual run on the mosaic scaled by the as-shot multipliers and divide
+    AHD, RCD, VNG4 and Dual run on the mosaic scaled by the as-shot multipliers and divide
     them back out: a constant camera-native color must come back as itself, and every
     photosite keeps its own sample, whatever the balance.
 */
@@ -574,8 +577,8 @@ void TestDemosaic::whiteBalanceIsDividedBackOut()
         raw.camMul[0] = 2.1f; raw.camMul[1] = 1.0f; raw.camMul[2] = 1.6f; raw.camMul[3] = 1.0f;
         float want[3];
         for (int c = 0; c < 3; ++c) want[c] = std::lround(img.d[c] * kWhite) / float(kWhite);
-        for (auto a : { Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual, Demosaic::Amaze,
-                        Demosaic::DualAmaze }) {
+        for (auto a : { Demosaic::Ahd, Demosaic::Rcd, Demosaic::Vng4, Demosaic::Dual,
+                        Demosaic::Amaze, Demosaic::DualAmaze }) {
             const Rgb out = Run(raw, a);
             QCOMPARE(out.d.size(), img.d.size());
             for (size_t i = 0; i < out.d.size(); ++i)
@@ -584,6 +587,47 @@ void TestDemosaic::whiteBalanceIsDividedBackOut()
                                         .arg(int(pat)).arg(Demosaic::Name(a)).arg(i / 3)
                                         .arg(out.d[i])));
         }
+    }
+}
+
+void TestDemosaic::ahdKeepsThinGreyLinesGrey()
+{
+/*
+    Thin, nearly horizontal dark lines on white: a backlit kestrel's feathers (2026-12-28).
+    The subject is grey, so a camera whose grey is (1/2.33, 1, 1/1.59) must give those
+    proportions back everywhere. Stating no balance is what AHD did before, and shows
+    the scene does provoke the false color.
+*/
+    const int w = 200, h = 160;
+    const float mul[3] = {2.33f, 1.0f, 1.59f};
+    const Rgb img = FromFn(w, h, [&](int x, int y, float *p) {
+        const float d = std::fabs(std::remainder(float(y) - 0.12f * float(x), 23.0f));
+        const float grey = 0.8f - 0.72f * std::exp(-d * d / (2.0f * 0.9f * 0.9f));
+        for (int c = 0; c < 3; ++c) p[c] = grey / mul[c];
+    });
+    for (CfaPattern pat : kPhases) {
+        RawImage raw = MosaicFromRgb(img, pat);
+        /* The mean color error, balanced, away from the border. */
+        auto cast = [&](const Rgb &out) {
+            double sum = 0.0;
+            for (int y = 8; y < h - 8; ++y)
+                for (int x = 8; x < w - 8; ++x) {
+                    const float g = out.at(x, y, 1);
+                    sum += std::fabs(out.at(x, y, 0) * mul[0] - g)
+                           + std::fabs(out.at(x, y, 2) * mul[2] - g);
+                }
+            return sum / double((w - 16) * (h - 16));
+        };
+        for (float &v : raw.camMul) v = 1.0f;
+        const double unbalanced = cast(Run(raw, Demosaic::Ahd));
+        raw.camMul[0] = mul[0];
+        raw.camMul[2] = mul[2];
+        const double balanced = cast(Run(raw, Demosaic::Ahd));
+        qInfo("pattern %d: cast %.4f unbalanced, %.4f balanced", int(pat), unbalanced,
+              balanced);
+        QVERIFY2(balanced < 0.25 * unbalanced,
+                 qPrintable(QString("pattern %1: cast %2 balanced, %3 unbalanced")
+                                .arg(int(pat)).arg(balanced).arg(unbalanced)));
     }
 }
 

@@ -422,9 +422,11 @@ inline void Lab(const float p[3], float out[3])
     out[2] = 200.0f * (fy - fz);
 }
 
-/* One AHD tile: output pixels (x0..x0+tw, y0..y0+th) written straight into rgb (W wide). */
-void AhdTile(const Mosaic &m, int x0, int y0, int tw, int th, float *rgb)
+/* One AHD tile: output pixels (x0..x0+tw, y0..y0+th) written straight into rgb (W wide).
+   mul is the white balance the tile works under (see AhdBayer), divided back out here. */
+void AhdTile(const Mosaic &m, const float mul[3], int x0, int y0, int tw, int th, float *rgb)
 {
+    const float inv[3] = { 1.0f / mul[0], 1.0f / mul[1], 1.0f / mul[2] };
     const int M = kAhdMargin;
     const int bw = tw + 2 * M, bh = th + 2 * M;
     const size_t n = static_cast<size_t>(bw) * bh;
@@ -444,6 +446,7 @@ void AhdTile(const Mosaic &m, int x0, int y0, int tw, int th, float *rgb)
                 mos[i] = m.Get(ox + x, yy);
                 col[i] = static_cast<uint8_t>(m.Color(ox + x, yy));
             }
+            mos[i] *= mul[col[i]];
         }
     }
 
@@ -531,6 +534,7 @@ void AhdTile(const Mosaic &m, int x0, int y0, int tw, int th, float *rgb)
             if (wh >= 1.0f)      { o[0] = ph[0]; o[1] = ph[1]; o[2] = ph[2]; }
             else if (wh <= 0.0f) { o[0] = pv[0]; o[1] = pv[1]; o[2] = pv[2]; }
             else for (int c = 0; c < 3; ++c) o[c] = ph[c] * wh + pv[c] * (1.0f - wh);
+            for (int c = 0; c < 3; ++c) o[c] *= inv[c];
         }
     }
 }
@@ -546,7 +550,15 @@ bool Demosaic::AhdBayer(const RawImage &raw, std::vector<float> &rgb,
     overlapping tiles (bounded memory, one tile per OpenCV task). Each output pixel
     depends only on the mosaic around it, so the result is the same whatever the thread
     count or tile order. Progress is reported in tiles; abort is polled per tile.
+
+    WHITE BALANCED, THEN UNDONE (2026-12-28), as the float algorithms are
+    (demosaicfloat.h). Red and blue are carried by their DIFFERENCE from green, which is
+    only constant across an edge in a grey subject when grey reads the same in all three.
+    In camera-native values green is about twice red, so the difference followed the
+    brightness, and thin dark lines on white (a kestrel's backlit feathers) came out teal.
 */
+    float mul[3];
+    DemosaicFloat::BalanceMul(raw, mul);
     const Mosaic m = MakeMosaic(raw);
     const int W = m.W, H = m.H;
     const int tx = (W + kAhdTile - 1) / kAhdTile;
@@ -566,7 +578,7 @@ bool Demosaic::AhdBayer(const RawImage &raw, std::vector<float> &rgb,
                 return;
             }
             const int x0 = (t % tx) * kAhdTile, y0 = (t / tx) * kAhdTile;
-            AhdTile(m, x0, y0, std::min(kAhdTile, W - x0), std::min(kAhdTile, H - y0), rgb.data());
+            AhdTile(m, mul, x0, y0, std::min(kAhdTile, W - x0), std::min(kAhdTile, H - y0), rgb.data());
             const int d = done.fetch_add(1, std::memory_order_relaxed) + 1;
             if (progress && progressMutex.try_lock()) {
                 progress(d, total);

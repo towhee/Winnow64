@@ -9,6 +9,8 @@
 #include <QRect>
 #include <QString>
 #include <QTransform>
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -67,9 +69,16 @@ class Source
 public:
     explicit Source(Bitmap full);
 
+    /* Another source's picture with a correction made to it: level k is that source's
+       level k put through the filter, on first use. scale is 1/2^k. */
+    using LevelFilter = std::function<Bitmap(const Bitmap &, double scale)>;
+    Source(std::shared_ptr<const Source> of, LevelFilter filter);
+
     int width() const  { return w; }
     int height() const { return h; }
     qint64 bytes() const;
+    /* What the levels made so far take. */
+    qint64 madeBytes() const { return made; }
 
     /* Level k: 1/2^k of the size, rounded UP. Each pixel is the mean of the block it
        covers, the part of a block past the edge counting as transparent -- or not at all,
@@ -83,6 +92,9 @@ private:
     quint64 number = 0;
     int w = 0, h = 0;
     int channels = 4;
+    std::shared_ptr<const Source> of;
+    LevelFilter filter;
+    mutable std::atomic<qint64> made{0};
     mutable QMutex mutex;
     mutable std::vector<std::shared_ptr<const Bitmap>> levels;
 };

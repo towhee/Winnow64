@@ -43,6 +43,11 @@ struct Plane
     float at(int y, int x) const { return s[static_cast<size_t>(y) * W + x]; }
 };
 
+/* The file's as-shot multipliers, green = 1. A file that states none (or nonsense) is left
+   unbalanced (1, 1, 1): the algorithms still run, only less well on strong casts. AHD
+   (demosaic.cpp) works under the same balance. */
+void BalanceMul(const RawImage &raw, float mul[3]);
+
 /* Build the plane. False for an invalid mosaic, and for a non-Bayer one unless
    allowXTrans (then an X-Trans mosaic makes an X-Trans plane, for Markesteijn). */
 bool MakePlane(const RawImage &raw, Plane &p, bool allowXTrans = false);

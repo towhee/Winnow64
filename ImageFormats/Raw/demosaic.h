@@ -29,7 +29,8 @@ public:
                   directions, red/blue by color difference. ~Bilinear's cost, far sharper.
         Ahd       Adaptive Homogeneity-Directed (Hirakawa & Parks, IEEE TIP 2005):
                   horizontal and vertical candidates chosen per pixel by CIELab
-                  homogeneity. The quality default.
+                  homogeneity. What the decode uses for Faster. Works white balanced
+                  and divides the balance back out, as the float algorithms below do.
 
         From greycard (trial A1, adopted 2026-11-30). The decode uses DualAmaze for
         Better (RawRender::Quality); the others are kept, selected by nothing:

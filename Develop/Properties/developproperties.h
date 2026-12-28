@@ -1372,6 +1372,7 @@ private:
     int  lensPanelMode = 0;                // 0 Profile, 1 Fringe, 2 Blur
     QPointer<QWidget> lensPanelModesRow;
     QPointer<QRadioButton> lensPanelRadios[3];
+    void addFringeSliders(const QModelIndex &parIdx);
     static bool lensModeEdited(const EditParams &p, int mode);
     void resetLensMode(int mode);
     void setCombinedColorPanel(bool on);
@@ -2535,7 +2536,7 @@ public:
        scope develops (Develop/lensprofile.h, Develop/lenscorrect.h). removeCA and
        lensProfile are written EXPLICITLY (1 / 0) for the reason setDenoiseRawFlag gives. */
     void setGlobalRemoveCA(bool on);
-    void setGlobalDefringe(bool purple, int value0to100);
+    void setDefringe(bool purple, int value0to100);     // Base's, or an image layer's
     void setGlobalLensProfile(bool on);
     void setGlobalLensAmount(bool distortion, int value0to200);
     void setGlobalLensManual(const QString &key, int sliderValue);

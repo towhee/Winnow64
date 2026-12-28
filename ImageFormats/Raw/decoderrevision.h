@@ -97,8 +97,10 @@ inline constexpr int kDenoiserRevision = 1;
                      a lit disk, not a flat plateau. Adopted from greycard trial A2. The
                      decode quality (Faster / Better) is a key part of its own
                      (Metadata demosaicKeyPart), not a revision.
+      6  2026-12-28  AHD (Faster, Bayer) runs on the white-balanced mosaic: thin dark
+                     lines on white no longer come out teal. See Demosaic::AhdBayer.
 */
-inline constexpr int kDemosaicRevision = 5;
+inline constexpr int kDemosaicRevision = 6;
 
 } // namespace RawDecoder
 

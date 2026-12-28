@@ -457,7 +457,7 @@ void DevelopProperties::buildTree()
         addColorGrade();
     }
     addDetail();        // sharpening + local NR, in pipeline order before Effects
-    addLens();          // Global only: the lens profile, Remove CA, defringe (LR's order)
+    addLens();          // the lens profile, Remove CA, defringe (LR's order)
     addEffects();
     /* The headers were just re-added with their plain captions, so the cached " *"
        state is stale -- force a full re-evaluation. */
@@ -696,10 +696,12 @@ void DevelopProperties::bindRawPanel(RawPanel *panel)
 void DevelopProperties::syncLensPanel()
 {
     /* The rows exist only while Global is the active scope (addLens); otherwise the
-       setters below find no row and do nothing. */
+       setters below find no row and do nothing. But the fringe sliders are on an image
+       layer too, and show its own amounts there. */
     EditParams g;
     const EditStack s = stackCache.value(currentImagePath);
     if (!s.scopes.isEmpty()) g = s.scopes.at(0).params;
+    const EditParams fringe = activeIsPixelLayer() ? s.scopes.at(activeScopeIndex).params : g;
     const bool wasPop = isPopulating;
     isPopulating = true;
     const bool raw = currentIsRaw();
@@ -710,8 +712,8 @@ void DevelopProperties::syncLensPanel()
     setSliderReal("lensManualVignetting", g.lensManualVignetting * 100.0);
     setSliderReal("lensManualMidpoint",   g.lensManualMidpoint   * 100.0);
     setCheckboxValue("removeCA", g.wantsRemoveCA(G::autoRemoveCA, raw));
-    setSliderReal("defringePurple", g.defringePurple * 100.0);
-    setSliderReal("defringeGreen",  g.defringeGreen  * 100.0);
+    setSliderReal("defringePurple", fringe.defringePurple * 100.0);
+    setSliderReal("defringeGreen",  fringe.defringeGreen  * 100.0);
     setSliderReal("lensBlurAmount", g.lensBlurAmount * 100.0);
     setSliderReal("lensBlurFocus",  g.lensBlurFocus  * 100.0);
     setSliderReal("lensBlurRange",  g.lensBlurRange  * 100.0);
@@ -814,19 +816,23 @@ void DevelopProperties::setGlobalRemoveCA(bool on)
     emit paramsChanged();
 }
 
-void DevelopProperties::setGlobalDefringe(bool purple, int value0to100)
+void DevelopProperties::setDefringe(bool purple, int value0to100)
 {
+    /* The selected image layer's own amounts, else Base's. */
     if (currentImagePath.isEmpty()) return;
     EditStack &s = stackCache[currentImagePath];
     if (s.scopes.isEmpty()) s.scopes.append(EditScope());
     const float f = qBound(0, value0to100, 100) / 100.0f;
-    float &field = purple ? s.scopes[0].params.defringePurple
-                          : s.scopes[0].params.defringeGreen;
+    const bool layer = activeIsPixelLayer();
+    EditParams &p = s.scopes[layer ? activeScopeIndex : 0].params;
+    float &field = purple ? p.defringePurple : p.defringeGreen;
     if (field == f) return;
     field = f;
-    noteScopeEdit("Global", purple ? "Defringe purple" : "Defringe green",
+    const QString key = purple ? "defringePurple" : "defringeGreen";
+    noteScopeEdit(layer ? historyScopeLabel() : QStringLiteral("Global"),
+                  purple ? "Defringe purple" : "Defringe green",
                   QString::number(value0to100),
-                  purple ? "global/defringePurple" : "global/defringeGreen");
+                  (layer ? historyScopeLabel() : QStringLiteral("global")) + "/" + key);
     emit paramsChanged();
 }
 
@@ -9400,7 +9406,8 @@ void DevelopProperties::syncKaleidoSliders()
 void DevelopProperties::addLens()
 {
 /*
-    The Lens section. Its corrections are Global only: every one is applied to the BASE
+    The Lens section. Its corrections are Global only, but for the two fringe sliders,
+    which an image layer has for its own pixels (LayerFringe). Every one is applied to the BASE
     image before any scope develops (MW's lensCorrectedSource), so every mask, guide and
     scope sees the corrected frame -- which is also why a mask scope cannot carry them.
     Lens Blur (addLensBlurRows) is Global too, but runs on the composited frame; a mask
@@ -9419,10 +9426,16 @@ void DevelopProperties::addLens()
        Global's Lens Blur is off (syncLensBlurAvailability). */
     if (activeScopeIndex != 0) {
         addHeader("LensHeader", "???", "Lens",
-                  activeIsPixelLayer() ? "Lens corrections and Lens Blur act on the photo, "
-                                         "not on the layers over it."
-                                       : "Refine Base's Lens Blur over this mask.", PV_Lens);
+                  activePixels().isPicture()
+                      ? "Remove color fringes from this layer's picture."
+                  : activeIsPixelLayer() ? "Lens corrections and Lens Blur act on the photo, "
+                                           "not on the layers over it."
+                                         : "Refine Base's Lens Blur over this mask.", PV_Lens);
         QModelIndex parIdx = capIdx;
+        if (activePixels().isPicture()) {
+            addFringeSliders(parIdx);
+            addGroupDivider(parIdx, "LensHeader", "LensFringeDivider");
+        }
         addSlider("lensBlurRefine", "Lens blur",
                   "Over this mask: - keeps it in focus, + blurs it.\n"
                   "Fixes what the depth estimate got wrong.",
@@ -9457,13 +9470,7 @@ void DevelopProperties::addLens()
                     "Remove the color fringes that appear toward the corners of the\n"
                     "frame.",
                     parIdx, "LensHeader");
-        addSlider("defringePurple", "Purple fringe",
-                  "Defringe the cyan, blue, purple and magenta rim along\n"
-                  "high-contrast edges.",
-                  parIdx, "LensHeader", 0, 100, 0, G::darkgray, G::lightgray);
-        addSlider("defringeGreen", "Green fringe",
-                  "Defringe the green rim along high-contrast edges.",
-                  parIdx, "LensHeader", 0, 100, 0, G::darkgray, G::lightgray);
+        addFringeSliders(parIdx);
         break;
     case 2:
         addLensBlurRows(parIdx);
@@ -9513,6 +9520,18 @@ void DevelopProperties::addLens()
     }
 
     addGroupDivider(parIdx, "LensHeader", "LensEndDivider");
+}
+
+void DevelopProperties::addFringeSliders(const QModelIndex &parIdx)
+{
+    /* Base's under the Fringe radio, and an image layer's own. */
+    addSlider("defringePurple", "Purple fringe",
+              "Defringe the cyan, blue, purple and magenta rim along\n"
+              "high-contrast edges.",
+              parIdx, "LensHeader", 0, 100, 0, G::darkgray, G::lightgray);
+    addSlider("defringeGreen", "Green fringe",
+              "Defringe the green rim along high-contrast edges.",
+              parIdx, "LensHeader", 0, 100, 0, G::darkgray, G::lightgray);
 }
 
 bool DevelopProperties::lensModeEdited(const EditParams &p, int mode)
@@ -9734,7 +9753,9 @@ void DevelopProperties::syncLensBlurAvailability()
     /* The reason, if any, Lens Blur cannot work here -- see the header. */
     QString reason;
     const bool global = activeScopeIndex == 0;
-    if (activeIsPixelLayer())
+    if (activePixels().isBaked())
+        reason = tr("Change Fringe and Lens Blur in Base, then bake again.");
+    else if (activeIsPixelLayer())
         reason = tr("Lens Blur acts on the photo under the layers, so it does not reach "
                     "this one.");
     else if (!InferenceSession::BackendCompiledIn())
@@ -10380,8 +10401,8 @@ void DevelopProperties::itemChange(QModelIndex idx)
         return;
     }
 
-    /* Lens corrections: Global-only recipe values with their own setters (removeCA is
-       tri-state, and both always write scope 0). The rows exist only on Global. */
+    /* Lens corrections: recipe values with their own setters (removeCA is tri-state).
+       They write scope 0, but for the fringe amounts of a selected image layer. */
     if (source == "removeCA") {
         noteNonMaskInteraction();
         setGlobalRemoveCA(v.toBool());
@@ -10389,7 +10410,7 @@ void DevelopProperties::itemChange(QModelIndex idx)
     }
     if (source == "defringePurple" || source == "defringeGreen") {
         noteNonMaskInteraction();
-        setGlobalDefringe(source == "defringePurple", qRound(v.toDouble()));
+        setDefringe(source == "defringePurple", qRound(v.toDouble()));
         return;
     }
     if (source == "lensProfile") {
@@ -10660,6 +10681,7 @@ DevelopProperties::stackScope(const EditScope &l) const
     if (lj.isPixels) {
         lj.pixels = l.pixels;
         lj.params.lensBlurRefine = 0.0f;            // Lens Blur runs under the layers
+        if (!l.pixels.isPicture()) lj.params.defringePurple = lj.params.defringeGreen = 0.0f;
     }
     lj.name = l.name;
     lj.combine = l.combine;

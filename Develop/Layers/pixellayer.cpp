@@ -150,7 +150,14 @@ float decode(float encoded)
 Source::Source(Bitmap full)
     : number(NextSerial()), w(full.w), h(full.h), channels(full.channels())
 {
+    made = full.bytes();
     levels.push_back(std::make_shared<const Bitmap>(std::move(full)));
+}
+
+Source::Source(std::shared_ptr<const Source> from, LevelFilter correction)
+    : number(NextSerial()), w(from->w), h(from->h), channels(from->channels),
+      of(std::move(from)), filter(std::move(correction))
+{
 }
 
 qint64 Source::bytes() const
@@ -164,6 +171,16 @@ std::shared_ptr<const Bitmap> Source::level(int k) const
 {
     QMutexLocker lk(&mutex);
     k = qBound(0, k, 16);
+    if (of) {
+        if (int(levels.size()) <= k) levels.resize(size_t(k) + 1);
+        std::shared_ptr<const Bitmap> &at = levels[size_t(k)];
+        if (!at) {
+            at = std::make_shared<const Bitmap>(
+                filter(*of->level(k), std::ldexp(1.0, -k)));
+            made += at->bytes();
+        }
+        return at;
+    }
     while (int(levels.size()) <= k) {
         const std::shared_ptr<const Bitmap> from = levels.back();
         if (from->w <= 1 && from->h <= 1) return from;
@@ -193,6 +210,7 @@ std::shared_ptr<const Bitmap> Source::level(int k) const
                 }
             }
         });
+        made += to->bytes();
         levels.push_back(to);
     }
     return levels[size_t(k)];

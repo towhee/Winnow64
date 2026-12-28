@@ -40,6 +40,16 @@
 
 namespace DemosaicFloat {
 
+void BalanceMul(const RawImage &raw, float mul[3])
+{
+    const float g = raw.camMul[1] > 0.0f ? raw.camMul[1] : 1.0f;
+    for (int c = 0; c < 3; ++c) {
+        const float m = raw.camMul[c] / g;
+        mul[c] = (std::isfinite(m) && m > 0.05f && m < 20.0f) ? m : 1.0f;
+    }
+    if (raw.camMul[0] <= 0.0f || raw.camMul[2] <= 0.0f) mul[0] = mul[1] = mul[2] = 1.0f;
+}
+
 bool MakePlane(const RawImage &raw, Plane &p, bool allowXTrans)
 {
     if (!raw.isValid()) return false;
@@ -55,14 +65,7 @@ bool MakePlane(const RawImage &raw, Plane &p, bool allowXTrans)
         for (int y = 0; y < 2; ++y)
             for (int x = 0; x < 2; ++x)
                 p.color[y][x] = Demosaic::BayerColorAt(raw.pattern, y, x);
-    /* As-shot multipliers, green = 1. A file that states none (or nonsense) is left
-       unbalanced: the algorithms still run, only less well on strong casts. */
-    const float g = raw.camMul[1] > 0.0f ? raw.camMul[1] : 1.0f;
-    for (int c = 0; c < 3; ++c) {
-        const float m = raw.camMul[c] / g;
-        p.mul[c] = (std::isfinite(m) && m > 0.05f && m < 20.0f) ? m : 1.0f;
-    }
-    if (raw.camMul[0] <= 0.0f || raw.camMul[2] <= 0.0f) p.mul[0] = p.mul[1] = p.mul[2] = 1.0f;
+    BalanceMul(raw, p.mul);
     const float scale = raw.white > 0 ? 1.0f / static_cast<float>(raw.white) : 1.0f;
     const size_t n = static_cast<size_t>(p.W) * p.H;
     p.s.resize(n);

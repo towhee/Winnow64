@@ -1,6 +1,7 @@
 #include "Main/mainwindow.h"
 #include "Main/guardedjob.h"
 #include "Develop/Layers/layerassets.h"
+#include "Develop/Layers/layerfringe.h"
 #include "Develop/Layers/layermatch.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shapeedit.h"
@@ -594,6 +595,7 @@ bool MW::layersReady(const QString &fPath)
     if (!developProperties) return true;
     if (layerTriedFor != fPath) {
         LayerAssets::Trim();
+        LayerFringe::ClearCache();
         layerTriedFor = fPath;
         layerTried.clear();
         layerHiddenRead.clear();

@@ -440,6 +440,7 @@ struct EditParams {
         off by default in practice, as Lightroom's is.
     */
     int   removeCA       = -1;
+    /* An image layer has these two of its own (Develop/Layers/layerfringe.h). */
     float defringePurple = 0.0f;
     float defringeGreen  = 0.0f;
 
@@ -687,7 +688,7 @@ struct EditParams {
        Blur, the Global scope's Lens section. They sat under Effects until the Lens
        section existed; the preset format is unaffected (presets store field names, not
        sections). A mask scope never sets them, except lensBlurRefine -- the one row its
-       own Lens section shows. */
+       own Lens section shows -- and an image layer only the two defringe amounts. */
     enum class Group { Basic, Curves, Color, Calibrate, ColorGrade, Detail, Effects,
                        PointColor, Lens, Mixer };
 

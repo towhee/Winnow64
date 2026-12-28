@@ -78,6 +78,7 @@
 #include "Develop/depthmask.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
 #include "Develop/Layers/layerassets.h"     // pixel layers: their pixels
+#include "Develop/Layers/layerfringe.h"     // ...with their color fringes removed
 #include "Develop/Layers/layerdrawing.h"    // ...their text and shapes
 #include "Develop/Layers/shapeedit.h"       // ...drawn by the stress test
 #include "Develop/Layers/textbox.h"         // ...typed by the stress test
@@ -2828,7 +2829,10 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
         connect(churn, &QTimer::timeout, this, [this, folderPath, withLayer]() {
             /* Let the decoded layers go under a worker that is drawing one. It also has
                the next render read them from the file again, beside a paste or a bake. */
-            if (withLayer) LayerAssets::ClearCache();
+            if (withLayer) {
+                LayerAssets::ClearCache();
+                LayerFringe::ClearCache();
+            }
             folderSelectionChange(folderPath, G::FolderOp::Add, /*resetDataModel*/true, false);
         });
         churn->start();
@@ -16181,7 +16185,10 @@ QImage developCompositeStack(const WorkingImage &src,
                 /* Paint, text and shapes have no stored picture to wait for. */
                 const bool stored = !L.pixels.asset.isEmpty();
                 const auto pixels = stored
-                    ? LayerAssets::Pixels(fPath, L.pixels.asset, &why) : nullptr;
+                    ? LayerFringe::Corrected(
+                          LayerAssets::Pixels(fPath, L.pixels.asset, &why),
+                          L.params.defringePurple, L.params.defringeGreen)
+                    : nullptr;
                 const bool drawn = stored ? bool(pixels)
                     : !L.pixels.isDrawing() ||
                       bool(LayerDrawing::ReadItems(L.pixels.drawing, &why));
@@ -16196,6 +16203,8 @@ QImage developCompositeStack(const WorkingImage &src,
                 if (drawn) {
                     layered = true;
                     s.params = L.params;
+                    /* In its pixels now, and no reason to develop the layer. */
+                    s.params.defringePurple = s.params.defringeGreen = 0.0f;
                     const PixelContent c = L.pixels;
                     s.pixelsAt = [pixels, packed, c, degrees](int w, int h,
                                                               const QRect &window) {

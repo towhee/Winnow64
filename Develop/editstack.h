@@ -177,6 +177,9 @@ struct PixelContent {
        one that has no pasted or copied pixels in it, which must not take it. */
     bool    beforeLook = false;
     bool isBaked() const { return !bakedFrom.isEmpty(); }
+    /* A picture that was pasted, opened or copied: the kind the fringe sliders work on. A
+       bake has Base's corrections in it, and text, shapes and paint have no fringes. */
+    bool isPicture() const { return !asset.isEmpty() && !isBaked(); }
 
     bool operator==(const PixelContent &o) const {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&

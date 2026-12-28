@@ -6,6 +6,7 @@
 #include "Utilities/startupwindow.h"
 #include "Develop/bodybaselinelearner.h"
 #include "Develop/Layers/layerassets.h"     // Trim, on leaving Develop
+#include "Develop/Layers/layerfringe.h"     // likewise
 #include "Develop/decodecompare.h"
 #include "Develop/CameraMatch/cameramatchsheet.h"
 #include "Utilities/versionkey.h"
@@ -5238,6 +5239,7 @@ void MW::setOperationMode(G::OperationMode mode)
         if (dm) waitForDevelopFrame(dm->currentKey, 1500);
         developEntryDecodePath.clear();
         LayerAssets::Trim();
+        LayerFringe::ClearCache();
         layerTriedFor.clear();                  // what that dropped may be read again
         if (developProperties) developProperties->cancelCanvasTools();
         if (imageView) imageView->endKaleido();      // the Effects > Kaleidoscope handles

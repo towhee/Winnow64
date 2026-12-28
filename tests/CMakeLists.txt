@@ -356,6 +356,12 @@ winnow_test_link_opencv(tst_subjectcrop PRIVATE opencv_core opencv_imgproc)
 # alone, an axial fringe removed, clipped highlights untouched. OpenCV core + imgproc.
 winnow_add_unit_test(tst_lenscorrect unit/tst_lenscorrect.cpp)
 winnow_test_link_opencv(tst_lenscorrect PRIVATE opencv_core opencv_imgproc)
+# tst_layerfringe tests Develop/Layers/layerfringe.cpp -- the same defringe on an image
+# layer's pixels: coverage kept, a cutout's outline not taken for an edge, each halved copy
+# corrected when it is asked for.
+winnow_add_unit_test(tst_layerfringe unit/tst_layerfringe.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layerfringe.cpp)
+target_link_libraries(tst_layerfringe PRIVATE winnow_test_develop)
 # tst_demosaic tests ImageFormats/Raw/demosaic.cpp -- Bilinear, PPG and AHD on synthetic
 # Bayer mosaics (exact constant color, PSNR ranking, no AHD maze, thread-count
 # independence). demosaic.cpp needs only RawImage and OpenCV core's thread pool.
