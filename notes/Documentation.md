@@ -5013,6 +5013,7 @@ Its SELECTION is the filter (PlaceList, ExtendedSelection): a click shows only t
 - Each change goes to MW::applyPlaceFilter, which, like a Collection or Bookmark click, clears EVERY filter and checks those places in one filterChange (refused while a load runs, with a popup; it first loads every row's metadata so membership is complete), then fits the map to them.
 - MW::syncPlaceListFromFilters, called from syncLibTreeFromFilters after every filter change and build, pushes the category's checks back into the selection (signals blocked), enables Cancel, and has the map draw the checked places (MapView::setShownPlaces).
 - The title bar has + (New Place), Cancel (stop filtering by place, keep the other filters), preferences (gear), collapse and close. The context menu (contextMenuEvent; not Qt::ActionsContextMenu, which never delivers it) has New Place..., Zoom Map to, Rename..., Edit Shape... and Delete...; a double-click zooms the map to the place.
+- The places are listed alphabetically, ignoring case and with numbers in order, in both the panel and the Filters category (MW::refreshPlaceNodes sorts them; the map keeps the store's order).
 - If userdata.db cannot be used, the list and + are greyed with the store's reason above them.
 
 #### 8.2.5 Drawing a Place

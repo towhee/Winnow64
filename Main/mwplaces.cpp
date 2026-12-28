@@ -4,6 +4,7 @@
 #include "Dialogs/placedlg.h"
 #include "Views/Map/placelist.h"
 
+#include <QCollator>
 #include <QInputDialog>
 #include <QMessageBox>
 
@@ -234,6 +235,10 @@ void MW::refreshPlaceNodes()
 /*
     The places from the store into the Filters category, the panel's list and the map.
     Also greys + with the store's reason when userdata.db cannot be used.
+
+    The panel and the category list the places alphabetically, ignoring case and with
+    numbers in order (Site 2 before Site 10). The map keeps the store's order, which
+    decides how overlapping places are drawn.
 */
     if (!filters || !placeList) return;
     CollectionStore &store = CollectionStore::instance();
@@ -251,6 +256,16 @@ void MW::refreshPlaceNodes()
                 shapes << MapView::PlaceShape{n.id, n.name, pl};
         }
     }
+    QCollator collator;
+    if (collator.locale().language() == QLocale::C) collator.setLocale(QLocale::English);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    const auto byName = [&collator](const auto &a, const auto &b) {
+        return collator.compare(a.name, b.name) < 0;
+    };
+    std::stable_sort(items.begin(), items.end(), byName);
+    std::stable_sort(rows.begin(), rows.end(), byName);
+
     filters->setSetNodes(filters->places, items);
     placeList->reload(rows);
     if (mapView) mapView->setPlaces(shapes);
