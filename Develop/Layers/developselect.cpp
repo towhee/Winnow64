@@ -237,7 +237,7 @@ void DevelopProperties::hintSelected()
                     "Develop/strokeSelectHintCount");
     else if (LayerDrawing::HasText(activePixels().drawing))
         hintToolUse(tr("Drag the text or use the arrow keys to move it. Drag a corner to "
-                       "size it, or the round handle to turn it. Double-click it to edit "
+                       "size it, or the round handle to turn it. Click it again to edit "
                        "the words. Esc selects none."),
                     "Develop/textSelectHintCount");
     else

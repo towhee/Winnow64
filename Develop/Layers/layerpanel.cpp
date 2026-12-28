@@ -676,10 +676,10 @@ void LayerPanel::setState(const State &st)
                    "only that one, or click one to select it alone.").arg(st.selected);
     else if (casts && drawingTool)
         where = st.isText ? st.oneInHand
-                          ? tr("Click beside the text to add another to this layer.")
+                          ? tr("Click outside the text to add another to this layer.")
                           : tr("Click the photo to add a text to this layer.")
                           : !starting
-                          ? tr("Drag beside the shapes to add another to this layer.")
+                          ? tr("Drag outside the shapes to add another to this layer.")
                           : st.shape.type == T::Ellipse
                           ? tr("Drag on the photo to add an ellipse to this layer.")
                           : st.shape.type == T::Line

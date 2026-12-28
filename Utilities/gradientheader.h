@@ -47,6 +47,7 @@ public:
         hb->setContentsMargins(4, 3, G::headerBtnRightInset, 3);
         hb->setSpacing(0);
         arrow = new QLabel(this);
+        arrow->setStyleSheet("QLabel { background: transparent; }");
         arrow->setFixedSize(9, 16);
         arrow->setVisible(false);
         hb->addWidget(arrow, 0, Qt::AlignVCenter);

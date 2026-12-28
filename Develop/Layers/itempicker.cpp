@@ -2,6 +2,7 @@
 #include "Main/global.h"
 #include <QPainter>
 #include <QPolygonF>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -245,6 +246,13 @@ bool ItemPicker::canMove(int index) const
     return one && isSelected(*one);
 }
 
+bool ItemPicker::isOnlyOne(const One &one) const
+{
+    return one.layer.isEmpty() && selected.size() == 1 && isSelected(one) &&
+           std::none_of(elsewhere.begin(), elsewhere.end(),
+                        [](const One &other) { return other.chosen; });
+}
+
 QCursor ItemPicker::cursor() const
 {
     int h = knob, of = knobOf;
@@ -279,7 +287,7 @@ void ItemPicker::leave()
     canvas.update();
 }
 
-bool ItemPicker::grab(QPointF at)
+bool ItemPicker::grab(QPointF at, bool fresh)
 {
     pointer = at;
     int item = -1;
@@ -291,6 +299,7 @@ bool ItemPicker::grab(QPointF at)
     const One *one = h == ShapeEdit::None ? nullptr : oneAt(item);
     if (!one) return false;
     dragged = item;
+    justSelected = fresh;
     drag = ItemHandles::grab(h, one->alone,
                              one->drawing ? one->drawing->letters.box : QRectF(), at);
     pressed = hover = -1;
@@ -310,19 +319,24 @@ void ItemPicker::dragTo(QPointF at, Qt::KeyboardModifiers mods)
     emit placed(dragged, now, false);
 }
 
-void ItemPicker::drop(bool toggle)
+bool ItemPicker::drop(bool toggle)
 {
     const ItemHandles::Drag was = std::exchange(drag, {});
-    if (!was.isOn()) return;
+    if (!was.isOn()) return false;
+    bool opens = false;
     if (was.moved && was.handle == ShapeEdit::Inside) emit moved(was.by, true);
     else if (was.moved) emit placed(dragged, was.now, true);
     else if (const One *one = itemAt(was.pressed) == dragged ? oneAt(dragged) : nullptr) {
         const QString layer = one->layer;           // setContent may take it away
-        if (layer.isEmpty()) emit clicked(dragged, toggle);
+        opens = !toggle && !justSelected && isOnlyOne(*one) &&
+                textAt(was.pressed) == dragged;
+        if (opens) emit opened(layer, one->place);
+        else if (layer.isEmpty()) emit clicked(dragged, toggle);
         else emit clickedElsewhere(layer, one->place, toggle);
     }
     lookAt(pointer);
     canvas.update();
+    return opens;
 }
 
 bool ItemPicker::press(QPointF at)

@@ -4156,16 +4156,26 @@ void ImageView::setLayerItems(const PixelContent &content, const QVector<int> &s
     else resetToolCursor();                                 // deleted, or another layer
 }
 
-bool ImageView::grabItem(QMouseEvent *event)
+bool ImageView::grabItem(QMouseEvent *event, bool justSelected)
 {
     if (event->button() != Qt::LeftButton || spacePanOverride || !showsItems()) return false;
     itemCanvas->cancel();
-    if (!itemCanvas->grab(event->position())) return false;
+    if (!itemCanvas->grab(event->position(), justSelected)) return false;
     /* Should the drag be taken from it (another photo), the release is no click either. */
     suppressClickZoom = true;
     setCursor(itemCanvas->cursor());
     event->accept();
     return true;
+}
+
+void ImageView::pressInText(QPointF at)
+{
+    /* A click has opened a text: the press goes on in it. Only if it is over it: beside
+       it, it would start a new one. */
+    const TextTool *text = layerCanvas->textTool();
+    if (!text->isActive() || !text->isOver(at)) return;
+    layerCanvas->press(at, Qt::NoModifier);
+    setCursor(layerCanvas->cursor());
 }
 
 bool ImageView::openItem(QMouseEvent *event)
@@ -4177,12 +4187,7 @@ bool ImageView::openItem(QMouseEvent *event)
     const QPointF at = event->position();
     if (!itemCanvas->open(at)) return false;
     suppressClickZoom = true;               // also when the tool could not be picked up
-    /* The press goes on in the text. Only if it is over it: beside it, it would start a
-       new one. */
-    if (layerCanvas->textTool()->isActive() && layerCanvas->textTool()->isOver(at)) {
-        layerCanvas->press(at, Qt::NoModifier);
-        setCursor(layerCanvas->cursor());
-    }
+    pressInText(at);
     event->accept();
     return true;
 }
@@ -7754,7 +7759,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         /* The Text tool was clicked on another text. That is selected now, and there is
            no tool: the press goes on as one on a selected text, which can be dragged. */
         suppressClickZoom = true;
-        if (!grabItem(event)) resetToolCursor();
+        if (!grabItem(event, /*justSelected=*/true)) resetToolCursor();
         return;
     }
     /* With no tool, a handle of a selected text or shape, or the inside of it. */
@@ -8574,8 +8579,14 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
     if (itemCanvas->isDragging()) {
-        itemCanvas->drop(event->modifiers() & Qt::ControlModifier);
-        if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());
+        /* A click on the selected text opens it. The button is up: only the caret is put
+           there. */
+        if (itemCanvas->drop(event->modifiers() & Qt::ControlModifier)) {
+            pressInText(event->position());
+            layerCanvas->release();
+        }
+        if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());
+        else if (itemCanvas->isOver()) setCursor(itemCanvas->cursor());
         else resetToolCursor();
         event->accept();
         return;

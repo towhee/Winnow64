@@ -32,7 +32,9 @@ class QPainter;
     A DRAG THAT BEGINS IN A SELECTED ONE, where a click would be its, MOVES IT, and with it
     all that are selected.
 
-    A DOUBLE-CLICK ON A TEXT OPENS IT (open): the Text tool, with the caret there.
+    A CLICK ON A TEXT THAT IS SELECTED, IT ALONE, OPENS IT (drop), and so does a
+    double-click on any (open): the Text tool, with the caret there. Not the click that
+    selected it.
 
     WHICHEVER LAYER IS SELECTED, those of the others can be pointed at, clicked and
     double-clicked too. A click selects the layer with the item (clickedElsewhere), and the
@@ -78,10 +80,12 @@ public:
     void cancel() { pressed = -1; }         // it was a drag
 
     /* The drag of a handle or of what is selected, asked for before press. */
-    bool grab(QPointF at);                  // true = on one of those
+    /* true = on one of those. fresh = this same press has selected it. */
+    bool grab(QPointF at, bool fresh = false);
     bool isDragging() const { return drag.isOn(); }
     void dragTo(QPointF at, Qt::KeyboardModifiers mods);
-    void drop(bool toggle);                 // one that did not move is a click
+    /* One that did not move is a click. true = it opened a text. */
+    bool drop(bool toggle);
 
     bool open(QPointF at);                  // a double-click; true = on a text
 
@@ -136,6 +140,7 @@ private:
     ItemHandles::Place placeOf(const One &one) const;
     int  handleAt(QPointF at, int *item) const;     // ShapeEdit::Handle
     bool canMove(int index) const;
+    bool isOnlyOne(const One &one) const;           // that is selected
     void lookAt(QPointF at);
 
     ToolCanvas canvas;
@@ -150,6 +155,7 @@ private:
     int knob = ShapeEdit::None, knobOf = -1;        // the handle under the pointer
     ItemHandles::Drag drag;
     int dragged = -1;                               // whose handle that is
+    bool justSelected = false;                      // ...by the press that has hold of it
     QPointF pointer;                                // where it was last, for hover
 };
 

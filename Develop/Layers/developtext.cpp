@@ -37,7 +37,8 @@ using LayerDrawing::Drawing;
 
     A TEXT THAT IS PICKED IS ONLY SELECTED, with its handles, to be sized and moved: by a
     click, also with this tool, by Tab, or in the Select menu. Its words are typed on
-    after a double-click on it or a click in the box (pickUpText). The tool by itself is
+    after a click on the selected one, a double-click on any, or a click in the box
+    (pickUpText). The tool by itself is
     for a new text.
 
     The next text starts out looking like the last one that was styled (textStyle), which
@@ -326,9 +327,9 @@ void DevelopProperties::takeTextInBox()
 void DevelopProperties::onTextOpened(const QString &layer, int i)
 {
 /*
-    A double-click on a text with no tool in hand: the Text tool, on that one. ImageView
-    then goes on with the press, which puts the caret there. The first click has selected
-    it, and its layer; if not, that is done here.
+    A click on the selected text with no tool in hand, or a double-click on any: the Text
+    tool, on that one. ImageView then goes on with the press, which puts the caret there.
+    The first click has selected it, and its layer; if not, that is done here.
 */
     if (G::isLogger) G::log("DevelopProperties::onTextOpened", QString::number(i));
     if (currentImagePath.isEmpty() || layerToolMode != LayerTool::Off) return;
@@ -362,7 +363,7 @@ void DevelopProperties::onTextPressedAway(QPointF photo, bool onPicture)
 /*
     A click with the Text tool, not in the text it is on. On another text, the top one of
     the top layer first, it selects that and puts the tool down: it has its handles, and a
-    double-click opens it. Anywhere else it is where a new text should start. Beside the
+    second click opens it. Anywhere else it is where a new text should start. Beside the
     picture none can: the tool then waits for a click on it, as when it was picked up.
 */
     if (G::isLogger) G::log("DevelopProperties::onTextPressedAway");

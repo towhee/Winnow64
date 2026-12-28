@@ -1450,7 +1450,7 @@
          <string>Shift + T</string>
         </property>
         <property name="text">
-         <string>Click the photo and type. To change the words of a text, double-click it with no tool. Drag a corner to size it, the round handle to turn it (Shift = 15 degrees, Opt/Alt = about the middle). Esc or Cmd/Ctrl + Return when done</string>
+         <string>Click the photo and type. To change the words of a text, click it with no tool to select it, then click it again. Drag a corner to size it, the round handle to turn it (Shift = 15 degrees, Opt/Alt = about the middle). Esc or Cmd/Ctrl + Return when done</string>
         </property>
        </item>
        <item>
@@ -1472,7 +1472,7 @@
          <string>Click, Cmd/Ctrl + Click</string>
         </property>
         <property name="text">
-         <string>With no tool: selects an annotation (a text, shape or paint stroke) on any layer that shows, and its layer. Cmd/Ctrl adds or removes one, on any layer. Drag a selected one, or press an arrow key (Shift = 10 pixels), to move it. Drag a handle to size or turn it. Double-click a text to change its words. Tab selects the next annotation, Shift + Tab the one before. Delete deletes all that are selected, Esc selects none</string>
+         <string>With no tool: selects an annotation (a text, shape or paint stroke) on any layer that shows, and its layer. Cmd/Ctrl adds or removes one, on any layer. Drag a selected one, or press an arrow key (Shift = 10 pixels), to move it. Drag a handle to size or turn it. Click a selected text to change its words. Tab selects the next annotation, Shift + Tab the one before. Delete deletes all that are selected, Esc selects none</string>
         </property>
        </item>
        <item>

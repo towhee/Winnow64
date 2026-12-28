@@ -21,7 +21,7 @@ class TextBox;
     WHAT A TEXT LAYER SAYS AND HOW IT LOOKS: the rows in the LayerPanel, under its tools,
     while one is selected or the Text tool is in hand.
 
-        Text            [ Great Blue Heron           ]   (1 to 3 lines, then it scrolls)
+      v Text            [ Great Blue Heron           ]   (1 to 3 lines, then it scrolls)
         Font            [ Avenir Next               v]
         Style           [ Medium                    v]
         Size            --------o--------  420
@@ -38,6 +38,10 @@ class TextBox;
     With no tool in hand the box has the first text on the layer and the other rows are
     about every one of them: a row they differ in says "Mixed" until it is changed
     (State::mixed).
+
+    THE BOX FOLDS AWAY with a click on "Text" (showBox), and the words are then edited on
+    the photo only. While they are, the box is there without any height: hidden, it would
+    not get the keys. Remembered in Develop/SectionExpanded/TextBox.
 
     It holds no recipe: DevelopProperties pushes a State and gets every edit back as a
     signal, as the LayerPanel around it works. Sizes are in photo pixels.
@@ -76,11 +80,13 @@ public:
     TextBox *words() const { return box; }
     void setCaptionWidth(int w);
     /* After a pick from a list the keys go back to the words, when they were there. */
-    void setTyping(bool on) { typing = on; }
+    void setTyping(bool on);                    // the Text tool is in hand
     void backToWords();
     /* Only the box is left, for a folded LayerPanel to keep out of sight while it is
        typed in: hidden, it would not get the keys. */
     void setFolded(bool on);
+    void setBoxOpen(bool open);                 // the arrow at "Text"
+    bool isBoxOpen() const { return boxOpen; }
 
 signals:
     /* No value at all: the colors dialog was canceled, each has its own again. */
@@ -90,9 +96,14 @@ signals:
 private:
     void makeFontList();
     void pickFont();
+    void showBox();
 
     TextBox        *box        = nullptr;
+    QWidget        *boxHold    = nullptr;       // round the box, to fold it
+    QWidget        *wordsHead  = nullptr;       // the arrow and "Text"
+    QLabel         *wordsArrow = nullptr;
     QLabel         *wordsLbl   = nullptr;
+    QLabel         *hiddenLbl  = nullptr;       // where the box was
     QWidget        *look       = nullptr;       // everything under the box
     PanelEditor    *rows       = nullptr;       // Font to Align
     PanelEditor    *moreRows   = nullptr;       // Outline to Letters, under the line
@@ -107,6 +118,7 @@ private:
     QLabel         *noteLbl    = nullptr;
     QString family;                             // as last set
     QString stylesOf;                           // the family styleCombo lists
+    bool boxOpen = true;
     bool typing = false;
     bool populating = false;
 };

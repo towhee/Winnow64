@@ -2050,6 +2050,30 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
                     if (dev->layerTool() != LayerTool::Off || dev->selectedItems().size() != 1)
                         return wrong("Esc did not leave it selected");
+                    {
+                        /* One click on it now opens it, also with the box folded away. */
+                        auto *panel = developDock->findChild<DrawingPanel *>();
+                        if (!panel) return wrong("no text panel");
+                        const bool boxOpen = panel->isBoxOpen();
+                        const auto unfold = qScopeGuard([panel, boxOpen] {
+                            panel->setBoxOpen(boxOpen);
+                        });
+                        panel->setBoxOpen(false);
+                        if (box->isVisible()) return wrong("the box did not fold");
+                        const QString had = drawn();
+                        devTestDrag(imageView, {{-50, -4}});
+                        if (dev->layerTool() != LayerTool::Text ||
+                            box->window()->focusWidget() != box ||
+                            box->textCursor().atEnd() || box->textCursor().hasSelection())
+                            return wrong("a second click did not open it");
+                        if (imageView->isFit != fit) return wrong("a second click zoomed");
+                        type("e");
+                        if (drawn().size() != had.size() + 1)
+                            return wrong("folded, it says: " + drawn());
+                        press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                        dev->stepHistory(-1);
+                        if (drawn() != had) return wrong("Undo left it: " + drawn());
+                    }
                     devTestKey(imageView, Qt::Key_Escape);
                     if (!dev->selectedItems().isEmpty()) return wrong("Esc did not select none");
                 }

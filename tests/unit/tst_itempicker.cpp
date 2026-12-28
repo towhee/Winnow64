@@ -254,6 +254,7 @@ private slots:
     void aDragMovesAllThatAreSelected();
     void whatIsNotMoved();
     void aHandleTakenFromIt();
+    void aSecondClickOpensAText();
     void aDoubleClickOpensAText();
     void aSmallTextOpensToo();
     void textsOfOtherLayers();
@@ -883,6 +884,56 @@ void TstItemPicker::aHandleTakenFromIt()
     t.picker.drop(false);
     QCOMPARE(t.layer.drawing, had);
     QCOMPARE(t.steps, 0);
+}
+
+void TstItemPicker::aSecondClickOpensAText()
+{
+    Joined t(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}), {1});
+    QSignalSpy opened(&t.picker, &ItemPicker::opened);
+    const QPointF first = (t.box(0)[0] + t.box(0)[2]) / 2.0;
+    const QPointF second = (t.box(1)[0] + t.box(1)[2]) / 2.0;
+    /* On one that is not selected a click is no such click. */
+    QVERIFY(!t.picker.grab(first));
+    /* The one that is: opened, and not selected again. */
+    QVERIFY(t.picker.grab(second));
+    QVERIFY(t.picker.drop(false));
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(opened.last().at(1).toInt(), 1);
+    QVERIFY(opened.last().at(0).toString().isEmpty());
+    QVERIFY(t.clicked.isEmpty());
+    QVERIFY(!t.picker.isDragging());
+    /* Not with Cmd / Ctrl, nor by the press that selected it. */
+    QVERIFY(t.picker.grab(second));
+    QVERIFY(!t.picker.drop(true));
+    QVERIFY(t.picker.grab(second, true));
+    QVERIFY(!t.picker.drop(false));
+    QCOMPARE(t.clicked.count(), 2);
+    /* Nor on a handle, or after a drag. */
+    QVERIFY(t.picker.grab(t.box(1)[2]));
+    QVERIFY(!t.picker.drop(false));
+    QVERIFY(t.pull(second, second + QPointF(40, 30)));
+    QCOMPARE(t.steps, 1);
+    QCOMPARE(opened.count(), 1);
+
+    /* Of several, on this layer or on others, a click leaves the one. */
+    Joined both(layerOf({wordsAt("Marsh", {600, 700}), wordsAt("Heron", {1500, 1500})}),
+                {0, 1});
+    QVERIFY(both.picker.grab(first));
+    QVERIFY(!both.picker.drop(false));
+    QCOMPARE(both.clicked.count(), 1);
+    LayerItems::Layer other{"low", layerOf({wordsAt("Egret", {2700, 800})})};
+    other.selected = {0};
+    both.picker.setContent(both.layer, {0}, {other});
+    QVERIFY(both.picker.grab(first));
+    QVERIFY(!both.picker.drop(false));
+
+    /* A shape and a stroke have no words. */
+    Hand shapes(three(), {0});
+    QVERIFY(shapes.picker.grab(viewOf({2000, 1700})));
+    QVERIFY(!shapes.picker.drop(false));
+    Hand paint(paintIn({{1000, 750, 1000, 750}}), {0});
+    QVERIFY(paint.picker.grab(viewOf({1500, 1100})));
+    QVERIFY(!paint.picker.drop(false));
 }
 
 void TstItemPicker::aDoubleClickOpensAText()

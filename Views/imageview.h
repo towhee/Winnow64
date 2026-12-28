@@ -1116,9 +1116,10 @@ private:
     ItemPicker *itemCanvas = nullptr;
     /* A press on a handle of a selected text or shape, or inside it, begins its drag;
        true = it was on one. */
-    bool grabItem(QMouseEvent *event);
+    bool grabItem(QMouseEvent *event, bool justSelected = false);
     /* A double-click on a text: the Text tool, with the caret there. */
     bool openItem(QMouseEvent *event);
+    void pressInText(QPointF at);
     QSizeF     layerFrame;
     SelectionTool *selectCanvas = nullptr;
     QString        selectPath;                      // the image its submask is on

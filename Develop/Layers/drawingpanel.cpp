@@ -13,9 +13,13 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QIcon>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QScrollBar>
+#include <QSettings>
 #include <QVBoxLayout>
+#include <functional>
 
 using PanelParts::Caption;
 
@@ -29,6 +33,33 @@ void FitCombo(QComboBox *combo)
     combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
+const QString kBoxOpenKey = QStringLiteral("Develop/SectionExpanded/TextBox");
+constexpr int kArrow = 9;
+
+/* A caption that is clicked. */
+class ClickRow : public QWidget
+{
+public:
+    ClickRow(QWidget *parent, std::function<void()> clicked)
+        : QWidget(parent), clicked(std::move(clicked))
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setCursor(Qt::PointingHandCursor);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override { event->accept(); }
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton &&
+            rect().contains(event->position().toPoint()))
+            clicked();
+    }
+
+private:
+    std::function<void()> clicked;
+};
+
 } // namespace
 
 DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
@@ -40,20 +71,52 @@ DrawingPanel::DrawingPanel(QWidget *parent) : QWidget(parent)
     outer->setSpacing(8);
 
     /* ---- The words. The box ends where the rows' values do. ---- */
-    box = new TextBox(this);
+    boxHold = new QWidget(this);
+    boxHold->setAttribute(Qt::WA_TranslucentBackground);
+    QVBoxLayout *hold = new QVBoxLayout(boxHold);
+    hold->setContentsMargins(0, 0, 0, 0);
+    box = new TextBox(boxHold);
+    hold->addWidget(box);
     box->setStyleSheet("QPlainTextEdit { border: 1px solid gray; border-radius: 3px;"
                        " padding: 1px 3px; }"
                        "QPlainTextEdit:focus { border-color: " + G::appleBlue.name() + "; }"
                        "QPlainTextEdit:read-only { color: " + G::disabledColor.name() + "; }");
     box->setMinimumWidth(80);
     box->setPlaceholderText(tr("Click the photo, then type"));
-    wordsLbl = Caption(tr("Text"), this);
+    /* Its arrow is left of where the captions start, so that they stay in line. */
+    wordsHead = new ClickRow(this, [this] { setBoxOpen(!boxOpen); });
+    wordsHead->setToolTip(tr("The words of the text. Click here to hide or show the box. "
+                             "You can also edit on the photo, with the box hidden: click "
+                             "a text to select it, then click it again to edit its words. "
+                             "Drag it to move it. Esc finishes."));
+    wordsArrow = new QLabel(wordsHead);
+    wordsArrow->setStyleSheet("QLabel { background: transparent; }");
+    wordsArrow->setFixedWidth(kArrow);
+    wordsLbl = Caption(tr("Text"), wordsHead);
+    QHBoxLayout *head = new QHBoxLayout(wordsHead);
+    head->setContentsMargins(0, 0, 0, 0);
+    head->setSpacing(G::decorationTitleGap);
+    head->addWidget(wordsArrow);
+    head->addWidget(wordsLbl);
     QHBoxLayout *l = new QHBoxLayout;
-    l->setContentsMargins(PanelParts::Inset(), 0, 10 + G::propertyWidgetMarginRight, 0);
+    const int gutter = PanelParts::Inset() - kArrow - G::decorationTitleGap;
+    l->setContentsMargins(qMax(0, gutter), 0, 10 + G::propertyWidgetMarginRight, 0);
     l->setSpacing(0);
-    l->addWidget(wordsLbl, 0, Qt::AlignTop);
-    l->addWidget(box, 1);
+    l->addWidget(wordsHead, 0, Qt::AlignTop | Qt::AlignLeft);
+    /* In the box's place, starting where its words do. */
+    hiddenLbl = Caption(tr("Edit on the image"), this);
+    hiddenLbl->setStyleSheet(G::labelCss(G::disabledColor));
+    hiddenLbl->setIndent(6);
+    hiddenLbl->setToolTip(wordsHead->toolTip());
+    QVBoxLayout *value = new QVBoxLayout;
+    value->setContentsMargins(0, 0, 0, 0);
+    value->setSpacing(0);
+    value->addWidget(boxHold);
+    value->addWidget(hiddenLbl);
+    l->addLayout(value, 1);
     outer->addLayout(l);
+    boxOpen = !G::settings || G::settings->value(kBoxOpenKey, true).toBool();
+    showBox();
 
     auto swatch = [this](Field field, const QString &title) {
         ColorSwatch *b = new ColorSwatch(QSize(52, 22), this);
@@ -213,7 +276,7 @@ void DrawingPanel::setState(const State &st)
     box->setReadOnly(boxLocked);
     box->setToolTip(boxLocked ? st.wordsLocked
         : st.count > 1 ? tr("The first of the %1 texts on this layer. Click here to change "
-                            "it, or double-click another on the photo.")
+                            "it, or click another on the photo twice.")
                              .arg(st.count)
                        : tr("The words. Click the photo and type, or type here. Return "
                             "starts a new line, Esc finishes."));
@@ -269,8 +332,8 @@ void DrawingPanel::setState(const State &st)
                               tr("The lines end under each other.")};
     const QString lines = tr("The texts are aligned differently. Click to align them all "
                              "this way.");
-    const QString oneLine = tr("Align needs two or more lines. Press Return in the Text box "
-                               "to add one.");
+    const QString oneLine = tr("Align needs two or more lines. Press Return while you "
+                               "edit the words to add one.");
     const bool aligns = !locked && !st.oneLine;
     for (int i = 0; i < 3; ++i) {
         lock(align->button(i), st.oneLine ? oneLine : mixed(AlignTo) ? lines : sides[i]);
@@ -309,6 +372,34 @@ void DrawingPanel::setState(const State &st)
     populating = false;
 }
 
+void DrawingPanel::setTyping(bool on)
+{
+    typing = on;
+    showBox();
+}
+
+void DrawingPanel::setBoxOpen(bool open)
+{
+    if (G::isLogger) G::log("DrawingPanel::setBoxOpen", open ? "open" : "folded");
+    boxOpen = open;
+    if (G::settings) G::settings->setValue(kBoxOpenKey, open);
+    showBox();
+}
+
+void DrawingPanel::showBox()
+{
+    /* Folded it still has the keys while words are typed on the photo, without any
+       height. At other times it is out of the way of Tab too. */
+    const bool there = boxOpen || typing;
+    if (!there) box->leave();
+    boxHold->setMaximumHeight(boxOpen ? QWIDGETSIZE_MAX : 0);
+    boxHold->setVisible(there);
+    hiddenLbl->setVisible(!boxOpen);
+    const QString path = boxOpen ? ":/images/branch-open-winnow.png"
+                                 : ":/images/branch-closed-winnow.png";
+    wordsArrow->setPixmap(QIcon(path).pixmap(QSize(kArrow, kArrow), devicePixelRatioF()));
+}
+
 void DrawingPanel::setFolded(bool on)
 {
     look->setHidden(on);
@@ -333,5 +424,6 @@ void DrawingPanel::setCaptionWidth(int w)
     moreRows->setCaptionWidth(w);
     /* The box starts where the rows' values do, its caption level with its first line. */
     wordsLbl->setFixedWidth(qMax(0, w + G::propertyWidgetMarginLeft - PanelParts::Inset()));
-    wordsLbl->setFixedHeight(box->heightOf(1));
+    wordsHead->setFixedHeight(box->heightOf(1));
+    hiddenLbl->setFixedHeight(box->heightOf(1));
 }
