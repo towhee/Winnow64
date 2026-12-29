@@ -80,7 +80,7 @@ private slots:
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
         /* + SkySegFormer, SigLipImage, learned denoise (Bayer + X-Trans), 9 greycard
            M1-M4, Custom (SAM 3) language encoder + CLIP merges, ViTMatte,
-           SurfaceNormals */
+           SurfaceShapes */
         QCOMPARE(cat.size(), 26);
 
         QSet<int> seen;

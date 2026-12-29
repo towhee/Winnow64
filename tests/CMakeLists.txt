@@ -285,9 +285,10 @@ winnow_add_unit_test(tst_maskfalloff unit/tst_maskfalloff.cpp)
 winnow_add_unit_test(tst_beammask unit/tst_beammask.cpp)
 # tst_lightmask tests the Lighting submask (Develop/lightmask.h, header-only): a synthetic
 # sphere lit from every side, what Spread / Feather / Ambient / Invert promise, sky, the
-# stored settings, and a photo turned together with its light. Plus NormalPredictor's
+# stored settings, and a photo turned together with its light. Shadows and Reach
+# (Develop/lightshadow.h) on a ball in front of a wall. Plus NormalPredictor's
 # clean-up of the model's answer. With WINNOW_TEST_NORMALS_MODEL set to a
-# surface_normals.onnx it also runs the model.
+# surface_shapes.onnx it also runs the model.
 winnow_add_unit_test(tst_lightmask unit/tst_lightmask.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/normalpredictor.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp

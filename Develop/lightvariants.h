@@ -158,7 +158,7 @@ inline void applyLook(const Variant &v, float asShotK, float asShotTint, EditPar
 /* The models its submasks need, all of them, so the download is asked for once. */
 inline QVector<ModelStore::Model> files(const Variant &v)
 {
-    QVector<ModelStore::Model> need{ModelStore::Model::SurfaceNormals};
+    QVector<ModelStore::Model> need{ModelStore::Model::SurfaceShapes};
     if (v.model) need << ModelMask::files(v.model);
     return need;
 }

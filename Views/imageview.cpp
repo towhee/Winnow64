@@ -190,6 +190,7 @@ QCursor buildDropperCursor()
 #include "Develop/subjectmask.h"
 #include "Develop/skymask.h"
 #include "Develop/depthmask.h"
+#include "Develop/lightshadow.h"
 
 #define CLIPBOARD_IMAGE_NAME		"clipboard.png"
 #define ROUND(x) (static_cast<int>((x) + 0.5))
@@ -6267,6 +6268,7 @@ void ImageView::buildLightPreview()
     const int th = std::max(1, int(fr.height() * s));
 
     const LightMask::Light light = LightMask::fromJson(maskRangeParams, maskFeather);
+    const auto shadows = LightShadow::mapFor(ref, light);
     const QColor base = maskTintColor();
     const int R = base.red(), Gc = base.green(), B = base.blue();
 
@@ -6276,7 +6278,7 @@ void ImageView::buildLightPreview()
         const double ony = (y + 0.5) / th;
         for (int x = 0; x < tw; ++x) {
             const float cov = LightMask::coverage(*ref, light, (x + 0.5) / tw, ony,
-                                                  maskInverted);
+                                                  maskInverted, shadows.get());
             line[x] = qRgba(R, Gc, B, int(cov * 150.0f + 0.5f));
         }
     }

@@ -84,7 +84,7 @@ enum class Model {
     Sam3Language,               //    sam3-language-fp16/sam3_language_encoder_fp16.onnx
     ClipMerges,                 //    clip-bpe/merges.txt
     ViTMatte,                   // vitmatte-small-composition-1k/model.onnx (Refine Edge)
-    SurfaceNormals              // surface_normals.onnx (Lighting mask)
+    SurfaceShapes               // surface_shapes.onnx (Lighting mask)
 };
 
 struct ModelInfo {

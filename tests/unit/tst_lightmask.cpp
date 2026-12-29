@@ -2,6 +2,7 @@
 
 #include "Develop/editrotate.h"
 #include "Develop/lightmask.h"
+#include "Develop/lightshadow.h"
 #include "Utilities/normalpredictor.h"
 #include <cmath>
 
@@ -12,7 +13,8 @@
 /*
     The Lighting submask (Develop/lightmask.h), mostly on a synthetic SPHERE: every
     direction a surface can face, in one picture, with the answer known. Then what the
-    settings promise, the stored form, a photo turned with its light, and NormalPredictor's
+    settings promise, the stored form, a photo turned with its light, Shadows and Reach on
+    a ball in front of a wall (Develop/lightshadow.h), and NormalPredictor's
     clean-up of the model's answer.
 */
 
@@ -90,6 +92,49 @@ LightMask::NormalRef turned(const LightMask::NormalRef &r, int degrees)
     return o;
 }
 
+/* A ball 0.4 across at distance 1.5 in front of a wall at 1.75, seen by a camera of focal
+   length kFocal long edges. The points lack kShift of their z, as the model's do. */
+constexpr double kFocal = 1.2, kShift = 0.35;
+
+LightMask::NormalRef scene(std::vector<float> &points, int w = 320, int h = 240)
+{
+    LightMask::NormalRef r;
+    r.w = w;
+    r.h = h;
+    points.clear();
+    const double L = std::max(w, h), R = 0.2, C = 1.5;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double u = (x + 0.5 - w / 2.0) / L / kFocal;
+            const double v = (y + 0.5 - h / 2.0) / L / kFocal;
+            /* The ray (u, v, 1) t against the ball, else the wall. */
+            const double a = u * u + v * v + 1, d = C * C - a * (C * C - R * R);
+            const double t = d > 0 ? (C - std::sqrt(d)) / a : 1.75;
+            const double X = u * t, Y = v * t;
+            if (d > 0) for (double n : {X / R, Y / R, (C - t) / R, 1.0})
+                r.n.push_back(float(n));
+            else for (float n : {0.0f, 0.0f, 1.0f, 1.0f}) r.n.push_back(n);
+            for (double p : {X, Y, t - kShift}) points.push_back(float(p));
+        }
+    return r;
+}
+
+std::shared_ptr<const LightMask::NormalRef> preparedScene()
+{
+    std::vector<float> points;
+    auto r = std::make_shared<LightMask::NormalRef>(scene(points));
+    LightShadow::prepare(*r, points);
+    return r;
+}
+
+/* The mask on the wall, `along` long edges right of the ball's middle. */
+double onWall(const std::shared_ptr<const LightMask::NormalRef> &r,
+              const LightMask::Light &l, double along)
+{
+    const auto shadows = LightShadow::mapFor(r, l);
+    return LightMask::coverage(*r, l, 0.5 + along, 0.5, false, shadows.get());
+}
+
 } // namespace
 
 class TestLightMask : public QObject
@@ -108,6 +153,14 @@ private slots:
     void skyIsNeverLit();
     void aPhotoOfOnlySkyHasNoSurface();
     void aFullStoreKeepsThePhotoOnScreen();
+    void theCameraIsFoundFromThePoints();
+    void aShadowFallsAwayFromTheLight();
+    void noShadowWithoutASide();
+    void nothingShadesItself();
+    void shadowsAreLeftAloneAtZero();
+    void theRenderAndTheOverlayShareShadows();
+    void reachLightsWhatIsClose();
+    void withoutDistancesNothingChanges();
     void invertIsTheComplement();
     void missingKeysAreTheDefaults();
     void anOutlineDoesNotTakeTheSkysNormal();
@@ -281,10 +334,123 @@ void TestLightMask::missingKeysAreTheDefaults()
         QCOMPARE(l.dark, d.dark);
         QCOMPARE(l.full, d.full);
         QCOMPARE(l.ambient, 0.0f);
+        QCOMPARE(l.shadows, 0.0f);
+        QCOMPARE(l.reach, 1.0f);
+        QCOMPARE(d.shadows, 0.0f);
+        QCOMPARE(d.reach, 1.0f);
     }
     QVERIFY(LightMask::fromJson(R"({"az":0,"el":0})", 50).x > 0.999f);
     /* Out of range is held, not wild. */
     QVERIFY(LightMask::fromJson(R"({"el":500})", 50).z > 0.999f);
+}
+
+void TestLightMask::theCameraIsFoundFromThePoints()
+{
+    std::vector<float> points;
+    const auto r = scene(points);
+    float focal = 0, shift = 0;
+    QVERIFY(LightShadow::solveCamera(points, r.n, r.w, r.h, focal, shift));
+    QVERIFY2(std::abs(focal - kFocal) < 0.01, qPrintable(QString::number(focal)));
+    QVERIFY2(std::abs(shift - kShift) < 0.01, qPrintable(QString::number(shift)));
+}
+
+/* The ball's edge is 0.16 from its middle: the wall just past it is shaded on the side
+   away from the light, and lit on the other. */
+void TestLightMask::aShadowFallsAwayFromTheLight()
+{
+    const auto r = preparedScene();
+    QVERIFY(r->hasDistances());
+    for (int side : {1, -1}) {                          // from the right, then the left
+        const double az = side > 0 ? 0 : 180;
+        const auto none = LightMask::make(az, 60, 50, 0, 50);
+        const auto full = LightMask::make(az, 60, 50, 0, 50, 100);
+        const auto part = LightMask::make(az, 60, 50, 0, 50, 50);
+        const double lit = onWall(r, none, -0.2 * side);
+        QVERIFY(lit > 0.3);
+        const double shaded = onWall(r, full, -0.2 * side);
+        QVERIFY2(shaded < 0.6 * lit, qPrintable(QString("%1 of %2").arg(shaded).arg(lit)));
+        const double middle = onWall(r, part, -0.2 * side);
+        QVERIFY(std::abs(middle - (lit + shaded) / 2) < 1e-4);
+        QVERIFY(std::abs(onWall(r, full, 0.2 * side) - lit) < 0.02);
+        QVERIFY(std::abs(onWall(r, full, -0.45 * side) - lit) < 0.02);
+    }
+}
+
+/* From the camera everything it sees is lit; from behind there are none by design. */
+void TestLightMask::noShadowWithoutASide()
+{
+    const auto r = preparedScene();
+    for (double el : {90.0, -20.0, -60.0}) {
+        const auto l = LightMask::make(0, el, 50, 0, 50);
+        const auto m = LightShadow::cast(*r, l.x, l.y, l.z);
+        QCOMPARE(m.lit.size(), size_t(m.w) * m.h);
+        for (float v : m.lit) QVERIFY(v > 0.99f);
+    }
+}
+
+/* The lit half of the ball stays lit, right to its outline. */
+void TestLightMask::nothingShadesItself()
+{
+    const auto r = preparedScene();
+    const auto l = LightMask::make(0, 30, 50, 0, 50, 100);
+    const auto m = LightShadow::cast(*r, l.x, l.y, l.z);
+    for (double x = 0.0; x < 0.16; x += 0.01)
+        QVERIFY2(LightMask::sampleMap(m.lit, m.w, m.h, 0.5 + x, 0.5) > 0.98f,
+                 qPrintable(QString::number(x)));
+}
+
+void TestLightMask::shadowsAreLeftAloneAtZero()
+{
+    const auto r = preparedScene();
+    QVERIFY(!LightShadow::mapFor(r, LightMask::make(0, 30, 50, 0, 50)));
+    /* Ambient light is not from a side: a shadow leaves it. */
+    const auto l = LightMask::make(0, 30, 50, 40, 50, 100);
+    QVERIFY(onWall(r, l, -0.2) >= 0.4 - 1e-4);
+}
+
+void TestLightMask::theRenderAndTheOverlayShareShadows()
+{
+    const auto r = preparedScene();
+    const auto l = LightMask::make(0, 30, 50, 0, 50, 100);
+    const auto first = LightShadow::mapFor(r, l);
+    QVERIFY(first);
+    QCOMPARE(LightShadow::mapFor(r, LightMask::make(0, 30, 80, 20, 10, 40)), first);
+    QVERIFY(LightShadow::mapFor(r, LightMask::make(5, 30, 50, 0, 50, 100)) != first);
+    QVERIFY(LightShadow::mapFor(preparedScene(), l) != first);      // another photo
+}
+
+void TestLightMask::reachLightsWhatIsClose()
+{
+    const auto r = preparedScene();
+    auto ball = [&](double reach) {
+        return at(*r, LightMask::make(0, 90, 50, 0, 50, 0, reach), 0.5, 0.5); };
+    auto back = [&](double reach) {
+        return at(*r, LightMask::make(0, 90, 50, 30, 50, 0, reach), 0.95, 0.5); };
+    QVERIFY(ball(100) > 0.99f && back(100) > 0.99f);
+    QVERIFY(ball(40) > 0.99f);
+    QVERIFY(ball(0) > 0.99f);                           // the closest is always reached
+    QCOMPARE(back(0), 0.0f);                            // not even by Ambient
+    QCOMPARE(back(40), 0.0f);
+    float last = -1;
+    for (int reach = 0; reach <= 100; reach += 5) {
+        const float c = back(reach);
+        QVERIFY(c >= last);
+        last = c;
+    }
+}
+
+/* A map with normals only, or points that say nothing, still lights as it always did. */
+void TestLightMask::withoutDistancesNothingChanges()
+{
+    std::vector<float> points;
+    auto r = std::make_shared<LightMask::NormalRef>(scene(points));
+    QVERIFY(!LightShadow::prepare(*r, {}));
+    QVERIFY(!LightShadow::prepare(*r, std::vector<float>(points.size(), 0.0f)));
+    QVERIFY(!r->hasDistances());
+    const auto plain = LightMask::make(0, 40, 50, 0, 50);
+    const auto all = LightMask::make(0, 40, 50, 0, 50, 100, 0);
+    QVERIFY(!LightShadow::mapFor(r, all));
+    QCOMPARE(onWall(r, all, -0.2), onWall(r, plain, -0.2));
 }
 
 /* Half way between a surface and the sky, the normal is still the surface's. */
@@ -388,7 +554,13 @@ void TestLightMask::theModelRuns()
                 img.setPixel(x, y, qRgb(v, v, qMin(255, v + 8)));
             }
         LightMask::NormalRef r;
-        QVERIFY(model.predict(img, r.n, r.w, r.h));
+        std::vector<float> points;
+        QVERIFY(model.predict(img, r.n, points, r.w, r.h));
+        QVERIFY(LightShadow::prepare(r, points));
+        QVERIFY(r.focal > 0.4f && r.focal < 10.0f);
+        /* The ball is closer than the top of the ground behind it. */
+        QVERIFY(LightMask::sampleMap(r.deep, r.w, r.h, 0.5, 0.5)
+                < LightMask::sampleMap(r.deep, r.w, r.h, 0.5, 0.03));
         QVERIFY(r.valid());
         QCOMPARE(QSize(r.w, r.h), size);
         auto normal = [&](double nx, double ny) {

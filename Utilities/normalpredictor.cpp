@@ -35,7 +35,7 @@ void NormalPredictor::finish(const std::vector<float> &normal,
     their OWN guide removes it: where they vary less than kEps in all three channels
     together they are averaged, and a fold or an outline, which varies far more, is kept.
     On the 16 first test photos it left a third of the ripple and 97% of the detail in
-    folds. Guiding by the photo instead kept only 58%, and let its texture into the shapes.
+    folds. Guiding by the photo kept only 58%, and let its texture into the shapes.
 
     VALIDITY. The confidence is near 1 on things and 0.2 to 0.35 on sky and on backdrops
     with nothing in them; a ramp round the model's own threshold, 0.5, keeps edges soft.
@@ -87,7 +87,7 @@ void NormalPredictor::finish(const std::vector<float> &normal,
 }
 
 bool NormalPredictor::predict(const QImage &image, std::vector<float> &normals,
-                              int &w, int &h)
+                              std::vector<float> &points, int &w, int &h)
 {
     if (!isLoaded() || image.isNull()) return false;
 
@@ -117,13 +117,16 @@ bool NormalPredictor::predict(const QImage &image, std::vector<float> &normals,
     }
 
     std::vector<Tensor> out;
-    if (!session->Run({"pixels"}, {t}, {"normal", "mask"}, out) || out.size() != 2) {
+    if (!session->Run({"pixels"}, {t}, {"normal", "mask", "points"}, out)
+        || out.size() != 3) {
         G::issueDedup("Warning", "Lighting mask failed (the model run did not finish)",
                       "NormalPredictor");
         return false;
     }
-    if (out[0].data.size() != 3 * plane || out[1].data.size() != plane) return false;
+    if (out[0].data.size() != 3 * plane || out[1].data.size() != plane
+        || out[2].data.size() != 3 * plane) return false;
     finish(out[0].data, out[1].data, W, H, normals);
+    points = std::move(out[2].data);
     w = W;
     h = H;
     return !normals.empty();

@@ -13,8 +13,7 @@
     AXES, for normals and light alike: x right, y DOWN, z toward the camera, in the
     oriented photo the user sees.
 
-    THE LIGHT is directional, like the sun: the same direction everywhere. A lamp at a
-    point in the scene would need real distances, which one photo does not give.
+    THE LIGHT is directional, like the sun: the same direction everywhere.
 
     paramsJson (a published format; every key has a default):
         az       -180..180, where the light comes from round the photo: 0 = the right,
@@ -24,12 +23,18 @@
                  the side, below 0 = from behind (rim light)
         spread   0..100, how far round a surface the light reaches
         ambient  0..100, light that reaches every surface whatever way it faces
+        shadows  0..100, how dark the shadows one thing casts on another are; 0 = none
+        reach    0..100, how deep into the photo the light goes: 100 = everywhere, 0 =
+                 only the closest things
     Feather, Edge and Invert are the MaskComponent's own.
 
     THE FALLOFF runs on s = dot(normal, light): 1 facing the light, 0 side-on, -1 facing
     away. Spread sets where the light is half gone and Feather how gradually it goes.
     Spread 50 with Feather 50 fades from full where a surface faces the light to nothing
     just past side-on, as daylight does. A surface facing the light is always fully lit.
+
+    Shadows take away direct light and leave Ambient; Reach takes both, so what is out
+    of reach does not change at all. Both need distances: Develop/lightshadow.h.
 
     Where there is no surface (sky), coverage is 0 even with Ambient. Invert flips the
     result as it does for every mask, so an inverted Lighting mask does select the sky.
@@ -54,6 +59,8 @@ constexpr double kDefaultAz      = -135.0;      // upper left
 constexpr double kDefaultEl      = 45.0;
 constexpr double kDefaultSpread  = 50.0;
 constexpr double kDefaultAmbient = 0.0;
+constexpr double kDefaultShadows = 0.0;
+constexpr double kDefaultReach   = 100.0;
 
 /* ---- The shapes ---- */
 
@@ -61,6 +68,14 @@ struct NormalRef {
     std::vector<float> n;       // x, y, z, valid (0..1: is there a surface), row-major
     int w = 0, h = 0;
     int degrees = 0;            // the output orientation it was built in (see fits)
+    /* Distances, filled in by LightShadow::prepare. Empty = none, and there are then no
+       shadows and Reach does nothing. */
+    std::vector<float> deep;    // w x h: 0 = the closest things in it, 1 = farthest
+    std::vector<float> surface, caster;     // sw x sh: distances to receive, to cast with
+    int sw = 0, sh = 0;
+    float focal = 1;            // in long edges
+    bool hasDistances() const
+    { return !deep.empty() && !surface.empty() && surface.size() == caster.size(); }
     bool valid() const
     { return w > 0 && h > 0 && n.size() == size_t(w) * size_t(h) * 4; }
     /* A normal must TURN with the photo, not only move, and the map is stored in the
@@ -74,6 +89,12 @@ struct NormalRef {
         return valid() ? double(count) / (double(w) * h) : 0.0;
     }
     bool hasSurface() const { return surfaceShare() >= 0.001; }
+};
+
+/* How much of one light gets past what is in its way: 1 = all (LightShadow::cast). */
+struct ShadowMap {
+    std::vector<float> lit;
+    int w = 0, h = 0;
 };
 
 inline QMutex &refMutex() { static QMutex m; return m; }
@@ -130,12 +151,27 @@ inline Sample sample(const NormalRef &ref, double onx, double ony)
     return s;
 }
 
+/* One value per pixel, bilinear, as sample() places it. */
+inline float sampleMap(const std::vector<float> &m, int w, int h, double onx, double ony)
+{
+    const double fx = std::clamp(onx, 0.0, 1.0) * (w - 1);
+    const double fy = std::clamp(ony, 0.0, 1.0) * (h - 1);
+    const int x0 = int(fx), y0 = int(fy);
+    const int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
+    const float tx = float(fx - x0), ty = float(fy - y0);
+    const float *a = &m[size_t(y0) * w], *b = &m[size_t(y1) * w];
+    const float top = a[x0] + (a[x1] - a[x0]) * tx, low = b[x0] + (b[x1] - b[x0]) * tx;
+    return top + (low - top) * ty;
+}
+
 /* ---- The light ---- */
 
 struct Light {
     float x = 0, y = 0, z = 1;      // unit vector TOWARD the light
     float dark = 0, full = 1;       // s at which the light is gone / complete
     float ambient = 0;              // 0..1
+    float shadows = 0;              // 0..1
+    float reach = 1;                // 0..1, 1 = everywhere
 
     /* How much of the light a surface facing (nx,ny,nz) gets, 0..1, without Ambient. */
     float direct(float nx, float ny, float nz) const
@@ -145,9 +181,17 @@ struct Light {
         const float t = std::clamp((s - dark) / (full - dark), 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     }
+    /* How much of it gets as deep as NormalRef::deep says, 0..1. */
+    float carries(float deep) const
+    {
+        const float t = std::clamp((reach + kReachFade - deep) / kReachFade, 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+    static constexpr float kReachFade = 0.3f;
 };
 
-inline Light make(double az, double el, double spread, double ambient, double feather)
+inline Light make(double az, double el, double spread, double ambient, double feather,
+                  double shadows = kDefaultShadows, double reach = kDefaultReach)
 {
     constexpr double rad = 3.14159265358979323846 / 180.0;
     const double a = az * rad, e = std::clamp(el, -90.0, 90.0) * rad;
@@ -156,6 +200,8 @@ inline Light make(double az, double el, double spread, double ambient, double fe
     l.y = float(std::cos(e) * std::sin(a));
     l.z = float(std::sin(e));
     l.ambient = float(std::clamp(ambient, 0.0, 100.0) / 100.0);
+    l.shadows = float(std::clamp(shadows, 0.0, 100.0) / 100.0);
+    l.reach   = float(std::clamp(reach, 0.0, 100.0) / 100.0);
     /* Half gone at 10 degrees from the light (Spread 0) to 117 (100); 63 at 50. */
     const double half = std::cos((10.0 + std::clamp(spread, 0.0, 100.0) * 1.066) * rad);
     const double soft = 1.1 * std::clamp(feather, 0.0, 100.0) / 100.0;
@@ -169,7 +215,9 @@ inline Light fromJson(const QString &paramsJson, double feather)
     const QJsonObject o = QJsonDocument::fromJson(paramsJson.toUtf8()).object();
     return make(o.value("az").toDouble(kDefaultAz), o.value("el").toDouble(kDefaultEl),
                 o.value("spread").toDouble(kDefaultSpread),
-                o.value("ambient").toDouble(kDefaultAmbient), feather);
+                o.value("ambient").toDouble(kDefaultAmbient), feather,
+                o.value("shadows").toDouble(kDefaultShadows),
+                o.value("reach").toDouble(kDefaultReach));
 }
 
 inline QString defaultParams(double az = kDefaultAz)
@@ -179,6 +227,8 @@ inline QString defaultParams(double az = kDefaultAz)
     o["el"] = kDefaultEl;
     o["spread"] = kDefaultSpread;
     o["ambient"] = kDefaultAmbient;
+    o["shadows"] = kDefaultShadows;
+    o["reach"] = kDefaultReach;
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -195,12 +245,18 @@ inline double wrapAz(double az)
 inline double directionOf(double az)    { return wrapAz(az + 90.0); }
 inline double azOf(double direction)    { return wrapAz(direction - 90.0); }
 
+/* `cast`: this light's shadows, LightShadow::mapFor(ref, light), or null for none. */
 inline float coverage(const NormalRef &ref, const Light &light, double onx, double ony,
-                      bool inverted)
+                      bool inverted, const ShadowMap *cast = nullptr)
 {
     const Sample s = sample(ref, onx, ony);
-    const float direct = light.direct(s.x, s.y, s.z);
-    const float c = (light.ambient + (1.0f - light.ambient) * direct) * s.valid;
+    float direct = light.direct(s.x, s.y, s.z);
+    if (cast && direct > 0.0f)
+        direct *= 1.0f - light.shadows * (1.0f - sampleMap(cast->lit, cast->w, cast->h,
+                                                           onx, ony));
+    float c = (light.ambient + (1.0f - light.ambient) * direct) * s.valid;
+    if (light.reach < 1.0f && c > 0.0f && !ref.deep.empty())
+        c *= light.carries(sampleMap(ref.deep, ref.w, ref.h, onx, ony));
     return inverted ? 1.0f - c : c;
 }
 

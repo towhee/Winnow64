@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """
-Export the normals half of MoGe-2 ViT-S to ONNX for the Develop Lighting mask
+Export the shapes half of MoGe-2 ViT-S to ONNX for the Develop Lighting mask
 (Utilities/normalpredictor), and verify parity with PyTorch.
 
     input   "pixels"  float32 [1, 3, H, W]  RGB 0..1, any H and W (long edge ~1024)
     output  "normal"  float32 [1, H, W, 3]  unit; x right, y down, z TOWARD THE CAMERA
     output  "mask"    float32 [1, H, W]     0..1, how sure there is a surface
+    output  "points"  float32 [1, H, W, 3]  its place: x right, y down, z INTO the scene,
+                                            up to one scale and one shift of z
 
 Choices:
-  Z IS TURNED ROUND inside the graph (MoGe's points into the scene), so the C++ caller
-      cannot get it wrong. The ImageNet normalization is in MoGe's own encoder.
+  THE NORMALS' Z IS TURNED ROUND inside the graph (MoGe's points into the scene), so the
+      C++ caller cannot get it wrong. The points are left as they are: there z is a
+      distance. The ImageNet normalization is in MoGe's own encoder.
   1800 TOKENS. 3600 takes twice as long (1.85 s against 0.87 s, M1 Ultra CPU), differs by
       5 degrees and looked no better.
-  THE POINTS AND SCALE HEADS ARE DROPPED: nothing uses them.
-  HALF-PRECISION WEIGHTS, FULL-PRECISION MATH. Each weight is stored fp16 and Cast to fp32,
-      which ONNX Runtime folds away at load: 64 MB instead of 127, 0.02 degrees from
+  THE POINTS give cast shadows and Reach their distances (Develop/lightshadow.h), for 6 MB
+      and ~0.2 s. The missing shift is solved there: MoGe's solver is not in the graph.
+  THE SCALE HEAD IS DROPPED: nothing needs meters.
+  HALF-PRECISION WEIGHTS, FULL-PRECISION MATH. Weights are stored fp16 and Cast to fp32,
+      which ONNX Runtime folds away at load: 70 MB instead of 139, 0.02 degrees from
       PyTorch, and no fp16 kernels needed on any platform. onnxconverter-common's fp16
       graph does not load, and simplifying first bakes in 57 MB of position maps.
 
@@ -25,8 +30,8 @@ Needs: pip install torch torchvision numpy scipy tqdm huggingface_hub onnx onnxr
        git clone https://github.com/microsoft/MoGe        (tested at 7ff472d)
        model.pt from huggingface.co/microsoft/moge-2-vits-normal @3e105a1 (checked below)
 
-Writes ReleaseExtras/surface_normals.onnx (picked up by tools/gen_model_catalog.sh).
-Usage: export_surface_normals.py <MoGe folder> <model.pt>
+Writes ReleaseExtras/surface_shapes.onnx (picked up by tools/gen_model_catalog.sh).
+Usage: export_surface_shapes.py <MoGe folder> <model.pt>
 """
 import hashlib
 import os
@@ -39,7 +44,7 @@ import warnings
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "ReleaseExtras", "surface_normals.onnx")
+OUT = os.path.join(HERE, "..", "ReleaseExtras", "surface_shapes.onnx")
 WEIGHTS_SHA256 = "79a16621928c2bf0ed04659218c55c01075e950507f40bb3332fb4c873d3e1dc"
 TOKENS = 1800
 
@@ -81,28 +86,30 @@ def main():
 
     model = MoGeModel.from_pretrained(weights).eval()
     model.onnx_compatible_mode = True
-    model.__dict__.get("_modules").pop("points_head", None)
     model.__dict__.get("_modules").pop("scale_head", None)
 
-    class Normals(torch.nn.Module):
+    class Shapes(torch.nn.Module):
         def __init__(self):
             super().__init__()
             self.model = model
 
         def forward(self, pixels):
             r = self.model(pixels, torch.tensor(TOKENS))
-            return r["normal"] * torch.tensor([1.0, 1.0, -1.0]), r["mask"]
+            return (r["normal"] * torch.tensor([1.0, 1.0, -1.0]), r["mask"],
+                    r["points"])
 
-    net = Normals().eval()
+    net = Shapes().eval()
     with tempfile.TemporaryDirectory() as tmp:
         raw = os.path.join(tmp, "raw.onnx")
         with torch.no_grad():
             torch.onnx.export(net, (torch.rand(1, 3, 688, 1024),), raw,
-                              input_names=["pixels"], output_names=["normal", "mask"],
+                              input_names=["pixels"],
+                              output_names=["normal", "mask", "points"],
                               opset_version=17, dynamo=False,
                               dynamic_axes={"pixels": {2: "h", 3: "w"},
                                             "normal": {1: "h", 2: "w"},
-                                            "mask": {1: "h", 2: "w"}})
+                                            "mask": {1: "h", 2: "w"},
+                                            "points": {1: "h", 2: "w"}})
         m = onnx.load(raw)
     half_weights(m.graph)
     onnx.checker.check_model(m)
@@ -116,14 +123,15 @@ def main():
         small = torch.from_numpy(rng.random((1, 3, 12, 12), dtype=np.float32))
         x = torch.nn.functional.interpolate(small, (h, w), mode="bicubic").clamp(0, 1)
         t = time.time()
-        a, s = session.run(None, {"pixels": x.numpy()})
+        a, s, p = session.run(None, {"pixels": x.numpy()})
         took = time.time() - t
         with torch.no_grad():
-            b, q = net(x)
+            b, q, d = net(x)
         deg = np.degrees(np.arccos(np.clip((a * b.numpy()).sum(-1), -1, 1))).mean()
-        worst = max(worst, deg)
+        off = (np.abs(p - d.numpy()).max(-1) / d.numpy()[..., 2]).max()
+        worst = max(worst, deg, off * 20)       # 1% of a distance counts as 0.2 degrees
         print(f"  {w}x{h}: {deg:.3f} degrees from PyTorch, surface "
-              f"{np.abs(s - q.numpy()).max():.4f}, {took:.2f} s")
+              f"{np.abs(s - q.numpy()).max():.4f}, distances {off:.5f}, {took:.2f} s")
     if worst > 0.2:
         sys.exit("PARITY FAILED")
 

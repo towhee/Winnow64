@@ -1616,6 +1616,8 @@ static QString maskSettingLabel(const QString &key)
     if (key == "maskLightHeight")  return "Light height";
     if (key == "maskLightSpread")  return "Light spread";
     if (key == "maskLightAmbient") return "Ambient light";
+    if (key == "maskLightShadows") return "Light shadows";
+    if (key == "maskLightReach")   return "Light reach";
     if (key == "maskFlow")         return "Brush flow";
     if (key == "maskAutoMask")     return "Auto mask";
     if (key == "maskRangeLo" || key == "maskRangeHi") return "Range";
@@ -1752,7 +1754,9 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
         const bool dir = key == "maskLightDir";
         const QString name = dir                       ? "az"
                            : key == "maskLightHeight"  ? "el"
-                           : key == "maskLightSpread"  ? "spread" : "ambient";
+                           : key == "maskLightSpread"  ? "spread"
+                           : key == "maskLightShadows" ? "shadows"
+                           : key == "maskLightReach"   ? "reach" : "ambient";
         mm->paramsJson = brushWith(mm->paramsJson, name, dir ? LightMask::azOf(val) : val);
         emit maskRangeChanged(mm->paramsJson);
         emit paramsChanged();

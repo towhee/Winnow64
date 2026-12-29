@@ -140,6 +140,13 @@ void MaskEditor::showTool(const MaskComponent &m, bool firstSubmask, int effecti
                   "How far round each shape the light reaches.", 0, 100);
         addSlider("maskLightAmbient", "Ambient",
                   "Light that reaches every surface, whichever way it faces.", 0, 100);
+        addSlider("maskLightShadows", "Shadows",
+                  "How dark the shadows are that one thing casts on another, such as a nose "
+                  "on a cheek. 0 = none.", 0, 100);
+        addSlider("maskLightReach", "Reach",
+                  "How deep into the photo the light goes. 100 = everywhere. Lower it to "
+                  "light what is close to the camera and leave the background alone.",
+                  0, 100);
         addSlider("maskFeather", "Feather",
                   "How gradually the light fades as surfaces turn away from it.", 0, 100);
         addSlider("maskEdge", "Edge", kEdgeTip, -100, 100);
@@ -148,6 +155,8 @@ void MaskEditor::showTool(const MaskComponent &m, bool firstSubmask, int effecti
         setSliderReal("maskLightHeight", pnum(o, "el", LightMask::kDefaultEl));
         setSliderReal("maskLightSpread", pnum(o, "spread", LightMask::kDefaultSpread));
         setSliderReal("maskLightAmbient", pnum(o, "ambient", LightMask::kDefaultAmbient));
+        setSliderReal("maskLightShadows", pnum(o, "shadows", LightMask::kDefaultShadows));
+        setSliderReal("maskLightReach", pnum(o, "reach", LightMask::kDefaultReach));
         setSliderReal("maskFeather", feather);
         setSliderReal("maskEdge", edge);
         setCheckboxValue("maskInvert", m.inverted);

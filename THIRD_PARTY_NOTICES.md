@@ -128,13 +128,13 @@ below and keep their upstream licenses.
   [DepthAnything/Depth-Anything-V2](https://github.com/DepthAnything/Depth-Anything-V2).
   Apache-2.0: [Apache-2.0](licenses/Apache-2.0.txt). Only the Small model is
   Apache-2.0; the larger ones are non-commercial and are not used.
-- **MoGe-2 ViT-S, normals** (Lighting mask). Copyright (c) Microsoft Corporation.
+- **MoGe-2 ViT-S** (Lighting mask). Copyright (c) Microsoft Corporation.
   [microsoft/MoGe](https://github.com/microsoft/MoGe), weights
   [microsoft/moge-2-vits-normal](https://huggingface.co/microsoft/moge-2-vits-normal).
   The weights are CC BY-NC-SA 4.0, **non-commercial**:
   [CC-BY-NC-SA-4.0](licenses/CC-BY-NC-SA-4.0.txt). Winnow changed them: converted to ONNX
-  by `tools/export_surface_normals.py`, in half precision, without the points and scale
-  heads, and with the normals' z axis turned round. The converted file is offered under
+  by `tools/export_surface_shapes.py`, in half precision, without the scale head, and
+  with the normals' z axis turned round. The converted file is offered under
   the same license. The code is MIT, and its DINOv2 modules Apache-2.0:
   [moge](licenses/moge.txt), [Apache-2.0](licenses/Apache-2.0.txt).
   This model was made using the Waymo Open Dataset, provided by Waymo LLC under the Waymo

@@ -78,6 +78,7 @@
 #include "Develop/artblur.h"        // ArtBlur::reach: the Detail patch's padding
 #include "Develop/depthmask.h"
 #include "Develop/lightmask.h"
+#include "Develop/lightshadow.h"
 #include "Develop/lightvariants.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
 #include "Develop/Layers/layerassets.h"     // pixel layers: their pixels
@@ -13909,6 +13910,7 @@ struct CompDesc {
     bool isDepth = false;           // Depth Range: band [rlo,rhi] over the depth field
     std::shared_ptr<const LightMask::NormalRef> shapeRef;   // Lighting: the photo's shapes
     LightMask::Light light;         // ... and the light on them (Feather is in it)
+    std::shared_ptr<const LightMask::ShadowMap> shadows;    // ... which this keeps off
     bool isObject = false;          // Object Mask (SAM 2): per-brush ObjectRef (not shared by path)
     std::shared_ptr<const ObjectMask::ObjectRef> objRef;  // this component's decoded coverage
     /* Subject/Sky/Object: the Feather-blurred coverage map, or null at feather 0. Fetched
@@ -13983,7 +13985,8 @@ inline float evalCompAt(const CompDesc &d, double onx, double ony, size_t k,
         return DepthMask::coverage(*depthp, onx, ony, d.rlo, d.rhi, d.feather,
                                    d.inverted);
     if (d.shapeRef)
-        return LightMask::coverage(*d.shapeRef, d.light, onx, ony, d.inverted);
+        return LightMask::coverage(*d.shapeRef, d.light, onx, ony, d.inverted,
+                                   d.shadows.get());
     if (d.isObject)
         return ObjectMask::coverage(*d.objRef, d.fmap.get(), onx, ony, d.inverted);
     return evalMaskComp(d.param, onx, ony, Wo, Ho);            // invert applied inside
@@ -14807,6 +14810,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             CompDesc d;
             d.shapeRef  = shapes;
             d.light     = LightMask::fromJson(m.paramsJson, m.feather);
+            d.shadows   = LightShadow::mapFor(shapes, d.light);
             d.op        = m.op;
             d.inverted  = m.inverted;
             d.edgePx    = morphPx;
@@ -17099,11 +17103,11 @@ void MW::ensureLightMask(const QString &fPath, const WorkingImage &work,
 {
 /*
     Lighting twin of ensureDepthMask: build (once per image and orientation) the map of
-    surface normals the Lighting mask is computed from (Develop/lightmask.h), from the
+    surfaces the Lighting mask is computed from (Develop/lightmask.h), from the
     developed GLOBAL scope (downscaled, output-oriented). Synchronous on the GUI thread
     (~1 s, plus the model load the first time) behind a "Reading the shapes in the
     photo..." popup and a busy cursor; a failed build, and a photo with no shapes in it,
-    say so (maskNotice). Lazily loads surface_normals.onnx (Utilities/normalpredictor).
+    say so (maskNotice). Lazily loads surface_shapes.onnx (Utilities/normalpredictor).
 
     ORIENTATION is part of what "already current" means, unlike the twins: the normals
     are directions in the oriented photo, so a map from before a rotation is wrong.
@@ -17124,7 +17128,7 @@ void MW::ensureLightMask(const QString &fPath, const WorkingImage &work,
     QElapsedTimer clock;
     clock.start();
 
-    const QString modelPath = ModelStore::path(ModelStore::Model::SurfaceNormals);
+    const QString modelPath = ModelStore::path(ModelStore::Model::SurfaceShapes);
     if (!normalPredictor && modelPath.isEmpty()) {  // downloaded on demand -- see ensureSubjectMask
         AiMaskProbe::note(probeTag + "NO MODEL file");
         return;
@@ -17169,7 +17173,9 @@ void MW::ensureLightMask(const QString &fPath, const WorkingImage &work,
 
     auto r = std::make_shared<LightMask::NormalRef>();
     r->degrees = degrees;
-    const bool ok = normalPredictor->predict(img, r->n, r->w, r->h);
+    std::vector<float> points;
+    const bool ok = normalPredictor->predict(img, r->n, points, r->w, r->h);
+    const bool distances = ok && LightShadow::prepare(*r, points);
     const qint64 modelMs = step.elapsed();
     endBusy();
     if (!ok || !r->valid()) {
@@ -17184,12 +17190,16 @@ void MW::ensureLightMask(const QString &fPath, const WorkingImage &work,
     logMaskTiming("Lighting", fPath, clock.elapsed(), guideMs, modelMs);
 
     const double share = r->surfaceShare();
-    AiMaskProbe::note(probeTag + QString("BUILT %1x%2 deg=%3 surface=%4").arg(r->w).arg(r->h)
-                      .arg(degrees).arg(share, 0, 'f', 3));
+    AiMaskProbe::note(probeTag + QString("BUILT %1x%2 deg=%3 surface=%4 distances=%5 "
+                                         "focal=%6").arg(r->w).arg(r->h).arg(degrees)
+                      .arg(share, 0, 'f', 3).arg(distances).arg(r->focal, 0, 'f', 2));
     /* Not for another selected photo, which the user cannot see. */
     if (!r->hasSurface() && fPath == dm->currentKey)
         maskNotice(noticeKey, "Lighting found no shapes in this photo, so there is nothing "
                               "for the light to fall on.");
+    else if (!distances && fPath == dm->currentKey)
+        maskNotice(noticeKey, "Lighting could not tell the distances in this photo, so "
+                              "Shadows and Reach do nothing here.");
 }
 
 namespace {
@@ -18123,7 +18133,7 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     if (needsSubject)  need << ModelStore::Model::U2Net;        // Background = inverted subject
     else if (isSky)    need << ModelStore::Model::SkySeg << ModelStore::Model::SkySegFormer;
     else if (isDepth)  need << ModelStore::Model::DepthAnything;
-    else if (isLight)  need << ModelStore::Model::SurfaceNormals;
+    else if (isLight)  need << ModelStore::Model::SurfaceShapes;
     else if (isObject && ModelMask::isSam21Object(paramsJson))        // Object (SAM 2.1)
         need << ModelMask::files(ModelMask::kSam21);
     else if (isObject) need << ModelStore::Model::Sam2Encoder << ModelStore::Model::Sam2Decoder;

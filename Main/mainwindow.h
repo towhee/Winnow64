@@ -3999,7 +3999,7 @@ private:
     QString depthModelDeclinedPath;
     class DepthPredictor *depthPredictor = nullptr;
     /* The shapes behind the Lighting mask (LightMask store, a map of surface normals),
-       built once per image and orientation by ensureLightMask (surface_normals.onnx,
+       built once per image and orientation by ensureLightMask (surface_shapes.onnx,
        lazily loaded). */
     void ensureLightMask(const QString &fPath, const WorkingImage &work,
                          const EditParams &base, int degrees);

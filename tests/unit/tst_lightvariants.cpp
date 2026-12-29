@@ -140,7 +140,7 @@ void TestLightVariants::asksForEveryModelAtOnce()
 {
     for (const Variant &v : all()) {
         const auto need = files(v);
-        QVERIFY(need.contains(ModelStore::Model::SurfaceNormals));
+        QVERIFY(need.contains(ModelStore::Model::SurfaceShapes));
         QCOMPARE(need.size(), 1 + (v.model ? ModelMask::files(v.model).size() : 0));
     }
 }

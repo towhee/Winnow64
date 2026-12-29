@@ -895,7 +895,8 @@ QString MW::developDiagnostics()
         else rpt << "\n" << "  depth ref             = (none for current key)";
         if (auto r = LightMask::getRef(cur))
             rpt << "\n" << "  shapes ref            = " << r->w << "x" << r->h
-                << " valid=" << G::s(r->valid()) << " degrees=" << r->degrees;
+                << " valid=" << G::s(r->valid()) << " degrees=" << r->degrees
+                << " distances=" << G::s(r->hasDistances()) << " focal=" << r->focal;
         else rpt << "\n" << "  shapes ref            = (none for current key)";
         {
             QMutexLocker lk(&SubjectMask::refMutex());
