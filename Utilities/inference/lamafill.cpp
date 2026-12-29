@@ -1,5 +1,6 @@
 #include "Utilities/inference/lamafill.h"
 #include "Utilities/inference/inferencesession.h"
+#include "Utilities/inference/filllevel.h"
 #include "Utilities/inference/modelfillcache.h"
 #include "Develop/fillspot.h"
 #include "Main/global.h"
@@ -183,48 +184,6 @@ InferenceSession *SharedSession()
     fallbacks (see apply). The exemplar clone heal (cloneHealOne) bypasses the model and
     needs none of them. See G::spotFillCorrectMode (B cycles it, A/B debug only).
 */
-/*
-    Multiscale "push-pull" (Gortler et al.): smoothly extrapolate `img` (3ch 32F) into the
-    region where weight `w` (1ch 32F) is ~0, using a Gaussian pyramid so even a LARGE hole
-    is filled by a smooth harmonic-like membrane (a single Gaussian can't reach a big
-    hole's centre). Returns a dense 3ch field == orig where w==1, smooth in the hole.
-*/
-cv::Mat pushPull(const cv::Mat &img, const cv::Mat &w)
-{
-    std::vector<cv::Mat> S, W;
-    {
-        std::vector<cv::Mat> ch; cv::split(img, ch);
-        for (auto &c : ch) c = c.mul(w);                 // premultiply by weight
-        cv::Mat s0; cv::merge(ch, s0);
-        S.push_back(s0);
-        W.push_back(w.clone());
-    }
-    while (S.back().rows > 2 && S.back().cols > 2) {      // pull: build the pyramid
-        cv::Mat sd, wd;
-        cv::pyrDown(S.back(), sd);
-        cv::pyrDown(W.back(), wd);
-        S.push_back(sd);
-        W.push_back(wd);
-    }
-    cv::Mat up;                                          // push: coarse -> fine
-    for (int i = int(S.size()) - 1; i >= 0; --i) {
-        std::vector<cv::Mat> sc; cv::split(S[i], sc);
-        cv::Mat denom = W[i] + 1e-6f;
-        for (auto &c : sc) cv::divide(c, denom, c);       // normalized value this level
-        cv::Mat norm; cv::merge(sc, norm);
-        cv::Mat conf; cv::min(W[i], 1.0, conf);           // 0..1 confidence
-        if (up.empty()) { up = norm; continue; }
-        cv::Mat up2; cv::resize(up, up2, norm.size());
-        cv::Mat inv = 1.0f - conf;
-        std::vector<cv::Mat> nc, uc, oc(3);
-        cv::split(norm, nc); cv::split(up2, uc);
-        for (int k = 0; k < 3; ++k)            // norm if confident, else coarse
-            oc[k] = nc[k].mul(conf) + uc[k].mul(inv);
-        cv::merge(oc, up);
-    }
-    return up;
-}
-
 cv::Mat applyFillCorrection(const cv::Mat &model, const cv::Mat &orig, const cv::Mat &hard,
                             int mode)
 {
@@ -235,19 +194,20 @@ cv::Mat applyFillCorrection(const cv::Mat &model, const cv::Mat &orig, const cv:
         hard.convertTo(m8, CV_8U, 255.0);
         cv::Mat mask; cv::threshold(m8, mask, 127, 255, cv::THRESH_BINARY);
         const cv::Rect bb = cv::boundingRect(mask);
-        /* seamlessClone needs a non-empty mask strictly inside the frame; bail to the raw
-           model (no-op) if the hole is empty or touches an edge (Poisson unstable). */
-        if (bb.area() <= 0 || bb.x <= 1 || bb.y <= 1 ||
+        if (bb.area() <= 0) return model;
+        /* seamlessClone needs the mask strictly inside the frame. A hole that runs off it
+           (a post, a stalk) has its level matched from the sides that are in the photo:
+           left as the model made it, it showed as a faint band. */
+        if (bb.x <= 1 || bb.y <= 1 ||
             bb.br().x >= model.cols - 1 || bb.br().y >= model.rows - 1) {
-            qDebug() << "[A/B] mode1 Poisson -> RAW fallback (empty/edge)";  // TEMP
-            return model;
+            return FillLevel::matchRim(model, orig, hard);
         }
         const cv::Point center(bb.x + bb.width / 2, bb.y + bb.height / 2);
         cv::Mat out8;
         try { cv::seamlessClone(src8, dst8, mask, center, out8, cv::NORMAL_CLONE); }
         catch (const cv::Exception &e) {
-            qDebug() << "[A/B] mode1 Poisson -> RAW fallback (exc)" << e.what();  // TEMP
-            return model;
+            qDebug() << "[A/B] mode1 Poisson -> rim match (exc)" << e.what();  // TEMP
+            return FillLevel::matchRim(model, orig, hard);
         }
         qDebug() << "[A/B] mode1 Poisson seamlessClone EXECUTED";  // TEMP
         cv::Mat out32; out8.convertTo(out32, CV_32FC3);
@@ -260,7 +220,7 @@ cv::Mat applyFillCorrection(const cv::Mat &model, const cv::Mat &orig, const cv:
         cv::Mat keep = 1.0f - hard;                      // 32F, 1 outside the hole
         if (mode == 3) {                                 // PURE harmonic fill (no model)
             qDebug() << "[A/B] mode3 harmonic (push-pull, no model) EXECUTED";  // TEMP
-            return pushPull(orig, keep);                 // seamless on a smooth surface
+            return FillLevel::pushPull(orig, keep);      // seamless on a smooth surface
         }
         /* mode 2: keep the model's texture, take the surround's level -- as a DOUBLE
            membrane: corrected = model - pushPull(model) + pushPull(orig), folded into
@@ -269,7 +229,7 @@ cv::Mat applyFillCorrection(const cv::Mat &model, const cv::Mat &orig, const cv:
            luma warm bump at the heal centre); the model's own membrane is boundary-
            aware, so everything the membrane can represent comes from the surround and
            only boundary-consistent model texture survives, per channel. */
-        cv::Mat out32 = model + pushPull(orig - model, keep);
+        cv::Mat out32 = model + FillLevel::pushPull(orig - model, keep);
         qDebug() << "[A/B] mode2 membrane transfer (push-pull) EXECUTED";  // TEMP
         return out32;
     }

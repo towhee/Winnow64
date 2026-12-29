@@ -847,6 +847,10 @@ winnow_test_link_opencv(tst_cropaspect PRIVATE opencv_core opencv_imgproc)
 # and the timings for the record.
 winnow_add_unit_test(tst_artblur unit/tst_artblur.cpp)
 winnow_test_link_opencv(tst_artblur PRIVATE opencv_core opencv_imgproc)
+# tst_filllevel tests the level match of an Inpaint fill that runs off the frame
+# (header-only Utilities/inference/filllevel.h).
+winnow_add_unit_test(tst_filllevel unit/tst_filllevel.cpp)
+winnow_test_link_opencv(tst_filllevel PRIVATE opencv_core opencv_imgproc)
 # tst_modelfillcache tests the Inpaint cache (header-only
 # Utilities/inference/modelfillcache.h): an unchanged input reuses a LaMa fill untouched,
 # a tone change maps it, moved content is refused, grain does not refuse, and the store

@@ -975,6 +975,7 @@ set(WINNOW_HEADERS
     Utilities/inference/ortbackend.h
     Utilities/inference/miganfill.h
     Utilities/inference/lamafill.h
+    Utilities/inference/filllevel.h
     Utilities/inference/modelfillcache.h
     Utilities/inference/imageembedder.h
     Utilities/subjectpredictor.h
