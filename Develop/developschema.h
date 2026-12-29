@@ -50,7 +50,7 @@ namespace DevelopSchema {
 
 /* The schema version this build reads and writes. Must equal the `to` of the last
    released step (tst_developschema checks). */
-constexpr int kVersion = 6;
+constexpr int kVersion = 7;
 
 struct Step {
     int         to;         // the version this step produces (previous + 1)
@@ -120,6 +120,10 @@ inline const QVector<Step> &releasedSteps()
             but is read.
         */
         { 6, "2026-12-23", "Text and shape layers", nullptr, nullptr },
+        /*
+            7: THE LIGHTING MASK (MaskTool::Lighting). Converts nothing, as 4.
+        */
+        { 7, "2026-12-29", "Lighting masks", nullptr, nullptr },
     };
     return steps;
 }

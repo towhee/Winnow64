@@ -283,6 +283,24 @@ winnow_add_unit_test(tst_maskfalloff unit/tst_maskfalloff.cpp)
 # tst_beammask tests the Beam Gradient submask's shape (Develop/beammask.h, header-only):
 # both sides alike, the whole-frame run, and the taper meeting at the named end.
 winnow_add_unit_test(tst_beammask unit/tst_beammask.cpp)
+# tst_lightmask tests the Lighting submask (Develop/lightmask.h, header-only): a synthetic
+# sphere lit from every side, what Spread / Feather / Ambient / Invert promise, sky, the
+# stored settings, and a photo turned together with its light. Plus NormalPredictor's
+# clean-up of the model's answer. With WINNOW_TEST_NORMALS_MODEL set to a
+# surface_normals.onnx it also runs the model.
+winnow_add_unit_test(tst_lightmask unit/tst_lightmask.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/normalpredictor.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
+winnow_test_link_opencv(tst_lightmask PRIVATE opencv_core opencv_imgproc)
+if(APPLE AND ORT_INCLUDE_DIR AND ORT_LIB)
+    target_include_directories(tst_lightmask PRIVATE ${ORT_INCLUDE_DIR})
+    target_link_libraries(tst_lightmask PRIVATE ${ORT_LIB})
+    target_compile_definitions(tst_lightmask PRIVATE WINNOW_HAVE_ORT)
+endif()
+# tst_lightvariants tests the ready-made Lighting masks (Develop/lightvariants.h,
+# header-only): what each is made of, that it survives a sidecar, and its warmth.
+winnow_add_unit_test(tst_lightvariants unit/tst_lightvariants.cpp)
 # tst_stalethumb tests Image/stalethumb.h (header-only): recognising an embedded JPEG
 # thumbnail left behind when the image's pixels were rotated, raw and cached.
 winnow_add_unit_test(tst_stalethumb unit/tst_stalethumb.cpp)
@@ -569,6 +587,13 @@ winnow_add_unit_test(tst_selection unit/tst_selection.cpp
     ${CMAKE_SOURCE_DIR}/Develop/selectiontool.cpp
     ${CMAKE_SOURCE_DIR}/Develop/selectiontool.h)
 target_link_libraries(tst_selection PRIVATE winnow_test_develop)
+
+# tst_lighttool drives the Lighting submask's sun (Develop/lighttool.h) with no window: the
+# drag, the panel's sliders, the keys, and a straightened photo.
+winnow_add_unit_test(tst_lighttool unit/tst_lighttool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/lighttool.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/lighttool.h)
+target_link_libraries(tst_lighttool PRIVATE winnow_test_develop)
 
 # tst_clipboardimage: Copy Pixels' formats, encoded and read back (Utilities/clipboardimage).
 winnow_add_unit_test(tst_clipboardimage unit/tst_clipboardimage.cpp

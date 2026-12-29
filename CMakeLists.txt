@@ -208,6 +208,7 @@ set(WINNOW_SOURCES
     Develop/Layers/shapetool.cpp
     Develop/Layers/texttool.cpp
     Develop/selectiontool.cpp
+    Develop/lighttool.cpp
     Develop/Layers/layerdrawing.cpp
     Develop/Layers/layerstrokes.cpp
     Develop/Layers/pixellayer.cpp
@@ -546,6 +547,7 @@ set(WINNOW_SOURCES
     Utilities/segmenter.cpp
     Utilities/skypredictor.cpp
     Utilities/depthpredictor.cpp
+    Utilities/normalpredictor.cpp
     Utilities/foldercompressor.cpp
     Utilities/displaycolor.cpp
     Utilities/findbar.cpp
@@ -692,8 +694,11 @@ set(WINNOW_HEADERS
     Develop/developrevision.h
     Develop/inputtransform.h
     Develop/beammask.h
+    Develop/lightmask.h
+    Develop/lightvariants.h
     Develop/selectionmask.h
     Develop/selectiontool.h
+    Develop/lighttool.h
     Develop/toolcanvas.h
     Develop/maskfalloff.h
     Develop/outputtransform.h
@@ -983,6 +988,7 @@ set(WINNOW_HEADERS
     Utilities/segmenter.h
     Utilities/skypredictor.h
     Utilities/depthpredictor.h
+    Utilities/normalpredictor.h
     Utilities/foldercompressor.h
     Utilities/displaycolor.h
     Utilities/helpassembler.h

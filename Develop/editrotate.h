@@ -8,6 +8,7 @@
 #include <QString>
 
 #include "Develop/editstack.h"
+#include "Develop/lightmask.h"
 
 /*
     Keep a Develop recipe glued to the photo when the image is ROTATED (Cmd+[ / Cmd+]).
@@ -45,6 +46,8 @@
                                                   fraction of the long edge and its eraser
                                                   strokes are in its own frame, so both
                                                   are unchanged
+      Lighting's az (where its light comes from)  + the turn, wrapped to -180..180; its
+                                                  height is toward the camera: unchanged
       color / luminance / depth ranges, AI masks unchanged (not positional)
 
     Pure and header-only, so tst_editrotate can pin it.
@@ -106,6 +109,9 @@ inline QString maskParams(int tool, const QString &json, int degrees)
     QJsonObject o = d.object();
 
     switch (MaskTool(tool)) {
+    case MaskTool::Lighting:        // a missing az is the default light, which turns too
+        o["az"] = LightMask::wrapAz(o.value("az").toDouble(LightMask::kDefaultAz) + degrees);
+        return toJson(o);
     case MaskTool::LinearGradient:
     case MaskTool::Beam: {          // Beam's width is a short-side fraction: unchanged
         if (!o.contains("x1") || !o.contains("x2")) return json;

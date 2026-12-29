@@ -30,6 +30,7 @@ class MW;
 class ToneRegionSlider;
 class ScopeHeader;
 struct DrawnCommands;
+namespace LightVariants { struct Variant; }   // Develop/lightvariants.h
 class RawPanel;
 class MaskPanel;
 class LayerNotice;
@@ -929,7 +930,7 @@ public slots:
     void sectionHelp(int group);                  // Basic / Curves / ... section help
     void editsHelp();                             // Edits (scope list) band help
     void submasksHelp();                          // Submasks band help (the submasks page)
-    void maskToolHelp();                          // selected submask's [?] (Refine Brush)
+    void maskToolHelp();                          // selected submask's [?] (Lighting, Refine Brush)
     void rawHelp();                               // Raw panel help ([?] and its context menu)
     void transformHelp();                         // Transform panel help ([?] and its context menu)
     void spotHelp();                              // Replace tools help (menu + panel [?])
@@ -1908,7 +1909,7 @@ private:
          usually describes pixels chosen on THIS image -- a brush stroke, a gradient
          placed on its horizon -- so an edit made inside one stays on the current image,
          the same rule presets follow (the mask never travels). THE EXCEPTION is a scope
-         built only from Subject / Sky / Background submasks: the model redraws that
+         built only from Subject / Sky / Background / Lighting submasks: a model redraws that
          selection from each image's own pixels, so "the sky" means the same thing on
          every image. Such a scope is LINKED (EditScope::link) and travels whole --
          created on each selected image that lacks it, its submask list, mask settings
@@ -2023,7 +2024,7 @@ private:
     /* Apply one batch's linked-scope changes to a target image's stack. */
     void applyLinkedScopes(const EditStack &src, EditStack &t,
                            const QHash<QString, ScopeSync> &sync) const;
-    /* True for a mask scope whose every submask is Subject, Sky or Background. */
+    /* True for a mask scope whose every submask fits any photo (maskToolFitsAnyPhoto). */
     static bool isPortableScope(const EditScope &l);
     Geometry propagateGeomBase;            // current image geometry at last commit
     QSet<QString> pendingFields;           // fields waiting to be copied to the targets
@@ -2390,6 +2391,9 @@ private:
        carries Add until the submask lands -- it seeds pendingOp/latchedMaskOp/
        chosenMaskOp, which the veil, the render and the canvas chip preview. */
     void addMaskLayer(int tool);     // newScope once the tool is known
+    /* New mask > Lighting's ready-made versions: the whole mask at once, submasks and
+       starting adjustments (Develop/lightvariants.h). */
+    void addLightVariant(const LightVariants::Variant &v);
     void beginMaskTool(int tool, int op = int(MaskOp::Add));
     void openPendingSubmask(const MaskComponent &m, int op);
     void hintToolUse(const QString &hint, const QString &countKey);
@@ -2417,6 +2421,9 @@ private:
     /* The paramsJson picked when chooseMaskTool returns a model mask
        (MaskTool::Model, or Object with "model":"sam2.1s"; Develop/modelmask.h). */
     QString chosenModelParams;
+    /* The ready-made Lighting mask picked in New mask > Lighting; empty = the plain
+       submask. addMaskLayer makes it. */
+    QString chosenLightVariant;
     void cancelMaskTool();                   // [x]/Esc: discard the pending submask
     MaskComponent *editingMaskComp();        // the tool being built, or null
     const MaskComponent *editingMaskComp() const

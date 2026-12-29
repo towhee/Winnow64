@@ -178,6 +178,7 @@ struct ModelMaskCache;         // model mask sessions (mainwindow.cpp)
 class QNetworkAccessManager;
 namespace LensDb { struct Shot; }
 namespace SkyPaint { struct Session; }   // Develop/skypaint.h
+namespace LightVariants { struct Variant; }   // Develop/lightvariants.h
 namespace Segmenter { class Job; struct Segmentation; }
 struct EdgeMatteRequest;                // Refine Edge; defined in mainwindow.cpp
 class QNetworkReply;
@@ -3932,6 +3933,12 @@ private:
        gesture came back empty or failed -- otherwise it is indistinguishable from "not
        built yet". */
     void reportEmptyAiMask(int tool, const QString &fPath);
+    /* A ready-made Lighting mask is about to be made (DevelopProperties::addLightVariant):
+       get its models and find its shapes and its part of the photo. False, having said
+       why, when it could not be made or would cover nothing. az is where its light
+       should start. */
+    bool readyLightVariant(const LightVariants::Variant &v,
+                           const std::shared_ptr<const WorkingImage> &work, double &az);
     /* A mask build that failed or found nothing says so: a popup ONCE per key (tool +
        image, or tool + trace) -- the builders re-enter from every render -- plus the
        issue log. onAiMaskEditBegin removes the tool's key, so each add / select of the
@@ -3991,6 +3998,13 @@ private:
        image, as a Lens Blur drag re-emits depthWanted on every tick. */
     QString depthModelDeclinedPath;
     class DepthPredictor *depthPredictor = nullptr;
+    /* The shapes behind the Lighting mask (LightMask store, a map of surface normals),
+       built once per image and orientation by ensureLightMask (surface_normals.onnx,
+       lazily loaded). */
+    void ensureLightMask(const QString &fPath, const WorkingImage &work,
+                         const EditParams &base, int degrees);
+    QString developShapeRefPath;
+    class NormalPredictor *normalPredictor = nullptr;
     /* AI "Object Mask" (SAM 2): a PROMPTABLE brush mask. Two-phase, unlike the other AI masks:
        ensureObjectMask encodes the developed base ONCE per image (cached in objectMaskPredictor)
        then decodes the component's brush stroke (paramsJson) into an ObjectRef. Because the coverage

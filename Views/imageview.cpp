@@ -9,6 +9,7 @@
 #include "Utilities/cloudroots.h"
 #include "Develop/Layers/texttool.h"
 #include "Develop/selectiontool.h"
+#include "Develop/lighttool.h"
 #include "Develop/Transform/croptransform.h"
 #include "Cache/devpreviewcache.h"
 #include "Image/slidepreview.h"
@@ -270,6 +271,24 @@ ImageView::ImageView(QWidget *parent,
             [this](const QString &params, bool done) {
         /* As a handle drag: throttled while it moves, and always sent when it ends. */
         if (!done) { maskEmitLiveGeometry(LiveEmit::Selection); return; }
+        maskStrokeLiveClock.invalidate();
+        emit maskGeometryChanged(params);
+    });
+
+    canvas.pictureInView = [this]() -> QRectF {
+        if (!pmItem) return viewport()->rect();
+        const QRectF photo = mapFromScene(pmItem->mapToScene(pmItem->boundingRect()))
+                                 .boundingRect();
+        const QRectF seen = photo & QRectF(viewport()->rect());
+        return seen.isEmpty() ? QRectF(viewport()->rect()) : seen;
+    };
+    lightCanvas = new LightTool(canvas, this);
+    connect(lightCanvas, &LightTool::opStarted, this, &ImageView::maskOpActionStarted);
+    connect(lightCanvas, &LightTool::shaped, this,
+            [this](const QString &params, bool done) {
+        maskRangeParams = params;               // the tint, drawn from these, follows
+        maskRangePreview = QImage();
+        if (!done) { maskEmitLiveGeometry(LiveEmit::Light); return; }
         maskStrokeLiveClock.invalidate();
         emit maskGeometryChanged(params);
     });
@@ -1123,6 +1142,9 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
                         : maskTool == int(MaskTool::Lasso) ? SelectionTool::Lasso
                                                            : SelectionTool::Marquee,
                         paramsJson, sameSelection);
+    lightCanvas->setHidden(pinsHidden);
+    if (maskIsLight()) lightCanvas->begin(paramsJson);
+    else lightCanvas->end();
     /* After maskEditMode: objectBuildPending / the stroke count read it, so sent from
        the Object block above, a freshly opened built submask reported "no strokes" and
        the panel asked for an outline that was already there. */
@@ -1134,6 +1156,7 @@ void ImageView::beginMaskEdit(int tool, int op, bool inverted, const QString &pa
     rangeLoupeOn = false;            // no sampling loupe until the pointer is over image
     if (maskTool == 3) setCursor(dropperCursor);   // the pipette is "in the user's hand"
     if (selectCanvas->isActive() && !spacePanOverride) setCursor(selectCanvas->cursor());
+    if (lightCanvas->isActive() && !spacePanOverride) setCursor(lightCanvas->cursor());
     maskDrag = -1;
     viewport()->update();
 }
@@ -1162,6 +1185,7 @@ void ImageView::endMaskEdit()
     }
     if (G::isLogger) G::log("ImageView::endMaskEdit");
     selectCanvas->end();
+    lightCanvas->end();
     maskEditMode = false;
     maskDrag = -1;
     maskPainting = false;
@@ -1382,6 +1406,7 @@ void ImageView::setToolPinsHidden(bool hidden)
     }
     selectCanvas->setHidden(hidden);
     if (selectCanvas->isActive()) setCursor(selectCanvas->cursor());
+    lightCanvas->setHidden(hidden);
     viewport()->update();
 }
 
@@ -2137,6 +2162,18 @@ bool ImageView::selectionOwnsMouse() const
            && !pointColorPickMode && !lensFocusPickMode;
 }
 
+bool ImageView::lightOwnsMouse() const
+{
+    return maskEditMode && lightCanvas->isActive() && !cropActive() && !kaleidoActive()
+           && !spotEditMode && !layerCanvas->isActive() && !wbPickMode && !detailPickMode
+           && !pointColorPickMode && !lensFocusPickMode;
+}
+
+bool ImageView::lightWants(const QKeyEvent *event) const
+{
+    return lightOwnsMouse() && lightCanvas->wants(event);
+}
+
 bool ImageView::selectionWants(const QKeyEvent *event) const
 {
     return selectionOwnsMouse() && selectCanvas->wants(event);
@@ -2177,7 +2214,8 @@ void ImageView::setSpacePanOverride(bool on)
     const bool gestureInFlight = isLeftMouseBtnPressed || maskPainting || spotPainting
                               || maskObjDrawing || maskDrag >= 0 || cropDrag >= 0 || kaleidoDrag >= 0
                               || cropLevelDragging || layerCanvas->isDragging()
-                              || itemCanvas->isDragging() || selectCanvas->isDown();
+                              || itemCanvas->isDragging() || selectCanvas->isDown()
+                              || lightCanvas->isDown();
     if (gestureInFlight) { spacePanDeferred = true; spacePanDeferredVal = on; return; }
     spacePanDeferred = false;
     spacePanOverride = on;
@@ -2188,6 +2226,7 @@ void ImageView::setSpacePanOverride(bool on)
         layerCanvas->leave();
         itemCanvas->leave();
         selectCanvas->leave();
+        lightCanvas->leave();
         /* The crop pads the scene so the image can always pan under the frame. */
         setCursor(isScrollable || cropActive() ? Qt::OpenHandCursor : Qt::ArrowCursor);
     }
@@ -2197,6 +2236,7 @@ void ImageView::setSpacePanOverride(bool on)
         else if (spotEditMode) setCursor(Qt::BlankCursor);   // brush-size circle is the cursor
         else if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());
         else if (selectCanvas->isActive()) setCursor(selectCanvas->cursor());
+        else if (lightCanvas->isActive()) setCursor(lightCanvas->cursor());
         else if (isScrollable) setCursor(Qt::OpenHandCursor);
         else setCursor(Qt::ArrowCursor);
     }
@@ -2762,8 +2802,10 @@ void ImageView::setMaskInverted(bool inverted)
 
 void ImageView::setMaskRangeParams(const QString &paramsJson)
 {
-    if (!maskIsRange() && !maskIsDepth()) return;   // Depth reuses lo/hi via maskRangeChanged
+    /* Depth (lo/hi) and Lighting come this way too. */
+    if (!maskIsRange() && !maskIsDepth() && !maskIsLight()) return;
     maskRangeParams = paramsJson;
+    if (maskIsLight()) lightCanvas->setParams(paramsJson);
     rebuildContentPreview();
     if (maskEditMode && (maskHover || maskIsContent())) viewport()->update();
 }
@@ -4343,6 +4385,7 @@ int ImageView::maskHitTest(QPoint vp) const
     if (maskTool == 2 || maskIsObject()) return -1;   // Brush/Object paint, no drag handles
     if (maskIsSegmenter()) return -1;                 // clicks, no handles
     if (maskIsSelection()) return -1;                 // selectCanvas has its own
+    if (maskIsLight()) return -1;                     // and lightCanvas
     const double rHandle = 11;          // px pick radius
     const QPointF p(vp);
 
@@ -4537,7 +4580,17 @@ void ImageView::drawForeground(QPainter *painter, const QRectF &rect)
     else if (maskTool == 2) drawBrushMask(painter, br, tint);
     else if (maskIsObject()) drawObjectMask(painter, br, tint || (objPending && showTint));
     else if (maskIsSegmenter()) { drawSegmenter(painter, tint); drawSegmenterChip(painter); }
-    else if (content)       drawRangeMask(painter, br, tint);
+    else if (content) {
+        drawRangeMask(painter, br, tint);
+        /* The sun only with the pointer over the photo, as every handle, or for a moment
+           when a slider moves it: the face it lights has to be seen without it. */
+        if (maskIsLight() && (maskHandlesEditable() || lightCanvas->isShowing())) {
+            painter->save();
+            painter->resetTransform();
+            lightCanvas->paint(painter);
+            painter->restore();
+        }
+    }
     else if (maskIsSelection()) {               // its coverage is MW's veil
         painter->save();
         painter->resetTransform();
@@ -5634,6 +5687,7 @@ void ImageView::maskEmitLiveGeometry(LiveEmit kind)
     const bool live = (kind == LiveEmit::Wheel) ? true
                     : (kind == LiveEmit::Brush) ? maskPainting
                     : (kind == LiveEmit::Selection) ? selectCanvas->isDragging()
+                    : (kind == LiveEmit::Light) ? lightCanvas->isDown()
                                                     : (maskDrag >= 0);
     if (!live) return;
     if (kind == LiveEmit::Brush && maskStrokePts.size() < 2)
@@ -5661,6 +5715,7 @@ void ImageView::maskEmitLiveGeometry(LiveEmit kind)
     maskStrokeLiveClock.restart();
     emit maskGeometryChanged(kind == LiveEmit::Brush ? brushParamsJson(true)
                              : kind == LiveEmit::Selection ? selectCanvas->params()
+                             : kind == LiveEmit::Light ? lightCanvas->params()
                                                            : maskParamsJson());
 }
 
@@ -6075,6 +6130,9 @@ void ImageView::rebuildContentPreview()
 {
     /* All content masks tint the SAME maskRangePreview buffer; only the coverage source differs.
        Background shares the Subject saliency (inverted inside buildSubjectPreview). */
+    /* Lighting's is made when it is painted: a drag moves it many times a second, mostly
+       under MW's veil, where it is not seen. */
+    if (maskIsLight()) { maskRangePreview = QImage(); return; }
     if      (maskIsSubject() || maskIsBackground()) buildSubjectPreview();
     else if (maskIsSky())                           buildSkyPreview();
     else if (maskIsDepth())                         buildDepthPreview();
@@ -6192,6 +6250,39 @@ void ImageView::buildDepthPreview()
     maskRangePreview = img;
 }
 
+void ImageView::buildLightPreview()
+{
+    /* Lighting tint: the shared map of surface directions (built + registered by
+       MW::ensureLightMask) under this light, with the render's own LightMask::coverage. */
+    maskRangePreview = QImage();
+    if (currentImagePath.isEmpty() || !pmItem) return;
+    const auto ref = LightMask::getRef(currentImagePath);
+    if (!ref || !ref->valid()) return;
+    const QSizeF fr = maskNormFrameSize();
+    if (fr.width() <= 0 || fr.height() <= 0) return;
+
+    const double longE = std::max(fr.width(), fr.height());
+    const double s = std::min(1.0, 1024.0 / longE);             // the map has no more in it
+    const int tw = std::max(1, int(fr.width()  * s));
+    const int th = std::max(1, int(fr.height() * s));
+
+    const LightMask::Light light = LightMask::fromJson(maskRangeParams, maskFeather);
+    const QColor base = maskTintColor();
+    const int R = base.red(), Gc = base.green(), B = base.blue();
+
+    QImage img(tw, th, QImage::Format_ARGB32);
+    for (int y = 0; y < th; ++y) {
+        QRgb *line = reinterpret_cast<QRgb*>(img.scanLine(y));
+        const double ony = (y + 0.5) / th;
+        for (int x = 0; x < tw; ++x) {
+            const float cov = LightMask::coverage(*ref, light, (x + 0.5) / tw, ony,
+                                                  maskInverted);
+            line[x] = qRgba(R, Gc, B, int(cov * 150.0f + 0.5f));
+        }
+    }
+    maskRangePreview = img;
+}
+
 void ImageView::rangeSwatchRects(QVector<QRectF> &out) const
 {
     /* A row of color swatches along the bottom-left of the viewport (constant on-screen size). */
@@ -6232,7 +6323,10 @@ void ImageView::drawRangeMask(QPainter *painter, const QRectF &br, bool drawTint
     /* 1) Coverage tint over the photo (scene coords, scales with the image). Skipped when the
        whole-mask composite tint is already shown (drawTint=false): only the swatches are drawn. */
     /* heal if the ref arrived after beginMaskEdit */
-    if (drawTint && maskRangePreview.isNull()) rebuildContentPreview();
+    if (drawTint && maskRangePreview.isNull()) {
+        if (maskIsLight()) buildLightPreview();
+        else rebuildContentPreview();
+    }
     if (drawTint && !maskRangePreview.isNull()) maskDrawSpaceImage(painter, maskRangePreview);
     /* 2) Color Range: the sampled-color swatches (viewport coords). Click a swatch to remove it. */
     if (maskTool == 3) {
@@ -7273,6 +7367,7 @@ void ImageView::leaveEvent(QEvent *event)
     if (layerCanvas->isActive()) layerCanvas->leave();
     itemCanvas->leave();
     if (selectCanvas->isActive()) selectCanvas->leave();
+    lightCanvas->leave();
     if (maskEditMode && maskHover && !maskPainting && !maskObjDrawing) {   // hide on leave (not mid-stroke/lasso)
         maskHover = false;
         maskDrag = -1;
@@ -7521,9 +7616,11 @@ bool ImageView::event(QEvent *event) {
         return true;
     }
 
-    /* The Lasso: Return, Esc and Backspace while an outline is being drawn. */
+    /* The Lasso: Return, Esc and Backspace while an outline is being drawn. The arrow keys
+       with the pointer on a Lighting mask's sun. */
     if (event->type() == QEvent::ShortcutOverride
-        && selectionWants(static_cast<QKeyEvent *>(event))) {
+        && (selectionWants(static_cast<QKeyEvent *>(event))
+            || lightWants(static_cast<QKeyEvent *>(event)))) {
         event->accept();
         return true;
     }
@@ -7607,6 +7704,7 @@ void ImageView::keyPressEvent(QKeyEvent *event){
     if (spotToolKey(event)) return;
     if (layerCanvas->key(event)) return;
     if (selectionWants(event) && selectCanvas->key(event)) return;
+    if (lightWants(event) && lightCanvas->key(event)) return;
     /* Segmenter: [ = smaller pieces (finer Detail), ] = bigger pieces -- the same sense
        [ and ] have for a brush's size. */
     if (maskEditMode && maskIsSegmenter()
@@ -7665,6 +7763,13 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
     if (!spacePanOverride && selectionOwnsMouse() && event->button() == Qt::LeftButton) {
         selectCanvas->doubleClick(event->position(), event->modifiers());
         setCursor(selectCanvas->cursor());
+        event->accept();
+        return;
+    }
+    /* On a Lighting mask's sun: the starting light again. */
+    if (!spacePanOverride && lightOwnsMouse() && event->button() == Qt::LeftButton
+        && lightCanvas->doubleClick(event->position())) {
+        setCursor(lightCanvas->cursor());
         event->accept();
         return;
     }
@@ -7993,6 +8098,15 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         selectCanvas->press(event->position(), event->modifiers());
         setCursor(selectCanvas->cursor());
         return;
+    }
+
+    /* Lighting: the sun. A press beside it does nothing, as beside a gradient's handles. */
+    if (!spacePanOverride && lightOwnsMouse() && event->button() == Qt::LeftButton) {
+        maskStrokeLiveClock.invalidate();
+        if (lightCanvas->press(event->position())) {
+            setCursor(lightCanvas->cursor());
+            return;
+        }
     }
 
     /* Brush: a left press begins a stroke (Alt = erase). Painting consumes the event so the image
@@ -8417,6 +8531,11 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         setCursor(selectCanvas->cursor());
         if (selectCanvas->isDown()) return;
     }
+    if (lightCanvas->isDown() || (!spacePanOverride && lightOwnsMouse())) {
+        lightCanvas->move(event->position(), event->modifiers());
+        setCursor(lightCanvas->cursor());
+        if (lightCanvas->isDown()) return;
+    }
 
     /* Mask edit drag. Linear: endpoint rotate+scale about centre, or translate. Radial: centre
        move, axis-handle resize, or outline rotate. */
@@ -8506,7 +8625,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
             viewport()->update();
         }
         else if (maskIsSegmenter()) segUpdateHover(event->pos());
-        else if (maskIsSelection()) {}          // set above
+        else if (maskIsSelection() || maskIsLight()) {}         // set above
         else setCursor(maskHitTest(event->pos()) >= 0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
     }
 
@@ -8748,6 +8867,13 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         isLeftMouseBtnPressed = false;
         selectCanvas->release();
         if (selectCanvas->isActive()) setCursor(selectCanvas->cursor());
+        return;
+    }
+
+    if (lightCanvas->isDown() && event->button() == Qt::LeftButton) {
+        isLeftMouseBtnPressed = false;
+        lightCanvas->release();
+        setCursor(lightCanvas->cursor());
         return;
     }
 

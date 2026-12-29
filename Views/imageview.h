@@ -26,7 +26,8 @@
 
 namespace Segmenter { struct Segmentation; }
 
-class SelectionTool;             // Develop/selectiontool.h
+class SelectionTool;
+class LightTool;             // Develop/selectiontool.h
 
 class ImageView : public QGraphicsView
 {
@@ -261,6 +262,10 @@ public slots:
     /* The Lasso and the Marquee (Develop/selectiontool.h), on while such a submask is the
        one being edited. */
     SelectionTool *selectionTool() const { return selectCanvas; }
+    /* The Lighting submask's sun (Develop/lighttool.h): the arrow keys, while the pointer
+       is on it. */
+    LightTool *lightTool() const { return lightCanvas; }
+    bool lightWants(const QKeyEvent *event) const;
     /* Is this key the Lasso's now? Not while a tool or picker taken up over it has the
        canvas: its keys follow the mouse. */
     bool selectionWants(const QKeyEvent *event) const;
@@ -1010,7 +1015,7 @@ private:
     static constexpr int kMaskStrokeLiveMs = 100;
     /* Wheel = a wheel / two-finger resize of the Radial ellipse: there is no mouse
        button held, so it has no `live` flag of its own -- see maskEmitLiveGeometry. */
-    enum class LiveEmit { Brush, Handle, Wheel, Selection };    // the gesture emitting
+    enum class LiveEmit { Brush, Handle, Wheel, Selection, Light };  // the gesture emitting
     std::shared_ptr<const BrushStamp::Guide> maskGuide;   // auto-mask color guide (this image)
     /* Guide pixels the brush DIAMETER should span; ensureAutoGuide sizes the guide from it
        and the current brush, so a small brush gets a finer guide (see there). */
@@ -1092,10 +1097,11 @@ private:
 
     bool    maskHandlesEditable() const { return maskEditMode && maskHover && pmItem && pmItem->isVisible(); }
     bool    pinsHidden = false;         // H: see setToolPinsHidden
-    /* A Linear / Radial / Beam gradient, a Lasso or a Marquee: the tools whose handles
-       and outlines H hides. */
+    /* A Linear / Radial / Beam gradient, a Lasso, a Marquee or a Lighting mask: the
+       tools whose handles and outlines H hides. */
     bool    maskHasHandles() const
-            { return maskTool == 0 || maskTool == 1 || maskIsBeam() || maskIsSelection(); }
+            { return maskTool == 0 || maskTool == 1 || maskIsBeam() || maskIsSelection()
+                     || maskIsLight(); }
     /* Show the image desaturated? Only while an overlay is actually being shown (a tool
        is expanded or a committed mask's veil is up, and "M"/"O" has not hidden it), so
        hiding the overlay brings the color back and nothing outside Develop is affected.
@@ -1125,6 +1131,8 @@ private:
     void pressInText(QPointF at);
     QSizeF     layerFrame;
     SelectionTool *selectCanvas = nullptr;
+    LightTool *lightCanvas = nullptr;
+    bool lightOwnsMouse() const;                    // as selectionOwnsMouse
     QString        selectPath;                      // the image its submask is on
     QPointF maskViewportToImage(QPoint vp) const;   // viewport px -> image px (pmItem)
     /* ------- Mask space vs displayed space -------
@@ -1225,8 +1233,11 @@ private:
     bool    maskIsBeam()       const { return maskTool == 12; }  // two-sided tapered gradient
     /* Lasso, Marquee: selectCanvas has their gestures. */
     bool    maskIsSelection()  const { return maskTool == 15 || maskTool == 16; }
+    /* Lighting: a content tint, and a sun on the photo that lightCanvas has. */
+    bool    maskIsLight()      const { return maskTool == int(MaskTool::Lighting); }
     bool    maskIsContent() const {
-        return maskIsRange() || maskIsSubject() || maskIsSky() || maskIsBackground() || maskIsDepth();
+        return maskIsRange() || maskIsSubject() || maskIsSky() || maskIsBackground() || maskIsDepth()
+               || maskIsLight();
     }
     /* True only when the active mask tool actually consumes a canvas mouse gesture and
        shows its own cursor: Linear/Radial handles, Brush, Color Range eyedropper, Object
@@ -1243,6 +1254,7 @@ private:
         case 9:           // Object perimeter-paint
         case 11:          // Segmenter: hover + click the objects
         case 15: case 16: // Lasso / Marquee: drawn, moved, resized
+        case 17:          // Lighting: the sun
             return true;
         default:          // 4 Luminance Range, 5-8 AI masks: no canvas interaction
             return false;
@@ -1299,6 +1311,7 @@ private:
     void    buildSubjectPreview();                  // rebuild the tint from the shared SubjectRef
     void    buildSkyPreview();                      // rebuild the tint from the shared SkyRef
     void    buildDepthPreview();                    // rebuild the tint from the shared DepthRef (band)
+    void    buildLightPreview();                    // ... from the shared NormalRef and the light
     void    rangeSwatchRects(QVector<QRectF> &out) const;   // on-image color swatches
     void    rangeSampleAt(QPoint vp, bool add);     // eyedropper: sample into samples
     QPoint  rangeLoupeVp;                           // Color Range sampler cursor pos

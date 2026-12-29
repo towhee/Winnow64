@@ -157,6 +157,15 @@ void TstDevelopSchema::pixelLayersOnlyRestamp()
     s.scopes[1].pixels.asset.clear();
     s.scopes[1].pixels.drawing = R"({"type":"ellipse","box":[0,0,1,1]})";
     QCOMPARE(s.toJson().value("version").toInt(), 6);
+    /* Step 7 is the Lighting mask, whatever else the recipe holds. */
+    MaskComponent light;
+    light.tool = int(MaskTool::Lighting);
+    s.scopes[0].components = {light};
+    QCOMPARE(s.toJson().value("version").toInt(), 7);
+    EditStack only;
+    only.scopes = {EditScope(), EditScope()};
+    only.scopes[1].components = {light};
+    QCOMPARE(only.toJson().value("version").toInt(), 7);
     QJsonObject layered = stackJson(3, 0.5);
     QCOMPARE(DevelopSchema::migrateStack(layered), 0);
     QVERIFY(DevelopSchema::summariesSince(3).isEmpty());

@@ -6,6 +6,8 @@
 #include "Develop/bodybaseline.h"
 #include "Develop/embeddedmask.h"
 #include "Develop/modelmask.h"
+#include "Develop/lightmask.h"
+#include "Develop/lightvariants.h"
 #include "Develop/beammask.h"      // kDefaultWidth: the Beam's default + panel sync
 #include "Develop/cameraprofilestore.h"
 #include "Develop/CameraMatch/cameramatch.h"
@@ -1610,6 +1612,10 @@ static QString maskSettingLabel(const QString &key)
     if (key == "maskSize")         return "Brush size";
     if (key == "maskBeamWidth")    return "Beam width";
     if (key == "maskBeamTaper")    return "Beam taper";
+    if (key == "maskLightDir")     return "Light direction";
+    if (key == "maskLightHeight")  return "Light height";
+    if (key == "maskLightSpread")  return "Light spread";
+    if (key == "maskLightAmbient") return "Ambient light";
     if (key == "maskFlow")         return "Brush flow";
     if (key == "maskAutoMask")     return "Auto mask";
     if (key == "maskRangeLo" || key == "maskRangeHi") return "Range";
@@ -1633,8 +1639,10 @@ void DevelopProperties::syncAttributeScopeLabel()
     /* The settings' [?]: only tools with a help page of their own (maskToolHelp). (The
        grey "Attribute adjustment applies to ..." line beside it was removed 2026-12-21.) */
     const MaskComponent *mm = editingMaskComp();
-    maskPanel->setToolHelp(mm && mm->tool == int(MaskTool::RefineBrush)
-                               ? tr("Refine Brush help") : QString());
+    maskPanel->setToolHelp(!mm ? QString()
+                           : mm->tool == int(MaskTool::RefineBrush) ? tr("Refine Brush help")
+                           : mm->tool == int(MaskTool::Lighting)    ? tr("Lighting help")
+                                                                    : QString());
 }
 
 void DevelopProperties::syncSegmenterNote()
@@ -1735,6 +1743,17 @@ void DevelopProperties::onMaskEditorSetting(const QString &key, const QVariant &
         else if (key == "maskHueHi")   mm->paramsJson = brushWith(mm->paramsJson, "hueHi", v.toInt());
         else if (key == "maskSatLo")   mm->paramsJson = brushWith(mm->paramsJson, "satLo", v.toInt());
         else                           mm->paramsJson = brushWith(mm->paramsJson, "satHi", v.toInt());
+        emit maskRangeChanged(mm->paramsJson);
+        emit paramsChanged();
+    }
+    /* The light, by the same two routes. */
+    else if (key.startsWith("maskLight")) {
+        const double val = v.toDouble();
+        const bool dir = key == "maskLightDir";
+        const QString name = dir                       ? "az"
+                           : key == "maskLightHeight"  ? "el"
+                           : key == "maskLightSpread"  ? "spread" : "ambient";
+        mm->paramsJson = brushWith(mm->paramsJson, name, dir ? LightMask::azOf(val) : val);
         emit maskRangeChanged(mm->paramsJson);
         emit paramsChanged();
     }
@@ -1985,6 +2004,9 @@ void DevelopProperties::beginMaskTool(int tool, int op)
                     "to close", "Develop/lassoHintCount");
     else if (tool == int(MaskTool::Marquee))
         hintToolUse("Drag a rectangle over the area", "Develop/marqueeHintCount");
+    else if (tool == int(MaskTool::Lighting))
+        hintToolUse("Drag the sun on the photo to aim the light, then raise Exposure",
+                    "Develop/lightingHintCount");
 }
 
 void DevelopProperties::hintToolUse(const QString &hint, const QString &countKey)
@@ -3078,6 +3100,13 @@ void DevelopProperties::newScope()
 void DevelopProperties::addMaskLayer(int tool)
 {
     if (currentImagePath.isEmpty()) return;
+    if (tool == int(MaskTool::Lighting)) {
+        const LightVariants::Variant *v = LightVariants::find(chosenLightVariant);
+        if (v && chosenLightVariant != LightVariants::kPlain) {
+            addLightVariant(*v);
+            return;
+        }
+    }
     setLayerTool(0);                // a layer's Move or Eraser gives up the canvas
     QString autoName = maskToolName(tool);
     if (tool == int(MaskTool::Embedded) && !chosenEmbeddedMatte.isEmpty())
@@ -3108,6 +3137,54 @@ void DevelopProperties::addMaskLayer(int tool)
     onMaskToolChosen(tool, int(MaskOp::Add));
     // a submask just created by request: show the overlay so the user sees it build
     emit maskOverlayShowRequested();
+}
+
+void DevelopProperties::addLightVariant(const LightVariants::Variant &v)
+{
+/*
+    A ready-made Lighting mask, as one step: a new mask with all its submasks and its
+    starting adjustments (Develop/lightvariants.h), its light open with the sun on the
+    photo.
+
+    EVERYTHING IT NEEDS IS FOUND FIRST. A download declined, or no person in the photo,
+    leaves nothing behind, where adding the submasks one at a time would leave a mask that
+    does nothing. MW::readyLightVariant says why.
+*/
+    if (G::isLogger) G::log("DevelopProperties::addLightVariant", v.id);
+    if (currentImagePath.isEmpty() || !mw) return;
+    setLayerTool(0);                // a layer's Move or Eraser gives up the canvas
+    endHistoryPreview();            // as beginMaskTool: Before comes off the canvas
+    flushMaskAutoCommit();          // and a submask still settling lands on its own mask
+    const QString fPath = currentImagePath;
+    double az = 0.0;                // where its light starts
+    if (!mw->readyLightVariant(v, ensureWorkingImage(), az) || currentImagePath != fPath)
+        return;
+
+    EditStack &s = stackCache[currentImagePath];
+    if (s.scopes.isEmpty()) s.scopes.append(EditScope());     // ensure a base scope exists
+    s.scopes[0].name = "Global";                    // index 0 is always the Global scope
+    EditScope l;
+    l.name = uniqueScopeName(v.label);
+    l.components = LightVariants::components(v, az);
+    float k = 0.0f, t = 0.0f;
+    WhiteBalance::resolve(currentCam(), 0.0f, 0.0f, k, t);    // the photo's own
+    LightVariants::applyLook(v, k, t, l.params);
+    s.scopes.append(l);
+    activeScopeIndex = s.scopes.size() - 1;
+    selectedMaskIndex = -1;
+    noteScopeEdit(l.name, "New mask scope");
+
+    refreshScopeList();
+    buildTree();
+    reopenSubmask(0);               // the light: its settings, and the sun on the photo
+    /* The tint shows what a mask with no adjustments covers. One that already lights the
+       photo is judged by the photo, so there the tint steps aside. */
+    if (v.hasLook()) noteNonMaskInteraction();
+    else             emit maskOverlayShowRequested();
+    hintToolUse(v.hasLook() ? "Drag the sun on the photo to aim the light"
+                            : "Drag the sun on the photo to aim the light, then raise "
+                              "Exposure",
+                "Develop/lightingHintCount");
 }
 
 void DevelopProperties::toggleSelectionTool(int tool)
@@ -3250,6 +3327,7 @@ QString DevelopProperties::maskToolName(int tool)
     case MaskTool::Model:           return "Model Mask";
     case MaskTool::Lasso:           return "Lasso Mask";
     case MaskTool::Marquee:         return "Marquee Mask";
+    case MaskTool::Lighting:        return "Lighting Mask";
     }
     return "Mask";
 }
@@ -4417,6 +4495,7 @@ void DevelopProperties::addMaskTools(QMenu *toMenu, bool firstMask, bool newMask
     menu.setToolTipsVisible(true);
     chosenEmbeddedMatte.clear();
     chosenModelParams.clear();
+    chosenLightVariant.clear();
     const QStringList mattes = currentImagePath.isEmpty()
         ? QStringList() : EmbeddedMask::list(currentImagePath);
     /* The Refine Brush re-mattes the mask ABOVE it. New mask (M) always starts empty, so
@@ -4433,7 +4512,8 @@ void DevelopProperties::addMaskTools(QMenu *toMenu, bool firstMask, bool newMask
         {int(MaskTool::LinearGradient), int(MaskTool::RadialGradient),
          int(MaskTool::Beam), int(MaskTool::Brush),
          int(MaskTool::Lasso), int(MaskTool::Marquee)},
-        {int(MaskTool::ColorRange), int(MaskTool::LuminanceRange), int(MaskTool::Depth)},
+        {int(MaskTool::ColorRange), int(MaskTool::LuminanceRange), int(MaskTool::Depth),
+         int(MaskTool::Lighting)},
         {int(MaskTool::Subject), int(MaskTool::Background),
          int(MaskTool::Object), int(MaskTool::Segmenter)},
         refineGroup};
@@ -4483,6 +4563,19 @@ void DevelopProperties::addMaskTools(QMenu *toMenu, bool firstMask, bool newMask
             if (!groups.at(g).isEmpty()) menu.addSeparator();
         }
         for (int t : groups.at(g)) {
+            /* A new mask can start from a ready-made light (Develop/lightvariants.h).
+               Added to a mask that exists, it is the plain submask. */
+            if (t == int(MaskTool::Lighting) && newMask) {
+                QMenu *sub = menu.addMenu("Lighting");
+                sub->setToolTipsVisible(true);
+                for (const LightVariants::Variant &v : LightVariants::all()) {
+                    QAction *a = sub->addAction(v.label);
+                    a->setData(t);
+                    a->setProperty("lightVariant", v.id);
+                    a->setToolTip(v.tip);
+                }
+                continue;
+            }
             // "Linear Gradient Mask" -> "Linear Gradient": every entry here is a mask
             QString name = maskToolName(t);
             if (name.endsWith(" Mask")) name.chop(5);
@@ -4516,6 +4609,8 @@ void DevelopProperties::addMaskTools(QMenu *toMenu, bool firstMask, bool newMask
             if (t == int(MaskTool::Segmenter))
                 a->setToolTip("Finds the objects in the photo. Move the pointer over the "
                               "image to see each one, and click to add or remove it.");
+            if (t == int(MaskTool::Lighting))
+                a->setToolTip(LightVariants::all().first().tip);
             /* Their keys make a new mask, so they are shown where this menu does. */
             if (isSelectionTool(t)) {
                 const bool lasso = t == int(MaskTool::Lasso);
@@ -4550,6 +4645,7 @@ int DevelopProperties::maskToolPicked(const QAction *chosen)
     const int tool = chosen->data().toInt();
     chosenEmbeddedMatte = chosen->property("matte").toString();
     chosenModelParams = chosen->property("modelParams").toString();
+    chosenLightVariant = chosen->property("lightVariant").toString();
     /* Custom (SAM 3) needs its phrase before there is a submask to hold it. Cancel, or
        nothing typed, makes no submask. */
     if (ModelMask::isCustom(chosenModelParams)) {
@@ -4763,6 +4859,7 @@ QString DevelopProperties::defaultMaskParams(int tool)
         o["hi"] = 0.5;
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
+    if (tool == int(MaskTool::Lighting)) return LightMask::defaultParams();
     if (tool == int(MaskTool::Object)) {
         /* SAM 2 object mask, perimeter-paint: the user traces the object BOUNDARY with a
            solid brush (multiple strokes; Alt erases). Brush-style blob (mirrors the Brush
@@ -5093,6 +5190,7 @@ void DevelopProperties::updateMaskEdit()
             m.tool == int(MaskTool::ColorRange) || m.tool == int(MaskTool::LuminanceRange) ||
             m.tool == int(MaskTool::Subject) || m.tool == int(MaskTool::Sky) ||
             m.tool == int(MaskTool::Background) || m.tool == int(MaskTool::Depth) ||
+            m.tool == int(MaskTool::Lighting) ||
             m.tool == int(MaskTool::Object) || m.tool == int(MaskTool::Segmenter) ||
             m.tool == int(MaskTool::Embedded) || m.tool == int(MaskTool::Model) ||
             isSelectionTool(m.tool)) {
@@ -5170,6 +5268,13 @@ void DevelopProperties::setActiveMaskParams(const QString &paramsJson)
         syncMaskSlider("maskBeamWidth",
                        200.0 * o.value("width").toDouble(BeamMask::kDefaultWidth));
         syncMaskSlider("maskBeamTaper", o.value("taper").toDouble(0.0));
+    }
+    /* And the sun is Direction and Height. */
+    if (scope->components[selectedMaskIndex].tool == int(MaskTool::Lighting)) {
+        const QJsonObject o = QJsonDocument::fromJson(incoming.toUtf8()).object();
+        syncMaskSlider("maskLightDir", LightMask::directionOf(
+                           o.value("az").toDouble(LightMask::kDefaultAz)));
+        syncMaskSlider("maskLightHeight", o.value("el").toDouble(LightMask::kDefaultEl));
     }
     /* One entry per tool being shaped, not per drag tick / per brush stroke. */
     if (skyPainting)
@@ -13441,9 +13546,7 @@ bool DevelopProperties::isPortableScope(const EditScope &l)
 {
     if (l.isPixelLayer() || l.components.isEmpty()) return false;
     for (const MaskComponent &m : l.components)
-        if (m.tool != int(MaskTool::Subject) && m.tool != int(MaskTool::Sky) &&
-            m.tool != int(MaskTool::Background))
-            return false;
+        if (!maskToolFitsAnyPhoto(m.tool)) return false;
     return true;
 }
 
@@ -14255,10 +14358,13 @@ void DevelopProperties::maskToolHelp()
 {
     if (G::isLogger) G::log("DevelopProperties::maskToolHelp");
     const MaskComponent *mm = editingMaskComp();
-    if (!mm || mm->tool != int(MaskTool::RefineBrush)) return;
+    if (!mm) return;
+    const bool light = mm->tool == int(MaskTool::Lighting);
+    if (!light && mm->tool != int(MaskTool::RefineBrush)) return;
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
-    new HtmlWindow("Winnow - Refine Brush",
-                   ":/Docs/developrefinebrushhelp.html",
+    new HtmlWindow(light ? "Winnow - Lighting" : "Winnow - Refine Brush",
+                   light ? ":/Docs/developlightinghelp.html"
+                         : ":/Docs/developrefinebrushhelp.html",
                    QSize(700, 600), r, window());
 }
 

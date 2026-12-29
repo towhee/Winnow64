@@ -83,7 +83,8 @@ enum class Model {
        Custom submask; the People parts use the phrase table. */
     Sam3Language,               //    sam3-language-fp16/sam3_language_encoder_fp16.onnx
     ClipMerges,                 //    clip-bpe/merges.txt
-    ViTMatte                    // vitmatte-small-composition-1k/model.onnx (Refine Edge)
+    ViTMatte,                   // vitmatte-small-composition-1k/model.onnx (Refine Edge)
+    SurfaceNormals              // surface_normals.onnx (Lighting mask)
 };
 
 struct ModelInfo {

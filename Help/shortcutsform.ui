@@ -1587,6 +1587,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Move the Light (Lighting mask)</string>
+        </property>
+        <property name="text">
+         <string>Arrow keys</string>
+        </property>
+        <property name="text">
+         <string>With the pointer on the sun; Shift moves it ten times as far</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Feather (Gradient / Brush / Lasso / Marquee)</string>
         </property>
         <property name="text">
@@ -1923,7 +1934,7 @@
          <string>H</string>
         </property>
         <property name="text">
-         <string>Hides / shows the handles of a gradient, Lasso or Marquee and the Replace tool's pins</string>
+         <string>Hides / shows the handles of a gradient, Lasso, Marquee or Lighting mask and the Replace tool's pins</string>
         </property>
        </item>
       </item>

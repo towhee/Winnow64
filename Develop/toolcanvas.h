@@ -3,6 +3,7 @@
 
 #include <QLineF>
 #include <QPointF>
+#include <QRectF>
 #include <QSizeF>
 #include <Qt>
 #include <array>
@@ -10,9 +11,9 @@
 #include <functional>
 
 /*
-    WHAT A CANVAS TOOL KNOWS OF THE LOUPE. LayerTool (Develop/Layers/layertool.h) and
-    SelectionTool (Develop/selectiontool.h) reach the photo only through this, so their
-    tests drive them without a window.
+    WHAT A CANVAS TOOL KNOWS OF THE LOUPE. LayerTool (Develop/Layers/layertool.h),
+    SelectionTool (Develop/selectiontool.h) and LightTool (Develop/lighttool.h) reach the
+    photo only through this, so their tests drive them without a window.
 */
 struct ToolCanvas {
     /* Normalized photo coordinates (oriented, uncropped: the masks' space) to viewport
@@ -23,6 +24,8 @@ struct ToolCanvas {
     std::function<void()>           update;     // repaint the overlay
     /* Is that viewport pixel on the picture, inside its crop? Not set = always. */
     std::function<bool(QPointF)>    onPicture;
+    /* The part of the picture in view, viewport pixels. LightTool only. */
+    std::function<QRectF()>         pictureInView;
 };
 
 namespace ToolBox {

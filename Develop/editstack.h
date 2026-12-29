@@ -70,13 +70,26 @@ enum class MaskTool {
     /* Lasso and Marquee: areas drawn round by hand, as a selection is (Develop/
        selectionmask.h). paramsJson {"outlines":[{"pts":[..],"cut":bool}]}, and the Radial
        gradient's {cx,cy,rx,ry,angle}. A recipe holding one is stamped schema 4. */
-    Lasso, Marquee
+    Lasso, Marquee,
+    /* Lighting: the surfaces an imaginary light would reach (Develop/lightmask.h).
+       paramsJson {az,el,spread,ambient}. A recipe holding one is stamped schema 7. */
+    Lighting
 };
 /* The last MaskTool. A loaded mask whose tool is past it is dropped as "unknown tool"
    (sanitize). MOVE THIS when appending a tool: it was left at RefineBrush when Segmenter
    was added, so every Segmenter mask was dropped on load -- and a preview top-up then
    wrote the stripped stack back to the sidecar. */
-constexpr MaskTool kLastMaskTool = MaskTool::Marquee;
+constexpr MaskTool kLastMaskTool = MaskTool::Lighting;
+
+/* Does this tool work out its area from each photo's own content, with nothing drawn or
+   sampled on one of them? A mask made only of these goes to every selected photo
+   (DevelopProperties::isPortableScope). Model masks could too, but do not (2026-12-29:
+   some take ten seconds a photo). */
+inline bool maskToolFitsAnyPhoto(int tool)
+{
+    return tool == int(MaskTool::Subject) || tool == int(MaskTool::Background)
+           || tool == int(MaskTool::Sky) || tool == int(MaskTool::Lighting);
+}
 
 /*
     REFINE EDGE (mask level, 2026-12-22; EditScope::maskRefine / maskRefineStrokes,
@@ -465,6 +478,10 @@ struct EditStack {
        (DevelopSchema::stampFor); 1 when it holds nothing newer than the first. */
     int formatNeeded() const {
         int v = hasContentLayers() ? 3 : 1;
+        /* Newest first: the first match is the answer. */
+        for (const EditScope &l : scopes)
+            for (const MaskComponent &m : l.components)
+                if (m.tool == int(MaskTool::Lighting)) return 7;
         for (const EditScope &l : scopes)
             if (l.isPixelLayer() && !l.pixels.drawing.isEmpty()) return 6;
         for (const EditScope &l : scopes)

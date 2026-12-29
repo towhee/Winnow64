@@ -36,6 +36,7 @@ MODELS=(
     "skyseg|Select Sky|0"
     "sky_segformer|Select Sky|0"
     "depth_anything|Depth Range / Lens Blur|0"
+    "surface_normals|Lighting|0"
     "migan|Spot Heal|0"
     "lama|Spot Heal|0"
     "sam2_encoder|Object Mask|0"

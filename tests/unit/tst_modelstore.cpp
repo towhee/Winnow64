@@ -79,8 +79,9 @@ private slots:
     {
         const QVector<ModelStore::ModelInfo> &cat = ModelStore::catalog();
         /* + SkySegFormer, SigLipImage, learned denoise (Bayer + X-Trans), 9 greycard
-           M1-M4, Custom (SAM 3) language encoder + CLIP merges, ViTMatte */
-        QCOMPARE(cat.size(), 25);
+           M1-M4, Custom (SAM 3) language encoder + CLIP merges, ViTMatte,
+           SurfaceNormals */
+        QCOMPARE(cat.size(), 26);
 
         QSet<int> seen;
         for (const ModelStore::ModelInfo &mi : cat) {
@@ -115,7 +116,7 @@ private slots:
         /* The download prompt shows `feature`: what it is for, never the model's name. */
         static const QRegularExpression model(
             "birefnet|eomt|\\bsam\\b|u2net|skyseg|segformer|lama|gan\\b|vitmatte|siglip|"
-            "pmrid|clip|anything", QRegularExpression::CaseInsensitiveOption);
+            "pmrid|clip|anything|moge", QRegularExpression::CaseInsensitiveOption);
         for (const ModelStore::ModelInfo &mi : ModelStore::catalog()) {
             QVERIFY2(!QByteArray(mi.feature).contains("trial"), mi.fileName);
             QVERIFY2(!QString::fromLatin1(mi.feature).contains(model), mi.fileName);

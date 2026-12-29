@@ -89,6 +89,7 @@ private slots:
     void linearGradientPointsTurn();
     void radialSwapsRadiiOnQuarterTurnsOnly();
     void beamTurnsAndKeepsWidthAndTaper();
+    void lightingTurnsItsLight();
     void strokesTurnAndKeepTheirSettings();
     void segmenterOutlinesTurn();
     void spotTurns();
@@ -155,6 +156,22 @@ void tst_editrotate::radialSwapsRadiiOnQuarterTurnsOnly()
     const QJsonObject h = obj(EditRotate::maskParams(int(MaskTool::RadialGradient), src, 180));
     QVERIFY(isNear(h.value("rx").toDouble(), 0.1));
     QVERIFY(isNear(h.value("ry").toDouble(), 0.25));
+}
+
+/* The mask itself turned with its light is tst_lightmask's; this is the stored form. */
+void tst_editrotate::lightingTurnsItsLight()
+{
+    const int tool = int(MaskTool::Lighting);
+    const QString json = R"({"az":-135,"el":30,"spread":40,"ambient":5})";
+    const QJsonObject right = obj(EditRotate::maskParams(tool, json, 90));
+    QCOMPARE(right.value("az").toDouble(), -45.0);          // upper left -> upper right
+    QCOMPARE(right.value("el").toDouble(), 30.0);
+    QCOMPARE(right.value("spread").toDouble(), 40.0);
+    QCOMPARE(right.value("ambient").toDouble(), 5.0);
+    QCOMPARE(obj(EditRotate::maskParams(tool, json, 270)).value("az").toDouble(), 135.0);
+    QCOMPARE(obj(EditRotate::maskParams(tool, json, 180)).value("az").toDouble(), 45.0);
+    /* No az stored is the default light, which has to turn as well. */
+    QCOMPARE(obj(EditRotate::maskParams(tool, "{}", 90)).value("az").toDouble(), -45.0);
 }
 
 void tst_editrotate::strokesTurnAndKeepTheirSettings()

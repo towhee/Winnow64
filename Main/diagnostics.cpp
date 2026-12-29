@@ -9,6 +9,7 @@
 #include "Develop/subjectmask.h"
 #include "Develop/skymask.h"
 #include "Develop/depthmask.h"
+#include "Develop/lightmask.h"
 #include "Develop/aimaskprobe.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "ImageFormats/Raw/pmrid.h"
@@ -863,6 +864,7 @@ QString MW::developDiagnostics()
     rpt << "\n" << "  subject= " << (developSubjectRefPath.isEmpty() ? "(none)" : developSubjectRefPath);
     rpt << "\n" << "  sky    = " << (developSkyRefPath.isEmpty()     ? "(none)" : developSkyRefPath);
     rpt << "\n" << "  depth  = " << (developDepthRefPath.isEmpty()   ? "(none)" : developDepthRefPath);
+    rpt << "\n" << "  shapes = " << (developShapeRefPath.isEmpty()   ? "(none)" : developShapeRefPath);
     rpt << "\n" << "  object = " << (developObjectImagePath.isEmpty()? "(none)" : developObjectImagePath);
     rpt << "\n";
 
@@ -891,6 +893,10 @@ QString MW::developDiagnostics()
             rpt << "\n" << "  depth ref             = " << r->w << "x" << r->h
                 << " valid=" << G::s(r->valid());
         else rpt << "\n" << "  depth ref             = (none for current key)";
+        if (auto r = LightMask::getRef(cur))
+            rpt << "\n" << "  shapes ref            = " << r->w << "x" << r->h
+                << " valid=" << G::s(r->valid()) << " degrees=" << r->degrees;
+        else rpt << "\n" << "  shapes ref            = (none for current key)";
         {
             QMutexLocker lk(&SubjectMask::refMutex());
             rpt << "\n" << "  subject store keys    = " << SubjectMask::refStore().size();

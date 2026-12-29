@@ -60,6 +60,7 @@
 #include "Develop/beammask.h"
 #include "Develop/selectionmask.h"
 #include "Develop/selectiontool.h"
+#include "Develop/lighttool.h"
 #include "Develop/maskedge.h"
 #include "Develop/maskhalo.h"
 #include "Develop/maskrefine.h"
@@ -76,6 +77,8 @@
 #include "Develop/editrotate.h"     // EditRotate::turnBlur: blur centre/angle -> source
 #include "Develop/artblur.h"        // ArtBlur::reach: the Detail patch's padding
 #include "Develop/depthmask.h"
+#include "Develop/lightmask.h"
+#include "Develop/lightvariants.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
 #include "Develop/Layers/layerassets.h"     // pixel layers: their pixels
 #include "Develop/Layers/layerfringe.h"     // ...with their color fringes removed
@@ -108,6 +111,7 @@
 #include "Utilities/subjectpredictor.h"
 #include "Utilities/skypredictor.h"
 #include "Utilities/depthpredictor.h"
+#include "Utilities/normalpredictor.h"
 #include "Utilities/objectmaskpredictor.h"
 #include "Utilities/segmenter.h"
 #include "Develop/Transform/croptransform.h"
@@ -3940,6 +3944,15 @@ bool MW::developShortcutIntercept(QEvent *event)
         && !qobject_cast<QAbstractSpinBox *>(fw) && !qobject_cast<QLineEdit *>(fw)) {
         event->accept();
         if (!isOverride) imageView->selectionTool()->key(e);
+        return true;
+    }
+
+    /* A Lighting mask's sun, with the pointer on it: the arrow keys move the light, ahead
+       of going to the next photo. */
+    if (imageView && imageView->lightWants(e) && !isTextEntryWidget(fw)
+        && !qobject_cast<QAbstractSpinBox *>(fw) && !qobject_cast<QLineEdit *>(fw)) {
+        event->accept();
+        if (!isOverride) imageView->lightTool()->key(e);
         return true;
     }
 
@@ -13894,6 +13907,8 @@ struct CompDesc {
     bool isSky = false;
     std::shared_ptr<const SkyMask::SkyRef> skyRef;  // the Sky mask, with painted sky if any
     bool isDepth = false;           // Depth Range: band [rlo,rhi] over the depth field
+    std::shared_ptr<const LightMask::NormalRef> shapeRef;   // Lighting: the photo's shapes
+    LightMask::Light light;         // ... and the light on them (Feather is in it)
     bool isObject = false;          // Object Mask (SAM 2): per-brush ObjectRef (not shared by path)
     std::shared_ptr<const ObjectMask::ObjectRef> objRef;  // this component's decoded coverage
     /* Subject/Sky/Object: the Feather-blurred coverage map, or null at feather 0. Fetched
@@ -13967,6 +13982,8 @@ inline float evalCompAt(const CompDesc &d, double onx, double ony, size_t k,
     if (d.isDepth)
         return DepthMask::coverage(*depthp, onx, ony, d.rlo, d.rhi, d.feather,
                                    d.inverted);
+    if (d.shapeRef)
+        return LightMask::coverage(*d.shapeRef, d.light, onx, ony, d.inverted);
     if (d.isObject)
         return ObjectMask::coverage(*d.objRef, d.fmap.get(), onx, ony, d.inverted);
     return evalMaskComp(d.param, onx, ony, Wo, Ho);            // invert applied inside
@@ -14776,6 +14793,23 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             d.edgePx    = morphPx;
             d.rlo       = o.value("lo").toDouble(0.0);      // depth band [lo,hi], 0=near..1=far
             d.rhi       = o.value("hi").toDouble(0.5);
+            comps.append(d);
+        }
+        else if (m.tool == int(MaskTool::Lighting)) {
+            const auto shapes = LightMask::getRef(fPath);
+            if (!shapes || !shapes->fits(degrees)) {    // not ready, or before a rotation
+                AiMaskProbe::note(QString("buildMaskBuffer: shapes MISSING for %1 "
+                                          "(%2x%3 @%4) -> component skipped")
+                                  .arg(QFileInfo(fPath).fileName()).arg(w).arg(h).arg(degrees));
+                refsHereReady = false;
+                continue;
+            }
+            CompDesc d;
+            d.shapeRef  = shapes;
+            d.light     = LightMask::fromJson(m.paramsJson, m.feather);
+            d.op        = m.op;
+            d.inverted  = m.inverted;
+            d.edgePx    = morphPx;
             comps.append(d);
         }
         else if (m.tool == int(MaskTool::Object) || m.tool == int(MaskTool::Segmenter)
@@ -16504,7 +16538,8 @@ bool componentsHaveAiMask(const QVector<MaskComponent> &comps)
 {
     for (const MaskComponent &m : comps)
         if (m.tool == int(MaskTool::Subject) || m.tool == int(MaskTool::Background)
-            || m.tool == int(MaskTool::Sky) || m.tool == int(MaskTool::Depth)) return true;
+            || m.tool == int(MaskTool::Sky) || m.tool == int(MaskTool::Depth)
+            || m.tool == int(MaskTool::Lighting)) return true;
     return false;
 }
 void probeAiMaskBuffer(const char *who, const QString &fPath,
@@ -16564,6 +16599,16 @@ bool stackHasDepthMask(const DevelopProperties::StackRenderJob &job)
     for (const DevelopProperties::StackRenderJob::Scope &L : job.scopes)
         for (const MaskComponent &m : L.components)
             if (m.tool == int(MaskTool::Depth)) return true;
+    return false;
+}
+
+/* True if any enabled scope carries a Lighting mask: it needs the photo's shapes
+   (MW::ensureLightMask) before the composite. */
+bool stackHasLightMask(const DevelopProperties::StackRenderJob &job)
+{
+    for (const DevelopProperties::StackRenderJob::Scope &L : job.scopes)
+        for (const MaskComponent &m : L.components)
+            if (m.tool == int(MaskTool::Lighting)) return true;
     return false;
 }
 
@@ -17047,6 +17092,104 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
     developDepthRefPath = fPath;
     logMaskTiming("Depth", fPath, depthClock.elapsed(), depthGuideMs, depthModelMs);
     AiMaskProbe::note(probeTag + QString("BUILT %1x%2 deg=%3").arg(r->w).arg(r->h).arg(degrees));
+}
+
+void MW::ensureLightMask(const QString &fPath, const WorkingImage &work,
+                         const EditParams &base, int degrees)
+{
+/*
+    Lighting twin of ensureDepthMask: build (once per image and orientation) the map of
+    surface normals the Lighting mask is computed from (Develop/lightmask.h), from the
+    developed GLOBAL scope (downscaled, output-oriented). Synchronous on the GUI thread
+    (~1 s, plus the model load the first time) behind a "Reading the shapes in the
+    photo..." popup and a busy cursor; a failed build, and a photo with no shapes in it,
+    say so (maskNotice). Lazily loads surface_normals.onnx (Utilities/normalpredictor).
+
+    ORIENTATION is part of what "already current" means, unlike the twins: the normals
+    are directions in the oriented photo, so a map from before a rotation is wrong.
+
+    A map in the store is current whichever photo was built last, also unlike the twins: a
+    Lighting mask goes to every selected photo, and building their previews must not cost
+    the photo on screen a second each time its light is moved.
+*/
+    if (G::isLogger) G::log("MW::ensureLightMask");
+    noteLensGeometry(fPath, work, base);
+    const auto have = LightMask::getRef(fPath);
+    if (have && have->fits(degrees)) {                                  // already current
+        AiMaskProbe::countCachedHit();
+        return;
+    }
+    const QString probeTag = "shapes " + QFileInfo(fPath).fileName() + ": ";
+    const QString noticeKey = "lighting|" + fPath;
+    QElapsedTimer clock;
+    clock.start();
+
+    const QString modelPath = ModelStore::path(ModelStore::Model::SurfaceNormals);
+    if (!normalPredictor && modelPath.isEmpty()) {  // downloaded on demand -- see ensureSubjectMask
+        AiMaskProbe::note(probeTag + "NO MODEL file");
+        return;
+    }
+    /* Popup + busy cursor over the model load (first time), the guide develop and the
+       inference; reset LAST on every exit, before any notice. */
+    if (G::popup) G::popup->showPopupNow("Reading the shapes in the photo...", 0, true, 0.75);
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    bool busyUp = true;
+    auto endBusy = [&busyUp]{
+        if (!busyUp) return;
+        busyUp = false;
+        QGuiApplication::restoreOverrideCursor();
+        if (G::popup) G::popup->reset();
+    };
+    const auto busyGuard = qScopeGuard(endBusy);
+
+    if (!normalPredictor) normalPredictor = new NormalPredictor(modelPath);   // logs a failure
+    if (!normalPredictor->isLoaded()) {
+        AiMaskProbe::note(probeTag + "MODEL NOT LOADED");
+        endBusy();
+        maskNotice(noticeKey, "Lighting failed: its model did not load.");
+        return;
+    }
+
+    QElapsedTimer step;
+    step.start();
+    WorkingImage lowRes = WorkingImageCache::downscaled(work, NormalPredictor::kLongEdge);
+    correctGuideForLens(lowRes, fPath, base);
+    int fw = lowRes.width, fh = lowRes.height;
+    if (degrees == 90 || degrees == 270) std::swap(fw, fh);
+    const QImage img = developComposite(lowRes, guideParams(base), degrees, /*fullRes*/true,
+                                        fw, fh);
+    const qint64 guideMs = step.restart();
+    if (img.isNull()) {
+        AiMaskProbe::note(probeTag + "NULL guide composite");
+        endBusy();
+        maskNotice(noticeKey, "Lighting failed: the image could not be prepared for its "
+                              "model.");
+        return;
+    }
+
+    auto r = std::make_shared<LightMask::NormalRef>();
+    r->degrees = degrees;
+    const bool ok = normalPredictor->predict(img, r->n, r->w, r->h);
+    const qint64 modelMs = step.elapsed();
+    endBusy();
+    if (!ok || !r->valid()) {
+        AiMaskProbe::note(probeTag + QString("PREDICT FAILED ok=%1 ref %2x%3")
+                          .arg(ok).arg(r->w).arg(r->h));
+        maskNotice(noticeKey, "Lighting failed: its model did not produce a result.");
+        return;
+    }
+    LightMask::putRef(fPath, r, dm->currentKey);
+    developShapeRefPath = fPath;
+    maskFoldCacheClear();           // a fold made on the map this one replaces
+    logMaskTiming("Lighting", fPath, clock.elapsed(), guideMs, modelMs);
+
+    const double share = r->surfaceShare();
+    AiMaskProbe::note(probeTag + QString("BUILT %1x%2 deg=%3 surface=%4").arg(r->w).arg(r->h)
+                      .arg(degrees).arg(share, 0, 'f', 3));
+    /* Not for another selected photo, which the user cannot see. */
+    if (!r->hasSurface() && fPath == dm->currentKey)
+        maskNotice(noticeKey, "Lighting found no shapes in this photo, so there is nothing "
+                              "for the light to fall on.");
 }
 
 namespace {
@@ -17955,8 +18098,9 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     const bool needsSubject = (tool == int(MaskTool::Subject) || tool == int(MaskTool::Background));
     const bool isSky        = (tool == int(MaskTool::Sky));
     const bool isDepth      = (tool == int(MaskTool::Depth));
+    const bool isLight      = (tool == int(MaskTool::Lighting));
     const bool isObject     = (tool == int(MaskTool::Object));
-    if (!needsSubject && !isSky && !isDepth && !isObject) return;
+    if (!needsSubject && !isSky && !isDepth && !isLight && !isObject) return;
     const QString fPath = dm->currentKey;
     if (fPath.isEmpty()) return;
     /* AUTO-MASK PROBE (Develop/aimaskprobe.h): the gesture, and each way it can stop
@@ -17979,6 +18123,7 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     if (needsSubject)  need << ModelStore::Model::U2Net;        // Background = inverted subject
     else if (isSky)    need << ModelStore::Model::SkySeg << ModelStore::Model::SkySegFormer;
     else if (isDepth)  need << ModelStore::Model::DepthAnything;
+    else if (isLight)  need << ModelStore::Model::SurfaceNormals;
     else if (isObject && ModelMask::isSam21Object(paramsJson))        // Object (SAM 2.1)
         need << ModelMask::files(ModelMask::kSam21);
     else if (isObject) need << ModelStore::Model::Sam2Encoder << ModelStore::Model::Sam2Decoder;
@@ -18001,6 +18146,7 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     if (needsSubject)  maskNoticeShown.remove("subject|" + fPath);
     else if (isSky)    maskNoticeShown.remove("sky|" + fPath);
     else if (isDepth)  maskNoticeShown.remove("depth|" + fPath);
+    else if (isLight)  maskNoticeShown.remove("lighting|" + fPath);
     else if (isObject) {
         maskNoticeShown.remove("objectenc|" + fPath);
         maskNoticeShown.remove("object|" + objectRefKey(fPath, paramsJson));
@@ -18013,6 +18159,7 @@ void MW::onAiMaskEditBegin(int tool, int /*op*/, bool /*inverted*/,
     if (needsSubject)   ensureSubjectMask(fPath, *work, mj.global, degrees);   // Background = inverted subject
     else if (isSky)     ensureSkyMask(fPath, *work, mj.global, degrees);
     else if (isDepth)   ensureDepthMask(fPath, *work, mj.global, degrees);
+    else if (isLight)   ensureLightMask(fPath, *work, mj.global, degrees);
     // Object: warms the encoder; decodes if a stroke exists
     else if (isObject)  ensureObjectMask(fPath, *work, mj.global, degrees, paramsJson);
     imageView->viewport()->update();   // heal the tint now the ref exists
@@ -18069,7 +18216,80 @@ void MW::reportEmptyAiMask(int tool, const QString &fPath)
         if (!DepthMask::getRef(fPath) && !maskNoticeShown.contains("depth|" + fPath))
             msg = "Depth Range failed: the depth model did not produce a result.";
     }
+    else if (tool == int(MaskTool::Lighting)) {      // the builder reports an empty photo
+        if (!LightMask::getRef(fPath) && !maskNoticeShown.contains("lighting|" + fPath))
+            msg = "Lighting failed: its model did not produce a result.";
+    }
     if (!msg.isEmpty() && G::popup) G::popup->showPopup(msg, 4000);
+}
+
+bool MW::readyLightVariant(const LightVariants::Variant &v,
+                           const std::shared_ptr<const WorkingImage> &work, double &az)
+{
+/*
+    Everything a ready-made Lighting mask needs, found BEFORE there is a mask: the models
+    (one download prompt for them all), the photo's shapes, and the subject or part of a
+    person it is limited to. The builders show their own progress and say why they failed;
+    what is said here is that a part is not in the photo. This is the user's gesture, so
+    the notices and the failed-build latch are re-armed, as in onAiMaskEditBegin.
+*/
+    if (G::isLogger) G::log("MW::readyLightVariant", v.id);
+    az = LightMask::kDefaultAz;
+    const QString fPath = dm->currentKey;
+    if (fPath.isEmpty() || developProperties->currentPath() != fPath) return false;
+    if (!ModelStore::ensure(LightVariants::files(v), this)) return false;
+    if (!work) {
+        if (G::popup) G::popup->showPopup("The image is still loading. Try again when it "
+                                          "is ready.", 3000);
+        return false;
+    }
+    const EditParams base = developProperties->stackJob().global;
+    const int degrees = work->sceneReferred ? developOrientationDegrees(*work, fPath) : 0;
+
+    maskNoticeShown.remove("lighting|" + fPath);
+    ensureLightMask(fPath, *work, base, degrees);
+    const auto shapes = LightMask::getRef(fPath);
+    if (!shapes || !shapes->fits(degrees)) return false;            // the builder said why
+    if (!shapes->hasSurface()) {
+        if (G::popup) G::popup->showPopup("No shapes were found in this photo, so no mask "
+                                          "was made.", 4000);
+        return false;
+    }
+    if (!v.model) return true;
+
+    const QString part = ModelMask::paramsJson(v.model, v.part);
+    const QString refKey = modelRefKey(fPath, part);
+    const QString failKey = refKey + '|' + QString::number(degrees);
+    modelMaskFailed.remove(failKey);
+    maskNoticeShown.remove("model|" + failKey);
+    ensureModelMask(fPath, *work, base, degrees, part);
+    const auto found = ObjectMask::getRef(refKey);
+    if (!found || modelMaskDegrees.value(refKey, -1) != degrees) return false;
+    if (!coverageHasAny(found->cov)) {
+        /* Replaces the builder's "found nothing", which cannot say that no mask was made. */
+        if (G::popup) G::popup->showPopup(v.nothing, 4000);
+        return false;
+    }
+    if (!v.shadeSide) return true;
+
+    /* It darkens the side away from the light, so the light starts on the side of the
+       face that is brighter already. */
+    QGuiApplication::setOverrideCursor(WaitCursor::Get(Qt::BusyCursor));
+    const QImage guide = segmenterGuideImage(fPath, *work, base, degrees, 1024)
+                             .convertToFormat(QImage::Format_RGB32);
+    if (!guide.isNull())
+        az = LightVariants::azFromBrighterSide(*shapes,
+            [&found](double x, double y) {
+                return ObjectMask::coverage(*found, nullptr, x, y, false);
+            },
+            [&guide](double x, double y) {
+                const int px = std::min(int(x * guide.width()), guide.width() - 1);
+                const int py = std::min(int(y * guide.height()), guide.height() - 1);
+                const QRgb c = reinterpret_cast<const QRgb *>(guide.constScanLine(py))[px];
+                return std::pow(qGray(c) / 255.0, 2.2);
+            });
+    QGuiApplication::restoreOverrideCursor();
+    return true;
 }
 
 void MW::maskNotice(const QString &key, const QString &msg)
@@ -18262,17 +18482,20 @@ void MW::ensureMaskRefs(const QString &fPath, const WorkingImage &work,
                         const QVector<MaskComponent> &components)
 {
     if (G::isLogger) G::log("MW::ensureMaskRefs");
-    bool needRange = false, needSubject = false, needSky = false, needDepth = false;
+    bool needRange = false, needSubject = false, needSky = false, needDepth = false,
+         needLight = false;
     for (const MaskComponent &m : components) {
         if      (m.tool == int(MaskTool::ColorRange) || m.tool == int(MaskTool::LuminanceRange)) needRange = true;
         else if (m.tool == int(MaskTool::Subject)    || m.tool == int(MaskTool::Background))     needSubject = true;
         else if (m.tool == int(MaskTool::Sky))        needSky = true;
         else if (m.tool == int(MaskTool::Depth))      needDepth = true;
+        else if (m.tool == int(MaskTool::Lighting))   needLight = true;
     }
     if (needRange)   ensureRangeRef(fPath, work, base, degrees);
     if (needSubject) ensureSubjectMask(fPath, work, base, degrees);
     if (needSky)     ensureSkyMask(fPath, work, base, degrees);
     if (needDepth)   ensureDepthMask(fPath, work, base, degrees);
+    if (needLight)   ensureLightMask(fPath, work, base, degrees);
     /* Object and Segmenter components are per-brush / per-selection, so build each one
        from its own component params. */
     for (const MaskComponent &m : components) {
@@ -19293,6 +19516,7 @@ void MW::renderDevelopPreview(bool fullRes)
     for (const QString &json : paintedSkyParams(ready))
         ensureSkyFill(fPath, *work, live.global, degrees, json);
     if (stackHasDepthMask(ready)) ensureDepthMask(fPath, *work, live.global, degrees);
+    if (stackHasLightMask(ready)) ensureLightMask(fPath, *work, live.global, degrees);
     if (stackHasObjectMask(ready))
         for (const DevelopProperties::StackRenderJob::Scope &L : ready.scopes)
             for (const MaskComponent &m : L.components) {
@@ -19661,6 +19885,11 @@ void MW::invalidateDevelopAfterRotation(const QString &fPath)
 
     auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
     if (work && !work->sceneReferred) WorkingImageCache::instance().remove(fPath);
+
+    /* The Lighting mask's shapes hold DIRECTIONS in the oriented photo, so they go for
+       every file, raw included, on screen or not. */
+    { QMutexLocker lk(&LightMask::refMutex()); LightMask::refStore().remove(fPath); }
+    if (developShapeRefPath == fPath) developShapeRefPath.clear();
 
     if (fPath != dm->currentKey && fPath != developProxyPath) return;
     developProxy.reset();
@@ -20494,11 +20723,13 @@ void MW::noteLensGeometry(const QString &fPath, const WorkingImage &work,
         { QMutexLocker lk(&SubjectMask::refMutex()); SubjectMask::refStore().clear(); }
         { QMutexLocker lk(&SkyMask::refMutex());     SkyMask::refStore().clear(); }
         { QMutexLocker lk(&DepthMask::refMutex());   DepthMask::refStore().clear(); }
+        { QMutexLocker lk(&LightMask::refMutex());   LightMask::refStore().clear(); }
         { QMutexLocker lk(&ObjectMask::refMutex());  ObjectMask::refStore().clear(); }
         EdgeMatte::clear();
         developSubjectRefPath.clear();
         developSkyRefPath.clear();
         developDepthRefPath.clear();
+        developShapeRefPath.clear();
         developObjectImagePath.clear();
         segmenterCache.clear();
         segmenterCacheOrder.clear();
@@ -20516,11 +20747,13 @@ void MW::noteLensGeometry(const QString &fPath, const WorkingImage &work,
     { QMutexLocker lk(&SubjectMask::refMutex()); SubjectMask::refStore().remove(fPath); }
     { QMutexLocker lk(&SkyMask::refMutex());     SkyMask::refStore().remove(fPath); }
     { QMutexLocker lk(&DepthMask::refMutex());   DepthMask::refStore().remove(fPath); }
+    { QMutexLocker lk(&LightMask::refMutex());   LightMask::refStore().remove(fPath); }
     { QMutexLocker lk(&ObjectMask::refMutex());  ObjectMask::refStore().clear(); }
     EdgeMatte::clear();
     if (developSubjectRefPath == fPath) developSubjectRefPath.clear();
     if (developSkyRefPath == fPath) developSkyRefPath.clear();
     if (developDepthRefPath == fPath) developDepthRefPath.clear();
+    if (developShapeRefPath == fPath) developShapeRefPath.clear();
     if (developObjectImagePath == fPath) developObjectImagePath.clear();
     if (developRangeRefPath == fPath) developRangeRefPath.clear();
     /* The objects were found, and the snap guide built, on the old geometry. */
@@ -20642,6 +20875,7 @@ void MW::renderDevelopFullResAsync()
     for (const QString &json : paintedSkyParams(ready))
         ensureSkyFill(fPath, *work, live.global, degrees, json);
     if (stackHasDepthMask(ready)) ensureDepthMask(fPath, *work, live.global, degrees);
+    if (stackHasLightMask(ready)) ensureLightMask(fPath, *work, live.global, degrees);
     if (stackHasObjectMask(ready))
         for (const DevelopProperties::StackRenderJob::Scope &L : ready.scopes)
             for (const MaskComponent &m : L.components) {
@@ -22806,8 +23040,8 @@ void MW::toggleDevelopToolPins()
         if (developHidePinsAction) developHidePinsAction->setChecked(false);
         if (G::popup)
             G::popup->showPopup("Hide Tool Pins: no tool with pins is open. H hides the "
-                                "handles of a gradient, Lasso or Marquee and the "
-                                "Replace tool's pins.", 3000);
+                                "handles of a gradient, Lasso, Marquee or Lighting mask "
+                                "and the Replace tool's pins.", 3000);
         return;
     }
     imageView->setToolPinsHidden(hide);
@@ -23388,6 +23622,7 @@ void MW::developRecipePixels(const QString &fPath,
             for (const QString &json : paintedSkyParams(mj))
                 ensureSkyFill(fPath, *work, asked, degrees, json);
             if (stackHasDepthMask(mj))   ensureDepthMask(fPath, *work, asked, degrees);
+            if (stackHasLightMask(mj))   ensureLightMask(fPath, *work, asked, degrees);
             if (stackHasObjectMask(mj))
                 for (const DevelopProperties::StackRenderJob::Scope &L : mj.scopes)
                     for (const MaskComponent &c : L.components) {
@@ -23420,6 +23655,10 @@ void MW::developRecipePixels(const QString &fPath,
             if (stackHasDepthMask(mj)) {
                 const auto ref = DepthMask::getRef(fPath);
                 if (!ref || !ref->valid()) missing("depth map (Depth mask, Lens Blur)");
+            }
+            if (stackHasLightMask(mj)) {
+                const auto ref = LightMask::getRef(fPath);
+                if (!ref || !ref->fits(degrees)) missing("Lighting mask");
             }
 
             /* Refine Edge's mattes are made on the worker below: seconds each. */

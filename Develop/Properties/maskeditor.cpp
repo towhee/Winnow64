@@ -2,6 +2,7 @@
 #include "PropertyEditor/propertywidgets.h"     // SliderEditor
 #include "Develop/Properties/colorrangewheel.h"
 #include "Develop/beammask.h"
+#include "Develop/lightmask.h"
 #include "Develop/modelmask.h"
 #include "Main/global.h"
 #include "Utilities/segmenter.h"
@@ -121,6 +122,32 @@ void MaskEditor::showTool(const MaskComponent &m, bool firstSubmask, int effecti
         addCheckbox("maskInvert", "Invert", "Invert this tool's contribution.");
         setSliderReal("maskRangeLo", pnum(o, "lo", 0.0) * 100.0);
         setSliderReal("maskRangeHi", pnum(o, "hi", 0.5) * 100.0);
+        setSliderReal("maskFeather", feather);
+        setSliderReal("maskEdge", edge);
+        setCheckboxValue("maskInvert", m.inverted);
+        break;
+
+    case int(MaskTool::Lighting):
+        /* Direction and Height are the sun on the photo (Develop/lighttool.h). Direction
+           reads as a clock does, 0 at the top; stored it is `az`, 0 at the right. */
+        addSlider("maskLightDir", "Direction",
+                  "Where the light comes from: 0 = above, 90 = the right, -90 = the left, "
+                  "180 = below. Or drag the sun on the photo.", -180, 180);
+        addSlider("maskLightHeight", "Height",
+                  "How far in front the light is: 90 = at the camera, 0 = from the side, "
+                  "below 0 = from behind.", -90, 90);
+        addSlider("maskLightSpread", "Spread",
+                  "How far round each shape the light reaches.", 0, 100);
+        addSlider("maskLightAmbient", "Ambient",
+                  "Light that reaches every surface, whichever way it faces.", 0, 100);
+        addSlider("maskFeather", "Feather",
+                  "How gradually the light fades as surfaces turn away from it.", 0, 100);
+        addSlider("maskEdge", "Edge", kEdgeTip, -100, 100);
+        addCheckbox("maskInvert", "Invert", "Choose what the light does not reach.");
+        setSliderReal("maskLightDir", LightMask::directionOf(pnum(o, "az", LightMask::kDefaultAz)));
+        setSliderReal("maskLightHeight", pnum(o, "el", LightMask::kDefaultEl));
+        setSliderReal("maskLightSpread", pnum(o, "spread", LightMask::kDefaultSpread));
+        setSliderReal("maskLightAmbient", pnum(o, "ambient", LightMask::kDefaultAmbient));
         setSliderReal("maskFeather", feather);
         setSliderReal("maskEdge", edge);
         setCheckboxValue("maskInvert", m.inverted);

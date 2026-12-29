@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+
+<h1>Lighting</h1>
+
+<h2>What it does</h2>
+<p><b>Lighting</b> chooses the surfaces an imaginary light would reach, such as one side
+of a face. An AI model works out which way every surface in the photo faces.</p>
+
+<p>The mask does not brighten anything by itself. Aim the light, then raise
+<b>Exposure</b> to light those surfaces, or change <b>Temp</b> to color the light.</p>
+
+<h2>Your first light</h2>
+<ol>
+<li>Press <b>M</b> and choose <b>Lighting</b>, then <b>Lighting</b> again. A message says
+the photo is being read. It takes about a second.</li>
+<li>Drag the sun to the side the light should come from.</li>
+<li>Raise <b>Exposure</b> a little.</li>
+</ol>
+
+<h2>Aim the light</h2>
+<p>Move the pointer over the photo and drag the sun:</p>
+
+<ul>
+<li>At the center of the circle, the light is where the camera was.</li>
+<li>On the circle, it comes from the side.</li>
+<li>Outside the circle, it comes from behind and lights only the edges of things. The
+middle of the sun turns dark.</li>
+<li>Hold <b>Shift</b> while you drag to keep the direction. Double-click the sun to start
+again.</li>
+</ul>
+
+<p>With the pointer on the sun, the arrow keys move it in small steps. Press <b>H</b> to hide
+the sun, and again to bring it back.</p>
+
+<h2>The settings</h2>
+<p><b>Direction</b> and <b>Height</b> are the same thing as sliders. <b>Spread</b> sets
+how far round each shape the light reaches. <b>Feather</b> makes it fade more
+gradually. <b>Ambient</b> lights everything a little.</p>
+
+<h2>Ready-made lights</h2>
+<p>When you start a new mask, <b>Lighting</b> opens a list. The
+first item is the plain mask. The others do some of the work for you, and you can change
+everything in them afterwards:</p>
+
+<ul>
+<li><b>Lighting on Subject</b> lights only the main subject.</li>
+<li><b>Lighting on Person</b> lights only the people.</li>
+<li><b>Warm Light</b> adds a soft, warm light. <b>Exposure</b> and <b>Temp</b> are
+already set.</li>
+<li><b>Sculpted Portrait</b> darkens the side of each face that is away from the light, to
+give it more shape. <b>Exposure</b> is already set, and the light starts on the side of
+the face that is already brighter.</li>
+</ul>
+
+<p>The versions for people take about ten seconds the first time on a photo. If there is
+no person in the photo, Winnow says so and makes no mask.</p>
+
+<h2>Several photos selected</h2>
+<p><b>Lighting</b> and <b>Warm Light</b> go to every selected photo. Each photo gets the same
+light, on its own shapes. When you move the sun, it moves on all of them.</p>
+
+<p><b>Lighting on Subject</b>, <b>Lighting on Person</b> and <b>Sculpted Portrait</b> stay
+on the photo you made them on. To give them to other photos, use <b>Last + masks</b> at the
+bottom of the Develop panel.</p>
+
+<h2>What it cannot do</h2>
+<p>It does not remove light that is already in the photo, and
+it does not cast shadows: a nose does not shade the cheek behind it.</p>
+
+<p>Small faces far away light as flat shapes. If part of a pale sky is lit, add a
+<b>Sky</b> submask that subtracts.</p>
+
+<h2>More help</h2>
+<ul>
+<li><a href="developsubmaskshelp.html">Submasks</a>: the other ways to choose a part of the
+photo, and how to combine them.</li>
+</ul>
+
+</body>
+</html>

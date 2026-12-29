@@ -6,6 +6,7 @@
         <file>Artistic-1.0-Perl.txt</file>
         <file>birefnet.txt</file>
         <file>brotli.txt</file>
+        <file>CC-BY-NC-SA-4.0.txt</file>
         <file>CC-BY-SA-3.0.txt</file>
         <file>clip.txt</file>
         <file>eomt.txt</file>
@@ -24,6 +25,7 @@
         <file>libtiff.md</file>
         <file>lightcraft.txt</file>
         <file>migan.txt</file>
+        <file>moge.txt</file>
         <file>onnxruntime.txt</file>
         <file>openblas.txt</file>
         <file>opencv.txt</file>

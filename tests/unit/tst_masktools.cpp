@@ -20,6 +20,7 @@ class TestMaskTools : public QObject
 private slots:
     void everyToolSurvivesTheRoundTrip();
     void aToolPastTheLastIsDropped();
+    void whatGoesToTheOtherSelectedPhotos();
 };
 
 static EditStack stackWithTool(int tool)
@@ -54,6 +55,17 @@ void TestMaskTools::everyToolSurvivesTheRoundTrip()
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Beam));
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Model));
     QVERIFY(int(kLastMaskTool) >= int(MaskTool::Marquee));
+    QVERIFY(int(kLastMaskTool) >= int(MaskTool::Lighting));
+}
+
+/* A tool appended to MaskTool stays on its own photo until someone decides otherwise. */
+void TestMaskTools::whatGoesToTheOtherSelectedPhotos()
+{
+    const QSet<int> goes = {int(MaskTool::Subject), int(MaskTool::Background),
+                            int(MaskTool::Sky), int(MaskTool::Lighting)};
+    for (int tool = 0; tool <= int(kLastMaskTool); ++tool)
+        QVERIFY2(maskToolFitsAnyPhoto(tool) == goes.contains(tool),
+                 qPrintable(QString("tool %1").arg(tool)));
 }
 
 void TestMaskTools::aToolPastTheLastIsDropped()

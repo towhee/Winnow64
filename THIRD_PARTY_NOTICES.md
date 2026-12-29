@@ -128,6 +128,19 @@ below and keep their upstream licenses.
   [DepthAnything/Depth-Anything-V2](https://github.com/DepthAnything/Depth-Anything-V2).
   Apache-2.0: [Apache-2.0](licenses/Apache-2.0.txt). Only the Small model is
   Apache-2.0; the larger ones are non-commercial and are not used.
+- **MoGe-2 ViT-S, normals** (Lighting mask). Copyright (c) Microsoft Corporation.
+  [microsoft/MoGe](https://github.com/microsoft/MoGe), weights
+  [microsoft/moge-2-vits-normal](https://huggingface.co/microsoft/moge-2-vits-normal).
+  The weights are CC BY-NC-SA 4.0, **non-commercial**:
+  [CC-BY-NC-SA-4.0](licenses/CC-BY-NC-SA-4.0.txt). Winnow changed them: converted to ONNX
+  by `tools/export_surface_normals.py`, in half precision, without the points and scale
+  heads, and with the normals' z axis turned round. The converted file is offered under
+  the same license. The code is MIT, and its DINOv2 modules Apache-2.0:
+  [moge](licenses/moge.txt), [Apache-2.0](licenses/Apache-2.0.txt).
+  This model was made using the Waymo Open Dataset, provided by Waymo LLC under the Waymo
+  Dataset License Agreement for Non-Commercial Use, available at
+  <https://waymo.com/open/terms>, and your access and use of such work are governed by the
+  terms and conditions therein.
 - **MI-GAN** (Spot removal).
   [Picsart-AI-Research/MI-GAN](https://github.com/Picsart-AI-Research/MI-GAN).
   MIT: [migan](licenses/migan.txt).
@@ -176,4 +189,4 @@ from winnow.ca (except SAM 3's image encoder, below):
 
 The SegFormer weights may be used **for non-commercial research or evaluation purposes
 only**, under the NVIDIA Source Code License for SegFormer. That restriction applies to
-the model file, not to Winnow.
+the model file, not to Winnow. The same goes for the MoGe-2 weights under CC BY-NC-SA 4.0.

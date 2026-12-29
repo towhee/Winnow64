@@ -1,20 +1,14 @@
 WHAT'S NEW
-- Keyword groups.
-- Fixed: faster raw render could create fringe artifacts
-- Improved subject(detailed) mask.
-- Improved sky mask with touchup brush.
-- Refine edges and refine edges brush for masks.
-- Layers: images, masks and annotations (Text, Shapes, Painting).
-- Annotation tools: move, resize, rotate, align, eraser.
-- Bake parametric edits.
-- Copy and paste image selections from other programs and Winnow masks.
+- Follow an exported file.
+- Connect brush strokes with a straight stroke.
 
 BUGS / TO DO
-- How brush in blur?
+- Possible existing bug: from the code, Subject, Sky, Depth and Range masks may land in
+  the wrong place after you rotate a raw photo. To check, add a Subject mask to a raw in
+  Develop, press Cmd+], and see if the tint still fits.
 - Pixels action button?
 - Spline curves?
-- Add caption paramter to arrow.
-- Add metadata template option to test layer item
+- Add metadata template option to text layer item
 - Color sampler needs TLC
 - Include 'Open export folder' in export presets
 - On raw photos shot in portrait, the white balance dropper seems to ignore the rotation,

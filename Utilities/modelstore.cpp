@@ -132,6 +132,9 @@ const QVector<ModelInfo> &table()
         { Model::ViTMatte, "vitmatte-small-composition-1k/model.onnx", "Refine Edge", 1,
           103885865LL, "bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225", false,
           GC_HF("Xenova/vitmatte-small-composition-1k", "6bc1297f6140f055a227b6d2cfe8c093281f35d2", "onnx/model.onnx") },
+        /* The Lighting mask (tools/export_surface_normals.py): non-commercial weights. */
+        { Model::SurfaceNormals, "surface_normals.onnx", "Lighting",          1,
+          63774660LL,  "cdea7bb93c4356920bfee66ccc418ef6abed76893f6a01a213b5afccef85608b", false },
 #undef GC_DENOISE
 #undef GC_SAM3
 #undef GC_SAM21
