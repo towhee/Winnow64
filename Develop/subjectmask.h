@@ -36,12 +36,15 @@ namespace SubjectMask {
 struct SubjectRef {
     std::vector<float> cov;     // single channel 0..1, row-major, output-oriented
     int w = 0, h = 0;
+    int degrees = 0;            // the turn it was built in (see fits)
     /* The model found nothing to select (see markEmpty): no subject for Select
        Subject, no background for Select Background (= 1 - subject). Set once, when the
        ref is built, so the Submasks list can say "(null)" without rescanning the map. */
     bool noSubject = false;
     bool noBackground = false;
     bool valid() const { return w > 0 && h > 0 && cov.size() == size_t(w) * size_t(h); }
+    /* The map is in the turned frame: one built at another turn is in the wrong place. */
+    bool fits(int deg) const { return valid() && degrees == deg; }
     /* "Null" = under 0.05% of the map at a quarter coverage or more: nothing a mask
        would visibly select. */
     void markEmpty() {

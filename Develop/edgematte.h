@@ -457,6 +457,15 @@ inline void clear()
     s.order.clear();
 }
 
+/* Every matte whose key starts so: "path|" is one photo's. */
+inline void drop(const QString &prefix)
+{
+    detail::Store &s = detail::store();
+    QMutexLocker lk(&s.mutex);
+    s.refs.removeIf([&prefix](const auto &it) { return it.key().startsWith(prefix); });
+    s.order.removeIf([&prefix](const QString &key) { return key.startsWith(prefix); });
+}
+
 }   // namespace EdgeMatte
 
 #endif // EDGEMATTE_H

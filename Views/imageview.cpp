@@ -7031,6 +7031,12 @@ void ImageView::rotateImage(int degrees)
     trans.rotate(degrees);
     pmItem->setPixmap(pm.transformed(trans, Qt::SmoothTransformation));
 
+    /* What the mask tools made from the photo as it was. A quarter turn changes the frame's
+       size, which setDevelopGeometry sees; half a turn, or a square photo, does not. */
+    maskGuide.reset();
+    maskRangePreview = QImage();
+    maskBrushW = maskBrushH = 0;
+
     // reset the scene
     setSceneRect(scene->itemsBoundingRect());
 

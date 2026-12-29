@@ -30,7 +30,10 @@ namespace DepthMask {
 struct DepthRef {
     std::vector<float> depth;   // single channel 0=near..1=far, row-major, output-oriented
     int w = 0, h = 0;
+    int degrees = 0;            // the turn it was built in (see fits)
     bool valid() const { return w > 0 && h > 0 && depth.size() == size_t(w) * size_t(h); }
+    /* The map is in the turned frame: one built at another turn is in the wrong place. */
+    bool fits(int deg) const { return valid() && degrees == deg; }
 };
 
 inline QMutex &refMutex() { static QMutex m; return m; }

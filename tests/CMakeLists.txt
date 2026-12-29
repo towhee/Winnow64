@@ -364,6 +364,10 @@ winnow_add_unit_test(tst_edgematte unit/tst_edgematte.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/inferencesession.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/inference/ortbackend.cpp)
 winnow_test_link_opencv(tst_edgematte PRIVATE opencv_core opencv_imgproc)
+# tst_maskrefs tests Develop/maskrefs.h (header-only): when a photo is turned, everything
+# its masks were made from is forgotten, and nothing of another photo's.
+winnow_add_unit_test(tst_maskrefs unit/tst_maskrefs.cpp)
+winnow_test_link_opencv(tst_maskrefs PRIVATE opencv_core opencv_imgproc)
 # tst_subjectcrop tests Utilities/inference/subjectcrop.h, the closer look of Subject
 # (detailed): the box it runs on, the guide's size and the check against the first look;
 # and a mask stored as a crop still covering the frame (Develop/objectmask.h).

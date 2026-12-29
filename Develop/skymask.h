@@ -40,10 +40,13 @@ namespace SkyMask {
 struct SkyRef {
     std::vector<uint8_t> cov;   // alpha 0..255, row-major, output-oriented
     int w = 0, h = 0;
+    int degrees = 0;            // the turn it was built in (see fits)
     /* The models found no sky (see markEmpty). Set once, when the ref is built, so the
        Submasks list can say "(null)" without rescanning a map of up to 4096 px. */
     bool noSky = false;
     bool valid() const { return w > 0 && h > 0 && cov.size() == size_t(w) * size_t(h); }
+    /* The map is in the turned frame: one built at another turn is in the wrong place. */
+    bool fits(int deg) const { return valid() && degrees == deg; }
     /* "Null" = under 0.05% of the map at a quarter coverage (64) or more. */
     void markEmpty() {
         size_t n = 0;

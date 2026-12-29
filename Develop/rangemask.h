@@ -40,7 +40,10 @@ namespace RangeMask {
 struct RangeRef {
     std::vector<float> rgb;     // interleaved R,G,B 0..1, row-major, output-oriented, display-referred
     int w = 0, h = 0;
+    int degrees = 0;            // the turn it was built in (see fits)
     bool valid() const { return w > 0 && h > 0 && rgb.size() == size_t(w) * size_t(h) * 3; }
+    /* The map is in the turned frame: one built at another turn is in the wrong place. */
+    bool fits(int deg) const { return valid() && degrees == deg; }
 };
 
 /* Path-registered store (mirrors BrushStamp::guideStore): the GUI thread builds/registers the

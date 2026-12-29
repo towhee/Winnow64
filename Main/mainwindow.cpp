@@ -79,6 +79,7 @@
 #include "Develop/depthmask.h"
 #include "Develop/lightmask.h"
 #include "Develop/lightshadow.h"
+#include "Develop/maskrefs.h"
 #include "Develop/lightvariants.h"
 #include "Develop/lensblur.h"       // Lens > Lens Blur, on the composited frame
 #include "Develop/Layers/layerassets.h"     // pixel layers: their pixels
@@ -14057,10 +14058,14 @@ constexpr int kMaskFoldEntriesPerKey = 3;
 constexpr int kMaskFoldKeys = 4;
 QMutex g_maskFoldMutex;
 QHash<QString, QVector<MaskFoldEntry>> g_maskFoldCache;
+/* Counts the clears. A build that began before one may hold the old references, so what
+   it folded is not kept (it would outlive the clear meant for it). */
+quint64 g_maskFoldGen = 0;
 
 void maskFoldCacheClear()
 {
     QMutexLocker lk(&g_maskFoldMutex);
+    ++g_maskFoldGen;
     g_maskFoldCache.clear();
 }
 
@@ -14502,6 +14507,11 @@ void refineStrokeRasters(const QString &strokes, int w, int h, int degrees,
     for a screen proxy. scopeEdge is EditScope::maskEdge, applied to the folded mask;
     scopeFeather is EditScope::maskFeather, a blur of it relative to the buffer's short
     side, so it needs no pixelScale.
+
+    mapDegrees is the turn the photo's maps (Subject, Sky, Depth, Range, Lighting) must
+    have been made in; one from another turn is "not ready". It is the render's own turn,
+    so only a caller folding UPRIGHT (degrees 0 whatever the photo's, as Refine Edge does)
+    has to say it.
 */
 std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int w, int h, int degrees,
                                    const QString &fPath, bool *refsReady = nullptr,
@@ -14512,8 +14522,10 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                                    const std::vector<float> *haloGuide = nullptr,
                                    const std::vector<float> *refineGuide = nullptr,
                                    float scopeRefine = 0.0f,
-                                   const QString &scopeRefineStrokes = QString())
+                                   const QString &scopeRefineStrokes = QString(),
+                                   int mapDegrees = -1)
 {
+    if (mapDegrees < 0) mapDegrees = degrees;
     QElapsedTimer buildProbe;
     const qint64 rasterMsOnEntry = stats ? stats->rasterMs : 0;
     if (stats) buildProbe.start();
@@ -14601,8 +14613,10 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
     int start = 0;
     int foldSlot = -1;              // entry we resumed from; preferred for the re-store
     std::shared_ptr<const std::vector<float>> startPrefix;   // what `out` was seeded from
+    quint64 foldGen = 0;
     {
         QMutexLocker lk(&g_maskFoldMutex);
+        foldGen = g_maskFoldGen;
         auto it = g_maskFoldCache.constFind(foldKey);
         if (it != g_maskFoldCache.constEnd()) {
             const QVector<MaskFoldEntry> &entries = it.value();
@@ -14710,7 +14724,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             comps.append(d);
         }
         else if (m.tool == int(MaskTool::ColorRange) || m.tool == int(MaskTool::LuminanceRange)) {
-            if (!ref || !ref->valid()) {              // reference not ready -> no effect
+            if (!ref || !ref->fits(mapDegrees)) {     // not ready -> no effect
                 refsHereReady = false;
                 continue;
             }
@@ -14743,7 +14757,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             comps.append(d);
         }
         else if (m.tool == int(MaskTool::Subject) || m.tool == int(MaskTool::Background)) {
-            if (!subjRef || !subjRef->valid()) {      // saliency not ready -> no effect
+            if (!subjRef || !subjRef->fits(mapDegrees)) {     // not ready -> no effect
                 AiMaskProbe::note(QString("buildMaskBuffer: subject ref MISSING for %1 "
                                           "(%2x%3 @%4) -> component skipped")
                                   .arg(QFileInfo(fPath).fileName()).arg(w).arg(h).arg(degrees));
@@ -14763,7 +14777,8 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
         else if (m.tool == int(MaskTool::Sky)) {
             /* Per submask: one with Paint missed sky strokes has a map of its own. */
             const auto skyRef = SkyPaint::componentRef(fPath, m.paramsJson, &refsHereReady);
-            if (!skyRef) {                                // sky not ready -> no effect
+            if (!skyRef || !skyRef->fits(mapDegrees)) {   // sky not ready -> no effect
+                refsHereReady = false;
                 AiMaskProbe::note(QString("buildMaskBuffer: sky ref MISSING for %1 "
                                           "(%2x%3 @%4) -> component skipped")
                                   .arg(QFileInfo(fPath).fileName()).arg(w).arg(h).arg(degrees));
@@ -14780,7 +14795,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
             comps.append(d);
         }
         else if (m.tool == int(MaskTool::Depth)) {
-            if (!depthRef || !depthRef->valid()) {      // depth not ready -> no effect
+            if (!depthRef || !depthRef->fits(mapDegrees)) {   // not ready -> no effect
                 AiMaskProbe::note(QString("buildMaskBuffer: depth ref MISSING for %1 "
                                           "(%2x%3 @%4) -> component skipped")
                                   .arg(QFileInfo(fPath).fileName()).arg(w).arg(h).arg(degrees));
@@ -14800,7 +14815,7 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
         }
         else if (m.tool == int(MaskTool::Lighting)) {
             const auto shapes = LightMask::getRef(fPath);
-            if (!shapes || !shapes->fits(degrees)) {    // not ready, or before a rotation
+            if (!shapes || !shapes->fits(mapDegrees)) {   // not ready, or before a turn
                 AiMaskProbe::note(QString("buildMaskBuffer: shapes MISSING for %1 "
                                           "(%2x%3 @%4) -> component skipped")
                                   .arg(QFileInfo(fPath).fileName()).arg(w).arg(h).arg(degrees));
@@ -14998,34 +15013,36 @@ std::vector<float> buildMaskBuffer(const QVector<MaskComponent> &components, int
                             ? startPrefix
                             : std::make_shared<const std::vector<float>>(out);
         QMutexLocker lk(&g_maskFoldMutex);
-        if (g_maskFoldCache.size() > kMaskFoldKeys) g_maskFoldCache.clear();
-        QVector<MaskFoldEntry> &entries = g_maskFoldCache[foldKey];
-        /* Write back over the entry we resumed from -- this caller's own slot.
-           Overwriting a different caller's is exactly the thrash the vector prevents.
+        if (foldGen == g_maskFoldGen) {
+            if (g_maskFoldCache.size() > kMaskFoldKeys) g_maskFoldCache.clear();
+            QVector<MaskFoldEntry> &entries = g_maskFoldCache[foldKey];
+            /* Write back over the entry we resumed from -- this caller's own slot.
+               Overwriting a different caller's is exactly the thrash the vector prevents.
 
-           foldSlot is only a HINT: it was chosen under an EARLIER acquisition of this
-           mutex, and between then and now the cache can have been cleared -- by
-           maskFoldCacheClear() from the GUI thread's ensureRangeRef, by the key cap just
-           above, or by another render. Re-validate it against the vector as it stands or
-           entries[slot] indexes off the end. That is a SEGV, not a wrong pixel, and
-           tests/tsan/run_tsan_develop.sh crashed on it within a minute. */
-        int slot = (foldSlot >= 0 && foldSlot < entries.size()) ? foldSlot : -1;
-        if (slot < 0) {
-            if (entries.size() < kMaskFoldEntriesPerKey) {
-                entries.append(MaskFoldEntry());
-                slot = entries.size() - 1;
+               foldSlot is only a HINT: it was chosen under an EARLIER acquisition of this
+               mutex, and between then and now the cache can have been cleared -- by
+               maskFoldCacheClear() from the GUI thread's ensureRangeRef, by the key cap just
+               above, or by another render. Re-validate it against the vector as it stands or
+               entries[slot] indexes off the end. That is a SEGV, not a wrong pixel, and
+               tests/tsan/run_tsan_develop.sh crashed on it within a minute. */
+            int slot = (foldSlot >= 0 && foldSlot < entries.size()) ? foldSlot : -1;
+            if (slot < 0) {
+                if (entries.size() < kMaskFoldEntriesPerKey) {
+                    entries.append(MaskFoldEntry());
+                    slot = entries.size() - 1;
+                }
+                else {   // evict the shallowest: it is saving the least work
+                    slot = 0;
+                    for (int ei = 1; ei < entries.size(); ++ei)
+                        if (entries.at(ei).prefixCount < entries.at(slot).prefixCount)
+                            slot = ei;
+                }
             }
-            else {   // evict the shallowest: it is saving the least work
-                slot = 0;
-                for (int ei = 1; ei < entries.size(); ++ei)
-                    if (entries.at(ei).prefixCount < entries.at(slot).prefixCount)
-                        slot = ei;
-            }
+            MaskFoldEntry &e = entries[slot];
+            e.sigs = sigs;
+            e.prefixCount = newK;
+            e.prefix = std::move(snapshot);
         }
-        MaskFoldEntry &e = entries[slot];
-        e.sigs = sigs;
-        e.prefixCount = newK;
-        e.prefix = std::move(snapshot);
     }
 
     foldSegments(splitIdx, comps.size());
@@ -15608,7 +15625,7 @@ static void applyLensBlur(QImage &out, const DevelopProperties::StackRenderJob &
     const EditParams &g = job.global;
     if (out.isNull() || (!g.hasLensBlur() && !job.lensVisualize)) return;
     const std::shared_ptr<const DepthMask::DepthRef> ref = DepthMask::getRef(fPath);
-    if (!ref || !ref->valid()) return;           // not built yet: the next render has it
+    if (!ref || !ref->fits(degrees)) return;     // not built yet: the next render has it
 
     const bool deep = out.depth() == 64;
     if (deep && out.format() != QImage::Format_RGBX64)
@@ -16702,8 +16719,9 @@ void MW::ensureRangeRef(const QString &fPath, const WorkingImage &work,
         QJsonDocument(EditStack::paramsToJson(guideParams(base)))
             .toJson(QJsonDocument::Compact)
         + lensProfileState(lensShotFor(fPath), base, work.sceneReferred).key.toUtf8();
-    if (fPath == developRangeRefPath && key == developRangeRefBaseKey && RangeMask::getRef(fPath))
-        return;                                       // already current
+    const auto have = RangeMask::getRef(fPath);
+    if (fPath == developRangeRefPath && key == developRangeRefBaseKey && have
+        && have->fits(degrees)) return;                                 // already current
 
     /* A rebuild MOVES what every content-range component resolves to, without changing
        any component's signature -- the one thing the fold-prefix cache cannot see. */
@@ -16724,6 +16742,7 @@ void MW::ensureRangeRef(const QString &fPath, const WorkingImage &work,
     const QImage rgb = img.convertToFormat(QImage::Format_ARGB32);
 
     auto r = std::make_shared<RangeMask::RangeRef>();
+    r->degrees = degrees;
     r->w = rgb.width(); r->h = rgb.height();
     r->rgb.resize(size_t(r->w) * size_t(r->h) * 3);
     for (int y = 0; y < r->h; ++y) {
@@ -16757,7 +16776,8 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
 */
     if (G::isLogger) G::log("MW::ensureSubjectMask");
     noteLensGeometry(fPath, work, base);
-    if (fPath == developSubjectRefPath && SubjectMask::getRef(fPath)) {   // already current
+    const auto have = SubjectMask::getRef(fPath);
+    if (fPath == developSubjectRefPath && have && have->fits(degrees)) {    // already current
         AiMaskProbe::countCachedHit();
         return;
     }
@@ -16821,6 +16841,7 @@ void MW::ensureSubjectMask(const QString &fPath, const WorkingImage &work,
     }
 
     auto r = std::make_shared<SubjectMask::SubjectRef>();
+    r->degrees = degrees;
     const bool ok = subjectPredictor->predict(img, r->cov, r->w, r->h);
     const qint64 subjectModelMs = subjectStep.elapsed();
     endBusy();
@@ -16866,7 +16887,8 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
 */
     if (G::isLogger) G::log("MW::ensureSkyMask");
     noteLensGeometry(fPath, work, base);
-    if (fPath == developSkyRefPath && SkyMask::getRef(fPath)) {      // already current
+    const auto have = SkyMask::getRef(fPath);
+    if (fPath == developSkyRefPath && have && have->fits(degrees)) {    // already current
         AiMaskProbe::countCachedHit();
         return;
     }
@@ -16911,6 +16933,7 @@ void MW::ensureSkyMask(const QString &fPath, const WorkingImage &work,
                                         fw, fh);
     const qint64 skyGuideMs = skyStep.restart();
     auto r = std::make_shared<SkyMask::SkyRef>();
+    r->degrees = degrees;
     const bool ok = !img.isNull() && skyPredictor->predict(img, r->cov, r->w, r->h);
     const qint64 skyModelMs = skyStep.elapsed();
     QGuiApplication::restoreOverrideCursor();
@@ -17024,7 +17047,8 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
 */
     if (G::isLogger) G::log("MW::ensureDepthMask");
     noteLensGeometry(fPath, work, base);
-    if (fPath == developDepthRefPath && DepthMask::getRef(fPath)) {      // already current
+    const auto have = DepthMask::getRef(fPath);
+    if (fPath == developDepthRefPath && have && have->fits(degrees)) {    // already current
         AiMaskProbe::countCachedHit();
         return;
     }
@@ -17082,6 +17106,7 @@ void MW::ensureDepthMask(const QString &fPath, const WorkingImage &work,
     }
 
     auto r = std::make_shared<DepthMask::DepthRef>();
+    r->degrees = degrees;
     const bool ok = depthPredictor->predict(img, r->depth, r->w, r->h);
     const qint64 depthModelMs = depthStep.elapsed();
     endBusy();
@@ -17516,8 +17541,11 @@ bool MW::ensureObjectEncoder(const QString &fPath, const WorkingImage &work,
 
 QString MW::segmenterKey(const QString &fPath, int degrees) const
 {
-    /* The objects are found in the ORIENTED frame, so a quarter turn is another frame. */
-    return fPath + "|seg|" + QString::number(degrees);
+    /* The objects are found in the ORIENTED frame, so a quarter turn is another frame.
+       A JPEG is always at 0 degrees (its pixels turn), hence the count of times the
+       photo's pixels moved: a search still running for the old frame is then another's. */
+    return fPath + "|seg|" + QString::number(degrees) + '|'
+         + QString::number(maskFrameMoves.value(fPath));
 }
 
 QImage MW::segmenterGuideImage(const QString &fPath, const WorkingImage &work,
@@ -18400,7 +18428,8 @@ static QString makeEdgeMatte(EdgeMatteRequest &q)
     auto fold = [&](const QVector<MaskComponent> &c, int w, int h) {
         bool ok = true;
         const double scale = double(std::max(w, h)) / fullLong * double(work.renderScale);
-        auto m = buildMaskBuffer(c, w, h, 0, q.fPath, &ok, nullptr, scale);
+        auto m = buildMaskBuffer(c, w, h, 0, q.fPath, &ok, nullptr, scale, 0.0f, 0.0f,
+                                 0.0f, nullptr, nullptr, 0.0f, QString(), q.degrees);
         ready = ready && ok;
         return m;
     };
@@ -18483,6 +18512,7 @@ static QString makeEdgeMatte(EdgeMatteRequest &q)
     if (G::isLogger) G::log("makeEdgeMatte", QString("%1x%2 of the edge in %3 ms")
            .arg(ref.w).arg(ref.h).arg(clock.elapsed()));
     ref.recipe = q.recipe;
+    if (q.cancel) return QStringLiteral("cancelled");
     EdgeMatte::put(q.key, std::move(ref));
     return QString();
 }
@@ -19209,6 +19239,7 @@ void MW::onEdgeMatteDone(const std::shared_ptr<EdgeMatteRequest> &q, const QStri
     if (G::isLogger) G::log("MW::onEdgeMatteDone", why);
     edgeMatteJob.reset();
     edgeMatteTick->stop();
+    if (q->cancel) EdgeMatte::drop(q->key);     // cancelled as it stored its answer
     updateDevelopRenderingHint();
     if (!edgeMatteWanted.isEmpty()) edgeMatteTimer->start(0);
     /* Not ready: rebuilding would only ask again at once. The next edit does. */
@@ -19274,7 +19305,8 @@ void MW::updateRefineAnts(bool on)
         a->scale = double(std::max(a->w, a->h)) / fullLong * double(work->renderScale);
         bool ready = true;
         auto fold = [&](const QVector<MaskComponent> &c) {
-            return buildMaskBuffer(c, a->w, a->h, 0, fPath, &ready, nullptr, a->scale);
+            return buildMaskBuffer(c, a->w, a->h, 0, fPath, &ready, nullptr, a->scale, 0.0f,
+                                   0.0f, 0.0f, nullptr, nullptr, 0.0f, QString(), degrees);
         };
         const std::vector<float> m = fold(EdgeMatte::baseOf(masks));
         if (!ready) return;
@@ -19896,10 +19928,12 @@ void MW::invalidateDevelopAfterRotation(const QString &fPath)
     auto work = WorkingImageCache::instance().get(fPath, rawRenderFor(fPath).tag());
     if (work && !work->sceneReferred) WorkingImageCache::instance().remove(fPath);
 
-    /* The Lighting mask's shapes hold DIRECTIONS in the oriented photo, so they go for
-       every file, raw included, on screen or not. */
-    { QMutexLocker lk(&LightMask::refMutex()); LightMask::refStore().remove(fPath); }
-    if (developShapeRefPath == fPath) developShapeRefPath.clear();
+    /* What the masks were made from is in the frame the user SAW, so it goes for every
+       file, raw included, on screen or not. The raw's own pixels stay put, which is why
+       its maps were once kept here -- and its Subject, Sky, Depth and Range masks, and
+       Lens Blur, stayed where the photo used to be. */
+    dropMaskReferences(fPath);
+    if (BrushStamp::getGuide(fPath)) BrushStamp::putGuide(fPath, nullptr);
 
     if (fPath != dm->currentKey && fPath != developProxyPath) return;
     developProxy.reset();
@@ -19915,21 +19949,6 @@ void MW::invalidateDevelopAfterRotation(const QString &fPath)
     developFullFrameRecipe.clear();
     ++developParamsGen;                 // discard any stale in-flight full-res render
 
-    /* Mask references computed on a DISPLAY-REFERRED work are in its (old) frame; a raw
-       work is sensor-native and its refs stay valid. Object refs are keyed on the
-       stroke JSON, which the rotation rewrites, so they miss by themselves. */
-    if (!(isFileRaw(fPath) && G::useRaw)) {
-        RangeMask::putRef(fPath, nullptr);
-        SubjectMask::putRef(fPath, nullptr);
-        SkyMask::putRef(fPath, nullptr);
-        DepthMask::putRef(fPath, nullptr);
-        BrushStamp::putGuide(fPath, nullptr);
-        if (developRangeRefPath == fPath) developRangeRefPath.clear();
-        if (developSubjectRefPath == fPath) developSubjectRefPath.clear();
-        if (developSkyRefPath == fPath) developSkyRefPath.clear();
-        if (developDepthRefPath == fPath) developDepthRefPath.clear();
-        maskFoldCacheClear();
-    }
     /* No render here: DevelopProperties::rotateImageEdits runs next, moves the recipe
        into the new frame and emits paramsChanged, which renders. Rendering now would
        paint the old recipe on the new frame for one pass. */
@@ -20650,7 +20669,7 @@ int MW::developOrientationDegrees(const WorkingImage &work, const QString &fPath
         else if (orientation == 6) degrees = rotationDegrees + 90;
         else if (orientation == 8) degrees = rotationDegrees + 270;
         else                       degrees = rotationDegrees;
-        if (degrees > 360) degrees -= 360;
+        degrees = (degrees % 360 + 360) % 360;      // the maps are compared by it
     }
     return degrees;
 }
@@ -20741,6 +20760,8 @@ void MW::noteLensGeometry(const QString &fPath, const WorkingImage &work,
         developDepthRefPath.clear();
         developShapeRefPath.clear();
         developObjectImagePath.clear();
+        sam21ImagePath.clear();
+        if (modelMaskCache) modelMaskCache->key.clear();
         segmenterCache.clear();
         segmenterCacheOrder.clear();
         developSegmenterGuideKey.clear();
@@ -20752,27 +20773,47 @@ void MW::noteLensGeometry(const QString &fPath, const WorkingImage &work,
                       + QFileInfo(fPath).fileName() + " [" + oldKey + "] -> [" + key
                       + "] sceneRef=" + QString::number(work.sceneReferred));
 
-    /* The geometry moved: this image's references were built on other pixels. Object
-       refs are keyed by path + brush, so the whole (small) store goes. */
-    { QMutexLocker lk(&SubjectMask::refMutex()); SubjectMask::refStore().remove(fPath); }
-    { QMutexLocker lk(&SkyMask::refMutex());     SkyMask::refStore().remove(fPath); }
-    { QMutexLocker lk(&DepthMask::refMutex());   DepthMask::refStore().remove(fPath); }
-    { QMutexLocker lk(&LightMask::refMutex());   LightMask::refStore().remove(fPath); }
-    { QMutexLocker lk(&ObjectMask::refMutex());  ObjectMask::refStore().clear(); }
-    EdgeMatte::clear();
+    dropMaskReferences(fPath);      // they were built on other pixels
+}
+
+void MW::dropMaskReferences(const QString &fPath)
+{
+/*
+    This photo's pixels moved, by a rotation or a change of lens geometry: forget every
+    map its masks were made from (Develop/maskrefs.h), and what MW keeps beside the
+    stores -- which photo each map was last built for, the photos encoded for the Object
+    and People models, and the Segmenter's search. The next render builds them again,
+    each behind its own popup. No render from here.
+*/
+    if (G::isLogger) G::log("MW::dropMaskReferences", fPath);
+    MaskRefs::drop(fPath);
+    if (developRangeRefPath == fPath) developRangeRefPath.clear();
     if (developSubjectRefPath == fPath) developSubjectRefPath.clear();
     if (developSkyRefPath == fPath) developSkyRefPath.clear();
     if (developDepthRefPath == fPath) developDepthRefPath.clear();
     if (developShapeRefPath == fPath) developShapeRefPath.clear();
     if (developObjectImagePath == fPath) developObjectImagePath.clear();
-    if (developRangeRefPath == fPath) developRangeRefPath.clear();
-    /* The objects were found, and the snap guide built, on the old geometry. */
-    for (int d : {0, 90, 180, 270}) {
-        const QString k = segmenterKey(fPath, d);
-        segmenterCache.remove(k);
-        segmenterCacheOrder.removeAll(k);
-        if (developSegmenterGuideKey == k) developSegmenterGuideKey.clear();
-    }
+    if (sam21ImagePath == fPath) sam21ImagePath.clear();
+
+    const QString mine = fPath + '|';
+    if (modelMaskCache && modelMaskCache->key.startsWith(mine)) modelMaskCache->key.clear();
+    /* A model that failed on the old pixels may work on these. */
+    modelMaskFailed.removeIf([&mine](const QString &key) { return key.startsWith(mine); });
+
+    const QString objects = mine + "seg|";
+    segmenterCache.removeIf(
+        [&objects](const auto &it) { return it.key().startsWith(objects); });
+    segmenterCacheOrder.removeIf(
+        [&objects](const QString &key) { return key.startsWith(objects); });
+    if (developSegmenterGuideKey.startsWith(objects)) developSegmenterGuideKey.clear();
+    ++maskFrameMoves[fPath];
+
+    /* Refine Edge: a matte being made now is of the old pixels, and a JPEG's has the same
+       key as the one that will replace it. */
+    edgeMatteWanted.removeIf([&fPath](const auto &q) { return q->fPath == fPath; });
+    if (edgeMatteJob && edgeMatteJob->fPath == fPath) edgeMatteJob->cancel = true;
+    edgeMatteFailed.removeIf([&mine](const QString &id) { return id.startsWith(mine); });
+    if (refineAnts && refineAnts->fPath == fPath) refineAnts.reset();
     maskFoldCacheClear();
 }
 

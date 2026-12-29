@@ -1,11 +1,10 @@
 WHAT'S NEW
 - Follow an exported file.
 - Connect brush strokes with a straight stroke.
+- Lighting mask.
 
 BUGS / TO DO
-- Possible existing bug: from the code, Subject, Sky, Depth and Range masks may land in
-  the wrong place after you rotate a raw photo. To check, add a Subject mask to a raw in
-  Develop, press Cmd+], and see if the tint still fits.
+- Confirm and fix Subject, Sky, Depth and Range masks may land in the wrong place after you rotate a raw photo.
 - Pixels action button?
 - Spline curves?
 - Add metadata template option to text layer item

@@ -695,6 +695,7 @@ set(WINNOW_HEADERS
     Develop/inputtransform.h
     Develop/beammask.h
     Develop/lightmask.h
+    Develop/maskrefs.h
     Develop/lightshadow.h
     Develop/lightvariants.h
     Develop/selectionmask.h

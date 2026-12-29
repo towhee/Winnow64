@@ -185,6 +185,7 @@ inline Ref build(Session &s, const QJsonArray &strokes, Report *report = nullptr
     cv::Mat cov(h, w, CV_8U, out->cov.data());
     cv::max(sky, added, cov);
     out->noSky = s.base->noSky;
+    out->degrees = s.base->degrees;
     return out;
 }
 
