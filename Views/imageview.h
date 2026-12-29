@@ -911,6 +911,9 @@ private:
     void notifySpotPending();
     bool    spotStrokeErase = false;    // in-progress stroke is an erase (Opt/Alt held)
     bool    spotPainting  = false;
+    bool    spotHasEnd    = false;      // the image has a repair, and its last stroke...
+    QPointF spotEnd;                    // ...ends here (normalized): see spotLastEnd
+    bool    spotLastEnd(QPointF &end) const;    // where a Shift-click's line starts
     QPoint  spotCursorVp;               // cursor pos for the brush-size circle
     bool    spotCursorOn  = false;
     QVector<QPointF> spotPins;          // committed spot centres (normalized)

@@ -1,6 +1,7 @@
 #ifndef LAYERTOOL_H
 #define LAYERTOOL_H
 
+#include "Develop/Layers/layerstrokes.h"
 #include "Develop/Layers/layertransform.h"
 #include "Develop/toolcanvas.h"
 #include <QColor>
@@ -8,6 +9,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <functional>
+#include <memory>
 
 class QKeyEvent;
 class QPainter;
@@ -35,6 +38,8 @@ class TextTool;
     PAINT drag = paint, with Opt = take the color under the pointer instead. The keys and
           the wheel are the eraser's. It may be given a layer that is not there yet
           (LayerTransform::freshPaint): DevelopProperties makes it at the first stroke.
+          Both brushes: Shift + press = a straight stroke from the end of the layer's last
+          one to here, and a drag goes on from here.
     TEXT  is a class of its own (texttool.h), handed everything from here, so that the
           view has one tool to ask. Return and Esc put it down.
     SHAPE is another (shapetool.h). Return and Esc put it down too.
@@ -67,6 +72,10 @@ public:
     void setColor(const QColor &color);                     // Paint's
     double brushSize() const { return size; }
     double brushFeather() const { return feather; }
+    /* The strokes of a layer that were packed into its file (PixelContent::strokeAsset),
+       or null. The tool knows no file: ImageView sets this. */
+    std::function<std::shared_ptr<const LayerStrokes::List>(const QString &asset)>
+        packedStrokes;
 
     /* Mouse, in viewport pixels. */
     void press(QPointF at, Qt::KeyboardModifiers mods);
@@ -99,6 +108,7 @@ private:
     QPointF viewAt(QPointF photo) const;
     std::array<QPointF, 4> viewCorners() const;
     void emitStroke(bool done);
+    bool lastStrokeEnd(QPointF &end) const;     // in the layer's own coordinates
     void changeBrush(double newSize, double newFeather);
 
     Canvas canvas;

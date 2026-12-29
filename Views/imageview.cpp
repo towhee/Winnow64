@@ -178,6 +178,7 @@ QCursor buildDropperCursor()
 #include <QJsonArray>
 #include <QScopeGuard>
 #include "Develop/brushstamp.h"
+#include "Develop/Layers/layerassets.h"
 #include "Develop/objectmask.h"
 #include "Develop/objecttrace.h"
 #include "Utilities/segmenter.h"
@@ -252,6 +253,13 @@ ImageView::ImageView(QWidget *parent,
         QPointF n;                          // of the picture shown, so with its crop
         if (displayedNormAt(at.toPoint(), n)) emit paintColorWanted(n.x(), n.y());
     });
+    /* Only if decoded, which they are once the layer has been drawn: a press never waits
+       for a file. */
+    layerCanvas->packedStrokes = [this](const QString &asset) {
+        return LayerAssets::IsLoaded(currentImagePath, asset)
+                   ? LayerAssets::Strokes(currentImagePath, asset)
+                   : std::shared_ptr<const LayerStrokes::List>();
+    };
     itemCanvas = new ItemPicker(canvas, this);
 
     canvas.frame = [this] { return maskNormFrameSize(); };
@@ -1283,6 +1291,19 @@ void ImageView::cancelSpotPaint()
     emit spotToolExited();
 }
 
+bool ImageView::spotLastEnd(QPointF &end) const
+{
+    /* The last stroke painted: one still waiting for Return, or else the last repair. */
+    if (!spotPending.isEmpty() && spotPending.last().pts.size() >= 2) {
+        const QVector<double> &pts = spotPending.last().pts;
+        const qsizetype k = pts.size() / 2 * 2;
+        end = QPointF(pts[k - 2], pts[k - 1]);
+        return true;
+    }
+    if (spotHasEnd) end = spotEnd;
+    return spotHasEnd;
+}
+
 void ImageView::notifySpotPending()
 {
     const bool has = !spotPending.isEmpty();
@@ -1376,6 +1397,7 @@ void ImageView::endSpotEdit()
     spotPending.clear();                // uncommitted Fill paint is discarded
     notifySpotPending();
     spotStrokeErase = false;
+    spotHasEnd = false;
     spotPins.clear();
     spotSources.clear();
     spotHoverSource = -1;
@@ -2021,8 +2043,15 @@ void ImageView::setSpotPins(const QStringList &spotParams)
 {
     spotPins.clear();
     spotSources.clear();
+    spotHasEnd = false;
     for (const QString &json : spotParams) {
         const FillSpotGeom::Parsed p = FillSpotGeom::parse(json);
+        const std::vector<double> &endPts = p.strokes.empty() ? p.pts : p.strokes.back().pts;
+        spotHasEnd = endPts.size() >= 2;
+        if (spotHasEnd) {
+            const size_t k = endPts.size() / 2 * 2;
+            spotEnd = QPointF(endPts[k - 2], endPts[k - 1]);
+        }
         double cx = 0.5, cy = 0.5;
         if (p.valid()) FillSpotGeom::centroid(p, cx, cy);   // add-coverage centroid
         spotPins.append(QPointF(cx, cy));
@@ -7787,6 +7816,12 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         spotCursorOn = true;
         const QPointF n = maskViewportToNorm(event->pos());
         spotStrokePts.clear();
+        /* Shift: a straight stroke from the end of the last one. Spot is one click with
+           no stroke to it, so not there. */
+        QPointF from;
+        if (spotReplaceMode != FillSpotGeom::Spot
+            && (event->modifiers() & Qt::ShiftModifier) && spotLastEnd(from))
+            spotStrokePts << from.x() << from.y();
         spotStrokePts << n.x() << n.y();
         viewport()->update();
         return;
@@ -7899,12 +7934,17 @@ void ImageView::mousePressEvent(QMouseEvent *event)
                              && (event->modifiers() & Qt::AltModifier)
                              && !maskBrushStrokesJson.isEmpty();
             emit maskStrokeStateChanged(true);   // after maskBrushErase: MW reads it
+            /* Shift: a straight stroke from the end of the last one, as with the Brush. */
+            QPointF from;
+            const bool straight = (event->modifiers() & Qt::ShiftModifier)
+                                  && BrushStamp::lastPoint(maskBrushStrokesJson, from);
             /* Latch the combine op held right now -- unless Opt is erasing: then the key
                belongs to the stroke, and latching it would ALSO turn the submask into a
-               Subtract. */
-            if (!maskBrushErase) emit maskOpActionStarted();
+               Subtract. A straight stroke carries on from the last, op and all. */
+            if (!maskBrushErase && !straight) emit maskOpActionStarted();
             maskStrokePts.clear();
             const QPointF n = maskViewportToNorm(event->pos());
+            if (straight) maskStrokePts << from.x() << from.y();
             maskStrokePts << n.x() << n.y();
             std::fill(maskBrushStroke.begin(), maskBrushStroke.end(), 0.0f);
             /* The buffers cover a box around the trace. A first stroke starts with the
@@ -7914,11 +7954,19 @@ void ImageView::mousePressEvent(QMouseEvent *event)
             if (maskBrushStrokesJson.isEmpty() || !objLiveFits(objNormToBuf(n))) {
                 objRegrow();
             } else {
+                const double rad = objRadiusBufPx();
                 maskBrushLast = objNormToBuf(n);
                 maskBrushDabCarry = 0.0;     // new stroke: dab spacing starts here
+                if (straight) {
+                    const QPointF a = objNormToBuf(from);
+                    BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
+                                       a.x(), a.y(), rad, 0.0);
+                    maskBrushDabCarry =
+                        BrushStamp::segmentMax(maskBrushStroke.data(), maskBrushW,
+                                               maskBrushH, a, maskBrushLast, rad, 0.0);
+                }
                 BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
-                                   maskBrushLast.x(), maskBrushLast.y(), objRadiusBufPx(),
-                                   0.0);
+                                   maskBrushLast.x(), maskBrushLast.y(), rad, 0.0);
             }
             maskBrushCursorVp = event->pos();
             maskBrushCursorOn = true;
@@ -7965,13 +8013,19 @@ void ImageView::mousePressEvent(QMouseEvent *event)
                              && (event->modifiers() & Qt::AltModifier)
                              && (!maskBrushStrokesJson.isEmpty() || isPaintingSky());
             emit maskStrokeStateChanged(true);   // after maskBrushErase: MW reads it
+            /* Shift: a straight stroke from the end of the last one to here. A drag goes
+               on from here. */
+            QPointF from;
+            const bool straight = (event->modifiers() & Qt::ShiftModifier)
+                                  && BrushStamp::lastPoint(maskBrushStrokesJson, from);
             /* Latch the combine op held right now -- unless Opt is erasing: then the key
                belongs to the stroke, and latching it would ALSO turn the submask into a
-               Subtract. */
-            if (!maskBrushErase) emit maskOpActionStarted();
+               Subtract. A straight stroke carries on from the last, op and all. */
+            if (!maskBrushErase && !straight) emit maskOpActionStarted();
             maskStrokePts.clear();
             maskStrokeLiveClock.start();         // throttle the live re-render from here
             const QPointF n = maskViewportToNorm(event->pos());
+            if (straight) maskStrokePts << from.x() << from.y();
             maskStrokePts << n.x() << n.y();
             std::fill(maskBrushStroke.begin(), maskBrushStroke.end(), 0.0f);
             /* Auto-mask context for this stroke (preview buffer is output space -> degrees 0).
@@ -7986,13 +8040,16 @@ void ImageView::mousePressEvent(QMouseEvent *event)
                     maskStrokeAM.degrees = 0;
                 }
             }
-            maskBrushLast = brushNormToBuf(n);
+            const QPointF start = brushNormToBuf(straight ? from : n);
+            maskBrushLast = start;
             maskBrushDabCarry = 0.0;         // new stroke: dab spacing starts here
             BrushStamp::dabMax(maskBrushStroke.data(), maskBrushW, maskBrushH,
                                maskBrushLast.x(), maskBrushLast.y(),
                                brushRadiusBufPx(), qBound(0.0, maskFeather, 100.0) / 100.0,
                                maskStrokeAM.on ? &maskStrokeAM : nullptr);
-            brushRebuildPreview(brushSegRect(maskBrushLast, maskBrushLast));
+            if (straight) brushStampTo(brushNormToBuf(n));
+            brushRebuildPreview(brushSegRect(start, maskBrushLast));
+            if (straight) brushEmitLiveGeometry();
             maskBrushCursorVp = event->pos();
             maskBrushCursorOn = true;
             viewport()->update();

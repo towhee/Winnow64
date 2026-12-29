@@ -1653,6 +1653,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Straight Brush Stroke</string>
+        </property>
+        <property name="text">
+         <string>Shift + Click</string>
+        </property>
+        <property name="text">
+         <string>From the end of the last stroke to the click; with any brush. Add Opt / Alt to erase in a straight line where Opt / Alt erases</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Brush Size (Brush / Object / Spot)</string>
         </property>
         <property name="text">

@@ -1,6 +1,7 @@
 #include "Develop/Layers/layertool.h"
 #include "Develop/Layers/shapetool.h"
 #include "Develop/Layers/texttool.h"
+#include "Develop/brushstamp.h"
 #include "Develop/maskfalloff.h"
 #include "Main/global.h"
 #include <QGuiApplication>
@@ -176,7 +177,14 @@ void LayerTool::press(QPointF at, Qt::KeyboardModifiers mods)
         stroking = true;
         restoring = on == Erase && (mods & Qt::AltModifier);
         const QPointF p = toLayer(content, photoAt(at), canvas.frame());
-        strokePts = QJsonArray{LayerStrokes::Settled(p.x()), LayerStrokes::Settled(p.y())};
+        strokePts = QJsonArray();
+        QPointF from;
+        if ((mods & Qt::ShiftModifier) && lastStrokeEnd(from)) {
+            strokePts.append(LayerStrokes::Settled(from.x()));
+            strokePts.append(LayerStrokes::Settled(from.y()));
+        }
+        strokePts.append(LayerStrokes::Settled(p.x()));
+        strokePts.append(LayerStrokes::Settled(p.y()));
         lastPt = at;
         emitStroke(false);
     }
@@ -257,6 +265,17 @@ void LayerTool::leave()
 void LayerTool::doubleClick(QPointF at)
 {
     if (on == Text) text->doubleClick(at);
+}
+
+bool LayerTool::lastStrokeEnd(QPointF &end) const
+{
+    /* Whatever made it, Paint or Eraser. Those in the recipe come after the packed. */
+    if (BrushStamp::lastPoint(LayerStrokes::ArrayOf(content.strokes), end)) return true;
+    if (content.strokeAsset.isEmpty() || !packedStrokes) return false;
+    const auto packed = packedStrokes(content.strokeAsset);
+    if (!packed || packed->empty() || packed->back().pts.empty()) return false;
+    end = packed->back().pts.back();
+    return true;
 }
 
 void LayerTool::emitStroke(bool done)

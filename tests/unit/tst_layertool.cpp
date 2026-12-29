@@ -88,6 +88,9 @@ private slots:
     void arrowsNudge();
     void eraserMarksTheLayerUnderThePointer();
     void altRestores();
+    void shiftGoesStraightFromTheLastStroke();
+    void shiftWithNoStrokeIsAPlainPress();
+    void shiftFindsAPackedStroke();
     void theCursorShowsTheFeather_data();
     void theCursorShowsTheFeather();
     void paintMarksUnderThePointer();
@@ -326,6 +329,67 @@ void TstLayerTool::eraserMarksTheLayerUnderThePointer()
     int steps = 0;
     for (const auto &e : stroked) steps += e.at(1).toBool();
     QCOMPARE(steps, 1);
+}
+
+void TstLayerTool::shiftGoesStraightFromTheLastStroke()
+{
+    PixelContent c = makeContent();
+    c.strokes = LayerStrokes::ToJson(QJsonArray{
+        QJsonObject{{"do", "paint"}, {"pts", QJsonArray{0.9, 0.9}}},
+        QJsonObject{{"do", "erase"}, {"pts", QJsonArray{0.1, 0.1, 0.25, 0.5}}}});
+    LayerTool t(makeCanvas());
+    QSignalSpy stroked(&t, &LayerTool::stroked);
+    t.begin(LayerTool::Erase, c);
+    const QRectF box = bounds(c, kFrame);
+    t.press(viewOf(box.center()), Qt::ShiftModifier);
+    t.release();
+    QJsonArray pts = stroked.last().at(0).toJsonObject().value("pts").toArray();
+    QCOMPARE(pts.size(), 4);
+    QVERIFY(isNear(QPointF(pts[0].toDouble(), pts[1].toDouble()), QPointF(0.25, 0.5)));
+    QVERIFY(isNear(QPointF(pts[2].toDouble(), pts[3].toDouble()), QPointF(0.5, 0.5)));
+    /* With Opt too it is a straight Restore, and a drag goes on from the click. */
+    t.press(viewOf(box.center()), Qt::ShiftModifier | Qt::AltModifier);
+    t.move(viewOf(box.bottomRight()), Qt::ShiftModifier | Qt::AltModifier);
+    t.release();
+    const QJsonObject s = stroked.last().at(0).toJsonObject();
+    QCOMPARE(s.value("do").toString(), QString("restore"));
+    QCOMPARE(s.value("pts").toArray().size(), 6);
+    /* Without Shift it starts where it is pressed. */
+    t.press(viewOf(box.center()), Qt::NoModifier);
+    t.release();
+    QCOMPARE(stroked.last().at(0).toJsonObject().value("pts").toArray().size(), 2);
+}
+
+void TstLayerTool::shiftWithNoStrokeIsAPlainPress()
+{
+    LayerTool t(makeCanvas());
+    QSignalSpy stroked(&t, &LayerTool::stroked);
+    t.begin(LayerTool::Paint, makeContent());
+    t.press(viewOf(QPointF(1200, 900)), Qt::ShiftModifier);
+    t.release();
+    QCOMPARE(stroked.last().at(0).toJsonObject().value("pts").toArray().size(), 2);
+}
+
+void TstLayerTool::shiftFindsAPackedStroke()
+{
+    PixelContent c = makeContent();
+    c.strokeAsset = "packed";
+    LayerTool t(makeCanvas());
+    t.packedStrokes = [](const QString &asset) {
+        LayerStrokes::Stroke s;
+        s.pts = {QPointF(0.1, 0.2), QPointF(0.3, 0.4)};
+        return asset == "packed"
+                   ? std::make_shared<const LayerStrokes::List>(LayerStrokes::List{s})
+                   : std::shared_ptr<const LayerStrokes::List>();
+    };
+    QSignalSpy stroked(&t, &LayerTool::stroked);
+    t.begin(LayerTool::Paint, c);
+    t.press(viewOf(QPointF(1200, 900)), Qt::ShiftModifier);
+    t.release();
+    const QJsonArray pts =
+        stroked.last().at(0).toJsonObject().value("pts").toArray();
+    QCOMPARE(pts.size(), 4);
+    QVERIFY(isNear(QPointF(pts[0].toDouble(), pts[1].toDouble()), QPointF(0.3, 0.4)));
 }
 
 void TstLayerTool::altRestores()

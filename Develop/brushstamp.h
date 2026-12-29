@@ -866,6 +866,19 @@ inline QPointF point(const QJsonArray &pts, int i, int degrees, int w, int h)
     return QPointF(tnx * w, tny * h);
 }
 
+/* Where the last of these strokes ends, in the strokes' own coordinates: where a
+   Shift-click starts its straight stroke, for every brush in Winnow. False when there is
+   none. Read from the strokes each time, so it is right after an undo too. */
+inline bool lastPoint(const QJsonArray &strokes, QPointF &end)
+{
+    if (strokes.isEmpty()) return false;
+    const QJsonArray pts = strokes.last().toObject().value("pts").toArray();
+    const int n = int(pts.size()) / 2;
+    if (n < 1) return false;
+    end = QPointF(pts.at(2*n - 2).toDouble(), pts.at(2*n - 1).toDouble());
+    return true;
+}
+
 /* Rasterize all committed strokes into mask (w*h, pre-zeroed or accumulated). scratch is a reusable
    w*h buffer for the per-stroke coverage. `guide` (optional) enables auto-mask on strokes flagged
    for it. */
