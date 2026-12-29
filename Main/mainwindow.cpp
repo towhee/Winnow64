@@ -23813,17 +23813,28 @@ void MW::showExportFolder(const ImageExporter::Result &result)
 
     "Source subfolder" over images from several folders writes several folders; the
     first one written to is shown and the popup says so.
+
+    THE FIRST IMAGE EXPORTED INTO IT is selected and scrolled to. A folder still to be
+    loaded takes it through queueSelectionRestore, queued before the select because the
+    load begins inside it. A folder already loaded holds the image by now, so it is
+    selected here; one the filters hide cannot be, and the popup says that.
 */
     if (G::isLogger) G::log("MW::showExportFolder");
     QString folder;
+    QString firstImage;
     int withFiles = 0;
     for (const QString &f : result.folders) {
         const QString dir = QDir::cleanPath(QFileInfo(f).absoluteFilePath());
-        bool wrote = false;
-        for (const QString &w : result.written)
-            if (QDir::cleanPath(QFileInfo(w).absolutePath()) == dir) { wrote = true; break; }
-        if (!wrote) continue;
-        if (folder.isEmpty()) folder = dir;
+        QString firstHere;
+        for (const QString &w : result.written) {
+            const QString path = QDir::cleanPath(QFileInfo(w).absoluteFilePath());
+            if (QFileInfo(path).absolutePath() == dir) { firstHere = path; break; }
+        }
+        if (firstHere.isEmpty()) continue;
+        if (folder.isEmpty()) {
+            folder = dir;
+            firstImage = firstHere;
+        }
         ++withFiles;
     }
     if (folder.isEmpty() || !QFileInfo(folder).isDir()) return;
@@ -23833,8 +23844,11 @@ void MW::showExportFolder(const ImageExporter::Result &result)
         const bool oldRecurse = lastFolderRecurse;
         lastFolderPath = folder;
         lastFolderRecurse = false;
+        queueSelectionRestore({firstImage}, G::Scope::Folders);
         chooseSource(false, "MW::showExportFolder");
         if (G::scope != G::Scope::Folders) {           // refused: the Library stays
+            cancelSelectionRestore();
+            folderAndFileChangePath.clear();
             lastFolderPath = oldPath;
             lastFolderRecurse = oldRecurse;
             return;
@@ -23847,11 +23861,34 @@ void MW::showExportFolder(const ImageExporter::Result &result)
     const bool loaded = dm && dm->scopeRequest().scope == G::Scope::Folders
                         && !dm->scopeRequest().recurse
                         && QDir::cleanPath(dm->scopeRequest().query.folder) == folder;
-    if (!loaded) fsTree->select(folder, "None", "MW::showExportFolder");
+    QStringList notes;
+    if (withFiles > 1)
+        notes << QString("Exported to %1 folders: showing %2.")
+                     .arg(withFiles).arg(QFileInfo(folder).fileName());
 
-    if (withFiles > 1 && G::popup)
-        G::popup->showPopup(QString("Exported to %1 folders: showing %2.")
-                                .arg(withFiles).arg(QFileInfo(folder).fileName()), 3000);
+    if (!loaded) {
+        queueSelectionRestore({firstImage}, G::Scope::Folders);
+        if (!fsTree->select(folder, "None", "MW::showExportFolder")) {
+            cancelSelectionRestore();
+            folderAndFileChangePath.clear();
+        }
+    }
+    /*  Not when the load was started above, by chooseSource out of the Library: its
+        rows are not in yet and the queued restore selects the image. */
+    else if (pendingSelectionKeys.isEmpty()) {
+        if (dm->proxyRowFromKey(firstImage) >= 0) {
+            /*  Compare holds the selection to its own images. */
+            if (sel->isFrozen()) requestView(CvLoupe);
+            G::fileSelectionChangeSource = "";      // not a click: the views scroll to it
+            sel->select(firstImage);
+        }
+        else if (dm->rowFromKey(firstImage) >= 0) {
+            notes << QString("%1 is hidden by the current filters.")
+                         .arg(QFileInfo(firstImage).fileName());
+        }
+    }
+
+    if (!notes.isEmpty() && G::popup) G::popup->showPopup(notes.join("<br>"), 3000);
 }
 
 void MW::developExport()
