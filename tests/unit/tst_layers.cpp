@@ -27,6 +27,7 @@
 #include <QTemporaryDir>
 #include <array>
 #include <cmath>
+#include <vector>
 #include <opencv2/imgproc.hpp>
 
 #include "Develop/Layers/layerassets.h"
@@ -2268,6 +2269,10 @@ void TstLayers::shadowIsAsSoftAndFarAsAsked()
                 }
                 return sum / 16.0;
             };
+            /* Once for each column, and the same for the rows: once a pixel took more than
+               Qt's five minutes on an emulated machine. */
+            std::vector<double> share(size_t(frame), 0.0);
+            for (int i = 0; i < frame; ++i) share[size_t(i)] = along((i + 0.5) / frame);
             double worst = 0.0;
             for (int y = 0; y < frame; ++y)
                 for (int x = 0; x < frame; ++x) {
@@ -2276,7 +2281,8 @@ void TstLayers::shadowIsAsSoftAndFarAsAsked()
                     const std::array<int, 4> p = pixelAt(r, x, y);
                     QVERIFY(p[0] == 0 && p[1] == 0 && p[2] == 0);           // black
                     worst = qMax(worst, std::abs(p[3] / 65535.0 -
-                                                 0.7 * along(u) * along(v)));
+                                                 0.7 * share[size_t(x)] *
+                                                     share[size_t(y)]));
                 }
             /* The kernel is the curve taken once a pixel. Where it is narrower than one,
                that alone is off by this much. */
