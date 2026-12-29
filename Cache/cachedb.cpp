@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr int kSchemaVersion = 40;
+constexpr int kSchemaVersion = 41;
 
 /*
     One connection per thread, closed when the thread ends.
@@ -2212,6 +2212,28 @@ bool CacheDb::migrate(QSqlDatabase &db)
         if ((!hasStack && !q.exec("ALTER TABLE image ADD COLUMN stack TEXT"))
             || (!hasPos && !q.exec("ALTER TABLE image ADD COLUMN stack_pos INTEGER"
                                    " NOT NULL DEFAULT 0"))) {
+            gMigrateError = q.lastError().text();
+            db.rollback();
+            return false;
+        }
+    }
+
+    if (version < 41) {
+    /*
+        THE GRID ICON OF AN UNEDITED RAW'S DEFAULT RENDER, beside the preview it depicts
+        (DevPreviewCache::defaultRenderThumb), so the thumbnail and the loupe show the
+        same picture. NULL = not made yet, which every existing row takes: the first
+        read of the icon makes it from the stored preview, nothing is rendered again.
+        LAST column on purpose, so queries on the others do not read past it. ADDITIVE.
+        Only if this file has the table (see version < 13). Re-runnable.
+    */
+        bool hasTable = false, has = false;
+        if (q.exec("PRAGMA table_info(devpreview)"))
+            while (q.next()) {
+                hasTable = true;
+                if (q.value(1).toString() == "thumb") has = true;
+            }
+        if (hasTable && !has && !q.exec("ALTER TABLE devpreview ADD COLUMN thumb BLOB")) {
             gMigrateError = q.lastError().text();
             db.rollback();
             return false;

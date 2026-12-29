@@ -305,7 +305,7 @@ void tst_catalog::schemaIsCurrentAndBothTenantsCoexist()
         image.orig_captured, the capture date as the image records it, beside an edited
         captured (Metadata/createddate.h). Version 40 adds no table either: image.stack
         and image.stack_pos, the sidecar's winnow:Stack (stackRoundTrips). */
-    QCOMPARE(CacheDb::schemaVersion(), 40);
+    QCOMPARE(CacheDb::schemaVersion(), 41);
     QVERIFY(Catalog::instance().isAvailable());
 
     /* The catalog's tables were ADDED to the preview index's database, so both tenants

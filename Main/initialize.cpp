@@ -3150,12 +3150,16 @@ void MW::createDevelopDock()
        re-probes (DevPreviewReady only asks again when the cell paints). The Develop
        flush queues its put on a writer thread and the grid repaints BEFORE it lands --
        the probe then answered "no preview" and the badge of the image being edited
-       stayed red. A path not in the loaded model is a no-op. */
+       stayed red. A path not in the loaded model is a no-op. An unedited raw's thumbnail
+       is also replaced with the render just stored, whoever stored it (the builder, a
+       visit to Develop), so it matches the loupe. */
     DevPreviewCache::instance().setChangedHook([this](const QString &path) {
         QMetaObject::invokeMethod(this, [this, path]{
             if (!dm) return;
             const int row = dm->rowFromKey(path);
-            if (row >= 0) dm->scheduleVisibleEmit(row);
+            if (row < 0) return;
+            dm->scheduleVisibleEmit(row);
+            syncDefaultRenderThumb(path);
         }, Qt::QueuedConnection);
     });
 

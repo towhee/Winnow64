@@ -2,7 +2,10 @@
 #define DEVPREVIEWCACHE_H
 
 #include <QString>
+#include <QHash>
 #include <QImage>
+#include <QSet>
+#include <QVector>
 #include <QByteArray>
 #include <QList>
 #include <QAtomicInt>
@@ -196,8 +199,46 @@ public:
        when the image is smaller than that and the aspect agrees within 1% -- a stale
        column must not stretch the picture. No-op otherwise. */
     static void tagDisplaySize(QImage &im, const QString &displayDims);
+    /* thumb: the 256 px icon of the same pixels (a DEFAULT RENDER's only, see
+       defaultRenderThumb). Empty = none made; the first reader that wants it makes it. */
     void put(const QString &fPath, const QByteArray &blobHash, const QByteArray &jpg,
-             bool reduced = false);
+             bool reduced = false, const QByteArray &thumb = QByteArray());
+
+    /* THE GRID ICON OF AN UNEDITED RAW'S DEFAULT RENDER (2026-12-29, schema 41).
+
+       The loupe serves an unedited raw's default render when there is one, so its
+       thumbnail must be that picture too. An edited image keeps its thumbnail in its
+       sidecar; an unedited one must not gain a sidecar, so its icon rides in the
+       preview's own row (devpreview.thumb). Sharing the row is the point: the icon has
+       the preview's key, source stamp, move, removal and eviction, so the grid and the
+       loupe cannot disagree about which picture there is.
+
+       keyOf gives the default-render key an image should have now (Metadata::
+       defaultRenderKey). It is a function because it is only worth computing for a path
+       that has a row. Default-render keys start with 'R'; any other row is a miss. */
+    using KeyOf = std::function<QByteArray(const QString &path)>;
+
+    /* The icon's JPEG, or empty when there is no current default render. A row stored
+       before schema 41 has no icon yet: it is made here from the payload (a scaled JPEG
+       decode) and written back, once per image, so call this off the GUI thread.
+       srcSize / srcMtime: the caller's stat of the file, or -1 to stat it here. */
+    QByteArray defaultRenderThumb(const QString &fPath, const KeyOf &keyOf,
+                                  qint64 srcSize = -1, qint64 srcMtime = -1);
+
+    /* Many at once: one prepared statement, no stat, nothing decoded. Hits by path.
+       unmade receives the paths that have a current default render but no icon yet; the
+       caller must leave those to defaultRenderThumb and NOT show the camera's. */
+    struct ThumbAsk { QString fPath; qint64 srcSize = -1; qint64 srcMtime = -1; };
+    QHash<QString, QByteArray> defaultRenderThumbs(const QVector<ThumbAsk> &asks,
+                                                   const KeyOf &keyOf,
+                                                   QSet<QString> *unmade);
+
+    /* The cachePathKey of every image holding a default render, current or not. For
+       re-reading just those thumbnails when Show Edits changes. */
+    QSet<QString> defaultRenderPathKeys() const;
+
+    /* A default render's icon as stored: 256 px (iconEdge), JPEG 85, as the sidecar's. */
+    static QByteArray encodeThumb(const QImage &im, int iconEdge);
 
     /* The cached JPEG for fPath, or an empty QByteArray on a miss or a recipe mismatch.
        A reduced entry for the same recipe is a hit (reduced, when given, says which).

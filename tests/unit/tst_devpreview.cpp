@@ -1,6 +1,8 @@
 #include <QtTest>
 #include "Utilities/versionkey.h"
+#include <QBuffer>
 #include <QDir>
+#include <QImage>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,6 +11,7 @@
 #include <QSqlDatabase>
 #include <QStandardPaths>
 #include <QDateTime>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 
@@ -71,6 +74,11 @@ private slots:
     void restampKeepsThePreviewAcrossOwnWrite();
     void restampDoesNotReviveAnAlreadyStaleEntry();
     void droppedHookReportsAStampDrop();
+    void defaultRenderThumbRoundTrip();
+    void defaultRenderThumbIsMadeForAnOlderRow();
+    void defaultRenderThumbMissesWhenNotCurrent();
+    void defaultRenderThumbsBatch();
+    void thumbColumnIsAddedToAnExistingIndex();
 
 private:
     QString imagePath(const QString &name) const;
@@ -1036,6 +1044,146 @@ void tst_devpreview::droppedHookReportsAStampDrop()
     QCOMPARE(c.count(), 0);
 
     c.setDroppedHook({});
+}
+
+/* A real JPEG, for the paths that decode the payload. */
+static QByteArray realJpg(int w, int h, QColor c)
+{
+    QImage im(w, h, QImage::Format_RGB32);
+    im.fill(c);
+    QByteArray out;
+    QBuffer buf(&out);
+    buf.open(QIODevice::WriteOnly);
+    im.save(&buf, "JPG", 90);
+    return out;
+}
+
+static const DevPreviewCache::KeyOf kKey1 = [](const QString &) {
+    return QByteArray("Rkey1");
+};
+
+void tst_devpreview::defaultRenderThumbRoundTrip()
+{
+/*
+    An unedited raw's grid icon is stored with the default render the loupe shows, and
+    shares its fate: it follows a move and goes with a delete, so the grid and the loupe
+    cannot come to show different pictures.
+*/
+    DevPreviewCache &c = DevPreviewCache::instance();
+    const QString a = imagePath("a.nef"), b = imagePath("b.nef");
+    c.put(a, "Rkey1", jpg(0x41), false, "icon1");
+    QCOMPARE(c.defaultRenderThumb(a, kKey1), QByteArray("icon1"));
+    QCOMPARE(c.defaultRenderPathKeys().size(), 1);
+
+    c.onMoved(a, b);
+    QVERIFY(c.defaultRenderThumb(a, kKey1).isEmpty());
+    QCOMPARE(c.defaultRenderThumb(b, kKey1), QByteArray("icon1"));
+
+    c.onDeleted(b);
+    QVERIFY(c.defaultRenderThumb(b, kKey1).isEmpty());
+    QVERIFY(c.defaultRenderPathKeys().isEmpty());
+}
+
+void tst_devpreview::defaultRenderThumbIsMadeForAnOlderRow()
+{
+/*
+    Previews stored before schema 41 have no icon. It is made from the payload on the
+    first ask and kept: the second ask answers with the payload file gone.
+*/
+    DevPreviewCache &c = DevPreviewCache::instance();
+    const QString p = imagePath("old.nef");
+    c.put(p, "Rkey1", realJpg(3000, 2000, QColor(200, 40, 40)));
+
+    const QByteArray made = c.defaultRenderThumb(p, kKey1);
+    QImage im;
+    QVERIFY(im.loadFromData(made, "JPG"));
+    QCOMPARE(qMax(im.width(), im.height()), 256);
+    QVERIFY(qRed(im.pixel(im.width() / 2, im.height() / 2)) > 180);
+
+    QVERIFY(QFile::remove(c.payloadPath(p)));
+    QCOMPARE(c.defaultRenderThumb(p, kKey1), made);
+
+    // a new render brings its own icon: the old one must not survive it
+    c.put(p, "Rkey1", realJpg(3000, 2000, QColor(40, 40, 200)));
+    QVERIFY(im.loadFromData(c.defaultRenderThumb(p, kKey1), "JPG"));
+    QVERIFY(qBlue(im.pixel(im.width() / 2, im.height() / 2)) > 180);
+}
+
+void tst_devpreview::defaultRenderThumbMissesWhenNotCurrent()
+{
+/*
+    A miss is the camera's thumbnail, which is what the loupe shows then too: another
+    renderer, a file that changed, or a row that holds an EDITED image's preview.
+*/
+    DevPreviewCache &c = DevPreviewCache::instance();
+    const QString p = imagePath("m.nef");
+    const qint64 t0 = QDateTime::currentSecsSinceEpoch() - 3600;
+    writeSource(p, "raw", t0);
+    c.put(p, "Rkey1", jpg(0x41), false, "icon1");
+    QCOMPARE(c.defaultRenderThumb(p, kKey1), QByteArray("icon1"));
+    QCOMPARE(c.defaultRenderThumb(p, kKey1, 3, t0), QByteArray("icon1"));
+
+    QVERIFY(c.defaultRenderThumb(p, [](const QString &) {
+        return QByteArray("Rkey2"); }).isEmpty());
+    QVERIFY(c.defaultRenderThumb(p, kKey1, 4, t0).isEmpty());
+    writeSource(p, "another", t0 + 60);
+    QVERIFY(c.defaultRenderThumb(p, kKey1).isEmpty());
+
+    // a reduced default render is served by the loupe, so its icon is too
+    c.put(p, "Rkey1", jpg(0x42), /*reduced*/true, "icon2");
+    QCOMPARE(c.defaultRenderThumb(p, kKey1), QByteArray("icon2"));
+
+    c.put(p, "abc123", jpg(0x43));
+    QVERIFY(c.defaultRenderThumb(p, [](const QString &) {
+        return QByteArray("abc123"); }).isEmpty());
+}
+
+void tst_devpreview::defaultRenderThumbsBatch()
+{
+/*
+    The Library's icon pre-pass. A current render whose icon is not made yet must be
+    REPORTED, not passed over: passed over, the caller would show the camera's.
+*/
+    DevPreviewCache &c = DevPreviewCache::instance();
+    const QString has = imagePath("has.nef"), old = imagePath("old.nef"),
+                  none = imagePath("none.nef"), stale = imagePath("stale.nef");
+    const qint64 t0 = QDateTime::currentSecsSinceEpoch() - 3600;
+    for (const QString &p : {has, old, none, stale}) writeSource(p, "raw", t0);
+    c.put(has, "Rkey1", jpg(0x41), false, "icon1");
+    c.put(old, "Rkey1", jpg(0x42));
+    c.put(stale, "Rkey1", jpg(0x43), false, "icon3");
+
+    QSet<QString> unmade;
+    const auto hits = c.defaultRenderThumbs(
+        {{has, 3, t0}, {old, 3, t0}, {none, 3, t0}, {stale, 99, t0}}, kKey1, &unmade);
+    QCOMPARE(hits.size(), 1);
+    QCOMPARE(hits.value(has), QByteArray("icon1"));
+    QCOMPARE(unmade, QSet<QString>{old});
+}
+
+void tst_devpreview::thumbColumnIsAddedToAnExistingIndex()
+{
+/*
+    Every existing user's index is schema 40 or older. Upgrading adds the column and
+    keeps the previews.
+*/
+    DevPreviewCache &c = DevPreviewCache::instance();
+    const QString p = imagePath("up.nef");
+    c.put(p, "Rkey1", realJpg(1200, 800, Qt::red));
+    {
+        QSqlQuery q(CacheDb::instance().db());
+        QVERIFY2(q.exec("ALTER TABLE devpreview DROP COLUMN thumb"),
+                 qPrintable(q.lastError().text()));
+        QVERIFY(q.exec("PRAGMA user_version = 40"));
+    }
+    c.save();
+    CacheDb::instance().closeThisThread();
+    c.setCacheDir(QString());               // forget what was loaded
+    c.setCacheDir(cacheTmp.path());
+
+    QCOMPARE(c.count(), 1);
+    QVERIFY(!c.get(p, "Rkey1").isEmpty());
+    QVERIFY(!c.defaultRenderThumb(p, kKey1).isEmpty());
 }
 
 QTEST_MAIN(tst_devpreview)

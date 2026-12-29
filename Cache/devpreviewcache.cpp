@@ -5,12 +5,15 @@
 #include "Cache/mountsnapshot.h"
 #include "Main/global.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -263,7 +266,7 @@ bool DevPreviewCache::volumeMounted(const QString &volRoot)
    --------------------------------------------------------------------------------- */
 
 void DevPreviewCache::put(const QString &fPath, const QByteArray &blobHash,
-                          const QByteArray &jpg, bool reduced)
+                          const QByteArray &jpg, bool reduced, const QByteArray &thumb)
 {
 /*
     THE PAYLOAD IS WRITTEN WITHOUT THE MUTEX HELD. At full sensor resolution this is a
@@ -337,13 +340,13 @@ void DevPreviewCache::put(const QString &fPath, const QByteArray &blobHash,
     QSqlQuery q(db);
     q.prepare("INSERT INTO devpreview"
               " (id, path, pathkey, folder, hash, bytes, used, live, vol,"
-              "  srcsize, srcmtime, demoted)"
-              " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)"
+              "  srcsize, srcmtime, demoted, thumb)"
+              " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, ?)"
               " ON CONFLICT(pathkey) DO UPDATE SET"
               " id = excluded.id, path = excluded.path, folder = excluded.folder,"
               " hash = excluded.hash, bytes = excluded.bytes, used = excluded.used,"
               " live = 1, vol = excluded.vol, srcsize = excluded.srcsize,"
-              " srcmtime = excluded.srcmtime, demoted = 0");
+              " srcmtime = excluded.srcmtime, demoted = 0, thumb = excluded.thumb");
     q.addBindValue(qulonglong(id));
     /* fPath may be a VERSION key (Utilities/versionkey.h): the row is keyed by it, but
        its folder and volume are its source file's, so the per-folder stats, the mount
@@ -359,6 +362,9 @@ void DevPreviewCache::put(const QString &fPath, const QByteArray &blobHash,
     q.addBindValue(volumeRootOf(srcFile));
     q.addBindValue(stamp.size);
     q.addBindValue(stamp.mtime);
+    /* NULL when none was made: an older icon must not outlive the preview it depicts. */
+    q.addBindValue(thumb.isEmpty() ? QVariant(QMetaType(QMetaType::QByteArray))
+                                   : QVariant(thumb));
     if (!q.exec()) {
         /* The payload is on disk with no row naming it. reconcile() will collect it. */
         G::issueDedup("Warning", "Develop preview not indexed: " + q.lastError().text(),
@@ -482,6 +488,156 @@ bool DevPreviewCache::contains(const QString &fPath, const QByteArray &blobHash,
                                                      q.value(2).toLongLong());
     if (ok && isReduced) *isReduced = reduced;
     return ok;
+}
+
+QByteArray DevPreviewCache::encodeThumb(const QImage &im, int iconEdge)
+{
+    if (im.isNull() || iconEdge <= 0) return QByteArray();
+    const QImage icon = im.scaled(iconEdge, iconEdge, Qt::KeepAspectRatio,
+                                  Qt::SmoothTransformation);
+    QByteArray jpg;
+    QBuffer buf(&jpg);
+    if (!buf.open(QIODevice::WriteOnly) || !icon.save(&buf, "JPG", 85))
+        return QByteArray();
+    return jpg;
+}
+
+namespace {
+
+/*  Is a stored hash a default render under this key, full size or reduced? */
+bool isDefaultRender(const QByteArray &stored)
+{
+    return stored.startsWith('R');
+}
+
+bool hashMatches(const QByteArray &stored, const QByteArray &key)
+{
+    return !key.isEmpty()
+           && (stored == key || stored == key + DevPreviewCache::kReducedSuffix);
+}
+
+}  // namespace
+
+QByteArray DevPreviewCache::defaultRenderThumb(const QString &fPath, const KeyOf &keyOf,
+                                               qint64 srcSize, qint64 srcMtime)
+{
+/*
+    See the header. The mutex is NOT held for the SELECT, as in ThumbCache::get: every
+    Reader thread comes through here for every unedited raw, each has its own connection,
+    and the database is in WAL. It is taken to open the index and to write an icon back.
+*/
+    if (fPath.isEmpty() || !keyOf) return QByteArray();
+    QSqlDatabase db;
+    {
+        QMutexLocker lk(&mutex);
+        db = dbLocked();
+    }
+    if (!db.isOpen()) return QByteArray();
+
+    quint64 id = 0;
+    QByteArray stored;
+    {
+        QSqlQuery q(db);
+        q.prepare("SELECT id, hash, srcsize, srcmtime, thumb FROM devpreview"
+                  " WHERE pathkey = ?");
+        q.addBindValue(cachePathKey(fPath));
+        if (!q.exec() || !q.next()) return QByteArray();
+        stored = q.value(1).toString().toLatin1();
+        if (!isDefaultRender(stored) || !hashMatches(stored, keyOf(fPath)))
+            return QByteArray();
+
+        SrcStamp stamp;
+        if (srcSize >= 0 && srcMtime >= 0) {
+            stamp.size = srcSize;
+            stamp.mtime = srcMtime;
+            stamp.valid = true;
+        }
+        else stamp = SrcStamp::of(fPath);
+        // a miss only: dropping the row is get()'s and the sweep's to do
+        if (stamp.contradicts(q.value(2).toLongLong(), q.value(3).toLongLong()))
+            return QByteArray();
+
+        const QByteArray thumb = q.value(4).toByteArray();
+        if (!thumb.isEmpty()) return thumb;
+        id = q.value(0).toULongLong();
+    }
+
+    /* No icon yet: make it from the payload. setScaledSize lets the JPEG decoder skip
+       most of the work, which matters at 20-60 megapixels. */
+    QString payload;
+    {
+        QMutexLocker lk(&mutex);
+        payload = filePathLocked(id);
+    }
+    QImageReader reader(payload, "jpg");
+    const QSize full = reader.size();
+    if (!full.isValid()) return QByteArray();
+    const int edge = G::maxIconSize;
+    // twice the icon, so the final smooth scale still has something to average
+    if (qMax(full.width(), full.height()) > 2 * edge)
+        reader.setScaledSize(full.scaled(2 * edge, 2 * edge, Qt::KeepAspectRatio));
+    const QByteArray thumb = encodeThumb(reader.read(), edge);
+    if (thumb.isEmpty()) return QByteArray();
+
+    /* Only onto the row it was made from: a put may have replaced it meanwhile. */
+    QMutexLocker lk(&mutex);
+    QSqlQuery u(db);
+    u.prepare("UPDATE devpreview SET thumb = ? WHERE id = ? AND hash = ?"
+              " AND thumb IS NULL");
+    u.addBindValue(thumb);
+    u.addBindValue(qulonglong(id));
+    u.addBindValue(QString::fromLatin1(stored));
+    u.exec();
+    return thumb;
+}
+
+QHash<QString, QByteArray> DevPreviewCache::defaultRenderThumbs(
+    const QVector<ThumbAsk> &asks, const KeyOf &keyOf, QSet<QString> *unmade)
+{
+    QHash<QString, QByteArray> hits;
+    if (asks.isEmpty() || !keyOf) return hits;
+    QSqlDatabase db;
+    {
+        QMutexLocker lk(&mutex);
+        db = dbLocked();
+    }
+    if (!db.isOpen()) return hits;
+
+    QSqlQuery q(db);
+    if (!q.prepare("SELECT hash, srcsize, srcmtime, thumb FROM devpreview"
+                   " WHERE pathkey = ?")) return hits;
+    for (const ThumbAsk &a : asks) {
+        q.addBindValue(cachePathKey(a.fPath));
+        if (!q.exec() || !q.next()) { q.finish(); continue; }
+        const QByteArray stored = q.value(0).toString().toLatin1();
+        SrcStamp stamp;
+        stamp.size = a.srcSize;
+        stamp.mtime = a.srcMtime;
+        stamp.valid = a.srcSize >= 0 && a.srcMtime >= 0;
+        const bool current = isDefaultRender(stored)
+                             && !stamp.contradicts(q.value(1).toLongLong(),
+                                                   q.value(2).toLongLong())
+                             && hashMatches(stored, keyOf(a.fPath));
+        const QByteArray thumb = current ? q.value(3).toByteArray() : QByteArray();
+        q.finish();
+        if (!current) continue;
+        if (!thumb.isEmpty()) hits.insert(a.fPath, thumb);
+        else if (unmade) unmade->insert(a.fPath);
+    }
+    return hits;
+}
+
+QSet<QString> DevPreviewCache::defaultRenderPathKeys() const
+{
+    QSet<QString> keys;
+    QMutexLocker lk(&mutex);
+    QSqlDatabase db = const_cast<DevPreviewCache *>(this)->dbLocked();
+    if (!db.isOpen()) return keys;
+    QSqlQuery q(db);
+    if (!q.exec("SELECT pathkey FROM devpreview WHERE hash >= 'R' AND hash < 'S'"))
+        return keys;
+    while (q.next()) keys.insert(q.value(0).toString());
+    return keys;
 }
 
 QString DevPreviewCache::payloadPath(const QString &fPath) const

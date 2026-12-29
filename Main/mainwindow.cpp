@@ -10447,9 +10447,29 @@ void MW::prefetchIconsFromIndex(QString src)
             const int to = qMin(reqs.size(), from + kPage);
             const QVector<ThumbRequest> page = reqs.mid(from, to - from);
 
+            /*  UNEDITED RAWS WITH A DEFAULT RENDER FIRST, as Reader::readIcon does: the
+                loupe shows the render, so the thumbnail must. One whose icon has not
+                been made yet is left to the Reader, which makes it (a full preview
+                decode, too slow for this pass) -- serving the camera's here would put
+                up the wrong picture for good, since setIcon1 keeps the first icon. */
+            QVector<DevPreviewCache::ThumbAsk> renderAsks;
+            for (const ThumbRequest &r : page)
+                if (Thumb::canShowDefaultRender(r.fPath, r.hasDevelopRecipe))
+                    renderAsks.append({ r.fPath, r.srcSize, r.srcMtime });
+            QSet<QString> unmade;
+            const QHash<QString, QByteArray> renders =
+                DevPreviewCache::instance().defaultRenderThumbs(
+                    renderAsks, &Thumb::defaultRenderKeyOf, &unmade);
+            QVector<ThumbRequest> cameraPage;
+            cameraPage.reserve(page.size());
+            for (const ThumbRequest &r : page)
+                if (!renders.contains(r.fPath) && !unmade.contains(r.fPath))
+                    cameraPage.append(r);
+
             QHash<QString, int> turnBy;
-            const QHash<QString, QByteArray> hits =
-                ThumbCache::instance().getBatch(page, &turnBy);
+            QHash<QString, QByteArray> hits =
+                ThumbCache::instance().getBatch(cameraPage, &turnBy);
+            hits.insert(renders);
             if (hits.isEmpty()) continue;
 
             /*  Decoded on THIS thread, not the GUI's. A 256 px JPEG is ~260 us and there
@@ -11103,6 +11123,48 @@ void MW::devPreviewUpdated(const QString &fPath, const QImage &thumb)
        renderer. The builder skips non-raws and anything already cached. */
     else if (blob.isEmpty())
         buildDevPreviews(QStringList(fPath), "flush");
+}
+
+void MW::syncDefaultRenderThumb(const QString &fPath)
+{
+/*
+    Called when the devPreview cache changes for fPath. The loupe serves an unedited raw's
+    default render as soon as there is one, so its thumbnail must become that picture and
+    not stay the camera's until the folder is next loaded.
+
+    Only a row whose icon is loaded: any other gets the right picture when Reader reads
+    it (Thumb::defaultRenderIcon). A REMOVED preview finds no icon here and changes
+    nothing: whoever removed it clears the row (devPreviewUpdated). The read is a
+    database row and a small decode, done on a pool thread.
+*/
+    if (!dm) return;
+    const int row = dm->rowFromKey(fPath);
+    if (row < 0 || !dm->index(row, G::IconLoadedColumn).data().toBool()) return;
+    if (!Thumb::canShowDefaultRender(fPath,
+                                     dm->index(row, G::DevelopColumn).data().toBool()))
+        return;
+    if (G::isLogger) G::log("MW::syncDefaultRenderThumb", fPath);
+
+    const int instance = dm->instance;
+    QPointer<MW> self(this);
+    QThreadPool::globalInstance()->start([self, fPath, instance] {
+        const QImage icon = Thumb::defaultRenderIcon(fPath, false);
+        if (icon.isNull() || !self) return;
+        QMetaObject::invokeMethod(self, [self, fPath, instance, icon] {
+            if (!self || !self->dm || instance != self->dm->instance) return;
+            DataModel *dm = self->dm;
+            const int row = dm->rowFromKey(fPath);
+            if (row < 0) return;
+            // edited, or Show Edits turned off, while the icon was being read
+            if (!Thumb::canShowDefaultRender(
+                    fPath, dm->index(row, G::DevelopColumn).data().toBool())) return;
+            dm->setDevelopIcon(row, icon);
+            if (self->thumbView && self->thumbView->iconViewDelegate)
+                self->thumbView->iconViewDelegate->clearCacheItem(fPath);
+            if (self->gridView && self->gridView->iconViewDelegate)
+                self->gridView->iconViewDelegate->clearCacheItem(fPath);
+        }, Qt::QueuedConnection);
+    });
 }
 
 void MW::clearDevelopIconNow(const QString &fPath)
@@ -13491,7 +13553,19 @@ void MW::rotateFiles(const QStringList &files, int degrees)
                 recorded that is now turned back upright. The file's own row only -- a
                 version's icon is its developed preview, never the path-keyed cache --
                 and putImage keeps a developed icon out of it (wantsOriginalThumb). */
-            if (!VersionKey::isVersion(fPath)) {
+            /*  An unedited raw showing its DEFAULT RENDER: these are not the camera's
+                pixels, so they must not go into the camera's cache. Its row there is
+                dropped instead, and the next read rebuilds it with the new turn.
+                (rotateImageEdits drops the render and re-reads the icon.) */
+            const bool showsRender =
+                Thumb::canShowDefaultRender(
+                    fPath, dm->index(dmRow, G::DevelopColumn).data().toBool())
+                && DevPreviewCache::instance().contains(
+                       fPath, Thumb::defaultRenderKeyOf(fPath), /*acceptReduced*/true);
+            if (showsRender && !VersionKey::isVersion(fPath)) {
+                ThumbCache::instance().onDeleted(fPath);
+            }
+            else if (!VersionKey::isVersion(fPath)) {
                 const int newTurn = ThumbCache::iconTurn(
                     metadata->rotateFormats.contains(QFileInfo(fPath).suffix().toLower()),
                     newOrientation,

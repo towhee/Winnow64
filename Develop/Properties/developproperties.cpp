@@ -12927,7 +12927,12 @@ void DevelopProperties::putDevPreviewAsync(const QString &fPath, const QByteArra
         QBuffer buf(&jpg);
         if (!buf.open(QIODevice::WriteOnly) || !im.save(&buf, "JPG", G::devPreviewQuality))
             return;
-        DevPreviewCache::instance().put(fPath, key, jpg);
+        /* A default render ('R' key) carries its own grid icon: an unedited image has no
+           sidecar to keep one in. See DevPreviewCache::defaultRenderThumb. */
+        const QByteArray thumb = key.startsWith('R')
+                                     ? DevPreviewCache::encodeThumb(im, G::maxIconSize)
+                                     : QByteArray();
+        DevPreviewCache::instance().put(fPath, key, jpg, /*reduced*/false, thumb);
     });
 }
 
@@ -12953,9 +12958,9 @@ void DevelopProperties::topUpDevPreviews(const QString &fPath)
         /* UNEDITED: the Develop render is the raw's DEFAULT RENDER, which is exactly what
            ImageDecoder::loadDevPreview serves in Browse under defaultRenderKey. Save it,
            or Browse keeps showing the camera's embedded preview -- for older raws a small
-           one -- however often the image is opened in Develop. Loupe tier only: an
-           unedited image keeps no thumbnail in its sidecar (writeDevelopSidecar stores a
-           preview only beside a recipe). A JPEG or a raw rendered from its embedded
+           one -- however often the image is opened in Develop. An unedited image
+           keeps no thumbnail in its sidecar (writeDevelopSidecar stores a preview only
+           beside a recipe); putDevPreviewAsync stores its icon with the preview. A JPEG or a raw rendered from its embedded
            preview has no default render (key empty), so nothing is written. */
         const QByteArray key = defaultRenderKeyFor(fPath).toLatin1();
         if (key.isEmpty()) return;

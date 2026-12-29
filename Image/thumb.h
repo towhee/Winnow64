@@ -20,13 +20,27 @@ public:
                    int instance, const ImageMetadata &m, QString src);
     void presetOffset(uint offset, uint length);
     /*  True when the last loadThumb answered with the DEVELOPED thumbnail from the
-        sidecar (loadDevThumb) rather than the camera's picture. Reader::readIcon must
+        sidecar (loadDevThumb), or an unedited raw's default render, rather than the camera's picture. Reader::readIcon must
         never put such an image into ThumbCache, which holds camera thumbnails only. */
     bool lastWasDevThumb = false;
     /*  The last loadThumb needed the whole file from a network share and the user
         stopped the read (File/netfetch.h): Reader paints "Not read" instead of the
         error icon, which would say the file is broken. */
     bool lastNetStopped = false;
+    /*  Do thumbnails show the developed picture now? Develop mode always does; Browse
+        follows Show Edits. */
+    static bool showsDeveloped();
+    /*  Can this row's thumbnail be its DEFAULT RENDER? An unedited raw Winnow can
+        decode, while thumbnails show the developed picture. rowKey may be a version. */
+    static bool canShowDefaultRender(const QString &rowKey, bool hasRecipe);
+    /*  The key that render is cached under (DevPreviewCache::KeyOf). */
+    static QByteArray defaultRenderKeyOf(const QString &rowKey);
+    /*  The icon of that render, upright and ready for the model, or null when there is
+        none and the camera's thumbnail is right. It is the picture the loupe shows
+        (ImageDecoder::loadDevPreview), so the two agree. Never store it in ThumbCache.
+        Off the GUI thread: it may have to decode the preview. */
+    static QImage defaultRenderIcon(const QString &rowKey, bool hasRecipe,
+                                    qint64 srcSize = -1, qint64 srcMtime = -1);
     /*  The icon for a VERSION row (key = path + "/#v" + id, Utilities/versionkey.h):
         the version's own developed preview when current, else the source file's
         original camera thumbnail. metadata is the caller's (reader-local) Metadata,

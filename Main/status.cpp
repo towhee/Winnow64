@@ -1,5 +1,7 @@
 #include "Main/mainwindow.h"
 #include "Main/thumbsizecontrol.h"
+#include "Cache/devpreviewcache.h"
+#include "Cache/pathkey.h"
 
 /*
     Builds the "Decode Raw is On" toolbar icon: a 2px white border surrounding a
@@ -773,8 +775,9 @@ void MW::refreshDevelopThumbs()
     with developed ones, and leaving it must put them back. Callers decide when the
     effective source actually moved; this function just does the work.
 
-    Only rows that carry a devPreview key are touched. The rest have one picture, so
-    re-reading them would cost a folder's worth of I/O to produce identical pixels.
+    Only rows with two pictures are touched: those that carry a devPreview key, and
+    unedited raws with a stored default render (Thumb::defaultRenderIcon). The rest have
+    one, so re-reading them would cost a folder's worth of I/O for identical pixels.
 */
     if (G::isLogger) G::log("MW::refreshDevelopThumbs");
     if (!dm || dm->rowCount() == 0) return;
@@ -783,8 +786,16 @@ void MW::refreshDevelopThumbs()
        (DataModel::setDevelopIcon) -- the camera thumb is not kept alongside it -- so
        getting either one back means re-reading it. */
     bool anyCleared = false;
+    const QSet<QString> renders = DevPreviewCache::instance().defaultRenderPathKeys();
     for (int row = 0; row < dm->rowCount(); ++row) {
-        if (!dm->index(row, G::DevPreviewKeyColumn).data().toString().isEmpty()) {
+        bool twoPictures =
+            !dm->index(row, G::DevPreviewKeyColumn).data().toString().isEmpty();
+        // a row with no icon loaded reads the right one when it is next shown
+        if (!twoPictures && !renders.isEmpty()
+            && dm->index(row, G::IconLoadedColumn).data().toBool())
+            twoPictures = renders.contains(
+                cachePathKey(dm->index(row, 0).data(G::KeyRole).toString()));
+        if (twoPictures) {
             dm->clearDevelopIcon(row);
             anyCleared = true;
         }

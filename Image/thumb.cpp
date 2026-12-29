@@ -7,6 +7,8 @@
 #include "Utilities/versionkey.h"
 #include "Metadata/versions.h"
 #include "Cache/thumbcache.h"
+#include "Cache/devpreviewcache.h"
+#include "ImageFormats/Raw/rawformat.h"
 #include "Main/global.h"
 #include "File/netfetch.h"
 
@@ -663,6 +665,43 @@ QColorSpace Thumb::sourceColorSpace(const QImage &image, const QString &fPath,
     return cs;
 }
 
+bool Thumb::showsDeveloped()
+{
+    return G::operationMode == G::OperationMode::Develop
+           || G::previewSource == G::PreviewSource::Developed;
+}
+
+bool Thumb::canShowDefaultRender(const QString &rowKey, bool hasRecipe)
+{
+    if (hasRecipe || !showsDeveloped()) return false;
+    return RawFormat::HasSensorDecoder(
+        QFileInfo(VersionKey::sourceOf(rowKey)).suffix().toLower());
+}
+
+QByteArray Thumb::defaultRenderKeyOf(const QString &rowKey)
+{
+    return Metadata::defaultRenderKey(rowKey).toLatin1();
+}
+
+QImage Thumb::defaultRenderIcon(const QString &rowKey, bool hasRecipe,
+                                qint64 srcSize, qint64 srcMtime)
+{
+/*
+    See the header. The pixels arrive oriented (developCompositeStack), so they must not
+    be turned again.
+*/
+    if (!canShowDefaultRender(rowKey, hasRecipe)) return QImage();
+    const QByteArray jpg = DevPreviewCache::instance().defaultRenderThumb(
+        rowKey, &Thumb::defaultRenderKeyOf, srcSize, srcMtime);
+    QImage im;
+    if (jpg.isEmpty() || !im.loadFromData(jpg, "JPG") || im.isNull()) return QImage();
+    if (qMax(im.width(), im.height()) > G::maxIconSize)
+        im = im.scaled(G::maxIconSize, G::maxIconSize, Qt::KeepAspectRatio,
+                       Qt::SmoothTransformation);
+    im.convertTo(QImage::Format_RGB32);
+    return im;
+}
+
 bool Thumb::loadDevThumb(QString &fPath, QImage &image)
 {
 /*
@@ -680,8 +719,7 @@ bool Thumb::loadDevThumb(QString &fPath, QImage &image)
     /* Original: the user has asked for the camera's picture, so the developed thumbnail is
        the wrong answer even where one exists. Develop mode always shows developed -- you
        cannot edit what you cannot see -- regardless of the setting. */
-    if (G::operationMode != G::OperationMode::Develop
-        && G::previewSource != G::PreviewSource::Developed) return false;
+    if (!showsDeveloped()) return false;
 
     const QByteArray jpg = Metadata::readDevThumb(fPath);
     if (jpg.isEmpty()) return false;
@@ -737,6 +775,10 @@ bool Thumb::loadVersionThumb(const QString &key, int dmRow, QImage &image,
             return true;
         }
     }
+
+    // an unedited version's own default render, as the loupe shows it
+    image = defaultRenderIcon(key, v.id && v.isDeveloped());
+    if (!image.isNull()) return true;
 
     // the source's original thumbnail: the index first, then the file
     image = ThumbCache::instance().getImage(srcPath, false);
@@ -833,6 +875,16 @@ bool Thumb::loadThumb(QString &fPath, int dmRow , QImage &image, int instance,
             setIdle();
             if (G::isPerfProbe) G::probeIconCount.fetch_add(1, std::memory_order_relaxed);
             return true;
+        }
+        // an unedited raw's default render, likewise (Reader has usually asked already)
+        if (!abort) {
+            const QImage icon = defaultRenderIcon(fPath, m.developEdited);
+            if (!icon.isNull()) {
+                image = icon;
+                lastWasDevThumb = true;
+                setIdle();
+                return true;
+            }
         }
     }
 

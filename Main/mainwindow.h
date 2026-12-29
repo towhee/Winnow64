@@ -2127,6 +2127,9 @@ private:
     QSet<QString> devPreviewIconHeld;
     QSet<QString> devPreviewHopPaths;
     void clearDevelopIconNow(const QString &fPath);
+    /* An unedited raw's default render was stored: show it in the thumbnail too, as the
+       loupe does. No-op for an edited image, a non-raw, or a row with no icon loaded. */
+    void syncDefaultRenderThumb(const QString &fPath);
     void releaseHeldDevelopIcons();
     QString presetAutoThumbPath;
     /* Between a solve's result landing and the hold starting: the image whose flush may

@@ -302,7 +302,18 @@ void Reader::readIcon()
                                  m->previewTurn)
                            : -1;
 
-    if (!abort && !isVersion) {
+    /*  AN UNEDITED RAW WITH A DEFAULT RENDER shows that, because the loupe does
+        (ImageDecoder::loadDevPreview). Asked before the thumbnail cache, which holds the
+        camera's picture. Never written there: see the putImage test below. */
+    bool fromDefaultRender = false;
+    if (!abort && !isVersion && m) {
+        image = Thumb::defaultRenderIcon(fPath, m->developEdited,
+                                         unreachable ? rowSrcSize : srcSize,
+                                         unreachable ? rowSrcMtime : srcMtime);
+        if (!image.isNull()) { loadedIcon = true; fromDefaultRender = true; }
+    }
+
+    if (!abort && !isVersion && !loadedIcon) {
         QElapsedTimer tGet;
         if (G::isPerfProbe) tGet.start();
         /*  Unreachable: the model's stamps, as MW::prefetchIconsFromIndex uses. Its
@@ -475,7 +486,8 @@ void Reader::readIcon()
             the recipe is later reset -- the file's size and mtime never change -- so an
             unedited image went on showing an old edit's crop and color (seen on a D7200
             NEF, 2026-10-10). The source of the pixels is the only reliable answer. */
-        if (!image.isNull() && !fromThumbCache && !isVersion && !thumb->lastWasDevThumb) {
+        if (!image.isNull() && !fromThumbCache && !fromDefaultRender && !isVersion
+            && !thumb->lastWasDevThumb) {
             QElapsedTimer tCache;
             if (G::isPerfProbe) tCache.start();
             /*  LABELLED WITH THE TURN IT WAS BUILT WITH, which is not always wantTurn.

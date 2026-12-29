@@ -566,9 +566,9 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
 
     NO SIDECAR FOR AN UNEDITED RAW. Its preview is the default render, which the user never
     asked for by editing anything, so creating an XMP file beside it would be writing to their
-    library as a side effect of a cache fill. The grid keeps the camera-embedded thumbnail --
-    already read during the metadata pass, and just as fast. Only the large tier is cached,
-    which is the tier that saves the demosaic.
+    library as a side effect of a cache fill. Its 256px thumbnail goes into the cache row
+    instead (DevPreviewCache::defaultRenderThumb), and the put's changed hook replaces the
+    icon on screen (MW::syncDefaultRenderThumb), so the grid shows what the loupe shows.
 
     EVERY PATH OUT CALLS devPreviewBuildStepDone, including the early returns. It is the
     only thing that advances the build now (see devPreviewBuildNext).
@@ -623,18 +623,18 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
         /* Sidecar first: writeDevelopSidecar writes the recipe, the thumbnail and the key in
            ONE pass, so the three can never disagree. The recipe is passed through
            unchanged -- this is not a recipe edit. */
-        /* Not for an unedited version: its record keeps a thumbnail only beside a recipe,
-           so the write would rewrite the sidecar to store nothing. */
+        /* Not for an unedited image: it gets no sidecar, and its thumbnail goes into the
+           cache row below. */
         /* Nor for a stack that was REPAIRED on load: blob is the repaired recipe, and
            writing it would drop the user's masks from disk on a background pass. */
-        if (!r.thumbJpg.isEmpty() && (edited || !VersionKey::isVersion(fPath))
+        if (edited && !r.thumbJpg.isEmpty()
             && developProperties->sidecarRecipeRewritable(fPath)) {
+            // the catalog is restamped by devPreviewUpdated below
             Metadata::writeDevelopSidecar(fPath, blob, r.thumbJpg.toBase64());
-            // an edited image is restamped by devPreviewUpdated below
-            if (!edited) restampCatalogAfterOwnWrite(fPath);
         }
         if (!r.previewJpg.isEmpty()) {
-            DevPreviewCache::instance().put(fPath, key.toLatin1(), r.previewJpg, reduced);
+            DevPreviewCache::instance().put(fPath, key.toLatin1(), r.previewJpg, reduced,
+                                            edited ? QByteArray() : r.thumbJpg);
             slideShowDevPreviewBuilt(fPath);    // a random slide decoded ahead: redo it
             /* A stand-in: rebuild it at the preference's size when the batch is over. */
             if (reduced) {
@@ -662,29 +662,26 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
 
         /* DEFAULT RENDER: devPreviewUpdated would be actively harmful here. It is written for an
            edit, so a null thumbnail means "the icon on screen is now stale" and it clears the
-           row, tells MetaRead to re-arm (invalidateLoadedIcons) and calls reloadIconChunk. None
-           of that is true of an unedited raw -- its camera thumbnail is correct and unchanged --
-           and doing it once per image through a thousand-image build would thrash the grid for
-           the whole run.
+           row, tells MetaRead to re-arm (invalidateLoadedIcons) and calls reloadIconChunk.
+           Doing that once per image through a thousand-image build would thrash the grid for
+           the whole run. The put above has already replaced this one icon with the new
+           render's (the changed hook, MW::syncDefaultRenderThumb).
 
-           The one thing worth doing is dropping the full-size image cached for this path: it was
+           What is left is dropping the full-size image cached for this path: it was
            decoded from the camera JPEG, and the next visit should serve the devPreview just
            written instead.
 
-           THE IMAGE ON SCREEN swaps now, but only when its embedded preview is too small for
-           the loupe (devPreviewWanted: a D100 NEF carries 570 px, a Sony ARW 1616 px). Going
-           from a soft upscale to full resolution is the upgrade the user is waiting for, so
-           it is worth the change of look. A raw whose camera JPEG is already big enough (a
-           menu build renders those too) keeps its loupe picture and picks the preview up on
-           the next visit, rather than changing look under the user. Not in Develop, and not
-           with Show Edits off (Original), where the loupe would not serve it anyway. */
+           THE IMAGE ON SCREEN swaps now. It used to swap only when its embedded preview was
+           too small for the loupe, and otherwise waited for the next visit; but its
+           thumbnail changes with the put, and the two must show the same picture. Not in
+           Develop, and not with Show Edits off (Original), where neither one would show
+           the render. */
         if (imageCache && dm && fPath != dm->currentKey) {
             imageCache->invalidate({fPath}, "MW::devPreviewStore default render");
         }
         else if (!r.previewJpg.isEmpty() && imageCache && dm
                  && G::operationMode != G::OperationMode::Develop
-                 && G::previewSource == G::PreviewSource::Developed
-                 && devPreviewWanted(fPath)) {
+                 && G::previewSource == G::PreviewSource::Developed) {
             imageCache->invalidate({fPath}, "MW::devPreviewStore default render, on screen");
             emit setImageCachePosition(fPath, "MW::devPreviewStore");
         }
@@ -693,7 +690,7 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
 
     /*  THE POOL THREAD. `full` is captured by value, which is a QImage refcount rather than
         a copy of the pixels, and nothing else writes it. */
-    watcher->setFuture(QtConcurrent::run([full, edited, cap, quality, iconEdge] {
+    watcher->setFuture(QtConcurrent::run([full, cap, quality, iconEdge] {
         auto encode = [](const QImage &im, int q, QByteArray &out) {
             QBuffer buf(&out);
             if (!buf.open(QIODevice::WriteOnly)) return false;
@@ -702,14 +699,13 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
 
         DevPreviewEncoded r;
 
-        /* Thumbnail tier: a 256 px grid icon in the sidecar, fixed at 85. It is deliberately
-           NOT governed by the "Developed preview quality" preference -- that setting is about
-           what the loupe shows at 100%, and a few KB of icon is not where disk is spent. */
-        if (edited) {
-            r.thumb = full.scaled(iconEdge, iconEdge,
-                                  Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            if (!encode(r.thumb, 85, r.thumbJpg)) r.thumbJpg.clear();
-        }
+        /* Thumbnail tier: a 256 px grid icon, in the sidecar for an edited image and in the
+           cache row for an unedited raw, fixed at 85. It is deliberately NOT governed by the
+           "Developed preview quality" preference -- that setting is about what the loupe
+           shows at 100%, and a few KB of icon is not where disk is spent. */
+        r.thumb = full.scaled(iconEdge, iconEdge,
+                              Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (!encode(r.thumb, 85, r.thumbJpg)) r.thumbJpg.clear();
 
         QImage preview = full;
         if (cap > 0 && qMax(preview.width(), preview.height()) > cap)
