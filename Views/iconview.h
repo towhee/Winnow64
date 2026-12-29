@@ -101,6 +101,9 @@ public slots:
     int justifyMargin();
     void justify(JustifyAction action);
     void rejustify(/*int prevMidVisibleCell*/);
+    /*  A resize's deferred rejustify is still to come: it re-centers on the row that was
+        in the middle BEFORE the resize, so a scroll made now would be undone. */
+    bool isRejustifyPending() const { return rejustifyTimer.isActive(); }
     /* Thumbnail size as discrete steps (Views/thumbsizesteps.h): thumbs per row when
        wrapping, the 1.1x ladder in the filmstrip. Step 0 is the smallest. [ ] and the
        status bar slider both go through setSizeStep, so they cannot disagree. */

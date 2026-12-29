@@ -2184,6 +2184,22 @@ private:
     void endExportProgress();
     void onExportFinished(const ImageExporter::Result &result);
     void showExportFolder(const ImageExporter::Result &result);
+    /*  The second half of showExportFolder: once the folder is on screen and nothing is
+        still moving the views, select the first exported image and scroll to it. */
+    struct ExportReveal {
+        QString image;                      // path of the first image exported
+        QString folder;
+        QString note;                       // shown when done (several folders written)
+        G::Scope scope = G::Scope::Folders;
+        bool folderFilterAsked = false;     // Library: the folder filter has been asked for
+        bool popupUp = false;               // "Opening ..." is showing
+        int checksLeft = 0;                 // > 0: selected, confirming it stays on screen
+        QElapsedTimer waited;
+    } exportReveal;
+    QTimer *exportRevealTimer = nullptr;
+    void startExportReveal(const ExportReveal &reveal);
+    void stepExportReveal();
+    void endExportReveal(const QString &failure = QString());
     /* catalogCreatedFilesThenRefreshLibrary with a completion, run on the GUI thread
        after the Library re-query (a plain method: the slot cannot take a std::function). */
     void catalogCreatedFilesThen(std::function<void()> after);

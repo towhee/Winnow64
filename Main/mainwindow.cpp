@@ -23799,29 +23799,31 @@ void MW::onExportFinished(const ImageExporter::Result &result)
 void MW::showExportFolder(const ImageExporter::Result &result)
 {
 /*
-    The Export dialog's "Open export folder when finished": Winnow itself goes to the
-    folder the export wrote -- Folders source, Browse workflow, that folder loaded -- the
-    way a click on Folders and then on the folder would.
+    The Export dialog's "Open export folder when finished": show the folder the export
+    wrote, in Browse, with the first image exported into it selected and on screen.
 
+    THE LIBRARY IS NOT LEFT FOR A FOLDER IT HOLDS. When the Library is the source and the
+    catalog's scope table includes the folder, the Library is filtered to that folder, as
+    Go to Folder does there (requestLibraryFolderFilter, every other filter cleared).
+    Already in Browse, the view is kept; from any other workflow or Develop, chooseSource
+    goes to Browse with the Library layout.
+
+    OTHERWISE, FOLDERS: the way a click on Folders and then on the folder would.
     chooseSource(false) is the Folders button: it stops a slide show, leaves any other
     workflow or Develop mode for Browse with the Folders layout, and leaves the Library
     through showFoldersSource, which loads lastFolderPath. So from the Library that is
-    pointed at the export folder first (and put back if the change is refused: unsaved
-    picks keep the Library). Already in Folders, the folder is selected in the tree --
-    the ordinary folder load -- unless it is the one loaded, which onExportFinished has
-    just refreshed or inserted into.
+    pointed at the export folder first (and put back if the change is refused). Already
+    in Folders, the folder is selected in the tree -- the ordinary folder load -- unless
+    it is the one loaded, which onExportFinished has just refreshed or inserted into.
+
+    A load is given the image as its start row (queueSelectionRestore, queued before the
+    select because the load begins inside it). startExportReveal does the rest.
 
     "Source subfolder" over images from several folders writes several folders; the
     first one written to is shown and the popup says so.
-
-    THE FIRST IMAGE EXPORTED INTO IT is selected and scrolled to. A folder still to be
-    loaded takes it through queueSelectionRestore, queued before the select because the
-    load begins inside it. A folder already loaded holds the image by now, so it is
-    selected here; one the filters hide cannot be, and the popup says that.
 */
     if (G::isLogger) G::log("MW::showExportFolder");
-    QString folder;
-    QString firstImage;
+    ExportReveal reveal;
     int withFiles = 0;
     for (const QString &f : result.folders) {
         const QString dir = QDir::cleanPath(QFileInfo(f).absoluteFilePath());
@@ -23831,20 +23833,34 @@ void MW::showExportFolder(const ImageExporter::Result &result)
             if (QFileInfo(path).absolutePath() == dir) { firstHere = path; break; }
         }
         if (firstHere.isEmpty()) continue;
-        if (folder.isEmpty()) {
-            folder = dir;
-            firstImage = firstHere;
+        if (reveal.folder.isEmpty()) {
+            reveal.folder = dir;
+            reveal.image = firstHere;
         }
         ++withFiles;
     }
+    const QString folder = reveal.folder;
     if (folder.isEmpty() || !QFileInfo(folder).isDir()) return;
+    if (withFiles > 1)
+        reveal.note = QString("Exported to %1 folders: showing %2.")
+                          .arg(withFiles).arg(QFileInfo(folder).fileName());
+
+    if (G::scope == G::Scope::Catalog && Catalog::instance().isAvailable()
+        && isCatalogScopeFolder(folder)) {
+        const bool inBrowse = currentWorkflow == WfSource && !G::isSlideShow
+                              && G::operationMode != G::OperationMode::Develop;
+        if (!inBrowse) chooseSource(true, "MW::showExportFolder");
+        reveal.scope = G::Scope::Catalog;
+        startExportReveal(reveal);
+        return;
+    }
 
     if (G::scope == G::Scope::Catalog) {
         const QString oldPath = lastFolderPath;
         const bool oldRecurse = lastFolderRecurse;
         lastFolderPath = folder;
         lastFolderRecurse = false;
-        queueSelectionRestore({firstImage}, G::Scope::Folders);
+        queueSelectionRestore({reveal.image}, G::Scope::Folders);
         chooseSource(false, "MW::showExportFolder");
         if (G::scope != G::Scope::Folders) {           // refused: the Library stays
             cancelSelectionRestore();
@@ -23861,34 +23877,113 @@ void MW::showExportFolder(const ImageExporter::Result &result)
     const bool loaded = dm && dm->scopeRequest().scope == G::Scope::Folders
                         && !dm->scopeRequest().recurse
                         && QDir::cleanPath(dm->scopeRequest().query.folder) == folder;
-    QStringList notes;
-    if (withFiles > 1)
-        notes << QString("Exported to %1 folders: showing %2.")
-                     .arg(withFiles).arg(QFileInfo(folder).fileName());
-
     if (!loaded) {
-        queueSelectionRestore({firstImage}, G::Scope::Folders);
+        queueSelectionRestore({reveal.image}, G::Scope::Folders);
         if (!fsTree->select(folder, "None", "MW::showExportFolder")) {
             cancelSelectionRestore();
             folderAndFileChangePath.clear();
+            return;
         }
     }
-    /*  Not when the load was started above, by chooseSource out of the Library: its
-        rows are not in yet and the queued restore selects the image. */
-    else if (pendingSelectionKeys.isEmpty()) {
-        if (dm->proxyRowFromKey(firstImage) >= 0) {
-            /*  Compare holds the selection to its own images. */
-            if (sel->isFrozen()) requestView(CvLoupe);
-            G::fileSelectionChangeSource = "";      // not a click: the views scroll to it
-            sel->select(firstImage);
-        }
-        else if (dm->rowFromKey(firstImage) >= 0) {
-            notes << QString("%1 is hidden by the current filters.")
-                         .arg(QFileInfo(firstImage).fileName());
-        }
+    reveal.scope = G::Scope::Folders;
+    startExportReveal(reveal);
+}
+
+void MW::startExportReveal(const ExportReveal &reveal)
+{
+/*
+    Select reveal.image and scroll to it when the folder is ready. A STEP REPEATED UNTIL
+    THINGS ARE STILL, not one call at the end of the load, because what has to be over
+    first ends in several places: the Library's re-query (a pool thread) that splices the
+    new file in, the filter rebuild that follows, a folder load -- and the views' own
+    deferred rejustify, 500 ms after a layout change, which re-centers on the row that
+    was in the middle before it. A selection's single scroll made ahead of that was
+    undone, which is how the exported image was selected and not on screen.
+*/
+    if (G::isLogger) G::log("MW::startExportReveal", reveal.image);
+    if (!exportRevealTimer) {
+        exportRevealTimer = new QTimer(this);
+        exportRevealTimer->setInterval(100);
+        connect(exportRevealTimer, &QTimer::timeout, this, &MW::stepExportReveal);
+    }
+    exportReveal = reveal;
+    exportReveal.waited.start();
+    /*  A folder load says what it is doing itself; the Library's re-query does not. */
+    if (reveal.scope == G::Scope::Catalog && G::popup) {
+        G::popup->showPopupNow(QString("Opening the export folder %1 ...")
+                                   .arg(QFileInfo(reveal.folder).fileName()), 0);
+        exportReveal.popupUp = true;
+    }
+    exportRevealTimer->start();
+}
+
+void MW::stepExportReveal()
+{
+    constexpr int kChecks = 7;              // x 100 ms: outlasts a late 500 ms rejustify
+    constexpr qint64 kMaxWaitMs = 30000;
+
+    // the user has gone elsewhere: theirs now
+    if (G::scope != exportReveal.scope || !dm || !sel) { endExportReveal(); return; }
+
+    const bool moving = (thumbView->isVisible() && thumbView->isRejustifyPending())
+                        || (gridView->isVisible() && gridView->isRejustifyPending());
+
+    // selected already: make sure it is still on screen, unless the user has moved on
+    if (exportReveal.checksLeft > 0) {
+        if (dm->currentKey != exportReveal.image) { endExportReveal(); return; }
+        if (moving) return;
+        scrollToCurrentRowIfNotVisible();
+        if (--exportReveal.checksLeft == 0) endExportReveal();
+        return;
     }
 
-    if (!notes.isEmpty() && G::popup) G::popup->showPopup(notes.join("<br>"), 3000);
+    const QString name = QFileInfo(exportReveal.image).fileName();
+    // a load still running is not a failure, however long it takes
+    const bool timedOut = !G::isLoadRunning && !G::isModifyingDatamodel
+                          && exportReveal.waited.elapsed() > kMaxWaitMs;
+    const bool busy = G::stop || G::isLoadRunning || G::isModifyingDatamodel
+                      || !metadataCompleteDone || !G::allMetadataAttempted
+                      || restoreFiltersPending || pendingLibraryFolderFilter.pending;
+    const bool present = dm->rowFromKey(exportReveal.image) >= 0;
+    if (!timedOut && (busy || moving || !present)) return;
+    if (!present) {
+        endExportReveal(QString("%1 was exported, but it could not be found in %2.")
+                            .arg(name, QFileInfo(exportReveal.folder).fileName()));
+        return;
+    }
+
+    /*  The Library: filter it to the folder, without its subfolders. The filter lands on
+        a later step when the Filters panel has to be built first. */
+    if (exportReveal.scope == G::Scope::Catalog && !exportReveal.folderFilterAsked) {
+        exportReveal.folderFilterAsked = true;
+        const QString dirPath = FolderTree::normalize(exportReveal.folder);
+        requestLibraryFolderFilter({dirPath}, bookmarks->libraryChildFolders(dirPath), true);
+        return;
+    }
+
+    if (dm->proxyRowFromKey(exportReveal.image) < 0) {
+        endExportReveal(QString("%1 was exported, but the current filters hide it.")
+                            .arg(name));
+        return;
+    }
+    if (sel->isFrozen()) requestView(CvLoupe);      // Compare holds the selection
+    G::fileSelectionChangeSource = "";              // not a click: the views scroll to it
+    sel->select(exportReveal.image);
+    keyScrollCurrent();
+    exportReveal.checksLeft = kChecks;
+}
+
+void MW::endExportReveal(const QString &failure)
+{
+    if (exportRevealTimer) exportRevealTimer->stop();
+    QStringList notes;
+    if (!exportReveal.note.isEmpty()) notes << exportReveal.note;
+    if (!failure.isEmpty()) notes << failure;
+    const bool popupUp = exportReveal.popupUp;
+    exportReveal = ExportReveal();
+    if (!G::popup) return;
+    if (!notes.isEmpty()) G::popup->showPopup(notes.join("<br>"), 4000);
+    else if (popupUp) G::popup->reset();
 }
 
 void MW::developExport()
