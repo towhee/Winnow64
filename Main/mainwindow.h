@@ -1491,7 +1491,6 @@ private slots:
     int developOrientationDegrees(const WorkingImage &work, const QString &fPath) const;
     void invalidateDevelopAfterRotation(const QString &fPath);
     void dropMaskReferences(const QString &fPath);
-    QHash<QString, int> maskFrameMoves;     // times each photo's pixels moved (segmenterKey)
     /* A renderer-wide setting changed without any recipe changing (Faster / Better):
        drop Develop's in-memory frames and intermediates, then re-render. */
     void invalidateDevelopRenderer(bool keepCompareFrames = false);
@@ -2039,6 +2038,7 @@ private slots:
     void helpWelcome();
 
 private:
+    QHash<QString, int> maskFrameMoves;     // times each photo's pixels moved (segmenterKey)
 //    QApplication *app;
 
     /* ---- Sync Browse/Develop (Window > Workspace) -----------------------------------

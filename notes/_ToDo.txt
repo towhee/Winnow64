@@ -1,7 +1,8 @@
 WHAT'S NEW
 - Follow an exported file.
 - Connect brush strokes with a straight stroke.
-- Lighting mask.
+- New Lighting mask.
+- Masks now rotate when the image is rotated.
 
 BUGS / TO DO
 - Confirm and fix Subject, Sky, Depth and Range masks may land in the wrong place after you rotate a raw photo.
