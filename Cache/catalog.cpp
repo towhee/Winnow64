@@ -27,6 +27,16 @@
 #include <QVariant>
 
 namespace {
+/*
+    A stored path with a doubled separator ("/a/b//c.jpg"), from an export folder saved
+    with a trailing slash (before 2026-12-29). pathkey is cleaned, so such a row is found,
+    but the datamodel's key is the path as stored, and nothing that looks the image up by
+    its real path matched it. A UNC path's leading "//" is not one.
+*/
+bool hasDoubledSlash(const QString &path)
+{
+    return path.lastIndexOf(QLatin1String("//")) > 0;
+}
 
 const char *kDbName = "index.db";
 
@@ -591,8 +601,8 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
     }
 
     QSqlQuery sel(db);
-    sel.prepare("SELECT id, srcsize, srcmtime, sidecarmtime, unreadable, live FROM image"
-                " WHERE pathkey = ?");
+    sel.prepare("SELECT id, srcsize, srcmtime, sidecarmtime, unreadable, live, path"
+                " FROM image WHERE pathkey = ?");
 
     QSqlQuery upd(db);
     upd.prepare("UPDATE image SET path = ?, folder = ?, vol = ?, filename = ?, ext = ?,"
@@ -681,7 +691,9 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
                     /*  NOR IS A DEMOTED ROW. The file is here again with the stamps it
                         had when it was demoted, so the skip left live = 0 and the
                         promotion the demote relies on never happened. See staleOf. */
-                    && sel.value(5).toBool();
+                    && sel.value(5).toBool()
+                    // nor one stored under a misspelled path: this write corrects it
+                    && !hasDoubledSlash(sel.value(6).toString());
         }
         sel.finish();
         if (id && fresh) continue;
@@ -693,7 +705,7 @@ int Catalog::commit(const QVector<CatalogRow> &rows)
 
         QSqlQuery &w = id ? upd : ins;
         if (!id) w.addBindValue(key);
-        w.addBindValue(text(r.path));
+        w.addBindValue(text(hasDoubledSlash(r.path) ? QDir::cleanPath(r.path) : r.path));
         w.addBindValue(text(r.folder));
         w.addBindValue(text(vol));
         w.addBindValue(text(r.filename));
@@ -812,8 +824,8 @@ QSet<QString> Catalog::staleOf(const QList<CatalogRow> &candidates)
         }
 
         QSqlQuery q(db);
-        q.prepare("SELECT srcsize, srcmtime, sidecarmtime, unreadable, live FROM image"
-                  " WHERE pathkey = ?");
+        q.prepare("SELECT srcsize, srcmtime, sidecarmtime, unreadable, live, path"
+                  " FROM image WHERE pathkey = ?");
         for (int i = from; i < to; ++i) {
             const CatalogRow &r = candidates.at(i);
             q.addBindValue(cachePathKey(r.path));
@@ -841,7 +853,9 @@ QSet<QString> Catalog::staleOf(const QList<CatalogRow> &candidates)
                             promote the row. But the file comes back unchanged, so its
                             stamps match, the scan skipped it, commit skipped it, and the
                             folder stayed "not in the Library" through every rescan. */
-                        && q.value(4).toBool();
+                        && q.value(4).toBool()
+                        // nor one stored under a misspelled path: commit corrects it
+                        && !hasDoubledSlash(q.value(5).toString());
             }
             q.finish();
             if (!fresh) stale.insert(r.path);
@@ -1015,6 +1029,8 @@ QHash<QString, CatalogRow> Catalog::fetchRows(const QList<CatalogRow> &candidate
 
         CatalogRow r;
         const qint64 id = readRow(q, r);
+        // not fresh to staleOf either
+        if (requireFresh && hasDoubledSlash(r.path)) { q.finish(); continue; }
         /*  The path AND ITS STAMPS AS THE CALLER SPELLED THEM, overwriting what readRow
             took from the database. The two are the same file but not always the same
             string, and the caller looks the result up by what it passed in. (Not the

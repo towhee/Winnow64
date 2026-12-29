@@ -48,6 +48,7 @@ private slots:
     void unchangedRowsAreSkipped();
     void sidecarEditForcesReindex();
     void pathSpellingDoesNotSplitTheRow();
+    void doubledSlashIsStoredClean();
     void keywordCategoryCountsImages();
     void staleOfReportsOnlyWhatChanged();
     void outOfDateIgnoresWhatWasNeverIndexed();
@@ -460,6 +461,24 @@ void tst_catalog::pathSpellingDoesNotSplitTheRow()
     cat.commit({b});
     cat.commit({c});
     QCOMPARE(cat.count(), 1);
+}
+
+void tst_catalog::doubledSlashIsStoredClean()
+{
+/*
+    An export folder saved with a trailing slash committed "folder//name". The path is
+    stored clean, and a row an older Winnow stored that way is stale until rewritten.
+*/
+    Catalog &cat = Catalog::instance();
+    const CatalogRow clean = rowFor("ds.nef", {"Heron"});
+    CatalogRow doubled = clean;
+    doubled.path = QFileInfo(clean.path).absolutePath() + "//ds.nef";
+    cat.commit({doubled});
+    int total = 0;
+    QVector<CatalogRow> rows = cat.searchRows(CatalogQuery(), 0, &total);
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().path, clean.path);
+    QVERIFY(cat.staleOf({clean}).isEmpty());
 }
 
 void tst_catalog::keywordCategoryCountsImages()

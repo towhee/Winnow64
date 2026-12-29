@@ -239,13 +239,16 @@ QString ImageExporter::destinationFolder(const QString &fPath,
         const QString parent = QFileInfo(VersionKey::sourceOf(fPath)).dir().path();
         const QString name = settings.subfolderName.trimmed();
         if (name.isEmpty()) return parent;              // no name: write alongside
-        const QString folder = parent + "/" + name;
+        const QString folder = QDir::cleanPath(parent + "/" + name);
         if (create && !QFileInfo::exists(folder) && !QDir(parent).mkpath(name))
             return QString();
         return folder;
     }
-    const QString folder = settings.folderPath;
-    if (folder.isEmpty()) return QString();
+    /*  CLEANED, because dst is this + "/" + name and becomes the image's key: a folder
+        saved with a trailing slash made "folder//name", which the Library loaded and no
+        lookup by the real path found. */
+    if (settings.folderPath.isEmpty()) return QString();
+    const QString folder = QDir::cleanPath(settings.folderPath);
     if (create && !QFileInfo::exists(folder) && !QDir().mkpath(folder)) return QString();
     return folder;
 }

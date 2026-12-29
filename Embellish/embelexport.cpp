@@ -425,9 +425,10 @@ void EmbelExport::compose(const QString &fPath)
 
     const QString extension = embelProperties->exportFileType;
     const QString baseName = QFileInfo(fPath).baseName() + embelProperties->exportSuffix;
-    const QString exportFolder = embelProperties->saveMethod == "Subfolder"
-                                 ? exportSubfolderPath(fPath)
-                                 : exportFolderIfNotSubfolder;
+    // cleaned: a trailing slash made "folder//name" (ImageExporter::destinationFolder)
+    const QString exportFolder = QDir::cleanPath(
+        embelProperties->saveMethod == "Subfolder" ? exportSubfolderPath(fPath)
+                                                   : exportFolderIfNotSubfolder);
 
     /*  A destination name is decided here, before the file exists: the writer may still
         be saving an earlier image of the same name, which a check of the disk alone
