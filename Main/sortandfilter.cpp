@@ -1484,12 +1484,9 @@ void MW::sortChangeFromAction()
 void MW::sortChange(QString source)
 {
 /*
-    Triggered by a menu sort item, a new folder or a new workspace.
-
-    The initial sort is always by file name.
-
-    The sort order (ascending or descending) can be set by the menu, the button icon
-    on the statusbar or a workspace change.
+    Sort the proxy by sortColumn / isReverseSort: the user chose a sort (menu, direction
+    button, table header), or something else has to put the chosen sort back (the end of
+    a load, a filter change). Callers other than the user's never change those two.
 */
     if (G::isLogger || G::isFlowLogger)
         G::log("MW::sortChange",  "Src = " + source);
@@ -1497,21 +1494,16 @@ void MW::sortChange(QString source)
 
     if (G::isInitializing || sortMenuUpdateToMatchTable) return;
     /*  NOT SILENTLY. A sort asked for while a load's metadata is still arriving cannot
-        run yet (the proxy would sort half-read rows), and this used to just return: the
-        user's choice was dropped, and metadataComplete then reset the menu to File Name.
-        That is also how the first cut of the Library-state restore failed without a
-        trace. A sort the USER asked for -- the menu, the direction button, a table
-        header, a workspace -- is now remembered and run when the metadata completes
-        (MW::applyDeferredSort), and says so in the issue log. Internal callers keep the
-        silent skip: they re-sort at load completion anyway. */
-    if (!G::allMetadataAttempted) {
+        run yet (the proxy would sort half-read rows). The choice is already in
+        sortColumn / isReverseSort, and the load ends by sorting with them
+        (MW::applySortAfterLoad); a user's sort says so in the issue log. That call is
+        let through whatever the flag says: the load is over, and a row being re-read
+        would otherwise leave the menu naming a sort that was never made. */
+    const bool loadEnd = source == "MW::applySortAfterLoad";
+    if (!G::allMetadataAttempted && !loadEnd) {
         static const QStringList userSources{
-            "Action", "MW::toggleSortDirectionClick", "MW::sortIndicatorChanged",
-            "MW::invokeWorkspace"};
+            "Action", "MW::toggleSortDirectionClick", "MW::sortIndicatorChanged"};
         if (userSources.contains(source)) {
-            sortDeferredForMetadata = true;
-            deferredSortColumn = sortColumn;
-            deferredReverseSort = isReverseSort;
             G::issue("Comment",
                      QString("Sort (column %1, %2) deferred until the images' metadata has "
                              "loaded; it runs when loading completes.")
@@ -1523,8 +1515,10 @@ void MW::sortChange(QString source)
 
     /*  Not over a load's cover: the message there is the load's, uninterrupted until it
         is ready. The Browse layout switch re-sorts the folder being left, and this put
-        "Sorting images" in the middle of "Loading the library." (timeline probe). */
-    if (!loadCurtainUp) setCentralMessage("Sorting images");
+        "Sorting images" in the middle of "Loading the library." (timeline probe).
+        Nor at the end of a load: the first image (or video) may already be showing, and
+        the message would flash over it, then the mode's page would replace a video. */
+    if (!loadCurtainUp && !loadEnd) setCentralMessage("Sorting images");
 
     // save selection prior to sorting
     sel->save("MW::sortChange");
@@ -1550,7 +1544,7 @@ void MW::sortChange(QString source)
     // the file path is used as an index in ImageView
     QString fPath = dm->sf->index(dm->currentSfRow, 0).data(G::KeyRole).toString();
 
-    if (!inMapModule()) centralLayout->setCurrentIndex(prevCentralView);
+    if (!inMapModule() && !loadEnd) centralLayout->setCurrentIndex(prevCentralView);
     updateStatus(true, "", "MW::sortChange");
     updateStatusBar();      // the sort button's tooltip names the new sort column
 
@@ -1593,7 +1587,7 @@ void MW::sortReverse()
 void MW::updateSortColumn(int sortColumn)
 {
 /*
-    Put the Sort menu in step with sortColumn (a restored or deferred sort). A column the
+    Put the Sort menu in step with sortColumn (at start and after a load). A column the
     menu has no item for -- one sorted from a table header, such as Orientation --
     UNCHECKS the menu: this used to leave the previous item (File Name, set at load)
     ticked while the images were ordered by something else, so an edit to that column

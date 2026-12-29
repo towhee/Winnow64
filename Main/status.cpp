@@ -287,7 +287,7 @@ void MW::syncSortChip()
 /*
     Text and tooltip of the status-bar sort chip (built in createStatusBar, menu filled
     in createSortMenu). The text is the sort column the user asked for -- the checked
-    Sort menu item, which a sort deferred until the metadata is read already shows --
+    Sort menu item, which a sort waiting for the metadata to be read already shows --
     else the column the proxy is actually sorted by (a table header sort, such as
     Orientation, has no menu item). The "\u25BE" glyph is the menu cue; the native
     indicator is suppressed in WidgetCSS.

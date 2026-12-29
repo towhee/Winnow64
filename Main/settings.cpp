@@ -70,8 +70,9 @@ void MW::writeSettings()
     //setting->setValue("mouseClickScroll", mouseClickScroll);
     settings->setValue("toggleZoomValue", imageView->toggleZoom);
     settings->setValue("limitFit100Pct", imageView->limitFit100Pct);
-    //setting->setValue("sortColumn", sortColumn);
-    //setting->setValue("sortReverse", sortReverseAction->isChecked());
+    // the user's sort; keys end in "/sortColumn" for migrateSortColumnLayout
+    settings->setValue("Sort/sortColumn", sortColumn);
+    settings->setValue("Sort/isReverseSort", isReverseSort);
     settings->setValue("autoAdvance", G::autoAdvance);
     settings->setValue("turnOffEmbellish", turnOffEmbellish);
     settings->setValue("deleteWarning", deleteWarning);
@@ -550,6 +551,7 @@ bool MW::loadSettings()
         G::isRunByExtern = false;
         G::isIssueLogger = false;
         sortColumn = G::NameColumn;
+        isReverseSort = false;
         lastScopeWasLibrary = false;
         updateSkipVersion = "";
         lastDir = "";
@@ -994,6 +996,13 @@ bool MW::loadSettings()
     settings->endGroup();
 
     migrateSortColumnLayout();
+    /*  The user's sort, after the migration above has corrected its column number. Older
+        builds saved only the Library's, which is the best answer for the first start. */
+    const QString sortGroup = settings->contains("Sort/sortColumn") ? "Sort/"
+                                                                    : "LibraryState/";
+    sortColumn = settings->value(sortGroup + "sortColumn", G::NameColumn).toInt();
+    if (sortColumn <= 0 || sortColumn >= G::TotalColumns) sortColumn = G::NameColumn;
+    isReverseSort = settings->value(sortGroup + "isReverseSort", false).toBool();
     migrateInfoFieldNames();
     loadWorkspaces();
     // moved read workspaces to separate function as req'd by actions while the
@@ -1381,7 +1390,7 @@ void MW::migrateSortColumnLayout()
 /*
     ONCE: G::DateColumn was INSERTED after G::CreatedColumn (2026-11-03), so every column
     after it moved up one. A sortColumn is saved as a column NUMBER -- in each workspace
-    (the "Workspaces" array and the "WorkflowWorkspaces" groups) and in "LibraryState" --
+    (the "Workspaces" array and the "WorkflowWorkspaces" groups), "LibraryState", "Sort" --
     and one saved by an older build at or past the insertion point now names the column
     before the one the user chose. Shift those, then set a flag so it never runs twice.
     Columns are matched by header name everywhere else (TableFields), so only sortColumn

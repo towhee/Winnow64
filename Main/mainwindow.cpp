@@ -8756,7 +8756,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
                 if (qEnvironmentVariableIntValue("WINNOW_CATALOGLOAD_SORTNAME") == 1) {
                     sortColumn = G::NameColumn;
                     updateSortColumn(sortColumn);
-                    sortChange("MW::applyRestoredLibrarySort");
+                    sortChange("catalogload SORTNAME");
                     QTimer::singleShot(8000, this, [report]{
                         report("after sort");
                         HardExit(0);
@@ -8860,7 +8860,7 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
 
         WINNOW_CATALOGLOAD_DIRECT=1 forces the old model-only path, for isolating the fill
         from everything the panel does around it. */
-    /*  WINNOW_CATALOGLOAD_RESTORESORT=1: arm the restored Library sort (File Name), so
+    /*  WINNOW_CATALOGLOAD_RESTORESORT=1: load with the sort set to File Name, so
         it runs where a normal launch runs it -- metadataComplete, while the first icon
         cycle is still in flight -- rather than after the load has settled. */
     /*  WINNOW_CATALOGLOAD_RESTORESTATE=1: queue the saved LibraryState (sort + filters)
@@ -8868,9 +8868,8 @@ void MW::runCatalogLoadTest(const QString &pathFilter)
     if (qEnvironmentVariableIntValue("WINNOW_CATALOGLOAD_RESTORESTATE") == 1)
         queueLibraryStateRestore();
     if (qEnvironmentVariableIntValue("WINNOW_CATALOGLOAD_RESTORESORT") == 1) {
-        libraryRestoreSortColumn = G::NameColumn;
-        libraryRestoreReverse = false;
-        libraryRestoreSortPending = true;
+        sortColumn = G::NameColumn;
+        toggleSortDirection(Tog::off);
     }
     /*  WINNOW_CATALOGLOAD_GRAB=<dir>: save what the window actually shows, once a
         second from the click -- the only way a headless run can tell a covered view from
@@ -11567,15 +11566,10 @@ void MW::metadataComplete(QString src)
     syncSortChip();
     rawJpgStatusBtn->setEnabled(true);
     combineRawJpgAction->setEnabled(true);
-    // must retain default order in datamodel as ImageCache is already working
-    updateSortColumn(G::NameColumn);
-    /*  A restored Library sort (restoreLibraryState) goes AFTER that reset, or the reset
-        undoes it on the menu and in sortColumn. Still ahead of the filter build's
-        completion, so a restored filter's filterChange finds the proxy already sorted. */
-    applyRestoredLibrarySort();
-    /*  And a sort the user asked for while this load was still reading metadata, which
-        sortChange deferred rather than dropped. After the restore, so it wins. */
-    applyDeferredSort();
+    /*  THE USER'S SORT SURVIVES THE LOAD. The fill left the proxy in source order; put
+        the chosen sort back. Ahead of the filter build's completion, so a restored
+        filter's filterChange finds the proxy already sorted. */
+    applySortAfterLoad();
 
     /*  THE LIBRARY IS READY TO SHOW once it is sorted -- unless a restored filter is still
         to land, in which case restoreFiltersAfterFolderChange lifts the curtain after it

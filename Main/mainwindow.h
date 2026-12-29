@@ -586,9 +586,10 @@ public:
     /*  "Reopen as it was left". Winnow ALWAYS starts in the source that was active at
         the last close (lastScopeWasLibrary): the Library loads the Library, Folders
         comes up waiting for a folder. With this on, what was loaded comes back too --
-        the Library's sort and filters (saveLibraryState / queueLibraryStateRestore /
-        applyRestoredLibrarySort), or the folders that were selected and their filters
-        (saveFoldersState / restoreFoldersState). Settings key still
+        the Library's filters (saveLibraryState / queueLibraryStateRestore), or the
+        folders that were selected and their filters (saveFoldersState /
+        restoreFoldersState). The sort always comes back, preference or not: see
+        applySortAfterLoad. Settings key still
         "restoreLibraryState". */
     bool restoreLibraryState = false;
     /*  Was the Library (Catalog scope) the active source when Winnow last closed?
@@ -604,9 +605,6 @@ public:
     bool foldersFilterRestorePending = false;
     void saveFoldersState();
     void restoreFoldersState();
-    bool libraryRestoreSortPending = false;
-    int  libraryRestoreSortColumn = -1;     // what queueLibraryStateRestore read
-    bool libraryRestoreReverse = false;
     /*  The pending filter restore is the LIBRARY's (not a folder change's), so leaving
         the Library before it lands must cancel it -- see setScope. */
     bool libraryFilterRestorePending = false;
@@ -622,8 +620,6 @@ public:
         MW::reset then parks the model instead of clearing it. setScope, entering the
         Library with one parked, restores it (restoreParkedLibrary) instead of loading. */
     struct ParkedLibraryView {
-        int sortColumn = -1;
-        bool reverse = false;
         QVariantMap filters;            // Filters::persistableState
         bool filtered = false;          // Filters::isAnyFilter when parked
         QString currentKey;
@@ -677,15 +673,9 @@ public:
     void syncWorkflowButtonsEnabled();
     QAction *workflowAction(int wf) const;
     bool isCatalogLoading = false;
-    /*  A user sort asked for while metadata was still loading (see MW::sortChange), run
-        by applyDeferredSort from metadataComplete. */
-    bool sortDeferredForMetadata = false;
-    int  deferredSortColumn = -1;
-    bool deferredReverseSort = false;
-    void applyDeferredSort();
+    void applySortAfterLoad();          // the user's sort, put back by metadataComplete
     void saveLibraryState();
     void queueLibraryStateRestore();
-    void applyRestoredLibrarySort();
     /*  THE SELECTION, part of "Reopen as it was left": saved with the Library and
         Folders states (current image first), put back once the load has sorted --
         see queueSelectionRestore. Pending until metadataLoaded; cancelled by a scope
@@ -813,6 +803,9 @@ public:
     bool modeChangeJustHappened;
     bool gridDisplayFirstOpen = true;
     bool justUpdatedBestFit;
+    /*  THE SORT THE USER CHOSE. Only a user's choice (menu, direction button, table
+        header) changes these two; a load, a filter, a workspace or a source change
+        never does. Saved in settings ("Sort" group). */
     int sortColumn = G::NameColumn;
     bool isReverseSort = false;
     bool prevIsReverseSort = false;

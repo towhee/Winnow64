@@ -646,7 +646,6 @@ void MW::setScope(G::Scope s, QString src)
             libraryFilterRestorePending = false;
             restoreFiltersPending = false;
         }
-        libraryRestoreSortPending = false;
         if (pendingSelectionScope == G::Scope::Catalog) cancelSelectionRestore();
         lowerLoadCurtain("MW::setScope leaving the Library");
         /*  PARK IT, if it is whole: the folder load this is the start of reaches
@@ -999,8 +998,6 @@ void MW::prepareLibraryPark(const QString &src)
         qDebug().noquote() << "[PERF] leaving the Library (" + src + "): parkable ="
                            << parkable << (parkable ? QString() : "(" + notParkable + ")");
     if (!parkable) return;
-    parkedLibraryView.sortColumn = sortColumn;
-    parkedLibraryView.reverse = sortReverseAction->isChecked();
     parkedLibraryView.filters = filters ? filters->persistableState() : QVariantMap();
     parkedLibraryView.filtered = filters && filters->isAnyFilter();
     parkedLibraryView.currentKey = dm->currentKey;
@@ -1140,9 +1137,8 @@ void MW::finishLibrarySnapshotRestore(
     lastSnapshotChanged = changed.size();
     dm->adoptParkedScope(std::move(*holder));
     filterPanel->adoptParkedResults(meta->resultPaths, meta->totalMatches, meta->baseSeq);
-    /*  The sort and the filters are left to the start-up restore (queueLibraryStateRestore),
-        which "Reopen as it was left" has already queued; the current image is the
-        snapshot's. */
+    /*  The filters are left to the start-up restore (queueLibraryStateRestore), which
+        "Reopen as it was left" has already queued; the current image is the snapshot's. */
     parkedLibraryView = ParkedLibraryView();
     parkedLibraryView.currentKey = meta->currentKey;
     enterLibraryPanel(true, QSet<QString>(changed.cbegin(), changed.cend()));
@@ -1207,9 +1203,10 @@ void MW::restoreParkedLibrary(const QSet<QString> &changed)
     the fill taken out: the same teardown of whatever Folders had loaded, the same cover
     and flags, and DataModel::restoreScope in place of DataModel::setScope. restoreScope
     ends in folderChange, so MW::folderChanged and metadataComplete run as after any
-    Library load -- which is where the view as it was left is put back: the sort and the
-    filters through the restore path the start-up uses (queueLibraryStateRestore), the
-    current image through folderAndFileChangePath.
+    Library load -- which is where the view as it was left is put back: the filters
+    through the restore path the start-up uses (queueLibraryStateRestore), the current
+    image through folderAndFileChangePath. The sort is the user's current one
+    (applySortAfterLoad), which may have changed in Folders since.
 
     WHAT CHANGED WHILE PARKED is corrected after, not before, so the user is not kept
     waiting for it:
@@ -1247,11 +1244,6 @@ void MW::restoreParkedLibrary(const QSet<QString> &changed)
         queueLibraryStateRestore queues the saved one at start -- after stop(), whose
         reset clears a pending restore that is not the Library's own. */
     const ParkedLibraryView v = parkedLibraryView;
-    if (v.sortColumn > 0 && v.sortColumn < G::TotalColumns) {
-        libraryRestoreSortColumn = v.sortColumn;
-        libraryRestoreReverse = v.reverse;
-        libraryRestoreSortPending = true;
-    }
     /*  ONLY IF SOMETHING WAS FILTERING. A queued restore holds the cover until the filter
         build finishes (restoreFiltersAfterFolderChange) -- 1.8 s at 155k rows -- which
         is right when the rows on screen depend on it and pure wait when they do not:
@@ -1499,10 +1491,10 @@ void MW::lowerLoadCurtain(QString src, bool revealView)
 void MW::saveLibraryState()
 {
 /*
-    Remember how the Library was left -- its sort and its filters -- for the next start
-    (see restoreLibraryState). Called on leaving the Library for Folders and at quit;
-    only while the Library is what is loaded, so a quit from Folders keeps the state the
-    Library was last left in. The filter state is Filters::persistableState: checked
+    Remember how the Library was left -- its filters and selection -- for the next start
+    (see restoreLibraryState; the sort is saved by writeSettings). Called on leaving the
+    Library for Folders and at quit; only while the Library is what is loaded, so a quit
+    from Folders keeps the state the Library was last left in. The filter state is Filters::persistableState: checked
     items by {category, value, include/exclude}, the search text, the keyword any/all.
 */
     /*  --perfprobe: what is saved, or why nothing is. This feature fails SILENTLY -- the
@@ -1519,14 +1511,11 @@ void MW::saveLibraryState()
     }
     if (!restoreLibraryState || G::scope != G::Scope::Catalog || !filters) return;
     /*  NEVER AN EMPTY LIBRARY. Once closeEvent's teardown has cleared the model and
-        reset the filters and the sort, a second save (a second close, or anything else
-        that reaches here late) would record THAT -- File Name, ascending, nothing
-        checked -- over the state the user left, which is what the first end-to-end test
-        of this found in settings.ini. A Library with no rows is not a state to reopen. */
+        reset the filters, a second save (a second close, or anything else that reaches
+        here late) would record THAT -- nothing checked -- over the state the user left,
+        which is what the first end-to-end test of this found in settings.ini. A Library with no rows is not a state to reopen. */
     if (!dm || dm->rowCount() == 0) return;
     settings->beginGroup("LibraryState");
-    settings->setValue("sortColumn", sortColumn);
-    settings->setValue("isReverseSort", sortReverseAction->isChecked());
     settings->setValue("filters", filters->persistableState());
     settings->setValue("selection", selectionKeysToSave());
     settings->endGroup();
@@ -1628,13 +1617,9 @@ void MW::restoreFoldersState()
 void MW::queueLibraryStateRestore()
 {
 /*
-    At start, before the Library loads: read the saved state and queue both halves.
-
-    THE SORT is applied by applyRestoredLibrarySort from metadataComplete, AFTER that
-    function's updateSortColumn(G::NameColumn) -- which resets the sort menu to File Name
-    on every completed load. Applied any earlier, the grid was sorted but the menu and
-    sortColumn went back to File Name, and the next filter change re-sorted by name (the
-    first cut of this did exactly that).
+    At start, before the Library loads: read the saved filters and selection and queue
+    them. The sort is not part of this: loadSettings has already read it, and every load
+    ends with it (applySortAfterLoad).
 
     THE FILTERS go to the after-build path a folder change uses (restoreFiltersPending ->
     MW::restoreFiltersAfterFolderChange -> Filters::restore + one filterChange). That path
@@ -1646,23 +1631,15 @@ void MW::queueLibraryStateRestore()
 */
     if (!settings->childGroups().contains("LibraryState")) return;
     settings->beginGroup("LibraryState");
-    const int col = settings->value("sortColumn", G::NameColumn).toInt();
-    const bool reverse = settings->value("isReverseSort", false).toBool();
     const QVariantMap f = settings->value("filters").toMap();
     const QStringList selection = settings->value("selection").toStringList();
     settings->endGroup();
     queueSelectionRestore(selection, G::Scope::Catalog);
     if (G::isPerfProbe)
-        qDebug().noquote() << "[PERF] queueLibraryStateRestore  sortColumn =" << col
-                           << " reverse =" << reverse << " items ="
+        qDebug().noquote() << "[PERF] queueLibraryStateRestore  items ="
                            << f.value("items").toStringList()
                                   .replaceInStrings(QChar(0x1f), "|");
 
-    if (col > 0 && col < G::TotalColumns) {
-        libraryRestoreSortColumn = col;
-        libraryRestoreReverse = reverse;
-        libraryRestoreSortPending = true;
-    }
     if (filters && !f.value("items").toStringList().isEmpty()) {
         filters->setStateToRestore(f);
         restoreFiltersPending = true;
@@ -1670,25 +1647,29 @@ void MW::queueLibraryStateRestore()
     }
 }
 
-void MW::applyRestoredLibrarySort()
+void MW::applySortAfterLoad()
 {
 /*
-    The restored sort, once per start, from metadataComplete after its reset of the sort
-    menu to File Name: put the saved column and direction on the menu and in sortColumn,
-    then sort. A filter restore that runs later finds the proxy already sorted by the
-    same column and does not sort again.
+    THE SORT ONLY CHANGES WHEN THE USER CHANGES IT. Every fill leaves the proxy in source
+    order (DataModel::restoreProxySortAfterLoad), and metadataComplete used to match the
+    Sort menu to that by ticking File Name, so opening or adding a folder dropped the
+    user's sort. Now the load ends with the chosen sort (sortColumn, isReverseSort) put
+    back, including one chosen while the metadata was still being read, which sortChange
+    could not run then.
+
+    File Name ascending in Folders is the order the fill already made (by path, so each
+    folder's images stay together): nothing to sort. The Library fills in its own order,
+    so there it is sorted.
 */
-    if (!libraryRestoreSortPending) return;
-    libraryRestoreSortPending = false;
-    if (G::isPerfProbe)
-        qDebug().noquote() << "[PERF] applyRestoredLibrarySort  column ="
-                           << libraryRestoreSortColumn << " reverse =" << libraryRestoreReverse;
-    if (G::scope != G::Scope::Catalog || !dm->rowCount()) return;
-    sortColumn = libraryRestoreSortColumn;
+    if (G::isLogger) G::log("MW::applySortAfterLoad");
     updateSortColumn(sortColumn);
-    if (libraryRestoreReverse != sortReverseAction->isChecked())
-        toggleSortDirection(libraryRestoreReverse ? Tog::on : Tog::off);
-    sortChange("MW::applyRestoredLibrarySort");
+    if (!dm->rowCount()) return;
+    if (G::scope == G::Scope::Folders && sortColumn == G::NameColumn && !isReverseSort
+        && dm->sf->sortColumn() < 0) return;
+    if (G::isPerfProbe)
+        qDebug().noquote() << "[PERF] applySortAfterLoad  column =" << sortColumn
+                           << " reverse =" << isReverseSort;
+    sortChange("MW::applySortAfterLoad");
 }
 
 QStringList MW::selectionKeysToSave() const
@@ -1813,23 +1794,6 @@ void MW::cancelSelectionRestore()
     selectionRestoreConn = QMetaObject::Connection();
     pendingSelectionKeys.clear();
     pendingSelectionLoads = 0;
-}
-
-void MW::applyDeferredSort()
-{
-/*
-    See MW::sortChange. Put the deferred column and direction back on the menu and in
-    sortColumn -- metadataComplete has just reset them to File Name -- and sort.
-*/
-    if (!sortDeferredForMetadata) return;
-    if (!G::allMetadataAttempted) return;               // still not ready: keep it
-    sortDeferredForMetadata = false;
-    if (deferredSortColumn < 0 || deferredSortColumn >= G::TotalColumns) return;
-    sortColumn = deferredSortColumn;
-    updateSortColumn(sortColumn);
-    if (deferredReverseSort != isReverseSort)
-        toggleSortDirection(deferredReverseSort ? Tog::on : Tog::off);
-    sortChange("MW::applyDeferredSort");
 }
 
 void MW::syncLibTreeFromFilters()

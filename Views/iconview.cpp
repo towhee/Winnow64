@@ -719,9 +719,9 @@ void IconView::sortThumbs(int sortColumn, bool isReverse)
         (MW::loupeDisplay, gridDisplay, tableDisplay). Left alone it names whatever
         image now sits at the old position. Seen 2026-12-02 at a Library launch: the
         restored image was selected at row 13,143 in load (path) order, then
-        applyRestoredLibrarySort moved it to row 6,898. The grid had been behind the
-        load cover, so no scroll handler updated the anchor, and E scrolled the filmstrip
-        to row 13,143 -- 6,000 rows outside the loaded icon chunk, all cells blank until
+        the sort at the end of the load moved it to row 6,898. The grid had been behind
+        the load cover, so no scroll handler updated the anchor, and E scrolled the
+        filmstrip to row 13,143 -- 6,000 rows outside the loaded icon chunk, all cells blank until
         a scroll. A persistent index follows the image through the sort. */
     const QPersistentModelIndex anchor =
         dm->scrollToIcon >= 0 ? QPersistentModelIndex(dm->sf->index(dm->scrollToIcon, 0))

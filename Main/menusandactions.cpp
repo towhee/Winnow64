@@ -1286,6 +1286,7 @@ void MW::createSortActions()
     sortReverseAction->setObjectName("reverse");
     sortReverseAction->setShortcutVisibleInContextMenu(true);
     sortReverseAction->setCheckable(true);
+    sortReverseAction->setChecked(isReverseSort);   // read by loadSettings
     addAction(sortReverseAction);
     connect(sortReverseAction, &QAction::triggered, this, &MW::toggleSortDirectionClick);
 }
