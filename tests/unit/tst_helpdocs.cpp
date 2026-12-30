@@ -28,10 +28,9 @@ private:
 };
 
 /* Docs/ files that are deliberately NOT in the Contents: the page template, the Contents
-   itself, the orphan listed in Documentation.md 20.6, and the Refine Brush page,
-   withdrawn from the menu until a future release (still opened by the [?] on a Refine
-   Brush made earlier). */
-static const QStringList excluded = {"_template", "winnowhelp", "versions",
+   itself, and the Refine Brush page, withdrawn from the menu until a future release
+   (still opened by the [?] on a Refine Brush made earlier). */
+static const QStringList excluded = {"_template", "winnowhelp",
                                      "developrefinebrushhelp"};
 
 void TstHelpDocs::initTestCase()
@@ -164,7 +163,6 @@ void TstHelpDocs::everyLinkLeadsToAPage()
     const QRegularExpression re("<a\\s[^>]*href\\s*=\\s*\"([^\"]*)\"");
     const QStringList files = QDir(docs).entryList({"*.html"}, QDir::Files);
     for (const QString &file : files) {
-        if (file == "versions.html") continue;              // orphan, not shown
         const QString html = HelpContents::readPage(docs, file.chopped(5));
         auto it = re.globalMatch(html);
         while (it.hasNext()) {

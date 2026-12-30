@@ -134,7 +134,7 @@
        </item>
        <item>
         <property name="text">
-         <string>Open USB Drive</string>
+         <string>Open Memory Card</string>
         </property>
         <property name="text">
          <string>Cmd/Ctrl + O</string>
@@ -431,7 +431,7 @@
          <string>Invert Selection</string>
         </property>
         <property name="text">
-         <string>Cmd/Ctrl + Shift +A</string>
+         <string>Cmd/Ctrl + Shift + A</string>
         </property>
        </item>
        <item>
@@ -502,17 +502,6 @@
        </item>
        <item>
         <property name="text">
-         <string>Undo pick</string>
-        </property>
-        <property name="text">
-         <string>Cmd/Ctrl + Opt/Alt + Z</string>
-        </property>
-        <property name="text">
-         <string>Undo each pick in reverse order to picking</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
          <string>Reject unpicked, clear picks</string>
         </property>
         <property name="text">
@@ -541,7 +530,7 @@
          <string>F2</string>
         </property>
         <property name="text">
-         <string>Edit the Filters Search row in the current scope (Folders or Library). Return runs the query</string>
+         <string>Edit the Adhoc search row in the Filters panel. Return runs the query</string>
         </property>
        </item>
        <item>
@@ -655,7 +644,7 @@
          <string>Go to Folder</string>
         </property>
         <property name="text">
-         <string>Ctrl + Shift + G</string>
+         <string>Cmd/Ctrl + Shift + G</string>
         </property>
         <property name="text">
          <string>Enter a folder path</string>
@@ -1034,7 +1023,7 @@
          <string>Esc</string>
         </property>
         <property name="text">
-         <string>Preview mode only, and only when Esc has nothing else to cancel (loading, an export, slideshow, full screen ...)</string>
+         <string>Browse only, and only when Esc has nothing else to cancel (loading, an export, slideshow, full screen ...)</string>
         </property>
        </item>
        <item>

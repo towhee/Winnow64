@@ -2399,8 +2399,7 @@ void Filters::contextMenuEvent(QContextMenuEvent *event)
         return a;
     };
 
-    const bool ready = categoriesFrom == FromCatalog
-                       || (!G::isModifyingDatamodel && !G::isLoadRunning && !buildingFilters);
+    const bool ready = !G::isModifyingDatamodel && !G::isLoadRunning && !buildingFilters;
     if (!isFilterableItem(item) || !ready) {
         /*  The dock's own actions, which the widget can no longer show for itself -- see
             addFilterActions. This is what a right-click anywhere else in the tree gives,
@@ -2947,19 +2946,8 @@ void Filters::addFilterActions(QMenu &menu)
     temporary menu, so they survive it.
 */
     if (!menu.isEmpty()) menu.addSeparator();
-    /*  "Add filter category..." first. Disabled WITH THE REASON (the tooltip) in Catalog
-        scope, where a category is filled from the index, and the index holds only the
-        columns it was built for. */
-    if (filterOnAction) {
-        const bool folders = categoriesFrom == FromDatamodel;
-        filterOnAction->setEnabled(folders);
-        filterOnAction->setToolTip(folders
-            ? "Add a filter category for any column that does not have one, such as "
-              "Aspect Ratio.\nIt lasts until Winnow quits."
-            : "Only in Folders scope: in the Library a category is filled from the "
-              "catalog, which holds only the columns it was built for.");
-        menu.addAction(filterOnAction);
-    }
+    // "Add filter category..." first
+    if (filterOnAction) menu.addAction(filterOnAction);
     /*  "Save as a query..." -- greyed WITH THE REASON when nothing a query can hold is
         filtering, and the categories it would leave out named in the tooltip. */
     if (saveFiltersAsQueryAction) {
@@ -3114,115 +3102,9 @@ void Filters::setSearchText(const QString &text)
     emit filterChange("Filters::setSearchText");
 }
 
-bool Filters::loadCatalogCategories()
-{
-/*
-    Fill every dynamic category from the CATALOG rather than the datamodel -- the
-    Catalog half of the scope switch.
-
-    THE SAME TREE, THE SAME ITEMS, THE SAME GESTURES. Nothing about how a category item is
-    checked, excluded, colored or counted changes with the scope; only where the values
-    came from. That is the whole reason the two docks were merged, and it is why this
-    fills the existing categories through addCategoryItems rather than building a parallel
-    widget that would drift.
-
-    CATEGORIES THE INDEX CANNOT ANSWER ARE HIDDEN, not shown empty. Duplicates is a
-    comparison of what is loaded and has no meaning across a library; the Search category
-    is the panel's own box. An empty category reads as "you have no camera models", which
-    would be a lie.
-
-    A CATEGORY OF NOTHING BUT BLANK IS ALSO HIDDEN. Catalog::categoryItems now returns the
-    blank value as a row -- that is what makes a category add up to the catalog -- so "no
-    titles at all" arrives as one item counting every image rather than as an empty map.
-    Offering "" as the sole thing to check would filter to everything, so the emptiness
-    test asks whether any REAL value came back, not whether the map has entries.
-
-    COUNTS ARE THE CATALOG'S TOTALS and go in BOTH count columns. Per-item counts under
-    the live query would be a GROUP BY per category per keystroke over a quarter of a
-    million rows; the panel says the counts are library totals rather than showing a
-    filtered number that is quietly wrong.
-*/
-    if (G::isLogger) G::log("Filters::loadCatalogCategories");
-
-    if (!Catalog::instance().isAvailable()) return false;
-
-    categoriesFrom = FromCatalog;
-
-    /* Building the list sets a check state on every row, and each one would otherwise
-       emit itemChanged. */
-    const QSignalBlocker block(this);
-
-    QMutexLocker locker(&mutex);
-    removeChildrenDynamicFilters();
-    locker.unlock();
-
-    Catalog &cat = Catalog::instance();
-    struct Cat { QTreeWidgetItem *item; int dmColumn; };
-    const QVector<Cat> cats {
-        {picks,        G::PickColumn},
-        {ratings,      G::RatingColumn},
-        {labels,       G::LabelColumn},
-        {types,        G::TypeColumn},
-        {folders,      G::FolderPathsAllColumn},
-        {years,        G::YearColumn},
-        {months,       G::MonthColumn},
-        {days,         G::DayColumn},
-        {models,       G::CameraModelColumn},
-        {lenses,       G::LensColumn},
-        {focalLengths, G::FocalLengthColumn},
-        {isos,         G::ISOColumn},
-        {titles,       G::TitleColumn},
-        {keywords,     G::KeywordsAllColumn},
-        {creators,     G::CreatorColumn},
-    };
-
-    for (const Cat &c : cats) {
-        const QMap<QString, int> map = cat.categoryItems(c.dmColumn);
-        addCategoryItems(map, c.item);
-        /*  Folders arrive PER FOLDER and each node shows the total beneath it, which is
-            the rolled-up map, not the one the items were built from. */
-        const QMap<QString, int> counts =
-            c.item == folders ? FolderTree::expandCounts(map) : map;
-        /* Both columns get the library total: column 2 is normally the filtered count,
-           and leaving it blank would make every row look half-loaded. */
-        for (QTreeWidgetItem *child : itemsInCategory(c.item)) {
-            const int n = counts.value(itemMapKey(c.item, child), 0);
-            child->setData(2, Qt::EditRole, n);
-            child->setData(3, Qt::EditRole, n);
-            setAvailExcluded(child, false);
-        }
-        if (c.item == types) refreshTypeGroups();
-        if (c.item == folders) refreshDriveCounts();
-        bool anyRealValue = false;
-        for (auto it = map.constBegin(); it != map.constEnd(); ++it)
-            if (!it.key().isEmpty()) { anyRealValue = true; break; }
-        c.item->setHidden(!anyRealValue);
-    }
-
-    /* Duplicates compares what is loaded; Search is the panel's own box. Availability
-       is a fact about the rows in the model and about the mount table right now, not
-       something the index holds -- BuildFilters counts it from the datamodel like any
-       other category, and it shows itself when a row is not Present. */
-    compare->setHidden(true);
-    /*  Bursts are worked out over what is loaded, as Duplicates are. */
-    bursts->setHidden(true);
-    search->setHidden(true);
-    /*  Session categories read an arbitrary datamodel column, which the index cannot
-        answer. showAllCategories brings them back with the Folders scope. */
-    for (QTreeWidgetItem *c : std::as_const(sessionCats)) c->setHidden(true);
-    updateAvailabilityVisibility();
-    updateGroupVisibility();
-
-    filtersBuilt = true;
-    setKeywordCategoryToolTip();
-    setEachCatTextColor();
-    return true;
-}
-
 void Filters::showAllCategories()
 {
     if (G::isLogger) G::log("Filters::showAllCategories");
-    categoriesFrom = FromDatamodel;
     /*  The headers only -- not every row, which would undo "Show unfiled only". Groups
         too; updateGroupVisibility below settles them. */
     for (QTreeWidgetItem *c : categoryHeaders()) c->setHidden(false);
@@ -5732,14 +5614,6 @@ void Filters::itemClickedSignal(QTreeWidgetItem *item, int column)
                  << "itemCheckStateHasChanged" << itemCheckStateHasChanged
                  << "G::allMetadataAttempted =" << G::allMetadataAttempted
                     ;
-    /* The datamodel-readiness guards apply only when the items DESCRIBE the datamodel. A
-       catalog category item is answerable whether or not the loaded folder has finished
-       reading its metadata -- indeed whether or not a folder is loaded at all -- and
-       applying them there swallowed the click silently: the checkbox toggled (QTreeWidget
-       does that itself, before this runs) but filterChange was never emitted, so the Find
-       dock never re-ran its query and Load stayed disabled. */
-    const bool needsModel = categoriesFrom == FromDatamodel;
-
     // Only interested in clicks on column 0 (checkbox + text)
     if (item->isDisabled() ||
         column > 0 ||
@@ -5747,8 +5621,8 @@ void Filters::itemClickedSignal(QTreeWidgetItem *item, int column)
         /*  A LOAD RUNNING, not "every row read" -- see the note in MW::filterChange.
             G::allMetadataAttempted goes false whenever the scroll-in verifier clears a
             stale row, which silently disabled every filter click. */
-        (needsModel && (G::isModifyingDatamodel || G::isLoadRunning)) ||
-        (needsModel && buildingFilters))
+        G::isModifyingDatamodel || G::isLoadRunning ||
+        buildingFilters)
     {
         /*
         qDebug() << "Filters::itemClickedSignal failed"
@@ -6149,7 +6023,7 @@ void Filters::mousePressEvent(QMouseEvent *event)
 
     /*  A DRIVE ROW filters through its folders: it has no checkbox and no value. */
     if (isLeftBtn && isDriveItem(item)
-        && (categoriesFrom == FromCatalog || (G::allMetadataAttempted && !buildingFilters))) {
+        && G::allMetadataAttempted && !buildingFilters) {
         toggleDriveFilter(item, event->modifiers() & Qt::AltModifier);
         swallowNextRelease = true;
         return;
@@ -6161,7 +6035,7 @@ void Filters::mousePressEvent(QMouseEvent *event)
        Opt is the modifier the mask combine tools already use for "subtract", so the
        gesture is one the user has met. */
     if (isLeftBtn && !isHdr && isValid && isFilterableItem(item)
-        && (categoriesFrom == FromCatalog || (G::allMetadataAttempted && !buildingFilters))) {
+        && G::allMetadataAttempted && !buildingFilters) {
         const bool isAltModifier = event->modifiers() & Qt::AltModifier;
         const bool isShiftModifier = event->modifiers() & Qt::ShiftModifier;
         const Qt::CheckState now = item->checkState(0);

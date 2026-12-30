@@ -47,7 +47,7 @@ order of priority:</p>
 off the card).</p>
 <p><span style="background-color: #ff0000;">&nbsp;&nbsp;&nbsp;</span> Red: rejected.</p></td></tr>
 
-<tr><td valign="top"><p class="anatNum">10</p></td><td valign="top"><p>Color class</p></td>
+<tr><td valign="top"><p class="anatNum">8</p></td><td valign="top"><p>Color class</p></td>
 <td valign="top"><p>The background reflects the image color class (red, yellow, green, blue
 or purple).</p></td></tr>
 
@@ -71,13 +71,15 @@ you have okayed, so the duplicates check ignores it.</p>
 <p>White badge: while a duplicate is the current image, its twins' badges turn white
 so you can pick them out.</p></td></tr>
 
-<tr><td valign="top"><p class="anatNum">11</p></td><td valign="top"><p>Versions</p></td>
+<tr><td valign="top"><p class="anatNum">10</p></td><td valign="top"><p>Versions</p></td>
 <td valign="top"><p>Top-right corner.</p>
 <p><span style="background-color: #6cc1e8;">&nbsp;&nbsp;&nbsp;</span> Blue count and arrow: the
-original has this many versions (virtual copies). Click it to show or hide them. A
-white outline appears when the mouse is over it, because it is a button.</p>
-<p><span style="background-color: #6e6e6e;">&nbsp;&nbsp;&nbsp;</span> Grey name: this thumbnail is
-a version, and this is its name (v2, v3 ... until you name it).</p></td></tr>
+original has this many versions (virtual copies). Click it for a menu that shows or hides them and
+has the other version commands. A white outline appears when the mouse is over it, because
+it is a button.</p>
+<p><span style="background-color: #6e6e6e;">&nbsp;&nbsp;&nbsp;</span> Gray name: this thumbnail is
+a version, and this is its name (v1, v2 ... until you name it). Click it for the same menu. See
+<a href="versionshelp.html">Versions</a>.</p></td></tr>
 </table>
 
 <h2>Badges along the bottom</h2>
@@ -85,30 +87,30 @@ a version, and this is its name (v2, v3 ... until you name it).</p></td></tr>
 <table cellspacing="0" border="0">
 <tr><th>#</th><th align="left">Element</th><th align="left">Meaning</th></tr>
 
-<tr><td valign="top"><p class="anatNum">9</p></td><td valign="top"><p>Sidecar</p></td>
-<td valign="top"><p><span class="anatSwatch" style="color: #055238;">&#9679;</span> Dark teal dot, bottom-left.
-The image has a sidecar file holding Winnow's edits and metadata.</p></td></tr>
-
-<tr><td valign="top"><p class="anatNum">8</p></td><td valign="top"><p>Read-only lock</p></td>
+<tr><td valign="top"><p class="anatNum">7</p></td><td valign="top"><p>Read-only lock</p></td>
 <td valign="top"><p>A padlock. The image file is locked or read-only, so metadata cannot be written to
 it.</p></td></tr>
 
-<tr><td valign="top"><p class="anatNum">7</p></td><td valign="top"><p>Develop edits</p></td>
-<td valign="top"><p><span class="anatSwatch" style="color: #966e14;">&#9679;</span> Amber dot. The image has
-Develop edits. It shows in both Preview and Develop mode.</p></td></tr>
-
 <tr><td valign="top"><p class="anatNum">6</p></td><td valign="top"><p>Availability</p></td>
-<td valign="top"><p>Library only. The image cannot be opened right now:</p>
+<td valign="top"><p>Shown when the image file is not on this computer, or cannot be found:</p>
 <p><span class="anatSwatch" style="color: #5a82aa;">&#9679;</span> Slate blue: offline. It is on
 a drive that is not connected. Plug the drive in.</p>
 <p><span class="anatSwatch" style="color: #aa463c;">&#9679;</span> Dull red: missing. The drive
-is there but the file is not. It was moved or deleted outside Winnow.</p></td></tr>
+is there but the file is not. It was moved or deleted outside Winnow.</p>
+<p><span class="anatSwatch" style="color: #5fb2f0;">&#9679;</span> Light blue: in the cloud. It has
+not been downloaded yet. Opening it downloads it.</p></td></tr>
 
-<tr><td valign="top"><p class="anatNum">12</p></td><td valign="top"><p>Rating</p></td>
-<td valign="top"><p>White stars, centred under the picture. On thumbnails too narrow for
+<tr><td valign="top"><p class="anatNum">11</p></td><td valign="top"><p>Rating</p></td>
+<td valign="top"><p>White stars, centered under the picture. On thumbnails too narrow for
 the stars, the rating is shown as a single number instead. Shown when rating badges are
 turned on.</p>
 <p>A video shows its duration over the bottom of the picture.</p></td></tr>
+
+<tr><td valign="top"><p class="anatNum">12</p></td><td valign="top"><p>Stack symbol</p></td>
+<td valign="top"><p>Bottom-right corner. The image is in a stack, a group of images you keep
+together. It is bright on the stack's top image and faint on the others.</p>
+<p>Click it for a menu that shows or hides the stack, or takes it apart. See
+<a href="stackshelp.html">Thumbnail Stacks</a>.</p></td></tr>
 
 <tr><td valign="top"><p class="anatNum">14</p></td><td valign="top"><p>RAW+JPG pair</p></td>
 <td valign="top"><p><span class="anatSwatch" style="color: #3c9be6;">&#9679;</span> Left of
@@ -116,7 +118,7 @@ the cache dot. This is the JPG half of a RAW+JPG pair, shown when Combine RAW+JP
 In Winnow it is a small blue chain link.</p></td></tr>
 
 <tr><td valign="top"><p class="anatNum">13</p></td><td valign="top"><p>Cache status</p></td>
-<td valign="top"><p>Dot, bottom-right. How good a picture the loupe can show at once, without
+<td valign="top"><p>Dot, left of the stack symbol. How good a picture the loupe can show at once, without
 decoding the file:</p>
 <p><span class="anatSwatch" style="color: #00c800;">&#9679;</span> Green: full size. A developed
 preview, or a JPG, TIFF or HEIC loaded at full size.</p>
@@ -128,11 +130,16 @@ size. A raw file's embedded preview, or a developed preview saved at a reduced s
 <tr><td valign="top"><p class="anatNum">15</p></td><td valign="top"><p>Label</p></td>
 <td valign="top"><p>Below the picture: the file name or the title, whichever you chose. Shown when
 thumbnail labels are turned on.</p></td></tr>
+
+<tr><td valign="top"><p class="anatNum">9</p></td><td valign="top"><p>Stack line</p></td>
+<td valign="top"><p>A dashed line under the thumbnails. It joins the images in a stack, or a photo
+and its versions. It is blue where the group begins and ends. In the drawing, the group
+begins at this thumbnail and goes on to the next one.</p></td></tr>
 </table>
 
 <h2>Notes</h2>
 
-<p>During a slideshow the dots and the versions badge are hidden.</p>
+<p>During a slide show the dots, the versions badge, and the stack symbol and line are hidden.</p>
 
 <p>The color class background and the rating are both controlled by the rating badges
 setting: turn it off and both disappear.</p>

@@ -106,13 +106,13 @@
         <file>images/ThumbsUp48.png</file>
         <file>images/NoImagesInFolder.png</file>
         <file>images/tokenBackground.png</file>
-        <file>Docs/ingesthelp.htm</file>
         <file>images/badImage1.png</file>
         <file>images/branch-closed.png</file>
         <file>images/branch-open.png</file>
         <file>images/checkmark48.png</file>
         <file>images/checkmark.png</file>
-        <file>Docs/versions.html</file>
+        <file>Docs/versionshelp.html</file>
+        <file>Docs/stackshelp.html</file>
         <file>Docs/renamehelp.html</file>
         <file>Docs/_template.html</file>
         <file>Docs/help.css</file>

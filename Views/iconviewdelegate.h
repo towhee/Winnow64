@@ -227,10 +227,11 @@ private:
     static constexpr bool showCacheBadge = true;
     /*  BADGE REVIEW (2026-12-19), pending the user's decision. The sidecar and develop
         dots are HIDDEN, not removed: their data, rects and tooltips are intact, so
-        flipping these back to true restores them. When finalized, either restore them
-        or remove the badges (paint, helpEvent, getSymbolRect, rects, colors) and update
-        Docs/thumbNailSchematic.html, ThumbnailSchematic.svg, pictureshelp.html and
-        notes/Documentation.md 3.6.4. */
+        flipping these back to true restores them. The help (Docs/thumbNailSchematic.html,
+        ThumbnailSchematic.svg / .png, pictureshelp.html) leaves them out since
+        2026-12-30: restoring them means adding them back there and in
+        notes/Documentation.md 3.6.4. To remove them for good, delete paint, helpEvent,
+        getSymbolRect, rects and colors. */
     static constexpr bool showSidecarBadge = false;
     static constexpr bool showDevelopBadge = false;
     /*  TEMPORARY, for assessing the layout: draw the lock and stacks badges on EVERY

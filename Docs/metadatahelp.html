@@ -7,13 +7,12 @@
 
 <h1>How the metadata panel works</h1>
 
-<p>The Metadata panel shows information about the currently selected
-image, organised into four categories.</p>
+<p>The Metadata panel shows information about the current image in four
+categories: File, Camera, Tags and Status.</p>
 
 <h2>File</h2>
 <p>Path, filename, size, created/modified dates, dimensions and
-megapixels &mdash; data that comes from the file system and the image
-header.</p>
+megapixels &mdash; what the computer and the file itself say about the image.</p>
 
 <h2>Change the capture date</h2>
 <p><strong>Created*</strong> is the date the picture was taken, and it
@@ -33,9 +32,9 @@ the beginning of that period: 1997-10 becomes 1997-10-01 00:00:00, and
 turns red. Type the camera's date again to put it back.</p>
 
 <p>When the images are sorted by Created, a changed image moves to its
-new place. The <strong>Previous</strong> button at the bottom of the
+new place. The <strong>&larr;</strong> button at the bottom of the
 Filters panel takes you back to where you were, and
-<strong>Next</strong> returns to the changed image.</p>
+<strong>&rarr;</strong> returns to the changed image.</p>
 
 <h3>Where the new date is saved</h3>
 <p>The date is saved in the same place as a title edit. Where that is
@@ -64,34 +63,39 @@ was edited.</p>
 <p>Programs that read the XMP date show your new date. A program that
 reads only the camera's EXIF date still shows the original date.</p>
 
-<h2>Image</h2>
-<p>Camera, lens and exposure information read from the EXIF block:
+<h2>Camera</h2>
+<p>What the camera recorded when the picture was taken:
 model, lens, shutter speed, aperture, ISO, exposure compensation and
 focal length.</p>
 
 <h2>Tags</h2>
-<p>Editable IPTC/XMP fields: title, creator, copyright, email, URL, GPS
-coordinates and keywords. Double-click a value to edit it. Changes are
-written back to the file (or to a sidecar) when you save.</p>
+<p>Title, creator, copyright, email, URL, GPS coordinates and keywords.
+The first five can be changed here.</p>
 
-<h2>Edit</h2>
-<p>Items whose name is marked with an asterisk (<strong>*</strong>) can
-be edited. Double-click the value to open an editor; press Enter to
-commit or Esc to cancel. Items without an asterisk are read-only.</p>
+<p>Keywords are changed in the <a href="keywordshelp.html">Keywords
+panel</a>, and the location on the <a href="maphelp.html">Map</a>.</p>
+
+<h2>Change a value</h2>
+<p>An item with an asterisk (<strong>*</strong>) after its name can be
+changed. Click the value and type. Press Enter to keep the change, or
+Esc to cancel it.</p>
+
+<p>The change is saved straight away, for every selected image. Edit
+&gt; Undo takes it back.</p>
 
 <h2>Status</h2>
-<p>Runtime information about the current session: position in the data
-model, zoom factor, selection and pick state, cache usage, free memory
-and the active monitor.</p>
+<p>What is happening in Winnow now: the image's position in the list, the
+zoom, how many images are selected and picked, how much memory is in use
+and free, and which monitor you are using.</p>
 
 <h2>Choose what to show</h2>
-<p>Use the gear button in the title bar to open Preferences and choose
-which rows are visible. Hiding rows you do not use keeps the panel
-compact and easier to scan.</p>
+<p>Click the gear button in the title bar, or right-click the panel and
+choose <em>Hide or show info fields</em>, to choose which rows are shown.
+Hide the ones you do not use to keep the panel short.</p>
 
 <h2>Copy a value</h2>
-<p>Right-click a row and choose <em>Copy</em> to put the value on the
-clipboard.</p>
+<p>Right-click a row and choose <em>Copy info field text</em> to put the
+value on the clipboard.</p>
 
 </body>
 </html>

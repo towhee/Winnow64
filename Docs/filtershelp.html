@@ -69,10 +69,13 @@ the panel and choose <span class="highlight">Clear all filters</span>.</p>
 </tbody>
 </table>
 
-<p>Every one of these is also on the <span class="highlight">right-click</span> menu of
-an item, by name: <span class="highlight">Include</span>,
-<span class="highlight">Exclude</span>, <span class="highlight">Clear</span> and
-<span class="highlight">Filter only this</span>. Hover over the Folders heading for a
+<p>The <span class="highlight">right-click</span> menu of an item has the same choices by
+name: <span class="highlight">Include</span>, <span class="highlight">Exclude</span>,
+<span class="highlight">Filter only this</span> and
+<span class="highlight">Clear</span>. A folder has
+<span class="highlight">Only this folder and its subfolders</span> and
+<span class="highlight">Only this folder, not its subfolders</span> instead of Filter only
+this. Hover over the Folders heading for a
 table of all the folder clicks.</p>
 
 <h1>Excluding items</h1>
@@ -86,7 +89,7 @@ class red shows everything that is not red.</p>
 <p>Everything beneath an excluded folder or keyword is excluded with it. It is shown
 struck through in red too, although its own box stays clear.</p>
 
-<p>An excluded item's count is greyed: it is the number of images the exclusion leaves
+<p>An excluded item's count is dimmed: it is the number of images the exclusion leaves
 out. Those images are not counted anywhere else, so a parent folder, a drive or a keyword
 branch above an excluded item counts only what is left.</p>
 
@@ -144,7 +147,7 @@ they start again whenever the Library is reloaded. The Library and your folders 
 separate histories, so switching to the Library and back leaves the folder steps where
 they were.</p>
 
-<p>An arrow is greyed when there is nowhere to go that way. Hold the mouse over it to see
+<p>An arrow is dimmed when there is nowhere to go that way. Hold the mouse over it to see
 how many steps lie in that direction. The arrows are unavailable while images are
 loading.</p>
 
@@ -152,8 +155,7 @@ loading.</p>
 <span class="highlight">Shift+C</span>.</p>
 
 <p><span class="highlight">Clear picks</span> unpicks every picked image in the folder or
-Library, including picks the current filters are hiding. Rejects are kept. It is greyed
-when nothing is picked, and Edit &gt; Undo puts the picks back.</p>
+Library, including picks the current filters are hiding. Rejects are kept. It is dimmed when nothing is picked, and Edit &gt; Undo puts the picks back.</p>
 
 <h1>Notes on some categories</h1>
 
@@ -229,7 +231,7 @@ Library, sets it back to <span class="highlight">any</span>.</p>
 
 <p>The <span class="highlight">Status</span> group has two categories for duplicate
 images. A duplicate is another image in the Library with the same capture time, file
-type and pixels; see <span class="highlight">Manage Catalog</span> help for how they are
+type and pixels; see <a href="managecataloghelp.html">Manage Catalog</a> for how they are
 found.</p>
 
 <p>Duplicates are found by <span class="highlight">File &gt; Manage Catalog &gt;
@@ -256,8 +258,7 @@ before. Trashing one of the copies from it goes back to them too.</p>
 <!-- SCREENSHOT: grid filtered by "Duplicates of": two twins with white numbers, the
      Status group open showing the checked "Duplicates of" item. -->
 
-<p><span class="highlight">Duplicates found</span> describes the loaded images, so it
-does not appear in <span class="highlight">Filters (Catalog)</span>.</p>
+
 
 <h1>Bursts</h1>
 
@@ -289,10 +290,9 @@ the Edit menu. Then choose <span class="highlight">Merge &gt; Focus Stack</span>
 columns in the table view show which burst each image is in and how many frames the
 burst has.</p>
 
-<!-- SCREENSHOT: grid filtered by Bursts > In a burst, the Status group open. -->
+<!-- SCREENSHOT: grid filtered by Bursts, In a burst, the Status group open. -->
 
-<p>Bursts are worked out from the loaded images, so the category does not appear in
-<span class="highlight">Filters (Catalog)</span>.</p>
+
 
 <h1>Searching</h1>
 
@@ -316,8 +316,8 @@ when you press Return. <b>F2</b> jumps to the row.</p>
 
 <p>Everything Winnow holds as text for an image: its <b>full path</b> (folder and
 filename), keywords, title, creator, copyright, color label, camera make and model,
-lens, dimensions, the shooting information, and any e-mail or URL. A query does not
-search the picture itself; for that, use the AI masks in Develop.</p>
+lens, dimensions, the shooting information, and any email or URL. A query does not
+look at what is in the picture.</p>
 
 <p>Because the path is searched, a word that is in your user name or a drive name is in
 every image's text.</p>
@@ -384,11 +384,13 @@ it in quotes: <code>"DSC(2)"</code>.</p>
 
 <h2>Leaving things out</h2>
 
-<p><span class="warn">A NOT always applies to the whole query</span>, wherever you write
-it, even inside a bracket. <code>tide -(heron OR eagle)</code> excludes both birds, and
-<code>heron OR -tide</code> is read as <i>heron, and not tide</i>, because that is the
-only reading the catalog index can carry out. If you mean two different exclusions, run
-them as two queries.</p>
+<p>A minus sign or NOT applies to the word, phrase or bracket right after it.
+<code>tide -heron</code> finds the tide photos without a heron, and
+<code>tide -(heron OR eagle)</code> leaves out both birds.</p>
+
+<p><span class="warn">Take care with NOT beside OR.</span> <code>heron OR -tide</code>
+finds every heron, plus everything that does not mention tide, which is usually most of
+your images.</p>
 
 <h2>Examples</h2>
 
@@ -403,30 +405,34 @@ nanaimo NOT (fog OR rain)     a place, in decent weather</code></pre>
 <p>Right-click the search row for:</p>
 
 <ul>
-<li><span class="highlight">Larger query space...</span>: opens the query in a resizable
-window, with the operators listed beside it, for a query that no longer fits in the
-row.</li>
-<li><span class="highlight">Save query...</span>: keeps the current query under a name.
-Saving under a name you have already used replaces it.</li>
-<li><span class="highlight">Load query</span>: runs a saved query. Hover a name to see
+<li><span class="highlight">Build query...</span>: opens the query in the Query Builder,
+where you choose fields and values from lists instead of typing them.</li>
+<li><span class="highlight">Save search as Query...</span>: saves the text in the row as a
+query in the Queries panel.</li>
+<li><span class="highlight">Load query</span>: runs a saved query. Hover over a name to see
 the query it holds.</li>
 </ul>
 
+<p>To save everything you are filtering on, not just the search text, right-click the
+panel and choose <span class="highlight">Save as a query...</span></p>
+
+<p>A query can also search one field, such as <code>rating:&gt;=3</code> or
+<code>captured:2024-05</code>. See <a href="querieshelp.html">Queries</a>.</p>
+
 <h2>Searching a folder or the whole Library</h2>
 
-<p>The panel's title says which scope you are in.
-<span class="highlight">Filters (Folders)</span> searches the images that are loaded
-now. <span class="highlight">Filters (Catalog)</span> searches every image Winnow has
-catalogued, across all your folders. A query means the same thing in both.</p>
+<p>The panel's title says what you are searching.
+<span class="highlight">Filters (Folders)</span> searches the images in the folders you
+have open. <span class="highlight">Filters (Library)</span> searches every image in the
+Library. A query means the same thing in both.</p>
 
-<p>To change scope, click the <span class="highlight">Catalog</span> subpanel of the
-<span class="highlight">Source</span> panel, or use
-<span class="highlight">File &gt; Open Catalog</span>. The search text carries across,
-so a search that found nothing in a folder is one switch away from being asked of the
-whole Library.</p>
+<p>To switch, click <span class="highlight">Library</span> or
+<span class="highlight">Folders</span> at the top left of the window, or use
+<span class="highlight">File &gt; Open Library</span>. The search text goes with you, so
+if a search finds nothing in a folder, one click tries it on the whole Library.</p>
 
-<p>The categories are rebuilt for the scope: a folder offers the three cameras in it,
-the Library offers all forty.</p>
+<p>The categories list only what is in the images you are searching. A folder might offer
+three cameras, and the Library every camera you have used.</p>
 
 <h1>Filtering on any column</h1>
 
@@ -441,9 +447,7 @@ you crop it in Develop, including a version with its own crop, use
 <span class="highlight">Cropped Aspect</span>.</p>
 
 <p>To remove the category, right-click it and choose
-<span class="highlight">Remove</span>, which also clears any filter it was applying.
-These categories work in <span class="highlight">Filters (Folders)</span> only, because
-the catalog cannot answer an arbitrary column.</p>
+<span class="highlight">Remove</span>, which also clears any filter it was applying.</p>
 
 <h1>Working with folders in the Library</h1>
 
@@ -512,10 +516,10 @@ catalog. Only that branch is scanned.</li>
 edits, collections, picks and history. If you move a folder outside the folders your
 Library covers, its images leave the Library, and Winnow tells you how many.</p>
 
-<p>These choices are greyed out, with the reason, while the Library is loading, when the
+<p>These choices are dimmed, with the reason, while the Library is loading, when the
 folder's drive is not connected, or when the row is a whole drive.</p>
 
-<p>Scan works on a whole drive too. It is greyed out while another scan or the duplicates
+<p>Scan works on a whole drive too. It is dimmed while another scan or the duplicates
 check runs, or when the folder is outside the folders your catalog covers. Hover over it
 to see why.</p>
 

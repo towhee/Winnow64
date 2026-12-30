@@ -1831,8 +1831,7 @@ QMap<QString, int> Catalog::categoryItems(int dmColumn)
     /*  "NO KEYWORDS", the Keywords category's blank item (Filters::addKeywordItems),
         keyed "" as every category's blank is. One seek per image on image_keyword's
         (image_id, keyword_id) primary key. Inserted only when nonzero, so a catalog with
-        no keywords at all still comes back as nothing but blank and the category is
-        hidden (Filters::loadCatalogCategories). */
+        no keywords at all still comes back as nothing but blank. */
     if (isKeywords && q.exec("SELECT COUNT(*) FROM image i WHERE i.live = 1"
                              " AND NOT EXISTS (SELECT 1 FROM image_keyword nk"
                              " WHERE nk.image_id = i.id)")

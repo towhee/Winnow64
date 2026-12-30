@@ -2664,7 +2664,7 @@ IconViewDelegate's frame reserves a band above the item rect and one below it (u
 - Everything outside the delegate gets the geometry through getCellSize, getCellHeightFromThumbHeight, getThumbHeightFromAvailHeight and thumbRectCache, which all include the bands. A thumb strip fitted to its dock height therefore shows a smaller picture than before at the same dock height.
 - itemOffset (tPad, topBandHt) replaces tPadOffset as the frame-to-item offset, in paint() and getSymbolRect (tooltips).
 
-The user-facing picture of the cell is Docs/thumbNailSchematic.html (Help > Thumbnail schematic help, and the bottom of the thumbnail context menu). Its diagram, Docs/images/ThumbnailSchematic.png, is rendered at 2x from ThumbnailSchematic.svg, which is not in the qrc.
+The user-facing picture of the cell is Docs/thumbNailSchematic.html (Help > Thumbnail schematic help, and the bottom of the thumbnail context menu). Its diagram, Docs/images/ThumbnailSchematic.png, is rendered at 2x from ThumbnailSchematic.svg, which is not in the qrc. Redrawn 2026-12-30 to match the badges as they are placed now: lock and availability on the left; RAW+JPG link, cache dot and stacks badge on the right; the stack rail below the frame. The sidecar and develop dots are hidden (showSidecarBadge / showDevelopBadge), so the page and drawing leave them out.
 
 ### 3.7 Flags and State Reference
 
@@ -10442,7 +10442,7 @@ From DevPreviewPolicy::nearlyFull (90% of the cap) on, autoDevPreviews, the back
 
 Lightroom's virtual copy: a second (third, ...) Develop recipe for the same source file. Each version is its own row in the grid, grouped after its master and collapsed behind it by default (a collapsed master shows a count badge). Rating, color label and pick belong to each version; keywords, title and the other IPTC fields belong to the file and are shared.
 
-Status (2026-09-28): all six phases are done. The row key split from the source path, sidecar storage, version rows in the grid (collapse and badge), Develop per version (New / Rename / Delete Version, Set Version as Master, per-version recipes, previews, export naming), per-version rating / label / pick with the file's fields shared across the group, the file operations (rename, delete, ingest, find duplicates, stacking, copy / drag / share), and the catalog (schema 17). Not built: a Versions band in the Develop panel; the operations are in Edit > Versions and the thumbnail context menu.
+Status (2026-09-28): all six phases are done. The row key split from the source path, sidecar storage, version rows in the grid (collapse and badge), Develop per version (New / Rename / Delete Version, Set Version as Master, per-version recipes, previews, export naming), per-version rating / label / pick with the file's fields shared across the group, the file operations (rename, delete, ingest, find duplicates, stacking, copy / drag / share), and the catalog (schema 17). Not built: a Versions band in the Develop panel; the operations are in Edit > Versions and the thumbnail context menu. The user page is Docs/versionshelp.html ("Versions", added 2026-12-30).
 
 ### 13.1 The Row Key
 
@@ -12991,7 +12991,7 @@ The query (or the folder) defines the SET; the Filters tree narrows it. A catego
 
 What stays scope-specific, deliberately: typing in the search box re-queries the index and reloads, because that is what changes the set. The categories then rebuild from the new set, which is correct for a search and would be wrong for a filter.
 
-History: a catalog scope used to load a 5,000-row slice of the library, so the loaded rows could not answer for the library. FilterPanel::applyScope filled the tree from SQL aggregates over the whole index (Filters::loadCatalogCategories) and hid the DataModel's own categories, MW::filterChange declined to run the proxy in that scope, and a checked item went into the CatalogQuery, so checking it re-ran the search, reloaded the model and rebuilt the tree from the survivors: filtering on one day left only that day in the tree. With the whole catalog loaded, the DataModel's categories ARE the library's, with live counts BuildFilters already maintains. Filters::loadCatalogCategories and isAnyCatalogFilter remain for the separate Catalog panel (not built under G::useFilterPanel).
+History: a catalog scope used to load a 5,000-row slice of the library, so the loaded rows could not answer for the library. FilterPanel::applyScope filled the tree from SQL aggregates over the whole index (Filters::loadCatalogCategories) and hid the DataModel's own categories, MW::filterChange declined to run the proxy in that scope, and a checked item went into the CatalogQuery, so checking it re-ran the search, reloaded the model and rebuilt the tree from the survivors: filtering on one day left only that day in the tree. With the whole catalog loaded, the DataModel's categories ARE the library's, with live counts BuildFilters already maintains. Filters::loadCatalogCategories had no caller left and was removed on 2026-12-30, with the categoriesFrom / CategorySource switch only it set; isAnyCatalogFilter remains.
 
 ### 18.5 Special Filter Categories
 
@@ -13043,7 +13043,7 @@ Removed categories are retired, not deleted. FilterOps carry raw QTreeWidgetItem
 
 Scope and persistence:
 
-- Filter on... (menu text "Add filter category..." since 2026-12-18) is disabled, with the reason in its tooltip, only when the tree is filled from the index (categoriesFrom != FromDatamodel, i.e. Filters::loadCatalogCategories, which only the separate Catalog panel uses). The Filters panel fills from the DataModel in both scopes, where it is enabled.
+- Filter on... (menu text "Add filter category..." since 2026-12-18) is always enabled: the Filters panel fills from the DataModel in both Folders and the Library. (Until 2026-12-30 it had a rule to disable it when the tree was filled from the index, which no longer happens.)
 - Folder changes keep the headers and refill the items (removeChildrenDynamicFilters clears only children).
 - persistableState skips their checks, so nothing written to settings names a category the next launch will not have.
 
@@ -13069,7 +13069,7 @@ DataModel::rebuildBursts applies it to every loaded row:
 
 What uses it:
 
-- Filters > Status > Bursts: "In a burst" / "Not in a burst". FilterCat::Burst reads G::InBurstColumn; the snapshot holds the WORD (Filters::burstLabel) and Filters::filterValueFor puts the bool back on the item, Availability's pattern ([18.5.1 Availability as a Filter (One Spelling, Two Places)](#1851-availability-as-a-filter-one-spelling-two-places)). A row the pass has not reached counts as not in a burst. DataModel::burstsChanged -> MW::refreshBursts recounts it (BuildFilters::updateCategory(BurstEdit), runSync) and refilters only when the category is filtering; not while a load or a filter build runs, which counts it with the rest. Hidden when the panel is filled from the index (Filters::loadCatalogCategories), as Duplicates found is: the index cannot answer it.
+- Filters > Status > Bursts: "In a burst" / "Not in a burst". FilterCat::Burst reads G::InBurstColumn; the snapshot holds the WORD (Filters::burstLabel) and Filters::filterValueFor puts the bool back on the item, Availability's pattern ([18.5.1 Availability as a Filter (One Spelling, Two Places)](#1851-availability-as-a-filter-one-spelling-two-places)). A row the pass has not reached counts as not in a burst. DataModel::burstsChanged -> MW::refreshBursts recounts it (BuildFilters::updateCategory(BurstEdit), runSync) and refilters only when the category is filtering; not while a load or a filter build runs, which counts it with the rest.
 - Query fields: burst:yes / burst:no (Enum on InBurstColumn) and burstsize (Number on BurstSizeColumn). burstsize:>=5 finds focus stacks and long bursts and skips two-frame pairs.
 - Edit > Select This Burst (Main/mwbursts.cpp), and its copy in the thumbnail context menu: every frame the filters show of each selected image's burst, the current image staying current, so Focus Stack can run on it. The Edit action is greyed with its reason when no selected image is in a burst; the context copy is hidden. Frames a filter hides cannot be selected, and a popup says how many, counted as BuildFilters counts rows (a hidden raw half or a collapsed version is not "hidden").
 
@@ -13433,7 +13433,7 @@ Gotchas:
 - After setHtml the scroll bar's range is brought up to date later, in the event loop, so setValue near the bottom of a page stops short. HtmlWindow::scrollTo sets the range first.
 - One help page links to another by FILE NAME, `<a href="developrawdecodehelp.html">`. `#name` is only for a heading on the same page. tst_helpdocs checks every link in every page.
 - Keyboard shortcuts are a .ui tree (Help > Winnow Shortcuts), not HTML; the Contents mentions them in text only.
-- Not in the Contents: _template.html, versions.html (orphan, 20.6) and ingesthelp.htm (orphan; .htm, so not matched). tst_helpdocs holds the exclude list.
+- Not in the Contents: _template.html and developrefinebrushhelp.html. tst_helpdocs holds the exclude list.
 
 Keeping it current: a new help page needs its Contents line (20.2 step 6). tests/unit/tst_helpdocs.cpp enforces that every Docs/\*.html is in the Contents once or excluded, that every page there exists and is in winnow.qrc, that following Next visits every page and Previous reverses it, that every link leads somewhere, and that All help finds and ranks.
 
@@ -13493,14 +13493,11 @@ Wiring:
 These live under Docs/ with no C++ references. Kept for now as possible source material; delete when confirmed.
 
 ```
-Docs/ingesthelp.htm        Old ingest help (.htm). Still listed in winnow.qrc, no caller.
-                           Replaced by Docs/ingesthelp.html and
-                           Docs/ingestautopath.html.
 Docs/filtershelp.fld/      Word-export sidecar directory from the original Word-authored
                            filtershelp. Still listed in winnow.qrc (3 entries), unused.
-Docs/versions.html         ~200 lines of release notes. No C++ references found; verify
-                           it is not loaded dynamically before deleting.
 ```
+
+Deleted 2026-12-30: Docs/ingesthelp.htm with Docs/ingesthelp_files/ (replaced by Docs/ingesthelp.html and Docs/ingestautopath.html) and Docs/versions.html (old release notes for the app, not image versions; the published page on winnow.ca is a separate file on the server).
 
 Non-help files in Docs/ that do not belong there: Docs/Border shapes.xlsx, Docs/QPixmap performance.xlsx, Docs/winnow.png, Docs/debug.log.
 
@@ -14116,4 +14113,6 @@ Main/mwstacks.cpp. Edit > Stack (one QMenu, also the thumbnail context menu's St
 
 tst_stacks pins the storage contract (round trip, malformed reads as none, the rest of the sidecar untouched, leaving removes the attribute, version keys refused). tst_catalog::stackRoundTrips pins schema 40. The grouped sort, the rail and the commands are not covered by a test and have not been tried in-app.
 
-Not built: a member count on a collapsed stack's badge, Set as Stack Top, a Filters category and query field, help pages and the thumbnail anatomy (Docs/thumbNailSchematic.html, pictureshelp.html), which wait for the user's go-ahead.
+The user page is Docs/stackshelp.html ("Thumbnail Stacks", added 2026-12-30 with the user's go-ahead); keep it in step with the commands above.
+
+Not built: a member count on a collapsed stack's badge, Set as Stack Top, a Filters category and query field. The badge and rail are on the thumbnail anatomy page (Docs/thumbNailSchematic.html) since 2026-12-30.

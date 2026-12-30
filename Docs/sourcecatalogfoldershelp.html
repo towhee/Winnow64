@@ -7,46 +7,42 @@
 
 <h1>Library or Folders</h1>
 
-<p><span class="highlight">Library | Folders</span>, at the left of the module bar across
-the top of the window, is where you say which images you are looking at. One of the two is
+<p><span class="highlight">Library | Folders</span>, at the top left of the window, is where you choose which images you are looking at. One of the two is
 always lit:</p>
 
 <ul>
 <li><span class="highlight">Library</span> &mdash; every image Winnow has catalogued,
-wherever it lives. The whole Library is loaded at once; narrow it with the
+whichever folder or drive it is in. The whole Library is loaded at once; narrow it with the
 <span class="highlight">Folders</span> category of the Filters panel.</li>
-<li><span class="highlight">Folders</span> &mdash; the folders on your drives, chosen in
-this panel. Clicking a folder <em>loads</em> it.</li>
+<li><span class="highlight">Folders</span> &mdash; the images in the folders you choose in the Folders panel, whether or not they are in the
+Library.</li>
 </ul>
 
-<p>Only one source is in effect at a time. Filtering, sorting and searching mean the same
-thing whichever you picked &mdash; they work on the source you chose. Clicking a folder or
-a bookmark switches to Folders; <span class="highlight">File &gt; Open Library</span>
-switches to the Library. In Browse, Library and Folders each have their own panel layout.</p>
+<p>Only one is in use at a time, and filtering, sorting and searching work on the one you
+chose. <span class="highlight">File &gt; Open Library</span> also switches to the
+Library. In Browse, Library and Folders each have their own panel layout.</p>
 
 <h1>The Folders panel</h1>
 
-<p>Mouse clicking selects a folder. All selected folders' eligible images are
-displayed. You can change the selection behavior with the mouse modifier keys:</p>
+<p>Click a folder to see its images. Hold a key while you click to open more than one
+folder at a time:</p>
 
-<h2>No modifier</h2>
-<p>The current selection of folders is cleared and the clicked folder is selected.</p>
+<ul>
+<li><span class="highlight">Click</span>: opens this folder and closes the others.</li>
+<li><span class="highlight">Cmd+click</span> (Ctrl+click on Windows and Linux): adds this
+folder to the ones that are open, or takes it out if it is already open. The last open
+folder cannot be taken out.</li>
+<li><span class="highlight">Shift+click</span>: opens every folder from the last one you
+clicked to this one.</li>
+<li><span class="highlight">Opt+click</span> (Alt+click on Windows and Linux): opens this
+folder and all the folders inside it, and closes the others.</li>
+<li><span class="highlight">Opt+Cmd+click</span> (Alt+Ctrl+click on Windows and Linux):
+adds or takes out this folder and all the folders inside it.</li>
+</ul>
 
-<h2>Ctrl/Cmd modifier</h2>
-<p>The folder selection is toggled. If the folder was selected then it will be
-unselected. If it was unselected then it will be selected. If only one folder
-is selected then it cannot be unselected.</p>
-
-<h2>Shift modifier</h2>
-<p>All folders from the prior selection to the current clicked folder will be
-selected. Toggle is ignored.</p>
-
-<h2>Alt/Opt modifier</h2>
-<p>The folder and all subfolders are recursively selected. Combine with Ctrl/Cmd
-to toggle selection. If only the Alt/Opt modifier is used, then any prior
-selection is cleared. If there are too many subfolders then the root folder will
-not expand, but all the subfolders will be loaded and the root folder text will
-change to <span class="warn">orange</span>.</p>
+<p>If a folder has a great many folders inside it, Opt+click loads all their images but
+does not list the folders. The folder's name turns <span class="warn">orange</span> to
+tell you.</p>
 
 <h2>Cloud drives</h2>
 <p>iCloud Drive, OneDrive, Dropbox and other cloud drives on this computer are listed
@@ -69,6 +65,10 @@ the image itself, so open it first.</p>
 
 <p>In the Library, the Folders category of the Filters panel lists the folders of each
 cloud drive under the cloud drive's name.</p>
+
+<p>The status bar shows how many loaded images are in the cloud. To list them, check
+<span class="highlight">In cloud</span> under <span class="highlight">Availability</span>
+in the Filters panel.</p>
 
 <h2>Network drives</h2>
 <p>A network drive is a folder that another computer, or a storage box on your network,
@@ -112,10 +112,6 @@ far it has got. The others are read two at a time, shown in the status bar as
 <p>Press <span class="highlight">Esc</span> at any time to stop reading from the
 network. Thumbnails that were not read say <span class="highlight">Not read</span>.
 Select an image to read it.</p>
-
-<p>The status bar shows how many loaded images are in the cloud. To list them, check
-<span class="highlight">In cloud</span> under <span class="highlight">Availability</span>
-in the Filters panel.</p>
 
 </body>
 </html>

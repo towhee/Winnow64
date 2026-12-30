@@ -1707,8 +1707,8 @@ int MW::applyKeywordMoves(const QString &targetNodePath, const QStringList &imag
     }
     if (rows.isEmpty()) {
         G::popup->showPopup("None of those images are loaded, so there is nothing to "
-                            "file. Open the folder they are in, or switch the Filters "
-                            "panel to Catalog scope.", 3000);
+                            "file. Open the folder they are in, or click Library at "
+                            "the top left of the window.", 3000);
         return 0;
     }
 

@@ -400,8 +400,8 @@ public:
     void clearThisFolderOnly(QTreeWidgetItem *folder);
 
     /* --- The Filter dock's shared-category interface (G::useFilterPanel) -----------
-       The same tree renders both scopes: Folders from the datamodel via BuildFilters,
-       and Catalog from the catalog via these. See Views/filterpanel.h. */
+       The same tree serves both scopes, Folders and Library, filled from the datamodel
+       by BuildFilters. See Views/filterpanel.h. */
 
     /* Set the Search category's query programmatically -- a scope switch re-applying the
        text the user typed, not a user edit. Empty text restores the placeholder, which is
@@ -415,19 +415,8 @@ public:
        What F2 lands on, in either scope. */
     void editSearchText();
 
-    /* Where the items in the tree came from. The datamodel-readiness guards
-       (G::allMetadataAttempted, buildingFilters) apply only to FromDatamodel: a catalog
-       query does not care whether the loaded folder has finished reading its metadata,
-       and letting those guards swallow a click was what left the Filter dock's Load
-       button disabled after checking a category item in Catalog scope. */
-    enum CategorySource { FromDatamodel, FromCatalog };
-    CategorySource categorySource() const { return categoriesFrom; }
-
-    /* Replace every dynamic category's items with what the catalog holds, and hide the
-       categories the index cannot answer. Returns false when there is no catalog. */
-    bool loadCatalogCategories();
-    /* Undo loadCatalogCategories' hiding, so the datamodel's own categories all come back
-       when the scope returns to Folders. */
+    /* Show every category that has something to offer, when the scope changes. Both
+       scopes fill the categories from the datamodel (BuildFilters). */
     void showAllCategories();
 
     /* The checked/excluded items as a catalog query. The caller supplies the text; this
@@ -913,7 +902,6 @@ private:
     /* mousePressEvent settled the state itself, so the matching release must not reach
        the base class: it would emit itemClicked and toggle the item a second time. */
     bool swallowNextRelease = false;
-    CategorySource categoriesFrom = FromDatamodel;
     QColor itemIsExcludedColor;
     /*  A keyword that matches no node in the authored list. A DULL red, deliberately
         unlike itemIsExcludedColor: "not in your keyword list" and "excluded from this

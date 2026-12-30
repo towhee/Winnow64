@@ -10,46 +10,61 @@
 <p>Tools &gt; Merge &gt; Panorama... stitches overlapping frames into one wide picture.
 The same Merge menu is in the thumbnail right-click menu.</p>
 
+<h2>Choosing the frames</h2>
+
 <p>Select the frames first: two or more raw files from one camera, or two or more
-JPEG, TIFF, PNG or JPEG XL files. Turn the camera about its own center between frames,
-and overlap each frame with the next by a third or so. The panorama is saved beside the
-first frame.</p>
-<p>Merge one kind of file at a time: a selection that mixes raw files with JPEGs (or
-other non-raw files) is turned away.</p>
+JPEG, TIFF, PNG or JPEG XL files. The panorama is saved beside the first frame.</p>
+
+<p>When you take the pictures, stand in one place and turn the camera between frames.
+Overlap each frame with the next by about a third.</p>
+
+<p>Merge one kind of file at a time. Raw files cannot be mixed with JPEGs or other
+kinds.</p>
+
+<h3>JPEG, TIFF and PNG frames</h3>
+
 <p>JPEG, TIFF and PNG frames already carry the camera's look, so the panorama keeps it:
-it is saved as a rendered TIFF, PNG or JPEG, and DNG and JPEG XL are greyed out in the
-Format list. The frames may come from different cameras or a phone. Their lens
+it is saved as a rendered TIFF, PNG or JPEG, and DNG and JPEG XL are
+dimmed in the Format list.</p>
+
+<p>The frames may come from different cameras or a phone. Their lens
 corrections are not applied again, since the camera has usually made them already.
 16-bit TIFF and PNG files are read at 16 bits. A panorama of Adobe RGB frames is saved
 in Adobe RGB, and one of Display P3 or wider frames in Display P3.</p>
-<p>JPEG XL files saved by the HDR merge are scene data, like a raw, so a panorama of
-those can be saved in any format.</p>
-<p>Frames that are brighter or darker than each other are evened out, but JPEGs whose
+<p>JPEG XL files saved by the <a href="hdrmergehelp.html">HDR merge</a> work like raw files,
+so a panorama of those can be saved in any format.</p>
+<p>Winnow evens out frames that are brighter or darker than each other, but JPEGs whose
 exposure changed between shots may still show a step in the sky. Lock the exposure
 when you shoot, or use raw files.</p>
 
-<p>When the dialog opens, Winnow reads every frame and works out where each one
-looked. That takes a few seconds a frame, and the preview area says what it is
+<h2>The preview</h2>
+
+<p>When the dialog opens, Winnow reads every frame and works out where each one was
+pointing. That takes a few seconds for each frame, and the preview area says what it is
 doing. Then it shows a preview of the panorama. The preview changes as you change
 the options.</p>
 
 <p>A frame that overlaps no other is left out, and the dialog names it. If the frames
 cannot be joined at all, the preview area says why.</p>
 
-<p><span class="highlight">Projection</span> is how the view is laid flat:</p>
+<h2>Projection</h2>
 
-<p><span class="highlight">Spherical</span> suits the widest and tallest panoramas,
-including a full 360&deg;.</p>
+<p><span class="highlight">Projection</span> is how the curved view is laid flat:</p>
 
-<p><span class="highlight">Cylindrical</span> keeps verticals straight. It suits wide
-panoramas of modest height.</p>
+<ul>
+<li><span class="highlight">Spherical</span> suits the widest and tallest panoramas,
+including a full 360&deg;.</li>
+<li><span class="highlight">Cylindrical</span> keeps verticals straight. It suits wide
+panoramas of modest height.</li>
+<li><span class="highlight">Perspective</span> keeps every straight line straight, but
+stretches the edges. It suits narrower panoramas and architecture.</li>
+</ul>
 
-<p><span class="highlight">Perspective</span> keeps every straight line straight, but
-stretches the edges. It suits narrower panoramas and architecture.</p>
+<p><span class="highlight">Auto</span> chooses from how wide and tall the panorama is, and
+names its choice. Hover over it to see why. A projection that cannot show the frames is
+dimmed, with the reason in its tooltip.</p>
 
-<p><span class="highlight">Auto</span> picks from the panorama's field of view and
-names its pick. Hover over it to see why. A projection that cannot show the frames is
-greyed out, with the reason in its tooltip.</p>
+<h2>Edges and tone</h2>
 
 <p><span class="highlight">Boundary Warp</span> bends the panorama so its ragged edges
 reach the rectangle, keeping more of the picture than a crop would. 0 is no warp, 100
@@ -62,11 +77,13 @@ crop, so the whole merge stays in the file and the crop can be changed in the
 Transform panel.</p>
 
 <p><span class="highlight">Fill Edges</span> paints the empty corners and edges of the
-canvas, so you can keep the panorama uncropped. It uses the inpainting model, which is
-downloaded the first time (about 200 MB). Large empty areas fill softly.</p>
+canvas, so you can keep the panorama uncropped. The first
+time, Winnow downloads what it needs for this (about 200 MB). Large empty areas come out soft, without much detail.</p>
 
 <p><span class="highlight">Auto Settings</span> applies Develop's Auto tone to the
-finished panorama. The preview shows the merge before it.</p>
+finished panorama. The preview does not show it.</p>
+
+<h2>Size and format</h2>
 
 <p><span class="highlight">Size</span> is the panorama's size in pixels, after the
 crop. A panorama is kept within 65,000 pixels a side and 512 megapixels; a larger one
@@ -74,32 +91,34 @@ is scaled to fit, and the dialog says so.</p>
 
 <p><span class="highlight">Format</span> is the kind of file to save:</p>
 
-<p><span class="highlight">DNG</span> develops as a raw, in Winnow or Lightroom. The
-crop and Auto Settings stay editable.</p>
+<ul>
+<li><span class="highlight">DNG</span> develops as a raw, in Winnow or Lightroom. You can still
+change the crop and Auto Settings.</li>
+<li><span class="highlight">JPEG XL</span> is a lossless 16-bit floating-point file with
+the white balance already applied. You can still change the crop and Auto Settings in
+Winnow.</li>
+<li><span class="highlight">TIFF</span> and <span class="highlight">PNG</span> are
+finished 16-bit files, ready for any program: the crop and Auto Settings are applied, and
+any area with no picture is transparent.</li>
+<li><span class="highlight">JPEG</span> is a finished 8-bit file, with the crop and Auto
+Settings applied.</li>
+</ul>
 
-<p><span class="highlight">JPEG XL</span> is 16-bit floating point with the white
-balance applied, lossless. The crop and Auto Settings stay editable in Winnow.</p>
-
-<p><span class="highlight">TIFF</span> and <span class="highlight">PNG</span> are
-rendered 16-bit files, ready for any app: the crop and Auto Settings are applied, and
-any area with no picture is transparent.</p>
-
-<p><span class="highlight">JPEG</span> is a rendered 8-bit file, with the crop and Auto
-Settings applied.</p>
-
-<p>Rendered files carry the camera details of the middle frame. Rendering a large
+<p>TIFF, PNG and JPEG files carry the camera details of the middle frame. A large
 panorama takes extra time and memory.</p>
 
-<p>The <span class="highlight">?</span> button at the bottom left of the dialog opens
-this page.</p>
 
-<p>Raw frames' lens profile corrections are applied before the stitch, so the
-panorama's Lens panel has profile corrections turned off (DNG and JPEG XL).</p>
+
+<p>For raw frames, lens profile corrections are made before the frames are joined. The
+panorama's own <a href="developlenshelp.html">Lens</a> panel therefore has them turned
+off.</p>
+
+<h2>Running the merge</h2>
 
 <p>The merge runs in the background once you click
 <span class="highlight">Merge</span>. Its progress is in the status bar's Merge row;
 hover over the row to see what it is doing. Press <span class="highlight">Esc</span>
-to stop it; nothing is written.</p>
+to stop it. If you do, nothing is saved.</p>
 
 </body>
 </html>

@@ -7,11 +7,18 @@
 
 <h1>Pixel delta</h1>
 
-<p>The delta or difference in pixels between two images is determined by taking
-the difference of the red, green and blue component values (RGB), and then
-averaging the sum of all the differences. The value range of a red, green or
-blue component is 0&ndash;255, therefore the maximum pixel delta = 255 and two
-identical images have a pixel delta = 0.</p>
+<p>The pixel delta says how different two pictures are. 0 means they match. The bigger the
+number, the less alike they are.</p>
+
+<p>Every pixel is made of a red, a green and a blue value. Winnow compares small copies of
+the two pictures, pixel by pixel, and averages how far apart those values are. The result
+is a percentage of the largest difference there could be, rounded down to a whole
+number.</p>
+
+<p>In <a href="findduplicateshelp.html">Find Duplicate Images</a>, the
+<span class="highlight">Pixel delta threshold</span> is the largest delta that still counts
+as a match. Start with 0. Raise it a little to find copies that were saved again as a JPEG
+or changed slightly. If you raise it too far, different pictures will match.</p>
 
 </body>
 </html>

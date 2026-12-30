@@ -8,7 +8,7 @@
 <h1>Undo and Redo</h1>
 
 <p><b>Edit &gt; Undo</b> (Cmd+Z on a Mac, Ctrl+Z on Windows and Linux) takes back your
-last change.  <b>Edit &gt; Redo</b> (Cmd+Shift+Z, or Ctrl+Y on Windows) puts it back.
+last change. <b>Edit &gt; Redo</b> (Cmd+Shift+Z on a Mac, Ctrl+Y on Windows) puts it back.
 The menu item names the step, for example "Undo Rating (12 images)".</p>
 
 <p>A change made to several images at once is one step.  Undo puts every one of those
@@ -18,10 +18,12 @@ images back the way it was.</p>
 <ul>
 <li>Pick, reject, unpick, Clear all picks, and Reject unpicked, clear picks.</li>
 <li>Ratings and color labels.</li>
-<li>Title, creator, copyright, email and URL typed in the Metadata panel.</li>
+<li>Capture date, title, creator, copyright, email and URL typed in the Metadata
+panel.</li>
 <li>Rotate left and rotate right.</li>
+<li>Group into Stack, Remove from Stack and Unstack.</li>
 <li>Keywords added to or removed from images, including images dropped on a keyword.</li>
-<li>Duplicate OK.</li>
+<li>Duplicate Okay.</li>
 <li>A location set by dropping images on the map.  Undo puts back the location the
 images had before, including the camera's own.</li>
 </ul>
@@ -37,8 +39,9 @@ back with its develop settings, its History and its collections.</li>
 <li>The Keyword list: adding and deleting keywords, synonyms, Include on Export,
 Build from catalog and Import.</li>
 <li>Keyword changes that reach your image files: renaming, moving or merging a keyword
-in the Keyword list, Insert parent, deleting a keyword, Tidy Keywords, merging an unfiled keyword, filing a red tag, and the fixes
-from Audit Keywords.  Undo puts the Keyword list back and writes each image's old
+in the Keyword list, Insert parent, deleting a keyword, Tidy Keywords, merging an
+unfiled keyword, filing a red tag, filing keywords by dragging images onto the list, and
+the fixes from Audit Keywords.  Undo puts the Keyword list back and writes each image's old
 keywords back, in every folder the change reached.</li>
 </ul>
 
@@ -49,14 +52,15 @@ Bin on Windows) with their sidecars, collections, picks, rejects and Develop His
 If you empty the Trash first, they cannot come back.</li>
 <li>Paste: undo moves the pasted files to the Trash.</li>
 <li>Rename: undo gives every renamed file its old name back.</li>
-<li>In the Library: moving or copying images onto a folder in the Filters panel, and
-renaming or moving a folder.</li>
+<li>In the Library: moving or copying images onto a folder in the Filters panel,
+making a new folder (while it is still empty), and renaming or moving a folder.</li>
 </ul>
 
 <p>If a file is not where the step left it, or its old name is now taken, Winnow says
-so and the step stays in the Edit menu.  Deleting a folder, creating a folder, and
-dragging files between folders in the Folders or Bookmarks panels cannot be undone
-yet.</p>
+so and the step stays in the Edit menu.</p>
+
+<p>These cannot be undone yet: moving a folder to the trash, making a folder in the Folders
+panel, and dragging images onto a folder in the Folders or Bookmarks panel.</p>
 
 <p>Undo writes the earlier value back to the sidecar (or into the image file when
 "Permit image file modification" is on), exactly as the change was written.</p>
@@ -69,7 +73,7 @@ while its images are loaded, and Winnow tells you if any were skipped.</p>
 <h2>In Develop</h2>
 <p>In Develop, Cmd+Z steps back through the image's History, and Cmd+Shift+Z steps
 forward.  While you paint a Brush or Object mask, or draw a Lasso, Cmd+Z takes back
-your last stroke or outline first.  See the History page.</p>
+your last stroke or outline first.  See <a href="develophistoryhelp.html">History</a>.</p>
 
 <h2>Typing</h2>
 <p>When the cursor is in a text field, Cmd+Z undoes your typing instead.</p>

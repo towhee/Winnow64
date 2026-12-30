@@ -34,9 +34,9 @@ typing a fresh word each time, means you always spell a keyword the same way &md
 <span class="highlight">Heron</span> finds every heron, not just the ones you did not type
 as <span class="highlight">heron</span> or <span class="highlight">Herons</span>.</p>
 
-<p>The list and your photographs are separate. Changing the list (adding, renaming,
-moving, deleting a keyword) changes the list. A photograph only changes when you put a
-keyword onto it or take one off &mdash; or when Winnow asks you first and you say yes.</p>
+<p>The list and your photographs are separate. Adding a keyword to the list does not change any photograph. A photograph changes when you
+put a keyword onto it or take one off, and when you rename, move or delete a keyword it
+carries. Edit &gt; Undo takes any of these back.</p>
 
 <h2>Branches: keywords inside keywords</h2>
 
@@ -72,7 +72,7 @@ photograph already has.</li>
 <li>Hover over a keyword to see its whole path, such as Fauna &gt; Bird &gt; Heron.</li>
 <li>The <span class="highlight">Find keyword</span> box above the list finds a keyword
 in a long list. Nothing is hidden: every keyword that matches what you type is shown in
-bold, and the first one is selected and opened so you can see it among its neighbours.
+bold, and the first one is selected and opened so you can see it among its neighbors.
 The Keyword list band shows how many matched.</li>
 <li>The arrow buttons beside the box (or Cmd+G and Cmd+Shift+G, or Return and
 Shift+Return in the box) move to the next and previous match. The band shows which one you
@@ -99,10 +99,10 @@ press the <span class="highlight">Filter</span> button. Winnow shows only the ph
 that carry it. (This clears any other filter first.)</li>
 <li>Clicking a keyword only selects it. Shift-click or Cmd-click to select several; Tag,
 Filter, a double-click, <span class="highlight">Return</span> and dragging then use all
-of them. A greyed button tells you why when you hover over it.</li>
+of them. A dimmed button tells you why when you hover over it.</li>
 <li><span class="highlight">To move a keyword into a different branch:</span> drag it onto
-the branch. Several selected keywords move together. A keyword cannot be dropped inside itself; the cursor tells you before you let
-go.</li>
+the branch. Several selected keywords move together. A keyword
+cannot be dropped inside itself; the cursor tells you before you let go.</li>
 <li><span class="highlight">To take a keyword off a photograph:</span> use the tags at the
 top of the Keywords panel and click the &times; on the tag.</li>
 </ul>
@@ -156,7 +156,7 @@ it.</p>
 <p><b>What it does:</b> creates a new branch and moves the keyword you right-clicked into
 it.</p>
 
-<p><b>Why:</b> for when you realise a keyword belongs inside a branch that does not exist
+<p><b>Why:</b> for when you realize a keyword belongs inside a branch that does not exist
 yet. If <span class="highlight">Canada</span> sits on its own at the top level, insert a
 parent called <span class="highlight">Location</span> above it, and Canada &mdash; with
 everything inside it &mdash; moves into Location.</p>
@@ -195,8 +195,8 @@ all</b>, which arrange the sections of the Keywords panel. The same menu opens f
 
 <h2>Tidy keywords...</h2>
 
-<p><b>What it does:</b> files keywords that are not in your list into your branches, in
-your photographs, all in one go.</p>
+<p><b>What it does:</b> takes the keywords in your photographs that are not in your list, and files
+them all into your branches at once.</p>
 
 <p><b>Why:</b> photographs keyworded by other programs, or by you before you used
 branches, often carry bare names &mdash; <span class="highlight">Nanaimo</span> rather
@@ -213,7 +213,7 @@ parent names.</p>
 
 <p><b>How:</b></p>
 <ol>
-<li>Choose Tidy keywords.... Winnow lists every unfiled keyword, how many photographs
+<li>Choose Tidy keywords... Winnow lists every unfiled keyword, how many photographs
 carry it, and the branch in your list it matched.</li>
 <li>For each one, choose <span class="highlight">Move to</span> (replace it with the
 branch shown; you can pick another), <span class="highlight">Append to</span> (put it
@@ -231,9 +231,12 @@ for example everything that matched exactly one branch.</li>
 be changed and asks once more. While it works, a progress bar shows how far it has
 got.</li>
 </ol>
-<p class="warn">Apply rewrites the keywords in every affected photograph, in every
-catalogued folder, and cannot be undone from inside Winnow. If you are unsure, use Leave
-alone, or back up your photographs (and their .xmp files) first.</p>
+<p>Apply rewrites the keywords in every affected photograph, in every catalogued folder. If
+the result is not what you wanted, Edit &gt; Undo puts back both the photographs and your
+list.</p>
+
+<p class="warn">Undo is only kept until you quit Winnow, so check the result before you
+do.</p>
 
 <h2>Audit keywords...</h2>
 
@@ -270,9 +273,10 @@ Keywords panel.</p>
 <p>Then work through the findings: <span class="highlight">Replace</span>,
 <span class="highlight">Remove</span>, <span class="highlight">Add</span>, or
 <span class="highlight">Keywords Are Right</span> (for a suggestion,
-<span class="highlight">Not This Keyword</span>). Winnow remembers that, and does not ask
-about it again. Nothing changes in
-your photographs until you press <span class="highlight">Apply Changes</span>.</p>
+<span class="highlight">Not This Keyword</span>). Winnow remembers that, and does not ask about it again.</p>
+
+<p>Nothing changes in your photographs until you press
+<span class="highlight">Apply Changes</span>.</p>
 
 <p><b>Note:</b> the audit can only learn a keyword that enough of your photographs
 already carry, so it works best on a library that is already mostly keyworded.</p>
@@ -295,7 +299,7 @@ running it again only adds what is new. Your photographs are not changed.</p>
 Keywords... in Lightroom Classic) and merges it into yours, branches and synonyms
 included.</p>
 
-<p><b>Why:</b> if you already keep a carefully organised keyword list in Lightroom, you
+<p><b>Why:</b> if you already keep a carefully organized keyword list in Lightroom, you
 do not have to build it again.</p>
 
 <p><b>Safe to run any time:</b> like Build vocabulary, it only adds; a keyword you
@@ -311,7 +315,7 @@ list.</p>
 
 <h2>Keywords help</h2>
 
-<p>Opens the help for the whole Keywords panel: the tags, the Shelf, Suggested and the
+<p>Opens <a href="keywordshelp.html">the help for the whole Keywords panel</a>: the tags, the Shelf, Suggested and the
 Keyword list. This page is under <span class="highlight">Tools &gt; Keywords &gt; Keyword
 list help</span>.</p>
 
@@ -333,9 +337,8 @@ keywords... to file the loose ones into branches.</li>
 now and then to catch mistakes.</li>
 </ul>
 
-<p>For the tags at the top of the panel, and for filing keywords by dragging them from the
-Filters panel, press the <span class="highlight">?</span> in the Keywords panel title
-bar.</p>
+<p>For the tags at the top of the panel, and for filing keywords by dragging images from the
+thumbnails, see <a href="keywordshelp.html">The Keywords panel</a>.</p>
 
 </body>
 </html>

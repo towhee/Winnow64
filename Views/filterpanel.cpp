@@ -106,7 +106,7 @@ void FilterPanel::applyScope()
     if (currentScope == CatalogScope) {
         /*  THE TREE KEEPS THE DATAMODEL'S CATEGORIES, which is the whole change.
 
-            This used to call loadCatalogCategories() and hide the datamodel's own, on the
+            This used to fill the tree from the catalog and hide the datamodel's own, on the
             reasoning that the catalog holds values the loaded folder does not. That was
             true when a catalog scope loaded a 5,000-row slice; it is not true now that it
             loads the whole catalog -- the datamodel's categories ARE the library's, with

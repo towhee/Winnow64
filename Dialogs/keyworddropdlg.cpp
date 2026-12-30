@@ -71,7 +71,8 @@ KeywordDropDlg::KeywordDropDlg(const QString &targetPath, const QList<KeywordMov
     layout->addWidget(table);
 
     QStringList lines;
-    lines << QString("%1 image%2 will be rewritten. This cannot be undone.")
+    lines << QString("%1 image%2 will be rewritten. Edit > Undo puts "
+                     "the old keywords back.")
                  .arg(total).arg(total == 1 ? "" : "s");
     if (creating > 0) {
         lines << QString("%1 new keyword%2 will be added to your keyword list.")
@@ -88,12 +89,12 @@ KeywordDropDlg::KeywordDropDlg(const QString &targetPath, const QList<KeywordMov
     layout->addWidget(summary);
 
     /*  THE SCOPE LIMIT, WHICH IS INVISIBLE EVERYWHERE ELSE. A drop reaches only the
-        images the datamodel has loaded, so in Folders scope every other folder keeps the
+        images the datamodel has loaded, so in Folders every other folder keeps the
         keyword and the panel gives no hint of it. */
     if (folderScope) {
         QLabel *scope = new QLabel(
-            QString("Scope: Folders%1. Images in other folders keep these keywords. "
-                    "Switch the Filters panel to Catalog scope to file them everywhere.")
+            QString("Folders%1: images in other folders keep these keywords. To file "
+                    "them everywhere, click Library at the top left of the window first.")
                 .arg(folderName.isEmpty() ? QString()
                                           : QString(" (%1)").arg(folderName)), this);
         scope->setWordWrap(true);

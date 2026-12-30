@@ -7,81 +7,79 @@
 
 <h1>Find duplicate images and videos</h1>
 
-<p>You have two groups of images in folders: the
-<span class="highlight">candidate</span> images and the
-<span class="highlight">target</span> images. We want to determine if any of
-the candidate images already exist in the target images group.</p>
+<p>This tool checks whether some images are already in other folders: for example, whether
+the photos on an old drive are already in your main photo folders.</p>
 
-<h2>Step 1: Pick the candidates</h2>
-<p>The candidate images are the <u>selected images</u> in the currently selected
-folder(s) in Winnow, shown in the right side of the Find Duplicate Images dialog.
-Select the images you want to check before opening the dialog; if nothing is
-selected, all of the filtered images are used as candidates.</p>
+<p>The images you want to check are the <span class="highlight">candidates</span>. The
+folders to look in are the <span class="highlight">target folders</span>.</p>
 
-<p>The candidates are
-fixed when the dialog opens, so you can go on browsing other folders in Winnow
-while it is open.</p>
+<p>To find duplicates across your whole Library instead, use the Duplicates button in
+<a href="managecataloghelp.html">Manage Catalog</a>.</p>
 
-<p>If there are not any images, close the dialog, select the folder with the
-candidate images, select the images to check (filter if necessary) and run the
-Find Duplicate Images dialog again.</p>
+<h2>Step 1: Choose the candidates</h2>
+<p>Select the images you want to check, then choose
+<span class="highlight">Tools &gt; Find duplicates</span>. If nothing is selected, all the
+images you are looking at, after any filters, are candidates. They are listed on the right
+side of the dialog.</p>
 
-<h2>Step 2: Pick the target group</h2>
-<p>Drag folders from Winnow's Folders panel, or from Finder or Explorer, into the
-<span class="highlight">include list</span> located at the top of the dialog.
-Each folder has its own checkbox: check it to include the folder's whole
-subfolder tree, leave it unchecked for that folder alone. If you want to leave
-out any folders in the hierarchy then drag them to the
-<span class="highlight">exclude list</span>. The checkbox works the same way
-there: checked excludes the folder and all its subfolders, unchecked excludes
-only that folder.</p>
-<p>You can also type paths. Double-click a path to edit it, or double-click empty
-space in a list to add a new one (the editor suggests folders as you type).
-Right-click a list for Add, Edit, Remove and Include subfolders; Delete removes the selected path.
-A path shown in red is not an existing folder and is ignored.</p>
+<p>The candidates are fixed when the dialog opens, so you can go on browsing other folders
+in Winnow while it is open. To check different images, close the dialog, select them and
+open it again.</p>
 
-<h2>Step 3: Set the search criteria</h2>
-<p>The criteria for duplication is either file metadata or image pixels. It is
-toggled by checking <span class="highlight">same pixels</span>. If
-<span class="highlight">same pixels</span> is checked you can set the
-<span class="highlight">pixel delta threshold</span> (see adjacent
-<span class="highlight">?</span> for more info). A perfect match = 0 delta. If
-<span class="highlight">same pixels</span> is not checked, then check the
-metadata criteria you wish to use to find duplicates (file name, file type,
-creation date, aspect, duration). Duration for images is always 0, so it is only
-relevant for videos and harmless to include for images.</p>
+<h2>Step 2: Choose the target folders</h2>
+<p>Drag folders from Winnow's Folders panel, or from Finder or Explorer, into
+<span class="highlight">Include images in these folders</span> at the top of the
+dialog.</p>
 
-<h2>Step 4: Search for duplicates</h2>
-<p>Click the <span class="highlight">Find Duplicates</span> button. When the
-search is completed, duplicate images will be checked in the
-<span class="highlight">candidate images list</span> on the right.</p>
+<p>Check the box beside a folder to include all the folders inside it. Leave it unchecked
+for that folder alone.</p>
 
-<h2>Step 5: Confirm duplicates</h2>
-<p>The <span class="highlight">candidate Images list</span> (right side of
-dialog) shows the number of duplicates found, and if the criteria =
-<span class="highlight">same pixels</span>, the
-<span class="highlight">pixel delta</span> is also shown. If you select an image
-in the <span class="highlight">candidate Images list</span>, the
-<span class="highlight">compare images box</span> will show the candidate and
-matching target image(s). You can use this to confirm duplicates. If it is not
-a duplicate then uncheck the image in the Candidate Images list.</p>
+<p>To leave a folder out, drag it into
+<span class="highlight">Exclude images in these folders</span>. Its box works the same
+way: checked leaves out the folder and everything inside it, unchecked leaves out only that
+folder.</p>
 
-<p>Use the <span class="highlight">Report</span> button to see a detailed
-comparison of the candidate and matching target images, including the metadata
-or pixel deltas. If you want to include all the non-matches, press
-<span class="highlight">alt/option</span> and
-<span class="highlight">Report</span>.</p>
+<p>You can also type a path. Double-click a path to change it, or double-click the empty
+space in a list to add one. Winnow suggests folders as you type.</p>
 
-<p>If you are getting false matches, this might be due to identical creation
-times for multiple images taken in rapid succession, and the camera did not
-include millisecond time information. In this case you should use the same
-pixels criteria.</p>
+<p>Right-click a list for Add, Edit, Remove and Include subfolders. The Delete key removes
+the selected path. A path shown in red is not an existing folder and is ignored.</p>
 
-<h2>Step 6: Do something with the duplicates</h2>
-<p>Click the <span class="highlight">Done</span> button. In Winnow, the
-<span class="highlight">filter panel</span> will now contain a
-<span class="highlight">Duplicates found</span> category. If you filter on the
-true items you can then delete, copy or move the images.</p>
+<h2>Step 3: Choose what counts as a match</h2>
+<p>Winnow can compare the pictures themselves or the details of the files.</p>
+
+<p>To compare the pictures, check <span class="highlight">Same pixels</span>, then set the
+<span class="highlight">Pixel delta threshold</span>. 0 finds only pictures that match, and
+a higher number allows small differences. See
+<a href="pixeldeltahelp.html">Pixel delta</a>.</p>
+
+<p>To compare the details, leave Same pixels unchecked and check the ones that must match:
+file type, file name, creation date, aspect and duration. Duration only matters for videos.
+It does no harm to leave it checked for images.</p>
+
+<h2>Step 4: Search</h2>
+<p>Click <span class="highlight">Find Duplicates</span>. When the search finishes, every
+candidate that has a duplicate is checked in the list on the right.</p>
+
+<h2>Step 5: Check the results</h2>
+<p>The candidate list shows how many duplicates each image has and, if you compared pixels,
+the pixel delta. Select an image to see it beside its match in
+<span class="highlight">Compare Images</span>. If it is not really a duplicate, uncheck
+it.</p>
+
+<p>Click <span class="highlight">Report</span> for a detailed list of the matches. Hold
+Opt (Alt on Windows and Linux) while you click it to list the images that did not match as
+well.</p>
+
+<p>If different pictures are reported as duplicates, they may have been taken in quick
+succession by a camera that does not record fractions of a second, so their times are the
+same. Use Same pixels instead.</p>
+
+<h2>Step 6: Work with the duplicates</h2>
+<p>Click <span class="highlight">Done</span>. The images still checked are now listed in
+the Filters panel under <span class="highlight">Status &gt; Duplicates found</span>. Check
+that item to see only them, and then delete, copy or move them. Click
+<span class="highlight">Close</span> instead to leave without changing the filter.</p>
 
 </body>
 </html>

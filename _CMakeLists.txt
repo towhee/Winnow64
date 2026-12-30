@@ -222,8 +222,6 @@ set(winnow_resource_files
     "Docs/images/filters1.png"
     "Docs/images/filters2.png"
     "Docs/ingestautopath.html"
-    "Docs/ingesthelp.htm"
-    "Docs/versions.html"
     "Docs/winnow.html"
     "Sounds/ingest.wav"
     "console.txt"
