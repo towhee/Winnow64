@@ -1733,10 +1733,21 @@
          <string>Transform: Pan Image</string>
         </property>
         <property name="text">
-         <string>Space + drag</string>
+         <string>Drag inside frame, or Space + drag</string>
         </property>
         <property name="text">
-         <string>Moves the picture under the crop frame</string>
+         <string>Moves the picture under a crop frame smaller than the picture; Space does so from anywhere</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Transform: New Frame</string>
+        </property>
+        <property name="text">
+         <string>Shift + drag inside frame</string>
+        </property>
+        <property name="text">
+         <string>Draws a new crop frame inside the old one; outside the frame no key is needed</string>
         </property>
        </item>
        <item>

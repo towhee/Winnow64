@@ -192,7 +192,9 @@ void TransformPanel::buildUi()
 
     /* -------- Crop group heading: the crop tool needs no key -------- */
     QLabel *cropHint = makeHint(tr("No modifier"));
-    cropHint->setToolTip(tr("Drag on the image to crop; drag inside the frame to move it"));
+    cropHint->setToolTip(tr("Drag a handle to resize the frame; drag outside it to "
+                            "draw a new one. Drag inside the frame to move the picture "
+                            "under it, or hold Shift to draw a new frame there"));
 
     /* -------- Warp group: only the modifier that drags the corners -------- */
     QLabel *warpHint = makeHint(tr("%1 modifier").arg(optKey));
@@ -206,7 +208,8 @@ void TransformPanel::buildUi()
     QLabel *cancelHint = makeHint(tr("Esc to cancel"));
     cancelHint->setToolTip(tr("Esc discards this session's changes and closes the panel"));
     QLabel *panHint = makeHint(tr("Space bar to pan"));
-    panHint->setToolTip(tr("Hold Space and drag to move the picture under the crop frame"));
+    panHint->setToolTip(tr("Drag inside the crop frame to move the picture under it. "
+                           "Hold Space to do so from anywhere"));
 
     /* -------- Per-group reset buttons (all in the last column so they align) -------- */
     auto makeRowReset = [&](int part, const QString &tip) {

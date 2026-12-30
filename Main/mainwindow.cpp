@@ -4465,7 +4465,7 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
     }
 
     /* DEVELOP MODE: Transform crop tool modifiers. Cmd (Ctrl on Windows/Linux) = Level
-       and Opt (Alt) = Warp, momentary, so the frame style and cursor must follow the key
+       and Opt (Alt) = Warp (Shift = a new frame inside this one), momentary, so the frame style and cursor must follow the key
        with the mouse stationary -- and the panel usually holds focus, the reason Space is
        driven from this filter too. Never consumed, except the Alt KeyPress so Windows
        does not open the menu bar under the crop. */
@@ -4475,7 +4475,8 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
             && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             QKeyEvent *e = static_cast<QKeyEvent *>(event);
             const int k = e->key();
-            if ((k == Qt::Key_Alt || k == Qt::Key_Control) && !e->isAutoRepeat()) {
+            if ((k == Qt::Key_Alt || k == Qt::Key_Control || k == Qt::Key_Shift)
+                && !e->isAutoRepeat()) {
                 imageView->cropSyncModifiers();
                 if (k == Qt::Key_Alt && event->type() == QEvent::KeyPress) {
                     event->accept();

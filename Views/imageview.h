@@ -1015,6 +1015,10 @@ private:
     bool    spacePanDeferred = false;
     bool    spacePanDeferredVal = false;
     void    applyDeferredSpacePan();    // apply a deferred Space change at a gesture edge
+    /* A press inside the crop frame pans as if Space were held: spacePanOverride is on
+       from that press to its release. A real Space change meanwhile is deferred. */
+    bool    cropInsidePan = false;
+    void    endCropInsidePan();
     void    drawSpotOverlay(QPainter *p, const QRectF &br);  // pins + stroke + cursor
 
     /* ------- Develop mask editing ------- */
@@ -1425,6 +1429,7 @@ private:
     bool    cropWarp       = false;
     bool    cropAltHeld    = false;      // Alt/Opt down: warp tool (red "transform" rubber band)
     bool    cropCmdHeld    = false;      // Cmd (Ctrl on Win/Linux) down: level tool
+    bool    cropShiftHeld  = false;      // Shift down: draw a new frame inside this one
     QPointF cropQuadN[4];
     QPointF cropQuadVp[4];
     static constexpr int kCropDrawNew = 9;   // cropDrag value while rubber-banding a brand-new crop
@@ -1479,7 +1484,8 @@ private:
     void    cropSyncFrameFromN();                   // recompute frame/quad from cropN/cropQuadN
     void    cropEmitChanged();                      // clamp cropN to [0,1] and emit cropChanged
     int     cropHitTest(QPoint vp) const;           // handle under vp (-1 none, 8 = inside)
-    void    cropUpdateHoverCursor(QPoint vp);       // crop / level / resize cursor for a hover at vp
+    bool    cropPansAt(QPoint vp, Qt::KeyboardModifiers m) const;   // a press there pans
+    void    cropUpdateHoverCursor(QPoint vp);       // crop / pan / level / resize cursor at vp
     void    cropResizeFromHandle(QPoint vp);        // move handle cropDrag to vp (aspect-aware)
     /* The aspect the drag honours: 0 when unlocked, else cropAspect, except a locked
        "As shot" (cropAspect == 0) resolves to the image's native w/h so the frame

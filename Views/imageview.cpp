@@ -2325,6 +2325,9 @@ bool ImageView::displayedNormAt(QPoint vp, QPointF &n) const
    so a partly-painted stroke isn't corrupted. */
 void ImageView::setSpacePanOverride(bool on)
 {
+    /* The override is on for a pan inside the crop frame, not for Space: Space's own
+       state takes over when that pan ends. */
+    if (cropInsidePan) { spacePanDeferred = true; spacePanDeferredVal = on; return; }
     if (on == spacePanOverride) { spacePanDeferred = false; return; }
     const bool gestureInFlight = isLeftMouseBtnPressed || maskPainting || spotPainting
                               || maskObjDrawing || maskDrag >= 0 || cropDrag >= 0 || kaleidoDrag >= 0
@@ -2367,6 +2370,18 @@ void ImageView::applyDeferredSpacePan()
     const bool v = spacePanDeferredVal;
     spacePanDeferred = false;
     setSpacePanOverride(v);
+}
+
+/* The button is up after a pan that began inside the crop frame: the crop tool has the
+   mouse again, unless Space went down meanwhile. */
+void ImageView::endCropInsidePan()
+{
+    if (!cropInsidePan) return;
+    cropInsidePan = false;
+    spacePanOverride = false;
+    applyDeferredSpacePan();
+    if (cropActive() && !spacePanOverride)
+        cropUpdateHoverCursor(viewport()->mapFromGlobal(QCursor::pos()));
 }
 
 /*
@@ -2978,7 +2993,7 @@ void ImageView::beginCropEdit(double aspect, bool locked, bool flipped, QRectF i
 
     cropEditMode = true;
     cropWarp = false;                 // always start as a plain rectangle crop
-    cropAltHeld = cropCmdHeld = false;
+    cropAltHeld = cropCmdHeld = cropShiftHeld = false;
     cropLevelMode = cropLevelDragging = false;
     cropDrag = -1;
     cropDrawStarted = false;
@@ -3211,13 +3226,17 @@ void ImageView::endCropEdit(const Geometry *committed)
         uncropped.cropAspect = 0.0;
         paintResult = sameFrameGeometry(uncropped, cropShownGeometry());
     }
+    if (cropInsidePan) {             // closed mid-pan: the override goes with the tool
+        cropInsidePan = false;
+        spacePanOverride = false;
+    }
     cropEditMode = false;
     cropWarp = false;
     cropSeatResultN = QRectF();      // no re-seat outside a session
     cropCanvasPending = false;
     cropConfirmed = false;
     cropPendingRefit = false;
-    cropAltHeld = cropCmdHeld = false;
+    cropAltHeld = cropCmdHeld = cropShiftHeld = false;
     cropLevelMode = cropLevelDragging = false;
     cropDrag = -1;
     cropDrawStarted = false;
@@ -3808,19 +3827,46 @@ int ImageView::cropHitTest(QPoint vp) const
     return -1;
 }
 
+bool ImageView::cropPansAt(QPoint vp, Qt::KeyboardModifiers m) const
+{
+/*
+    A plain press at vp acts as if Space were held (drag pans the picture under the frame,
+    click toggles the zoom): vp is inside the crop frame, off its handles, no modifier is
+    down, and the frame is smaller than the picture. Round the whole picture there is
+    nothing to move, and a drag draws the first crop. Not while tracing a warp, nor while
+    another tool has the canvas.
+*/
+    if (!cropActive() || cropWarp || cropLevelMode) return false;
+    if (m & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+        return false;
+    if (wbPickMode || detailPickMode || curvePickMode || pointColorPickMode
+        || lensFocusPickMode || colorSampleMode || spotEditMode || kaleidoActive()
+        || layerCanvas->isActive()) return false;
+    if (cropHitTest(vp) != 8) return false;
+    /* Measured on screen: a frame dragged to the picture's edges can be a rounded pixel
+       short of them. */
+    const QSizeF pic =
+        mapFromScene(pmItem->mapToScene(pmItem->boundingRect())).boundingRect().size();
+    return (1.0 - cropN.width()) * pic.width() > 1.5
+           || (1.0 - cropN.height()) * pic.height() > 1.5;
+}
+
 void ImageView::cropUpdateHoverCursor(QPoint vp)
 {
 /*
     The crop tool's hover cursor. Cmd (Ctrl) held, or a level line being drawn = the
     level glyph. Over a handle = resize. Opt (Alt) held off a corner = arrow: the warp tool only
-    drags corners, so there is nothing to start there. Anywhere else = the crop glyph,
-    because a drag there draws a new crop (panning moved to Space).
+    drags corners, so there is nothing to start there. Inside a frame smaller than the
+    picture = the open hand, because a drag there pans (cropPansAt). Anywhere else = the
+    crop glyph, because a drag there draws a new crop.
 */
     if (cropLevelMode || cropCmdHeld) { setCursor(levelCursor); return; }
     const int h = cropHitTest(vp);
     const int maxHandle = (cropWarp || cropAltHeld) ? 3 : 7;
     if (h >= 0 && h <= maxHandle) setCursor(Qt::SizeAllCursor);
     else if (cropAltHeld)         setCursor(Qt::ArrowCursor);
+    else if (cropPansAt(vp, QGuiApplication::queryKeyboardModifiers()))
+                                  setCursor(Qt::OpenHandCursor);
     else                          setCursor(cropCursor);
 }
 
@@ -3833,7 +3879,9 @@ void ImageView::cropSyncModifiers()
     const Qt::KeyboardModifiers m = QGuiApplication::queryKeyboardModifiers();
     const bool alt = m & Qt::AltModifier;
     const bool cmd = m & Qt::ControlModifier;
-    if (alt == cropAltHeld && cmd == cropCmdHeld) return;
+    const bool shift = m & Qt::ShiftModifier;
+    if (alt == cropAltHeld && cmd == cropCmdHeld && shift == cropShiftHeld) return;
+    cropShiftHeld = shift;
     cropAltHeld = alt;
     cropCmdHeld = cmd;
     /* Mid-gesture the drag owns the cursor; only a hover is re-evaluated. */
@@ -7770,7 +7818,8 @@ bool ImageView::event(QEvent *event) {
        view does not hold keyboard focus; the mouse-move path also tracks them. */
     if (cropActive() && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
         const int k = static_cast<QKeyEvent *>(event)->key();
-        if (k == Qt::Key_Alt || k == Qt::Key_Control) cropSyncModifiers();
+        if (k == Qt::Key_Alt || k == Qt::Key_Control || k == Qt::Key_Shift)
+            cropSyncModifiers();
     }
 
     if (event->type() == QEvent::NativeGesture) {
@@ -7907,6 +7956,12 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    /* Inside the crop frame the second press pans or zooms like the first. */
+    if (!spacePanOverride && event->button() == Qt::LeftButton
+        && cropPansAt(event->pos(), event->modifiers())) {
+        mousePressEvent(event);
+        return;
+    }
     /* A Develop tool owns the canvas: swallow the double-click so it can't zoom/pan.
        (Skipped while Space is held so the override's zoom/pan runs.) */
     if (!spacePanOverride && developToolActive()) {
@@ -7944,6 +7999,7 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         return;
     }
 
+    if (event->button() == Qt::LeftButton) endCropInsidePan();   // its release was lost
     applyDeferredSpacePan();    // a Space change stashed mid-gesture takes effect here
 
     /* A click on the soft proof badge turns the proof off, ahead of every
@@ -8115,9 +8171,15 @@ void ImageView::mousePressEvent(QMouseEvent *event)
     }
     /* Crop tool. Cmd (Ctrl) held: draw a level line. Grabbing a
        handle resizes the frame over a static canvas; Opt (Alt) + a corner breaks the rectangle
-       into a free 4-point warp quad. A drag anywhere else -- inside the frame too -- draws a
-       NEW crop. Panning the image under the frame is Space (spacePanOverride skips all of
-       this and runs the loupe pan below); the wheel zooms. Every press is consumed. */
+       into a free 4-point warp quad. Inside a frame smaller than the picture a plain press
+       is Space's: spacePanOverride goes on until the release, which skips all of this and
+       runs the loupe pan below. A drag anywhere else, or inside with Shift, draws a NEW
+       crop. The wheel zooms. */
+    if (!spacePanOverride && event->button() == Qt::LeftButton
+        && cropPansAt(event->pos(), event->modifiers())) {
+        cropInsidePan = true;
+        spacePanOverride = true;
+    }
     if (!spacePanOverride && cropActive() && event->button() == Qt::LeftButton
         && (event->modifiers() & Qt::ControlModifier)) {
         cropLevelMode = true;       // one-shot: this drag draws a level line; cleared on release
@@ -8474,6 +8536,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
 
     static QPoint prevPos = event->pos();
 
+    if (event->buttons() == Qt::NoButton) endCropInsidePan();    // its release was lost
     applyDeferredSpacePan();    // a Space change stashed mid-gesture applies at hover
 
     /* The submask chip's action line: a hand over it, and the line lights up. */
@@ -8923,6 +8986,10 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
 {
     if (G::isLogger)
         G::log("ImageView::mouseReleaseEvent", "isScrollable =" + QVariant(isScrollable).toString());
+
+    /* Last, whichever way this returns: a pan inside the crop frame is over. */
+    const bool leftUp = event->button() == Qt::LeftButton;
+    const auto insidePan = qScopeGuard([this, leftUp] { if (leftUp) endCropInsidePan(); });
 
     /* Consume the one-shot click-zoom suppression up front, so it is cleared no matter
        which of the early returns below this release takes (leaving it set would swallow
