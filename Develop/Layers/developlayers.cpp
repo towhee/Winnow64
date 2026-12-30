@@ -3,6 +3,7 @@
 #include "Develop/Properties/scopeheader.h"
 #include "Develop/History/develophistory.h"
 #include "Develop/History/historystore.h"
+#include "Develop/Samples/colorsamples.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/textbox.h"
 #include "Develop/Layers/layertool.h"
@@ -335,11 +336,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     saved("Paint", layerPaint);
     const QColor color(setting->value("Develop/Paint/color").toString());
     if (color.isValid()) paintColor = color;
-    paintRecent.clear();
-    for (const QString &name : setting->value("Develop/Paint/recent").toStringList())
-        if (QColor(name).isValid() && paintRecent.size() < LayerPanel::kRecentColors)
-            paintRecent << QColor(name);
-    layerPanel->setPaint(paintColor, paintRecent);
+    layerPanel->setPaint(paintColor);
 
     /* Before, or a preset under the pointer: what is on the photo is not the recipe. */
     connect(this, &DevelopProperties::beforeAfterChanged, this,
@@ -476,22 +473,14 @@ void DevelopProperties::setPaintColor(const QColor &color)
     if (!color.isValid() || color.rgb() == paintColor.rgb()) return;
     paintColor = QColor(color.rgb());
     setting->setValue("Develop/Paint/color", paintColor.name());
-    if (layerPanel) layerPanel->setPaint(paintColor, paintRecent);
+    if (layerPanel) layerPanel->setPaint(paintColor);
     emit layerPaintColorChanged(paintColor);
 }
 
 void DevelopProperties::notePaintUsed(const QColor &color)
 {
     /* Colors painted with, not every one the dialog or the photo passed over. */
-    if (!color.isValid() || (!paintRecent.isEmpty() && paintRecent.first() == color)) return;
-    paintRecent.removeAll(color);
-    paintRecent.prepend(color);
-    if (paintRecent.size() > LayerPanel::kRecentColors)
-        paintRecent.resize(LayerPanel::kRecentColors);
-    QStringList names;
-    for (const QColor &c : std::as_const(paintRecent)) names << c.name();
-    setting->setValue("Develop/Paint/recent", names);
-    if (layerPanel) layerPanel->setPaint(paintColor, paintRecent);
+    if (ColorSamples *samples = ColorSamples::instance()) samples->noteUsed(color);
 }
 
 /* Does paint go on the selected layer, or on a new one above it? A baked layer is a

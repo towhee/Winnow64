@@ -22,6 +22,7 @@
 #include "Utilities/focuspredictor.h"
 #include "Develop/Layers/itempicker.h"
 #include "Develop/Layers/layertool.h"
+#include <functional>
 #include <memory>
 
 namespace Segmenter { struct Segmentation; }
@@ -158,6 +159,35 @@ public:
     struct CompareRow { QString group, label, value; bool current = false, dim = false; };
     /* Not a slot: moc cannot parse a type declared under "slots:". */
     void setCompareTable(const QString &title, const QList<CompareRow> &rows);
+
+    /* The color sampler (MW::setColorSampler). While armed a click on the photo reports a
+       sample there, a press on a numbered point drags it, and an Opt/Alt click asks for
+       the SCREEN to be read there. It stays armed. oneShot is for a color button's "Pick
+       From Photo": any click takes the color under it, a point or not.
+       Positions are in mask space (the whole photo, before the crop). */
+    void beginColorSample(bool oneShot);
+    void endColorSample();
+    bool colorSampleArmed() const { return colorSampleMode; }
+    /* In place of QWidget's, which are not virtual. While the color sampler is armed the
+       pointer is its own: a render, a zoom, a new photo or the pointer passing an item
+       all set the cursor too, and it stayed theirs until the next mouse move. */
+    void setCursor(const QCursor &cursor);
+    void unsetCursor();
+    const QCursor &samplerCursor() const { return dropperCursor; }
+    struct SampleMark
+    {
+        int number = 0;
+        QPointF at;
+        QColor color;
+        bool lit = false;
+    };
+    /* The points to draw; none hides them. */
+    void setSampleMarks(const QVector<SampleMark> &marks);
+    /* Mask space -> 0..1 of the picture on the loupe. False when cropped away. */
+    bool photoNormToShown(QPointF n, QPointF &shown) const;
+    /* The color a sample taken at a place on the picture would have (set by MW), so the
+       loupe panel's numbers are the ones the sample gets. */
+    std::function<bool(QPointF shown, double rgb[3])> readShownColor;
 
 public slots:
     bool loadImage(QString fPath, bool replace = false, QString src = "");
@@ -706,6 +736,11 @@ signals:
     /* Paint, held with Opt: the same, for the color to paint with. */
     void paintColorWanted(double xFraction, double yFraction);
     void pointColorPickExited();    // dismissed with Esc
+    void colorSampled(QPointF at);                          // mask space
+    void colorSampleMoved(int number, QPointF at, bool done);
+    void colorSampleClicked(int number);                    // pressed: light it
+    void screenSampleWanted(QPoint globalPos);              // Opt/Alt click
+    void colorSampleExited();       // dismissed with Esc
     /* The Curves point picker was clicked at this normalized image point. */
     void curvePointPicked(double nx, double ny);
     /* A spot pin was clicked (remove that spot), or Escape disarmed the tool. */
@@ -873,6 +908,18 @@ private:
     bool    detailPickMode = false;
     bool    lensFocusPickMode = false;    // Lens Blur's focus picker is armed
     bool    pointColorPickMode = false;   // the Point Color eyedropper is armed
+    /* The color sampler: see beginColorSample. */
+    bool    colorSampleMode = false;
+    bool    colorSampleOneShot = false;
+    bool    colorSampleLoupeOn = false;
+    QPoint  colorSampleVp;
+    QCursor colorSampleCursor;            // the pipette, or a hand on a point
+    int     colorSampleDrag = 0;          // number of the point in hand, 0 = none
+    bool    colorSampleMoving = false;    // it has left where it was pressed
+    QPointF colorSampleDragAt;
+    QVector<SampleMark> sampleMarks;
+    int     sampleMarkAt(QPoint vp) const;
+    void    drawSampleMarks(QPainter &p);
     /* The Curves panel's point picker is armed (see beginCurvePick). It is a passive
        toggle that stays armed, so it yields the canvas to any explicit tool -- see
        curvePickOwnsMouse. */
@@ -885,7 +932,8 @@ private:
        read straight from the displayed pixmap per paint, so the panel can never show a
        stale preview and nothing large is held while armed. See drawSampleLoupe. */
     void    drawSampleLoupe(QPainter &p, QPoint vp, const QString &title,
-                            const QString &tip, bool accent);
+                            const QString &tip, bool accent,
+                            const double *read = nullptr);
     /* Marker for the Detail preview's sample point (see setDetailPoint). */
     void    drawDetailPointMarker(QPainter *p);
     QPoint  wbLoupeVp;                  // cursor position (viewport px)

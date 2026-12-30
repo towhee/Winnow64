@@ -28,7 +28,6 @@ class QPushButton;
         ----------------------------------
         The first stroke makes a new layer above "Base".     (when it will)
         Color      [ color ]             (of paint, but while the eraser is on)
-        Recent     [][][][][][][][]
         Opacity    -----------------o  100
         Size / Feather / Flow            (of paint, or while the eraser is on)
         ----------------------------------
@@ -167,9 +166,8 @@ public:
     void setState(const State &state);
     /* The brush in hand; size is a percentage of the photo's long edge. Silent. */
     void setBrush(double size, double feather, double flow);
-    /* The paint, and the colors last painted with, latest first. Silent. */
-    void setPaint(const QColor &color, const QVector<QColor> &recent);
-    static constexpr int kRecentColors = 8;
+    /* The paint. The colors painted with before are in the button's popup. Silent. */
+    void setPaint(const QColor &color);
     void setCaptionWidth(int w);        // line the sliders up with the tree below
     DrawingPanel *textRows() const { return drawing; }
     ShapePanel *shapeRows() const { return shape; }
@@ -253,7 +251,6 @@ private:
     PanelEditor    *paintColor  = nullptr;
     PanelEditor    *paintOpacity = nullptr;
     ColorSwatch    *colorBtn    = nullptr;
-    ColorSwatch    *recentBtns[kRecentColors] = {};
     PanelEditor    *opacityRow  = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *imageLbl    = nullptr;      // an image layer's explanation

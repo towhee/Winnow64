@@ -22,7 +22,7 @@ const char *kOldDbName = "collections.db";
       2  vocab (the keyword vocabulary), imported once from index.db
       3  audit_verdict, audit_skip (Audit Keywords: findings judged, keywords excluded)
       4  saved_pick (picks, written through as they change) */
-constexpr int kSchemaVersion = 7;
+constexpr int kSchemaVersion = 8;
 
 }  // namespace
 
@@ -294,6 +294,19 @@ bool UserDb::migrate(QSqlDatabase &d)
             "  name     TEXT    PRIMARY KEY COLLATE NOCASE,"
             "  keywords TEXT    NOT NULL DEFAULT '',"
             "  modified INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID",
+        };
+        if (!runAll(ddl)) { d.rollback(); return false; }
+    }
+    if (version < 8) {
+        /*  KEPT COLORS (Datamodel/keptcolors.h). The sampled colors the user keeps for
+            every photo, sRGB-encoded 0 to 1. */
+        const QStringList ddl = {
+            "CREATE TABLE IF NOT EXISTS kept_color ("
+            "  id    INTEGER PRIMARY KEY,"
+            "  r     REAL    NOT NULL,"
+            "  g     REAL    NOT NULL,"
+            "  b     REAL    NOT NULL,"
+            "  added INTEGER NOT NULL DEFAULT 0)",
         };
         if (!runAll(ddl)) { d.rollback(); return false; }
     }

@@ -48,6 +48,38 @@ FindBar::FindBar(QTextEdit *target, QWidget *parent) : QWidget(parent), target(t
     }
 }
 
+void FindBar::addAllHelpButton()
+{
+    if (allBtn) return;
+    allBtn = new QToolButton(this);
+    allBtn->setText("All help");
+    allBtn->setCheckable(true);
+    allBtn->setFocusPolicy(Qt::NoFocus);
+    allBtn->setToolTip("Look in every help topic, not only this one (" + QKeySequence(
+        Qt::CTRL | Qt::SHIFT | Qt::Key_F).toString(QKeySequence::NativeText) + ")");
+    connect(allBtn, &QToolButton::toggled, this, &FindBar::allHelpChanged);
+    static_cast<QHBoxLayout *>(layout())->insertWidget(1, allBtn);
+    refresh();                      // colors the button
+}
+
+bool FindBar::isAllHelp() const
+{
+    return allBtn && allBtn->isChecked();
+}
+
+void FindBar::toggleAllHelp()
+{
+    if (allBtn) allBtn->toggle();
+}
+
+void FindBar::setState(const QString &text, bool allHelp)
+{
+    // this, not edit: the field's own clear button listens to its textChanged
+    const QSignalBlocker block(this);
+    edit->setText(text);
+    if (allBtn) allBtn->setChecked(allHelp);
+}
+
 QString FindBar::text() const
 {
     return edit->text();
@@ -119,6 +151,10 @@ void FindBar::find(const QString &findText)
     matches.clear();
     currentMatch = -1;
     if (!target) return;
+    if (isAllHelp()) {              // the owner searches and sets the status
+        target->setExtraSelections({});
+        return;
+    }
     if (findText.isEmpty()) {
         target->setExtraSelections({});
         setStatus(QString());
@@ -152,7 +188,16 @@ void FindBar::find(const QString &findText)
 
 void FindBar::refresh()
 {
-    if (target && !edit->text().isEmpty()) find(edit->text());
+    /* here, not in the constructor, so a theme change recolors it: the app's tool
+       buttons have no frame, and this one must show whether it is on */
+    if (allBtn) {
+        allBtn->setStyleSheet(QString(
+            "QToolButton { border: 1px solid %1; border-radius: 4px; padding: 2px 8px; }"
+            "QToolButton:checked { background: %2; color: %3; }")
+            .arg(G::disabledColor.name(), G::findCurrentColor.name(),
+                 G::backgroundColor.name()));
+    }
+    if (target) find(edit->text());
 }
 
 void FindBar::step(int direction)

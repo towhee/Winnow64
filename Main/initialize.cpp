@@ -1,4 +1,5 @@
 #include "Main/mainwindow.h"
+#include "Develop/Samples/samplesband.h"
 #include "Develop/Layers/shapetool.h"
 #include "Develop/Layers/texttool.h"
 #include "Utilities/startuptrace.h"
@@ -2980,6 +2981,7 @@ void MW::createEmbelDock()
 void MW::createDevelopDock()
 {
     if (G::isLogger) G::log("MW::createDevelopDock");
+    createColorSamples();       // first: the panels show it
     developProperties = new DevelopProperties(this, settings);
     /* A camera body Adobe's baseline table does not list gets its brightness learned
        from its own JPEGs in the background (Develop/bodybaseline.h).
@@ -3008,6 +3010,7 @@ void MW::createDevelopDock()
        rename or resurrect a sidecar that was just deleted. Registered here because this
        is where developProperties comes into existence. See Utilities/fileops.h. */
     FileOps::setFlushHook([this]{
+        flushSamples();
         if (!developProperties) return;
         developProperties->flushAll();
         /* The loupe tier is written off-thread; it must land before the file moves. */
@@ -3657,6 +3660,7 @@ void MW::createDevelopDock()
     scopesView->setScopeLayout(static_cast<ScopesView::ScopeLayout>(developScopesLayout));
     scopesView->setExpanded(developScopesVisible);
     developScrollLayout->addWidget(scopesView);
+    createSamplesBand(developContainer, developScrollLayout);
     /* Transform (crop + perspective) strip sits directly below the scopes and above the tree.
        ALWAYS starts hidden on launch (its visibility is not restored): a visible panel means the
        crop tool is active, which should never be the case before the user asks for it. */
@@ -4075,15 +4079,16 @@ void MW::createDevelopDock()
     developActionLayout->addWidget(developAnnotationBtn);
     developActionLayout->addSpacing(10);
 
-    /* Screen Sampler: a 5x5 color average from ANYWHERE on screen -- another app's
-       window included -- into a readout with a recent list, for comparing renders across
-       apps. The WB dropper's pipette glyph, ghosted while armed like that dropper. */
+    /* The color sampler: numbered points on the photo, plain colors from anywhere else
+       on screen, all in the Samples band (Main/mwsamples.cpp). The WB dropper's pipette
+       glyph, ghosted while armed like that dropper. */
     developSamplerBtn = new BarBtn();
     developSamplerBtn->setSide(devActSide);
     developSamplerBtn->setIcon(DevelopProperties::dropperIcon(false, devActSide));
-    developSamplerBtn->setToolTip("Read the color of any point on screen, even in "
-                                  "another app.  (C)");
-    connect(developSamplerBtn, &BarBtn::clicked, this, &MW::toggleScreenSampler);
+    developSamplerBtn->setToolTip("Sample colors: click the photo to leave a numbered "
+                                  "point, or anywhere else on screen for a plain "
+                                  "color.  (C)");
+    connect(developSamplerBtn, &BarBtn::clicked, this, &MW::toggleColorSampler);
     developActionLayout->addWidget(developSamplerBtn);
     developActionLayout->addSpacing(10);
 
@@ -5129,6 +5134,8 @@ void MW::setDevelopPanelEnabled(bool visible, bool usable)
         scopesView->setEnabled(live);
         scopesView->setScopesEnabled(!replaceArmed);
     }
+    if (samplesBand) samplesBand->setEnabled(live && !replaceArmed);
+    if (!live) cancelColorSampler();
     if (developActionRow) developActionRow->setEnabled(live);
     /* Transform is a SIBLING of the property panel inside the dock (a pinned strip, not
        part of the tree), so setPanelEnabled does not reach it -- it has to be greyed here
@@ -5392,6 +5399,8 @@ void MW::setOperationMode(G::OperationMode mode)
        it, and losing the race decoded the file. (The loupe tier itself is written
        off-thread; the seed below is what spares the current image a decode.) */
     if (developProperties && mode != G::OperationMode::Develop) {
+        cancelColorSampler();
+        flushSamples();
         developProperties->flushAll();
         WorkingImageCache::instance().setPinned(QString());   // no edit session now
         /* Assess: the compare's bases and frames are for the edit session. */
@@ -5468,6 +5477,7 @@ void MW::setOperationMode(G::OperationMode mode)
             const bool selIsVideo = currentIsVideo();
             developProperties->setCurrentImage(selIsVideo || !dm ? QString()
                                                                  : dm->currentKey);
+            loadSamples(selIsVideo || !dm ? QString() : dm->currentKey);
             /* Entering Develop re-decodes the current image (~3s). If it has a "Denoise
                raw" amount, start that decode NOW so its progress shows immediately --
                otherwise it would not fire until the clean decode + settle. Produces the

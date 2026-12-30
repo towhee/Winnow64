@@ -27,6 +27,7 @@
         (Datamodel/emptyfolders.h), schema 6
       o the Keywords dock's Shelf groups -- table shelf_group
         (Datamodel/shelfgroups.h), schema 7
+      o kept sample colors -- table kept_color (Datamodel/keptcolors.h), schema 8
 
     SO THIS FILE IS NEVER MOVED ASIDE. One it cannot open, or one written by a newer
     Winnow, leaves its features unavailable -- each panel greys with unavailableReason()

@@ -1392,7 +1392,7 @@ void ImageView::maskFeatherKey(const QKeyEvent *event)
 
 bool ImageView::toolHasPins() const
 {
-    return spotEditMode || (maskEditMode && maskHasHandles());
+    return spotEditMode || (maskEditMode && maskHasHandles()) || !sampleMarks.isEmpty();
 }
 
 void ImageView::setToolPinsHidden(bool hidden)
@@ -1504,6 +1504,102 @@ void ImageView::endPointColorPick()
     viewport()->update();
 }
 
+void ImageView::setCursor(const QCursor &cursor)
+{
+    /* Not while Space pans, nor over the mask chip's action line: a click there is not
+       the sampler's. */
+    const bool sampler = colorSampleMode && !spacePanOverride && !maskLegendActionHover;
+    QGraphicsView::setCursor(sampler ? colorSampleCursor : cursor);
+}
+
+void ImageView::unsetCursor()
+{
+    if (colorSampleMode) setCursor(Qt::ArrowCursor);
+    else                 QGraphicsView::unsetCursor();
+}
+
+void ImageView::beginColorSample(bool oneShot)
+{
+    if (G::isLogger) G::log("ImageView::beginColorSample");
+    colorSampleMode = true;
+    colorSampleOneShot = oneShot;
+    colorSampleLoupeOn = false;         // no panel until the pointer is over the photo
+    colorSampleDrag = 0;
+    colorSampleCursor = dropperCursor;
+    setCursor(dropperCursor);
+    viewport()->update();
+}
+
+void ImageView::endColorSample()
+{
+    if (!colorSampleMode) return;
+    if (G::isLogger) G::log("ImageView::endColorSample");
+    colorSampleMode = false;
+    colorSampleLoupeOn = false;
+    colorSampleDrag = 0;
+    resetToolCursor();
+    viewport()->update();
+}
+
+void ImageView::setSampleMarks(const QVector<SampleMark> &marks)
+{
+    if (marks.isEmpty() && sampleMarks.isEmpty()) return;
+    sampleMarks = marks;
+    viewport()->update();
+}
+
+int ImageView::sampleMarkAt(QPoint vp) const
+{
+    if (pinsHidden) return 0;                       // H: not grabbable either
+    QPointF shown;
+    /* The last drawn is on top. */
+    for (int k = int(sampleMarks.size()) - 1; k >= 0; --k)
+        if (photoNormToShown(sampleMarks.at(k).at, shown)
+            && QLineF(maskNormToViewport(sampleMarks.at(k).at), vp).length() <= 11.0)
+            return sampleMarks.at(k).number;
+    return 0;
+}
+
+bool ImageView::photoNormToShown(QPointF n, QPointF &shown) const
+{
+    const QRectF br = pmItem ? pmItem->boundingRect() : QRectF();
+    if (br.width() <= 0 || br.height() <= 0) return false;
+    const QPointF at = maskNormToItem().map(n);
+    shown = QPointF(at.x() / br.width(), at.y() / br.height());
+    return shown.x() >= 0.0 && shown.x() <= 1.0 && shown.y() >= 0.0 && shown.y() <= 1.0;
+}
+
+void ImageView::drawSampleMarks(QPainter &p)
+{
+    /* The number beside the spot, not over it: what was sampled stays in sight. A dark
+       edge under a white one, so a mark reads on any photo. */
+    if (pinsHidden || !pmItem || !pmItem->isVisible()) return;
+    p.setRenderHint(QPainter::Antialiasing, true);
+    QFont f = p.font();
+    f.setBold(true);
+    p.setFont(f);
+    const QFontMetrics fm(f);
+    for (const SampleMark &m : std::as_const(sampleMarks)) {
+        QPointF shown;
+        if (!photoNormToShown(m.at, shown)) continue;       // cropped away
+        const QPointF c = maskNormToViewport(m.at);
+        const qreal r = m.lit ? 7.0 : 5.5;
+        p.setBrush(m.color);
+        p.setPen(QPen(QColor(0, 0, 0, 190), m.lit ? 5.0 : 4.0));
+        p.drawEllipse(c, r, r);
+        p.setPen(QPen(m.lit ? G::appleBlue : QColor(Qt::white), m.lit ? 2.5 : 1.6));
+        p.drawEllipse(c, r, r);
+        const QString text = QString::number(m.number);
+        const QRectF tag(c.x() + r + 5, c.y() - fm.height() / 2.0 - 1,
+                         fm.horizontalAdvance(text) + 8, fm.height() + 2);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m.lit ? G::appleBlue : QColor(0, 0, 0, 170));
+        p.drawRoundedRect(tag, 3, 3);
+        p.setPen(Qt::white);
+        p.drawText(tag, Qt::AlignCenter, text);
+    }
+}
+
 void ImageView::beginCurvePick()
 {
     if (curvePickMode) return;
@@ -1583,7 +1679,7 @@ void ImageView::drawDetailPointMarker(QPainter *p)
 }
 
 void ImageView::drawSampleLoupe(QPainter &p, QPoint vp, const QString &title,
-                                const QString &tip, bool accent)
+                                const QString &tip, bool accent, const double *read)
 {
 /*
     A shared eyedropper loupe: a panel that follows the dropper showing the pixels under
@@ -1711,6 +1807,9 @@ void ImageView::drawSampleLoupe(QPainter &p, QPoint vp, const QString &title,
     /* Readout: the AVERAGE of the grid, i.e. the value that will actually be sampled,
        as a percentage (Lightroom's units). */
     if (counted == 0) return;
+    /* `read`: the caller knows the color the sample will have. The pixels here have been
+       converted for the display, and on a wide-gamut one their numbers differ. */
+    if (read) for (int k = 0; k < 3; ++k) sum[k] = read[k] * 255.0 * counted;
     const double r = sum[0] / counted * 100.0 / 255.0;
     const double g = sum[1] / counted * 100.0 / 255.0;
     const double b = sum[2] / counted * 100.0 / 255.0;
@@ -1790,6 +1889,21 @@ void ImageView::paintEvent(QPaintEvent *event)
     else if (maskEditMode && maskTool == 3 && rangeLoupeOn) {
         QPainter p(viewport());
         drawSampleLoupe(p, rangeLoupeVp, "Sample a color:", "Shift-click: add a color", false);
+    }
+    if (!sampleMarks.isEmpty()) {
+        QPainter p(viewport());
+        drawSampleMarks(p);
+    }
+    if (colorSampleMode && colorSampleLoupeOn) {
+        double rgb[3];
+        QPointF n;
+        const bool known = readShownColor && displayedNormAt(colorSampleVp, n)
+                           && readShownColor(n, rgb);
+        QPainter p(viewport());
+        drawSampleLoupe(p, colorSampleVp, tr("Sample a color:"),
+                        colorSampleOneShot ? tr("Esc: cancel")
+                                           : tr("Opt/Alt-click: as on screen"),
+                        false, known ? rgb : nullptr);
     }
     /* Where the Detail panel's 1:1 preview is looking. Painted here, in viewport coords
        and after the scene, for the same reason the loupe is: drawForeground returns early
@@ -2150,8 +2264,8 @@ double ImageView::spotSizeMin() const
 bool ImageView::developToolActive() const
 {
     return cropActive() || kaleidoActive() || maskToolUsesMouse() || spotEditMode
-           || layerCanvas->isActive() || wbPickMode || detailPickMode || curvePickMode || pointColorPickMode
-           || lensFocusPickMode;
+           || layerCanvas->isActive() || wbPickMode || detailPickMode || curvePickMode
+           || pointColorPickMode || lensFocusPickMode || colorSampleMode;
 }
 
 /* See the header: a tool or picker taken up while a Lasso or Marquee is open has the
@@ -2160,14 +2274,14 @@ bool ImageView::selectionOwnsMouse() const
 {
     return maskEditMode && selectCanvas->isActive() && !cropActive() && !kaleidoActive()
            && !spotEditMode && !layerCanvas->isActive() && !wbPickMode && !detailPickMode
-           && !pointColorPickMode && !lensFocusPickMode;
+           && !pointColorPickMode && !lensFocusPickMode && !colorSampleMode;
 }
 
 bool ImageView::lightOwnsMouse() const
 {
     return maskEditMode && lightCanvas->isActive() && !cropActive() && !kaleidoActive()
            && !spotEditMode && !layerCanvas->isActive() && !wbPickMode && !detailPickMode
-           && !pointColorPickMode && !lensFocusPickMode;
+           && !pointColorPickMode && !lensFocusPickMode && !colorSampleMode;
 }
 
 bool ImageView::lightWants(const QKeyEvent *event) const
@@ -2186,7 +2300,7 @@ bool ImageView::curvePickOwnsMouse() const
 {
     return curvePickMode && !cropActive() && !kaleidoActive() && !maskToolUsesMouse()
            && !spotEditMode && !layerCanvas->isActive() && !wbPickMode
-           && !detailPickMode && !pointColorPickMode && !lensFocusPickMode;
+           && !detailPickMode && !pointColorPickMode && !lensFocusPickMode && !colorSampleMode;
 }
 
 /* See the header: DISPLAYED (post-geometry) normalized coords, the space
@@ -7344,6 +7458,10 @@ void ImageView::scrollChange(int /*value*/)
 void ImageView::enterEvent(QEnterEvent *event)
 {
     wheelSpinningOnEntry = G::wheelSpinning;
+    if (colorSampleMode) {              // no hand left from a point it was over
+        colorSampleCursor = dropperCursor;
+        setCursor(dropperCursor);
+    }
 
     /* The mask overlay is "active and visible whenever the mouse is over the imageView". */
     if (maskEditMode) {
@@ -7372,6 +7490,10 @@ void ImageView::leaveEvent(QEvent *event)
     wheelSpinningOnEntry = false;
     maskLegendActionHover = false;
     emit cursorLeftImage();     // clear the Develop scopes readout marker
+    if (colorSampleLoupeOn) {
+        colorSampleLoupeOn = false;
+        viewport()->update();
+    }
     if (layerCanvas->isActive()) layerCanvas->leave();
     itemCanvas->leave();
     if (selectCanvas->isActive()) selectCanvas->leave();
@@ -7708,6 +7830,10 @@ void ImageView::keyPressEvent(QKeyEvent *event){
         emit pointColorPickExited();
         return;
     }
+    if (colorSampleMode && event->key() == Qt::Key_Escape) {
+        emit colorSampleExited();
+        return;
+    }
     /* Replace tool: [ ] Enter Esc (spotToolKey). */
     if (spotToolKey(event)) return;
     if (layerCanvas->key(event)) return;
@@ -7889,6 +8015,30 @@ void ImageView::mousePressEvent(QMouseEvent *event)
         suppressClickZoom = true;
         QPointF n;
         if (displayedNormAt(event->pos(), n)) emit pointColorPicked(n.x(), n.y());
+        return;
+    }
+
+    /* The color sampler. A one-shot pick disarms on the press, so the release must not
+       zoom (suppressClickZoom), as for the droppers above. */
+    if (!spacePanOverride && colorSampleMode && event->button() == Qt::LeftButton) {
+        suppressClickZoom = true;
+        event->accept();
+        QPointF shown;
+        if (!displayedNormAt(event->pos(), shown)) return;
+        if (!colorSampleOneShot && (event->modifiers() & Qt::AltModifier)) {
+            emit screenSampleWanted(event->globalPosition().toPoint());
+            return;
+        }
+        if (const int number = colorSampleOneShot ? 0 : sampleMarkAt(event->pos())) {
+            colorSampleDrag = number;
+            for (const SampleMark &m : std::as_const(sampleMarks))
+                if (m.number == number) colorSampleDragAt = m.at;
+            colorSampleMoving = false;
+            mousePressPt = event->pos();
+            emit colorSampleClicked(number);
+            return;
+        }
+        emit colorSampled(maskViewportToNorm(event->pos()));
         return;
     }
 
@@ -8373,6 +8523,30 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
         event->accept();
         return;
     }
+    if (!spacePanOverride && colorSampleMode) {
+        QPointF shown;
+        const bool on = displayedNormAt(event->pos(), shown);
+        /* A point in hand moves once the pointer has, so a click only lights it. */
+        if (colorSampleDrag && on
+            && (colorSampleMoving
+                || (event->pos() - mousePressPt).manhattanLength() > 3)) {
+            colorSampleMoving = true;
+            colorSampleDragAt = maskViewportToNorm(event->pos());
+            emit colorSampleMoved(colorSampleDrag, colorSampleDragAt, false);
+        }
+        const bool grab = colorSampleDrag
+                          || (!colorSampleOneShot && sampleMarkAt(event->pos()));
+        colorSampleCursor = colorSampleDrag ? QCursor(Qt::ClosedHandCursor)
+                            : grab          ? QCursor(Qt::OpenHandCursor) : dropperCursor;
+        setCursor(colorSampleCursor);
+        colorSampleVp = event->pos();
+        colorSampleLoupeOn = on && !grab;
+        viewport()->update();
+        if (on) emit cursorImagePos(shown.x(), shown.y());
+        else    emit cursorLeftImage();
+        event->accept();
+        return;
+    }
 
     if (!spacePanOverride && layerCanvas->isActive()) {
         layerCanvas->move(event->position(), event->modifiers());
@@ -8756,6 +8930,13 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
     const bool swallowClickZoom = suppressClickZoom;
     suppressClickZoom = false;
 
+    if (colorSampleDrag) {
+        const int number = colorSampleDrag;
+        colorSampleDrag = 0;
+        if (colorSampleMoving) emit colorSampleMoved(number, colorSampleDragAt, true);
+        event->accept();
+        return;
+    }
     if (layerCanvas->isDragging()) {
         layerCanvas->release();
         if (layerCanvas->isActive()) setCursor(layerCanvas->cursor());

@@ -202,22 +202,10 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(colorBtn, &ColorSwatch::canceled, this, [this] {
         if (ofStrokes) emit strokesEdited(StrokeItems::Color, QVariant());
     });
-    QWidget *recent = new QWidget(paintRows);
-    recent->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *rl = new QHBoxLayout(recent);
-    rl->setContentsMargins(0, 0, 0, 0);
-    rl->setSpacing(6);
-    for (ColorSwatch *&b : recentBtns) {
-        b = new ColorSwatch(QSize(18, 18), recent);
-        connect(b, &QAbstractButton::clicked, this, [this, b] { editColor(b->color()); });
-        rl->addWidget(b);
-    }
     paintColor = makeRows();
     paintColor->addRow("paintColor", tr("Color"), QString(), {colorBtn});
-    paintColor->addRow("paintRecent", tr("Recent"), QString(), {recent});
     paintColor->fitHeight(0);
     pl->addWidget(paintColor);
-    for (ColorSwatch *b : recentBtns) b->hide();        // once they have made their row
     pickLbl = new QLabel(tr("Opt/Alt-click the photo to take a color from it."),
                                  paintRows);
     pickLbl->setStyleSheet(G::labelCss(G::textColor, qMax(7, G::strFontSize.toInt() - 1)));
@@ -902,19 +890,10 @@ void LayerPanel::showPaint(const State &st)
         tr("The strokes differ in this. Drag or type to make them all the same."));
 }
 
-void LayerPanel::setPaint(const QColor &color, const QVector<QColor> &recent)
+void LayerPanel::setPaint(const QColor &color)
 {
     nextColor = color;
     if (!ofStrokes) colorBtn->setColor(color);
-    paintColor->setRowShown("paintRecent", !recent.isEmpty());
-    for (int i = 0; i < kRecentColors; ++i) {
-        ColorSwatch *b = recentBtns[i];
-        b->setVisible(i < recent.size());
-        if (i >= recent.size()) continue;
-        b->setColor(recent.at(i));
-        b->setToolTip(tr("Painted with before: %1. Click to use it again.")
-                          .arg(recent.at(i).name()));
-    }
 }
 
 void LayerPanel::setCaptionWidth(int w)

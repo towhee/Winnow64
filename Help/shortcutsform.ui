@@ -1785,13 +1785,13 @@
        </item>
        <item>
         <property name="text">
-         <string>Screen Sampler</string>
+         <string>Color Sampler</string>
         </property>
         <property name="text">
          <string>C</string>
         </property>
         <property name="text">
-         <string>Reads the color of any point on screen, even in another app</string>
+         <string>Leaves numbered points on the photo, or takes a color from anywhere else on screen</string>
         </property>
        </item>
        <item>
@@ -2203,6 +2203,28 @@
         </property>
         <property name="text">
          <string>In the Find field of a help window or diagnostics report.  Cmd/Ctrl + G and Shift + Cmd/Ctrl + G also step</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Find in all help</string>
+        </property>
+        <property name="text">
+         <string>Shift + Cmd/Ctrl + F</string>
+        </property>
+        <property name="text">
+         <string>In a help window: lists every help topic that contains the Find text.  Again goes back to one topic</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Back / forward in help</string>
+        </property>
+        <property name="text">
+         <string>Cmd + [ / Cmd + ] (Mac), Alt + Left / Alt + Right (Windows, Linux)</string>
+        </property>
+        <property name="text">
+         <string>In a help window: goes through the topics you have read</string>
         </property>
        </item>
        <item>

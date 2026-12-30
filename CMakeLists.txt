@@ -187,6 +187,13 @@ set(WINNOW_SOURCES
     Develop/Transform/croptransform.cpp
     Develop/Layers/developlayers.cpp
     Develop/Layers/colorswatch.cpp
+    Develop/Samples/chipstrip.cpp
+    Develop/Samples/colorpopup.cpp
+    Develop/Samples/colorsamples.cpp
+    Develop/Samples/samplesband.cpp
+    Develop/Samples/samplestore.cpp
+    Develop/Properties/analyzepage.cpp
+    Develop/Properties/analyzewheel.cpp
     Develop/Layers/developbake.cpp
     Develop/Layers/developregroup.cpp
     Develop/Layers/developselect.cpp
@@ -419,6 +426,7 @@ set(WINNOW_SOURCES
     Main/navigate.cpp
     Main/mwversions.cpp
     Main/mwlayers.cpp
+    Main/mwsamples.cpp
     Main/mwundo.cpp
     Main/mwfileundo.cpp
     Main/mwstalethumbs.cpp
@@ -488,6 +496,8 @@ set(WINNOW_SOURCES
     Datamodel/emptyfolders.h
     Datamodel/shelfgroups.cpp
     Datamodel/shelfgroups.h
+    Datamodel/keptcolors.cpp
+    Datamodel/keptcolors.h
     Datamodel/rowselection.h
     Utilities/visualaudit.cpp
     Utilities/visualaudit.h
@@ -741,6 +751,14 @@ set(WINNOW_HEADERS
     Develop/Layers/itempicker.h
     Develop/Layers/annotationstyle.h
     Develop/Layers/colorswatch.h
+    Develop/Samples/chipstrip.h
+    Develop/Samples/colorpopup.h
+    Develop/Samples/colorsample.h
+    Develop/Samples/colorsamples.h
+    Develop/Samples/samplesband.h
+    Develop/Samples/samplestore.h
+    Develop/Properties/analyzepage.h
+    Develop/Properties/analyzewheel.h
     Develop/Layers/drawingpanel.h
     Develop/Layers/textbox.h
     Develop/Layers/panelparts.h
@@ -993,7 +1011,7 @@ set(WINNOW_HEADERS
     Utilities/normalpredictor.h
     Utilities/foldercompressor.h
     Utilities/displaycolor.h
-    Utilities/helpassembler.h
+    Utilities/helpcontents.h
     Utilities/findbar.h
     Utilities/textentry.h
     Utilities/htmlwindow.h

@@ -1,11 +1,14 @@
 #include "Develop/Layers/colorswatch.h"
 #include "Develop/Layers/panelparts.h"
+#include "Develop/Samples/colorpopup.h"
+#include "Develop/Samples/colorsamples.h"
 #include "Main/global.h"
 #ifdef Q_OS_WIN
 #include "Utilities/win.h"
 #endif
 #include <QColorDialog>
 #include <QPainter>
+#include <QTimer>
 
 ColorSwatch::ColorSwatch(QSize size, QWidget *parent) : QAbstractButton(parent)
 {
@@ -26,6 +29,29 @@ void ColorSwatch::edit(const QString &title)
 {
     if (G::isLogger) G::log("ColorSwatch::edit", title);
     if (dialog) { dialog->raise(); dialog->activateWindow(); return; }
+    if (!ColorSamples::instance()) { editInDialog(title); return; }
+    ColorPopup *popup = new ColorPopup(title, window());
+    connect(popup, &ColorPopup::chosen, this, &ColorSwatch::take);
+    connect(popup, &ColorPopup::pickWanted, this, [this] {
+        ColorSamples::instance()->requestPick(this, [this](const QColor &c) { take(c); });
+    });
+    /* After the popup has gone: a dialog opened from inside its click can lose the
+       keyboard to it. */
+    connect(popup, &ColorPopup::dialogWanted, this, [this, title] {
+        QTimer::singleShot(0, this, [this, title] { editInDialog(title); });
+    });
+    popup->openAt(this);
+}
+
+void ColorSwatch::take(const QColor &color)
+{
+    if (ColorSamples *samples = ColorSamples::instance()) samples->noteUsed(color);
+    emit edited(color);
+}
+
+void ColorSwatch::editInDialog(const QString &title)
+{
+    if (dialog) return;
     const QColor was = shown;
     const bool several = mixed;
     touched = false;
@@ -41,6 +67,8 @@ void ColorSwatch::edit(const QString &title)
        one color. */
     connect(dialog, &QDialog::accepted, this, [this, several] {
         if (several && !touched) emit edited(dialog->currentColor());
+        if (ColorSamples *samples = ColorSamples::instance())
+            samples->noteUsed(dialog->currentColor());
     });
     connect(dialog, &QDialog::rejected, this, [this, was, several] {
         if (!several) emit edited(was);

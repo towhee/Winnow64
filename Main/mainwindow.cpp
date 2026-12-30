@@ -3396,6 +3396,7 @@ void MW::closeEvent(QCloseEvent *event)
         developProperties->flushAll();
         developProperties->waitForDevPreviewWrites();   // loupe tier is written off-thread
     }
+    flushSamples();
 
     /* Persist the develop-preview index. Cheap (one small JSON write) and skipped when
        nothing changed. Losing it costs only re-renders, so it is not worth guarding. */
@@ -4069,6 +4070,12 @@ bool MW::developShortcutIntercept(QEvent *event)
         && e->key() == Qt::Key_Escape && !e->isAutoRepeat()) {
         event->accept();
         if (!isOverride) developProperties->cancelDetailPick();
+        return true;
+    }
+    /* The color sampler, and a color button's Pick From Photo: likewise. */
+    if (colorSamplerActive() && e->key() == Qt::Key_Escape && !e->isAutoRepeat()) {
+        event->accept();
+        if (!isOverride) cancelColorSampler();
         return true;
     }
     /* Lens Blur's focus picker: Esc disarms it, for the same reason. */
@@ -9108,6 +9115,7 @@ void MW::fileSelectionChange(QModelIndex current, QModelIndex previous, bool cle
         const bool selIsVideo = dm->sf->index(current.row(), G::VideoColumn).data().toBool();
         const Geometry cropLeft = developProperties->currentGeometry();   // image left
         developProperties->setCurrentImage(selIsVideo ? QString() : fPath);
+        loadSamples(selIsVideo ? QString() : fPath);
         if (developEntryDecodePath != fPath) developEntryDecodePath.clear();
         developCropImageChanged(cropLeft);
         /* The Detail preview's sample point named a place in the PREVIOUS picture, so it
@@ -12538,7 +12546,7 @@ void MW::helpThumbnailSchematic()
 {
 /*
     Thumbnail Anatomy: every badge and outline a thumbnail can carry. Opened from the
-    bottom of the thumbnail context menu. Also a chapter of the general help.
+    bottom of the thumbnail context menu. Also a topic in Winnow Help.
 */
     if (G::isLogger) G::log("MW::helpThumbnailSchematic");
     HtmlWindow *w = new HtmlWindow("Winnow - Thumbnail Anatomy",
@@ -13606,6 +13614,7 @@ void MW::rotateFiles(const QStringList &files, int degrees)
         const QString file = VersionKey::sourceOf(fPath);
         if (orient.length() && !orientationWritten.contains(file)) {
             orientationWritten.insert(file);
+            rotateSamples(file, degrees);
             /*  Writes to source EXIF if G::modifySourceFiles, otherwise to the xmp
                 sidecar, on a pool thread. It used to be fire-and-forget, so the catalog
                 kept the stamp from before it, and ScrollVerify re-read the image just
@@ -22267,6 +22276,7 @@ void MW::updateDevelopScopes(const QImage &shown, bool verifyVsPreview)
     developShownImage = shown;   // cache for the cursor readout (implicitly shared; free)
     developShownPath = (dm && !shown.isNull()) ? dm->currentKey : QString();
     updateClipOverlay(shown);    // no-op unless clipping or peaking is up
+    rereadSamples();             // no-op without points on the photo
 
     /* Verify the Develop display differs from the Preview (embedded) image captured on
        mode entry -- confirms the decode change (demosaic) and/or edits actually altered
@@ -22542,6 +22552,7 @@ void MW::toggleDevelopTransform()
     /* Likewise a pixel layer's Move or Eraser. */
     if (!developTransformVisible && developProperties)
         developProperties->setLayerTool(LayerTool::Off);
+    if (!developTransformVisible) cancelColorSampler();
 
     developTransformVisible = !developTransformVisible;
     if (transformPanel) transformPanel->setVisible(developTransformVisible);
@@ -22666,27 +22677,6 @@ void MW::showDevelopReplaceMenu()
     if (imageView) imageView->setSpotReplaceMode(mode);
     if (replacePanel) replacePanel->setMode(mode);
     if (!armed) toggleDevelopReplace();
-}
-
-void MW::toggleScreenSampler()
-{
-/*
-    Open the Screen Sampler and arm it, or disarm it if it is already aiming. Not gated
-    on Develop mode: it reads the screen, not the image, so it is as useful beside a
-    Browse view as beside the loupe. Built on first use; the action-row button follows
-    its armed state (ghost pipette + blue border while aiming, like the WB dropper).
-*/
-    if (G::isLogger) G::log("MW::toggleScreenSampler");
-    if (!screenSampler) {
-        screenSampler = new ScreenSampler(this);
-        connect(screenSampler, &ScreenSampler::armedChanged, this, [this](bool armed) {
-            if (!developSamplerBtn) return;
-            developSamplerBtn->setIcon(DevelopProperties::dropperIcon(
-                armed, developSamplerBtn->iconSize().width()));
-            developSamplerBtn->setActive(armed);
-        });
-    }
-    screenSampler->toggle();
 }
 
 void MW::toggleDevelopWbSampler()
@@ -23165,8 +23155,8 @@ void MW::toggleDevelopToolPins()
         if (developHidePinsAction) developHidePinsAction->setChecked(false);
         if (G::popup)
             G::popup->showPopup("Hide Tool Pins: no tool with pins is open. H hides the "
-                                "handles of a gradient, Lasso, Marquee or Lighting mask "
-                                "and the Replace tool's pins.", 3000);
+                                "handles of a gradient, Lasso, Marquee or Lighting mask, "
+                                "the Replace tool's pins and the color sample points.", 3000);
         return;
     }
     imageView->setToolPinsHidden(hide);
@@ -24931,28 +24921,6 @@ void MW::onPointColorPicked(double xFraction, double yFraction)
                                               extend);
 }
 
-bool MW::shownColorAt(double xFraction, double yFraction, double rgb[3]) const
-{
-    /* The mean of 5 x 5 pixels of the picture on the loupe, 0 to 1 in its own space. */
-    if (developShownImage.isNull()) return false;
-    const int w = developShownImage.width(), h = developShownImage.height();
-    const int cx = qBound(0, static_cast<int>(xFraction * w), w - 1);
-    const int cy = qBound(0, static_cast<int>(yFraction * h), h - 1);
-    double r = 0, g = 0, b = 0;
-    int n = 0;
-    for (int y = qMax(0, cy - 2); y <= qMin(h - 1, cy + 2); ++y)
-        for (int x = qMax(0, cx - 2); x <= qMin(w - 1, cx + 2); ++x) {
-            const QRgb p = developShownImage.pixel(x, y);
-            r += qRed(p); g += qGreen(p); b += qBlue(p);
-            ++n;
-        }
-    if (n == 0) return false;
-    rgb[0] = r / n / 255.0;
-    rgb[1] = g / n / 255.0;
-    rgb[2] = b / n / 255.0;
-    return true;
-}
-
 bool MW::isValidPath(QString &path)
 {
     if (G::isLogger) G::log("MW::isValidPath");
@@ -26408,7 +26376,7 @@ void MW::findDuplicates()
 void MW::help()
 {
     if (G::isLogger) G::log("MW::help");
-    // the general help: contents, the Overview, then every help page (HelpAssembler)
+    // the Contents, with a link to every help page (Utilities/helpcontents.h)
     HtmlWindow *w = new HtmlWindow("Winnow - Help",
                                    ":/Docs/winnowhelp.html",
                                    QSize(900, 800), geometry(), this);

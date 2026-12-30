@@ -586,6 +586,13 @@ void Xmp::initialize()
     e.schema = "winnow";
     definedElements["stack"] = e;
 
+    /* The photo's color sample points. See Develop/Samples/samplestore.h. */
+    e.name = "winnow:Samples";
+    e.parentName = "rdf:Description";
+    e.type = ElementType::Attribute;
+    e.schema = "winnow";
+    definedElements["samples"] = e;
+
     // orientation
     e.name = "tiff:Orientation";
     e.parentName = "rdf:Description";

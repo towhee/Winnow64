@@ -70,6 +70,8 @@ class RawPanel;
 
 class QToolBar;
 class ScreenSampler;
+class ColorSamples;
+class SamplesBand;
 class TitleBarStrip;
 #include "Embellish/Properties/embelproperties.h"
 #include "Develop/Properties/developproperties.h"
@@ -1359,6 +1361,8 @@ private slots:
     void onLayerToolChanged(int mode, const PixelContent &content);
     void onPaintColorWanted(double xFraction, double yFraction);
     bool shownColorAt(double xFraction, double yFraction, double rgb[3]) const;
+    /* The same in sRGB, whatever a soft proof renders into. */
+    bool shownColorSrgb(double xFraction, double yFraction, double rgb[3]) const;
     QSizeF layerFrameSize();            // the photo, oriented and uncropped; empty = not yet
     QSizeF photoFrameOf(const QString &fPath);      // any photo's: good for its shape
     /* Launch the full-resolution settle render on developRenderPool (off the GUI thread) so a
@@ -1563,10 +1567,14 @@ private slots:
        claims W for Warp while it is active (arbiter rule 1a), so this only runs when no
        Transform session is up. */
     void toggleDevelopWbSampler();
-    /* Action-row pipette after the spot tool (and Develop > Screen Sampler): open the
-       Screen Sampler and arm it -- a 5x5 color average from anywhere on screen, for
-       comparing renders across apps. See Utilities/screensampler.h. */
-    void toggleScreenSampler();
+    /* The color samples (Main/mwsamples.cpp). toggleColorSampler: C, the action-row
+       pipette and Develop > Color Sampler. */
+    void toggleColorSampler();
+    void cancelColorSampler();
+    void onColorSampled(QPointF at);
+    void onScreenSampled(float r, float g, float b);
+    void showSampleMarks();
+    void showSamplesMenu(QPoint at);
     void toggleMaskOverlay();     // "O": hide/show the active mask overlay tint
     /* "\" in Develop mode: flip the loupe between Before (the first History entry, the
        baseline at the bottom of History) and After (the current state). */
@@ -2503,14 +2511,28 @@ private:
     BarBtn *developTransformBtn = nullptr;
     BarBtn *developReplaceBtn = nullptr;
     BarBtn *developAnnotationBtn = nullptr;    // a menu: Paint, Text and the shapes
-    BarBtn *developSamplerBtn = nullptr;   // Screen Sampler (pipette)
+    BarBtn *developSamplerBtn = nullptr;   // color sampler (pipette)
     BarBtn *developClipBtn = nullptr;      // Clipping overlay (J), Scopes header
     BarBtn *developPeakBtn = nullptr;      // Focus peaking (Shift+J)
     BarBtn *developProofBtn = nullptr;     // Soft proof (S)
     enum class DevelopViewToggle { Clip, Peak, Proof };
     static QIcon developViewToggleIcon(DevelopViewToggle which, bool on);
-    ScreenSampler *screenSampler = nullptr;   // built on first use
-    QAction *screenSamplerAction = nullptr;
+    ScreenSampler *screenSampler = nullptr;
+    QAction *colorSamplerAction = nullptr;
+    ColorSamples *colorSamples = nullptr;
+    SamplesBand *samplesBand = nullptr;
+    bool colorSamplerOn = false;
+    int samplesMaskTool = -1;              // the mask on the photo, -1 = none
+    QString samplesPath;                   // the FILE whose points are in colorSamples
+    void createColorSamples();
+    void createSamplesBand(QWidget *parent, QVBoxLayout *layout);
+    void setColorSampler(bool on);
+    bool colorSamplerActive() const;
+    void showSampleMenu(int kind, int id, QPoint at);       // kind: ColorSamples::Kind
+    void rereadSamples();
+    void loadSamples(const QString &fPath);
+    void flushSamples();
+    void rotateSamples(const QString &file, int degrees);
     BarBtn *developMaskTintBtn = nullptr;  // mask overlay tint on/off (O)
     BarBtn *developPresetBtn = nullptr;    // shows the Recipes panel's Presets section
     /* Scopes-strip layout = a ScopesView::ScopeLayout, or this sentinel for hidden. */

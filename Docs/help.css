@@ -72,10 +72,15 @@ code, pre {
 }
 pre { padding: 8px; }
 .highlight { color: #E0C070; }
-/* "up to Contents" link heading each topic of the general help (winnowhelp.html) */
-.toclink   { text-align: right; margin: 0; }
-/* The faint rule under each "up to Contents" link, separating the chapters. Qt's
-   rich text draws an <hr> in its background-color (the text color when none is
-   set, which is far too strong); #484848 matches the shortcut tables' faint rule. */
-hr.chapterrule { background-color: #484848; margin: 2px 0 0 0; }
+/* THE LINKS AROUND EVERY PAGE, made by Utilities/helpcontents.h when a page opens:
+   helppath = where the page belongs, at the top; chapterrule = the faint rule above the
+   links at the bottom; helpnav = one of those links. Qt's rich text draws an <hr> in its
+   background-color (the text color when none is set, which is far too strong); #484848
+   matches the shortcut tables' faint rule. */
+.helppath  { margin: 0; }
+.helpnav   { margin: 8px 0 0 0; }
+hr.chapterrule { background-color: #484848; margin: 24px 0 6px 0; }
+/* The topic you came from in the Contents, and the words found by All help */
+.here      { color: #222222; background-color: #E0C070; }
+.faint     { color: #8A8A8A; }
 .warn      { color: #E08070; }

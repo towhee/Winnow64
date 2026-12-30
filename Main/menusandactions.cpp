@@ -1,5 +1,5 @@
 #include "Main/mainwindow.h"
-#include "Utilities/helpassembler.h"
+#include "Utilities/helpcontents.h"
 #include "Cache/devpreviewcache.h"
 #include "Utilities/panelbuttonbar.h"
 #include "Undo/undomanager.h"
@@ -1487,11 +1487,11 @@ void MW::createUtilActions()
     addAction(developSpotAction);
     connect(developSpotAction, &QAction::triggered, this, &MW::developReplaceShortcut);
 
-    screenSamplerAction = new QAction(tr("Screen Sampler\tC"), this);
-    screenSamplerAction->setObjectName("screenSampler");
-    screenSamplerAction->setShortcutVisibleInContextMenu(true);
-    addAction(screenSamplerAction);
-    connect(screenSamplerAction, &QAction::triggered, this, &MW::toggleScreenSampler);
+    colorSamplerAction = new QAction(tr("Color Sampler\tC"), this);
+    colorSamplerAction->setObjectName("colorSampler");
+    colorSamplerAction->setShortcutVisibleInContextMenu(true);
+    addAction(colorSamplerAction);
+    connect(colorSamplerAction, &QAction::triggered, this, &MW::toggleColorSampler);
 
     developWbSamplerAction = new QAction(tr("White Balance Sampler\tW"), this);
     developWbSamplerAction->setObjectName("developWbSampler");
@@ -3522,7 +3522,7 @@ void MW::createDevelopMenu()
     developMenu->addAction(developTransformAction);
     developMenu->addAction(developSpotAction);
     developMenu->addAction(developWbSamplerAction);
-    developMenu->addAction(screenSamplerAction);
+    developMenu->addAction(colorSamplerAction);
     developMenu->addSeparator();
 
     /* New Layer has the submenus of the Layers bar's [+]. Mask and Layer are for the ones
@@ -3845,29 +3845,24 @@ void MW::createHelpMenu()
     helpMenu->addAction(helpAction);         // "?" -- had a shortcut and no menu item
     helpMenu->addAction(helpWelcomeAction);
     helpMenu->addAction(helpShortcutsAction);
-    /*  Topics: every page of the general help, one submenu per Contents group, read
-        from the Contents of Docs/winnowhelp.html so a new help page appears here as
-        soon as it is in the Contents. Entries with no page of their own (the Overview,
-        part of the general help itself) are left out. Each opens on its own
-        (MW::helpTopic). */
+    /*  Topics: every help page, one submenu per Contents group, read from the Contents
+        of Docs/winnowhelp.html so a new help page appears here as soon as it is in the
+        Contents (Utilities/helpcontents.h). MW::helpTopic opens it. */
     helpTopicsMenu = helpMenu->addMenu(tr("&Topics"));
     {
-        QFile f(":/Docs/winnowhelp.html");
-        const QString toc = f.open(QIODevice::ReadOnly)
-                                ? QString::fromUtf8(f.readAll()) : QString();
-        for (const HelpAssembler::ContentsSection &sec : HelpAssembler::contentsSections(toc)) {
-            QMenu *secMenu = nullptr;
-            for (const HelpAssembler::ContentsTopic &t : sec.topics) {
-                if (!QFile::exists(":/Docs/" + t.name + ".html")) continue;
-                if (!secMenu) {
-                    secMenu = helpTopicsMenu->addMenu(QString(sec.title).replace("&", "&&"));
-                }
-                QAction *a = secMenu->addAction(QString(t.label).replace("&", "&&"));
-                const QString name = t.name, label = t.label;
-                connect(a, &QAction::triggered, this, [this, name, label]() {
-                    helpTopic(name, label);
-                });
-            }
+        const HelpContents::Contents &contents = HelpContents::contentsOf(":/Docs");
+        QList<QMenu*> groupMenus;
+        for (const QString &group : contents.groups) {
+            groupMenus << helpTopicsMenu->addMenu(
+                HelpContents::plainText(group).replace("&", "&&"));
+        }
+        for (const HelpContents::Topic &t : contents.topics) {
+            QAction *a = groupMenus.at(t.group)->addAction(
+                QString(t.label).replace("&", "&&"));
+            const QString name = t.name, label = t.label;
+            connect(a, &QAction::triggered, this, [this, name, label]() {
+                helpTopic(name, label);
+            });
         }
         if (helpTopicsMenu->isEmpty()) {
             QAction *none = helpTopicsMenu->addAction(tr("Help contents not found"));
@@ -5105,8 +5100,8 @@ void MW::loadDevelopShortcuts()
     bind(developWbSamplerAction,   Qt::Key_W);          // global: unbound
     bind(developHidePinsAction,    Qt::Key_H);          // global: unbound
     /* C is free in Develop: Compare needs two images and is disabled there (see
-       enableSelectionDependentMenus), so the arbiter claims it for the Screen Sampler. */
-    bind(screenSamplerAction,      Qt::Key_C);          // global: Compare
+       enableSelectionDependentMenus), so the arbiter claims it for the color sampler. */
+    bind(colorSamplerAction,      Qt::Key_C);          // global: Compare
     /* Lightroom's Before/After key. Not a letter, which is why the arbiter's
        value-editor guard tests the table rather than the A-Z range -- focus sits on a
        Develop dock slider for most of a session and a slider has no more use for "\"
@@ -5163,7 +5158,7 @@ void MW::syncDevelopMenuEnabled()
     const QList<QAction *> modeLocal {
         developNewScopeAction, developAddToMaskAction, toggleMaskOverlayAction,
         developLassoAction, developMarqueeAction,
-        developSpotAction, developWbSamplerAction, screenSamplerAction,
+        developSpotAction, developWbSamplerAction, colorSamplerAction,
         developBeforeAfterAction, developClipOverlayAction, developPeakOverlayAction,
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,

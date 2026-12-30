@@ -1,4 +1,5 @@
 #include "Develop/Properties/developproperties.h"
+#include "Develop/Properties/analyzepage.h"
 #include "Utilities/msgbox.h"
 #include "Utilities/waitcursor.h"
 #include "Develop/subjectmask.h"     // autoSubmaskIsNull: the AI refs' "found nothing"
@@ -233,7 +234,8 @@ void DevelopProperties::initialize()
     {
         int m = setting->value("Develop/colorPanelMode", 0).toInt();
         if (m == 2) m = 3;
-        colorPanelMode = qBound(0, setting->value("Develop/colorPanelMode4", m).toInt(), 3);
+        colorPanelMode = qBound(0, setting->value("Develop/colorPanelMode4", m).toInt(),
+                                kAnalyzeMode);
     }
     mixerKindMode = qBound(0, setting->value("Develop/mixerKindMode", 3).toInt(), 3);
     lensPanelMode = qBound(0, setting->value("Develop/lensPanelMode", 0).toInt(), 2);
@@ -3881,9 +3883,9 @@ void DevelopProperties::showSectionMenu(int group)
        section's changes. */
     QMenu menu(this);
     /* The combined Color panel resets the mode on show first, then all three. */
-    static const char *kModeName[] = {"Tone", "Hue", "Mix", "RGB"};
+    static const char *kModeName[] = {"Tone", "Hue", "Mix", "RGB", "Analyze"};
     QAction *aResetMode = nullptr;
-    if (group == PV_ColorPanel) {
+    if (group == PV_ColorPanel && colorPanelMode != kAnalyzeMode) {   // nothing to reset
         aResetMode = menu.addAction(tr("Reset %1").arg(kModeName[colorPanelMode]));
         aResetMode->setEnabled(!currentImagePath.isEmpty());
     }
@@ -7992,6 +7994,7 @@ int DevelopProperties::colorPanelModeGroup() const
     case 1:  return PV_PointColor;
     case 2:  return PV_Mixer;
     case 3:  return PV_Calibrate;
+    /* Analyze has no settings, so no group: callers ask for the mode first. */
     default: return PV_ColorGrade;
     }
 }
@@ -8080,19 +8083,22 @@ void DevelopProperties::addColorPanel()
     if (G::isLogger) G::log("DevelopProperties::addColorPanel");
     addHeader("ColorPanelHeader", "???", "Color",
               "Color: Tone (grading by tonal range), Hue (adjust sampled colors), "
-              "Mix (adjust eight hue bands) and RGB (re-point the primaries).",
+              "Mix (adjust eight hue bands), RGB (re-point the primaries) and Analyze "
+              "(see sampled colors on a wheel).",
               PV_ColorPanel);
     QModelIndex parIdx = capIdx;
 
     addModeRadioRow(parIdx, "ColorPanelHeader", "colorPanelModes",
-                    {"Tone", "Hue", "Mix", "RGB"},
+                    {"Tone", "Hue", "Mix", "RGB", "Analyze"},
                     {"Grade by tonal range: tint the shadows, midtones, highlights or the "
                      "whole image.",
                      "Sample colors in the image and shift their hue, saturation and "
                      "luminance.",
                      "Shift the hue, saturation and luminance of eight color ranges "
                      "(reds, oranges, ... magentas).",
-                     "Adjust the base red, green and blue colors.  Also called 'Calibration'"},
+                     "Adjust the base red, green and blue colors.  Also called 'Calibration'",
+                     "See the colors you sample on a large color wheel, with their "
+                     "numbers. It changes nothing."},
                     colorPanelMode, colorPanelModesRow, colorPanelRadios,
                     [this](int id) {
         colorPanelMode = id;
@@ -8106,8 +8112,94 @@ void DevelopProperties::addColorPanel()
     case 1:  addPointColorBody(parIdx, "ColorPanelHeader"); break;
     case 2:  addMixerBody(parIdx, "ColorPanelHeader");      break;
     case 3:  addCalibrateBody(parIdx, "ColorPanelHeader");  break;
+    case kAnalyzeMode: addAnalyzeBody(parIdx, "ColorPanelHeader"); break;
     default: addColorGradeBody(parIdx, "ColorPanelHeader"); break;
     }
+}
+
+/* The Color panel's Analyze mode: one row, the whole page. It shows the color samples and
+   holds no params, so nothing here joins the reset, star, preset or history sweeps. */
+void DevelopProperties::addAnalyzeBody(const QModelIndex &parIdx, const QString &parent)
+{
+    clearItemInfo(i);
+    i.name = "analyzePage";
+    i.parIdx = parIdx;
+    i.parentName = parent;
+    i.captionText = "";
+    i.isIndent = true;
+    i.hasValue = false;
+    i.captionIsEditable = false;
+    addItem(i);
+    const QPersistentModelIndex idx = capIdx;
+    setFirstColumnSpanned(idx.row(), parIdx, true);
+    AnalyzePage *page = new AnalyzePage;
+    analyzePage = page;
+    page->setArmed(samplerArmed);
+    const auto fit = [this, idx](int height) {
+        if (idx.isValid())
+            model->setData(idx, height - G::propertyRowHeight(), UR_ExtraRowHeight);
+    };
+    fit(page->heightFor());
+    /* Queued: it is asked for from inside the layout that the new height starts again. */
+    connect(page, &AnalyzePage::heightWanted, this, fit, Qt::QueuedConnection);
+    connect(page, &AnalyzePage::samplerClicked,
+            this, &DevelopProperties::samplerToggleWanted);
+    connect(page, &AnalyzePage::shownChanged,
+            this, &DevelopProperties::analyzeShownChanged, Qt::QueuedConnection);
+    connect(page, &QObject::destroyed,
+            this, &DevelopProperties::analyzeShownChanged, Qt::QueuedConnection);
+    setIndexWidget(idx, page);
+}
+
+bool DevelopProperties::isAnalyzeShown() const
+{
+    return analyzePage && analyzePage->isVisible();
+}
+
+void DevelopProperties::setSamplerArmed(bool on)
+{
+    samplerArmed = on;
+    if (analyzePage) analyzePage->setArmed(on);
+}
+
+bool DevelopProperties::hasPointColorRoom() const
+{
+    if (currentImagePath.isEmpty()) return false;
+    const EditStack s = stackCache.value(currentImagePath);
+    const int at = activeScopeIndex >= 0 && activeScopeIndex < s.scopes.size()
+                       ? activeScopeIndex : 0;
+    return s.scopes.isEmpty() || s.scopes.at(at).params.pointColorN < PointColor::kMaxPts;
+}
+
+bool DevelopProperties::canAddColorRangeSample() const
+{
+    return !currentImagePath.isEmpty() && activeMaskTool() == int(MaskTool::ColorRange);
+}
+
+void DevelopProperties::addColorRangeSample(float r, float g, float b)
+{
+    /* What a Shift-click with the mask's own dropper does (ImageView::rangeSampleAt),
+       and through the same door, so history and the render follow. */
+    if (G::isLogger) G::log("DevelopProperties::addColorRangeSample");
+    if (!canAddColorRangeSample()) return;
+    EditScope *l = activeScope();
+    if (!l || selectedMaskIndex < 0 || selectedMaskIndex >= l->components.size()) return;
+    QJsonObject o = QJsonDocument::fromJson(
+        l->components.at(selectedMaskIndex).paramsJson.toUtf8()).object();
+    QJsonArray samples = o.value("samples").toArray();
+    samples.append(QJsonArray{double(r), double(g), double(b)});
+    o["samples"] = samples;
+    const QString json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    setActiveMaskParams(json);
+    emit maskRangeChanged(json);            // the loupe's copy, and its tint
+}
+
+void DevelopProperties::samplesHelp()
+{
+    if (G::isLogger) G::log("DevelopProperties::samplesHelp");
+    QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
+    new HtmlWindow("Winnow - Color Samples", ":/Docs/developsampleshelp.html",
+                   QSize(700, 600), r, window());
 }
 
 /* --------------------------------------------------------------------------------------
@@ -14313,7 +14405,10 @@ void DevelopProperties::sectionHelp(int group)
     case PV_ColorGrade: doc = "developcolorgradehelp"; break;
     case PV_PointColor: doc = "developpointcolorhelp"; break;
     case PV_Mixer:      doc = "developcolormixerhelp"; break;
-    case PV_ColorPanel: sectionHelp(colorPanelModeGroup()); return;   // the shown mode
+    case PV_ColorPanel:                                 // the shown mode
+        if (colorPanelMode == kAnalyzeMode) samplesHelp();
+        else sectionHelp(colorPanelModeGroup());
+        return;
     case PV_Detail:     doc = "developdetailhelp";     break;
     case PV_Effects:    doc = "developeffectshelp";    break;
     case PV_Lens:       doc = "developlenshelp";       break;

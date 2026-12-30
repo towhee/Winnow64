@@ -14,6 +14,7 @@
 #include "Datamodel/savedpicks.h"
 #include "Datamodel/emptyfolders.h"
 #include "Datamodel/shelfgroups.h"
+#include "Datamodel/keptcolors.h"
 #include "Datamodel/userdb.h"
 #include "Undo/undomanager.h"
 
@@ -60,6 +61,7 @@ private slots:
     void savedPicksWriteThroughAndFollowFiles();
     void emptyFoldersPersistAndFollowFolders();
     void shelfGroupsPersist();
+    void keptColorsPersist();
     void undoPutsEveryEditBack();
 
 private:
@@ -484,9 +486,11 @@ void tst_collections::anOldCollectionsDbIsRenamedNotLost()
 
     QSqlQuery q(UserDb::instance().db());
     QVERIFY(q.exec("PRAGMA user_version") && q.next());
-    QCOMPARE(q.value(0).toInt(), 7);
+    QCOMPARE(q.value(0).toInt(), 8);
     /* migrated: the vocab table exists, schema 3's audit tables, schema 4's picks,
-       schema 5's okayed duplicates and schema 6's empty folders */
+       schema 5's okayed duplicates, schema 6's empty folders and schema 8's kept
+       colors */
+    QVERIFY(q.exec("SELECT COUNT(*) FROM kept_color") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM vocab") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM audit_verdict") && q.next());
     QVERIFY(q.exec("SELECT COUNT(*) FROM audit_skip") && q.next());
@@ -661,6 +665,27 @@ void tst_collections::shelfGroupsPersist()
     QCOMPARE(ShelfGroups::All().size(), 1);
     QVERIFY(ShelfGroups::RemoveAll());
     QVERIFY(ShelfGroups::All().isEmpty());
+}
+
+void tst_collections::keptColorsPersist()
+{
+    /*  Colors kept from the color sampler (schema 8): in the order they were kept, and
+        kept across a reopen, with the part of a wide color sRGB cannot show. */
+    UserDb &u = UserDb::instance();
+    QVERIFY(KeptColors::All().isEmpty());
+    const float red[3] = {1.09f, 0.2f, -0.05f}, blue[3] = {0.1f, 0.2f, 0.8f};
+    const qint64 a = KeptColors::Add(red), b = KeptColors::Add(blue);
+    QVERIFY2(a > 0 && b > 0 && a != b, qPrintable(KeptColors::LastError()));
+    u.setPath(QString());
+    u.setPath(dbPath());
+    QList<KeptColors::Kept> all = KeptColors::All();
+    QCOMPARE(all.size(), 2);
+    QCOMPARE(all[0].rgb[0], 1.09f);
+    QCOMPARE(all[0].rgb[2], -0.05f);
+    QVERIFY(KeptColors::Remove(a));
+    all = KeptColors::All();
+    QCOMPARE(all.size(), 1);
+    QCOMPARE(all[0].id, b);
 }
 
 void tst_collections::emptyFoldersPersistAndFollowFolders()

@@ -35,6 +35,11 @@ namespace DisplayColor
     /* Thread-safe. srgb converted for the current display, or srgb itself. */
     QImage ToDisplay(const QImage &srgb);
 
+    /* The other way, for one color read off the screen (the color sampler): the display's
+       own values, 0 to 1, to sRGB. Below 0 or above 1 for a color sRGB cannot show, which
+       is kept rather than clipped. Unchanged when inactive. Thread-safe. */
+    void FromDisplay(float rgb[3]);
+
     bool IsActive();
 }
 

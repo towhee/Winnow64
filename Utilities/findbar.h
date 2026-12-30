@@ -20,6 +20,10 @@
     window filters (filterTree) and reports back with setStatus. No step buttons.
 
     Esc in the field clears it.
+
+    ALL HELP (addAllHelpButton, HtmlWindow only): a checkable button beside the field.
+    While it is on the bar searches nothing itself: the owner takes findChanged, shows
+    the topics found and sets the status.
 */
 
 class FindBar : public QWidget
@@ -33,6 +37,10 @@ public:
     void focusFind();
     void step(int direction);       // document mode: +1 next, -1 previous, wraps
     void refresh();                 // document mode: search the target again
+    void addAllHelpButton();
+    bool isAllHelp() const;
+    void toggleAllHelp();
+    void setState(const QString &text, bool allHelp);   // silent: no signal, no search
 
     /*  Hides every row of tree that does not match text and returns the number of
         leaf rows left showing. Each whitespace-separated word must appear somewhere
@@ -44,6 +52,7 @@ signals:
     void findChanged(const QString &text);
     void findNext();
     void findPrevious();
+    void allHelpChanged(bool on);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *e) override;
@@ -54,6 +63,7 @@ private:
 
     QLineEdit *edit;
     QLabel *statusLabel;
+    QToolButton *allBtn = nullptr;  // All help, null unless addAllHelpButton was called
     QTextEdit *target;
     QList<QTextCursor> matches;     // hits in document order
     int currentMatch = -1;          // index into matches, -1 = none

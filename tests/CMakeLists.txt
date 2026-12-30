@@ -46,6 +46,8 @@ set(WINNOW_CORE_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/Datamodel/emptyfolders.cpp
     # ...and the Keywords dock's Shelf groups (Datamodel/shelfgroups.h).
     ${CMAKE_SOURCE_DIR}/Datamodel/shelfgroups.cpp
+    # ...and the kept sample colors (Datamodel/keptcolors.h).
+    ${CMAKE_SOURCE_DIR}/Datamodel/keptcolors.cpp
     # ...and Develop history (the History dock's undo steps), keyed on the path the same
     # way. Qt Core + Sql only; the entries are header-only EditStack JSON.
     ${CMAKE_SOURCE_DIR}/Develop/History/historystore.cpp
@@ -196,8 +198,8 @@ winnow_add_unit_test(tst_versionkey unit/tst_versionkey.cpp)
 # tst_appupdate tests Utilities/appupdate.h (header-only): update-check version ordering
 # ("3_beta" < "3.0") and parsing of GitHub's /releases/latest response.
 winnow_add_unit_test(tst_appupdate unit/tst_appupdate.cpp)
-# tst_helpdocs tests Utilities/helpassembler.h (header-only) and Docs/winnowhelp.html:
-# every Docs page is in the general help's contents and assembles as a chapter.
+# tst_helpdocs tests Utilities/helpcontents.h (header-only) and Docs/winnowhelp.html:
+# every Docs page is in the Contents, and the links and search built from it work.
 winnow_add_unit_test(tst_helpdocs unit/tst_helpdocs.cpp)
 target_compile_definitions(tst_helpdocs PRIVATE
     WINNOW_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -1019,6 +1021,15 @@ winnow_add_unit_test(tst_versions unit/tst_versions.cpp
 # leaving a stack removing the attribute.
 winnow_add_unit_test(tst_stacks unit/tst_stacks.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/stacks.cpp
+    ${CMAKE_SOURCE_DIR}/Metadata/xmp.cpp)
+
+# tst_colorsamples pins the color samples (Develop/Samples): numbering, the
+# winnow:Samples round trip, readings that agree between a proxy and the full render,
+# and a sidecar write that leaves the recipe alone.
+winnow_add_unit_test(tst_colorsamples unit/tst_colorsamples.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Samples/colorsamples.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Samples/colorsamples.h
+    ${CMAKE_SOURCE_DIR}/Develop/Samples/samplestore.cpp
     ${CMAKE_SOURCE_DIR}/Metadata/xmp.cpp)
 
 # tst_keywordpaths pins the path algebra in Metadata/keywordpaths.h -- leaf

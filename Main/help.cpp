@@ -59,7 +59,7 @@ void MW::helpCaching()
 void MW::helpTopic(const QString &name, const QString &label)
 {
 /*
-    Help > Topics: opens one page of the general help on its own. name is the page's
+    Help > Topics: opens one help page in a window of its own. name is the page's
     base name in Docs/ (the Contents link target), label its Contents text. Pages that
     already had their own command open through it, so they keep its window size and
     title; any other page opens in a help window titled from its Contents line.

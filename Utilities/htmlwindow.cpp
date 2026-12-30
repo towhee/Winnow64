@@ -1,5 +1,5 @@
 #include "htmlwindow.h"
-#include "helpassembler.h"
+#include "helpcontents.h"
 #include "findbar.h"
 #include "Main/global.h"
 #ifdef Q_OS_WIN
@@ -50,32 +50,11 @@ HtmlWindow::HtmlWindow(const QString &title,
     setWindowTitle(title);
     text = new QTextBrowser;
     /* Links are handled here rather than by QTextBrowser: the document is loaded with
-       setHtml() (no source URL), so "#name" jumps are scrolled to explicitly (the
-       general help's table of contents), and anything else opens externally.
-       A relative link to another help page (href="developrawdecodehelp.html") jumps
-       to that page's chapter when this window is the assembled general help, and
-       otherwise opens the page in a help window of its own. */
+       setHtml() (no source URL). Queued, because following one replaces the document
+       the browser is still handling the click in. */
     text->setOpenLinks(false);
-    connect(text, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-        if (url.scheme().isEmpty() && url.path().isEmpty() && url.hasFragment()) {
-            text->scrollToAnchor(url.fragment());
-            return;
-        }
-        if (url.scheme().isEmpty() && url.path().endsWith(".html")) {
-            const QString name = QFileInfo(url.path()).completeBaseName();
-            if (chapters.contains(name)) {
-                text->scrollToAnchor(name);
-                return;
-            }
-            const QString path = QFileInfo(this->htmlPath).path() + "/" + url.path();
-            if (QFile::exists(path)) {
-                new HtmlWindow("Winnow - " + pageTitle(path), path, text->minimumSize(),
-                               geometry(), parentWidget());
-                return;
-            }
-        }
-        QDesktopServices::openUrl(url);
-    });
+    connect(text, &QTextBrowser::anchorClicked, this, &HtmlWindow::linkClicked,
+            Qt::QueuedConnection);
     text->setMinimumWidth(windowSize.width());
     text->setMinimumHeight(windowSize.height());
     text->setContentsMargins(9,9,9,9);
@@ -83,14 +62,36 @@ HtmlWindow::HtmlWindow(const QString &title,
     /* Find bar above the page (Cmd/Ctrl+F, handled in event()). Every match is
        highlighted; the current one is brighter and scrolled into view. */
     findBar = new FindBar(text);
+    findBar->addAllHelpButton();
+    connect(findBar, &FindBar::findChanged, this, &HtmlWindow::findChanged);
+    connect(findBar, &FindBar::allHelpChanged, this, &HtmlWindow::allHelpChanged);
 
-    this->htmlPath = htmlPath;
+    topRow = new QWidget;
+    auto arrowButton = [this](Qt::ArrowType arrow) {
+        QToolButton *btn = new QToolButton(topRow);
+        btn->setArrowType(arrow);
+        btn->setFocusPolicy(Qt::NoFocus);
+        return btn;
+    };
+    backBtn = arrowButton(Qt::LeftArrow);
+    forwardBtn = arrowButton(Qt::RightArrow);
+    connect(backBtn, &QToolButton::clicked, this, &HtmlWindow::goBack);
+    connect(forwardBtn, &QToolButton::clicked, this, &HtmlWindow::goForward);
+    QHBoxLayout *topLayout = new QHBoxLayout(topRow);
+    topLayout->setContentsMargins(9,0,0,0);
+    topLayout->addWidget(backBtn);
+    topLayout->addWidget(forwardBtn);
+    topLayout->addWidget(findBar, 1);
+
+    docsDir = QFileInfo(htmlPath).path();
+    here.page = QFileInfo(htmlPath).completeBaseName();
     applyStyle();                       // builds the font-scaled style and renders
+    updateButtons();
 
     QVBoxLayout *vLayout = new QVBoxLayout;
     vLayout->setContentsMargins(0,0,0,0);
     vLayout->setSpacing(0);
-    vLayout->addWidget(findBar);
+    vLayout->addWidget(topRow);
     vLayout->addWidget(text);
     setLayout(vLayout);
 
@@ -223,18 +224,8 @@ void HtmlWindow::applyStyle()
         text->document()->setDefaultStyleSheet(css);
     }
     // base URL lets <img src="images/foo.png"> resolve relative to the html file
-    text->document()->setBaseUrl(QUrl("qrc" + QFileInfo(htmlPath).path() + "/"));
-    QFile f(htmlPath);
-    if (f.open(QIODevice::ReadOnly)) {
-        // a page whose links name other help pages (winnowhelp.html) gets them appended
-        const QString html = QString::fromUtf8(f.readAll());
-        f.close();
-        const QString docsDir = QFileInfo(htmlPath).path();
-        chapters.clear();
-        for (const QString &name : HelpAssembler::linkedNames(html))
-            if (QFile::exists(docsDir + "/" + name + ".html")) chapters.insert(name);
-        text->setHtml(HelpAssembler::assemble(html, docsDir));
-    }
+    text->document()->setBaseUrl(QUrl("qrc" + docsDir + "/"));
+    text->setHtml(placeHtml());
     // Keep text off the window frame: a margin of about one character, set here (after
     // setHtml) so it tracks a live font change. Qt's default is only 4px.
     text->document()->setDocumentMargin(bodyPx);
@@ -243,11 +234,212 @@ void HtmlWindow::applyStyle()
     // scales too. The per-element rules in the document stylesheet do the rest.
     text->setStyleSheet(G::css + QString("\nQTextBrowser { font-size: %1px; }").arg(bodyPx));
 
-    text->verticalScrollBar()->setValue(scrollPos);
-
     // setHtml() dropped the highlights: search the new document again
-    findBar->setStyleSheet(G::css);
+    topRow->setStyleSheet(G::css);
     findBar->refresh();
+    if (here.isResults()) setResultsStatus();
+
+    // last: searching scrolls to a match, and this must leave the reader where they were
+    scrollTo(scrollPos);
+}
+
+void HtmlWindow::scrollTo(int y)
+{
+/*
+    For a page that has only just been set: the browser brings the scroll bar's range up
+    to date later, in the event loop, so near the bottom of a page setValue alone would
+    stop short.
+*/
+    QScrollBar *vbar = text->verticalScrollBar();
+    const int bottom = qCeil(text->document()->size().height())
+                       - text->viewport()->height();
+    if (y > vbar->maximum() && bottom > vbar->maximum()) vbar->setMaximum(bottom);
+    vbar->setValue(y);
+}
+
+QString HtmlWindow::placeHtml() const
+{
+/*
+    The page as the reader sees it: its own text with the path and links that
+    HelpContents makes from the Contents, or the list of topics All help found.
+*/
+    const HelpContents::Contents &contents = HelpContents::contentsOf(docsDir);
+    if (here.isResults()) {
+        return HelpContents::resultsHtml(contents, here.find,
+                                         HelpContents::search(docsDir, here.find));
+    }
+    return HelpContents::decorate(HelpContents::readPage(docsDir, here.page), here.page,
+                                  contents, here.anchor);
+}
+
+void HtmlWindow::linkClicked(const QUrl &url)
+{
+/*
+    "#name" scrolls to a heading on this page, another help page opens in this window,
+    and anything else (a web page) opens outside Winnow. From the All help results the
+    Find text goes along, so the page opens at the first place it appears.
+*/
+    if (url.scheme().isEmpty() && url.path().isEmpty() && url.hasFragment()) {
+        here.scroll = text->verticalScrollBar()->value();
+        here.find = findBar->text();
+        backPlaces << here;
+        forwardPlaces.clear();
+        text->scrollToAnchor(url.fragment());
+        updateButtons();
+        return;
+    }
+    if (url.scheme().isEmpty() && url.path().endsWith(".html")
+        && QFile::exists(docsDir + "/" + url.path())) {
+        Place place;
+        place.page = QFileInfo(url.path()).completeBaseName();
+        place.anchor = url.fragment();
+        if (here.isResults()) place.find = findBar->text();
+        visit(place);
+        return;
+    }
+    QDesktopServices::openUrl(url);
+}
+
+void HtmlWindow::visit(const Place &place)
+{
+    here.scroll = text->verticalScrollBar()->value();
+    here.find = findBar->text();
+    backPlaces << here;
+    forwardPlaces.clear();
+    showPlace(place, false);
+}
+
+void HtmlWindow::goBack()
+{
+    if (backPlaces.isEmpty()) return;
+    here.scroll = text->verticalScrollBar()->value();
+    here.find = findBar->text();
+    forwardPlaces << here;
+    showPlace(backPlaces.takeLast(), true);
+}
+
+void HtmlWindow::goForward()
+{
+    if (forwardPlaces.isEmpty()) return;
+    here.scroll = text->verticalScrollBar()->value();
+    here.find = findBar->text();
+    backPlaces << here;
+    showPlace(forwardPlaces.takeLast(), true);
+}
+
+void HtmlWindow::showPlace(const Place &place, bool returning)
+{
+/*
+    Shows place. returning (Back, Forward) puts the reader where they were on it;
+    otherwise it opens at its anchor, at the first match of the Find text it was given,
+    or at the top.
+*/
+    here = place;
+    findBar->setState(here.find, here.isResults());
+    applyStyle();
+    updateButtons();
+
+    if (here.isResults()) setWindowTitle("Winnow - Search all help");
+    else if (here.page == HelpContents::kContentsPage) setWindowTitle("Winnow - Help");
+    else {
+        const HelpContents::Contents &contents = HelpContents::contentsOf(docsDir);
+        const int i = contents.indexOf(here.page);
+        setWindowTitle("Winnow - " + (i >= 0 ? contents.topics.at(i).label
+                                      : pageTitle(docsDir + "/" + here.page + ".html")));
+    }
+    widenToPage();
+
+    QScrollBar *vbar = text->verticalScrollBar();
+    if (returning) {
+        scrollTo(here.scroll);
+        return;
+    }
+    vbar->setValue(0);
+    if (!here.anchor.isEmpty()) {
+        text->scrollToAnchor(here.anchor);
+        // in the Contents, show the lines above it too: they say what it belongs to
+        if (here.page == HelpContents::kContentsPage)
+            vbar->setValue(vbar->value() - text->viewport()->height() / 3);
+    }
+    else if (!here.isResults()) findBar->refresh();     // scrolls to the first match
+}
+
+void HtmlWindow::findChanged(const QString &findText)
+{
+    if (!here.isResults()) return;                      // the bar searches the page
+    here.find = findText;
+    applyStyle();
+    text->verticalScrollBar()->setValue(0);
+}
+
+void HtmlWindow::allHelpChanged(bool on)
+{
+/*
+    On: the results take the page's place, and Back returns to it. Off: back to that
+    page, keeping what was typed, now searched for on the page.
+*/
+    const QString findText = findBar->text();
+    if (on) {
+        findBar->setState(findText, false);     // the page is left with its own search
+        Place results;
+        results.find = findText;
+        visit(results);
+        findBar->focusFind();
+        return;
+    }
+    if (!here.isResults()) return;
+    Place place;
+    place.page = HelpContents::kContentsPage;
+    if (!backPlaces.isEmpty()) place = backPlaces.takeLast();
+    here.scroll = text->verticalScrollBar()->value();
+    here.find = findText;
+    forwardPlaces << here;
+    place.find = findText;
+    showPlace(place, true);
+    findBar->refresh();
+}
+
+void HtmlWindow::setResultsStatus()
+{
+    if (here.find.simplified().isEmpty()) {
+        findBar->setStatus(QString());
+        return;
+    }
+    const int n = int(HelpContents::search(docsDir, here.find).size());
+    findBar->setStatus(n == 0 ? QString("No matches in help")
+                              : QString::number(n) + (n == 1 ? " topic" : " topics"));
+}
+
+void HtmlWindow::updateButtons()
+{
+    auto keys = [](QKeySequence::StandardKey key) {
+        const QString s = QKeySequence(key).toString(QKeySequence::NativeText);
+        return s.isEmpty() ? QString() : " (" + s + ")";
+    };
+    backBtn->setEnabled(!backPlaces.isEmpty());
+    backBtn->setToolTip(backPlaces.isEmpty()
+        ? "Back: this is the first topic you opened in this window"
+        : "Back to the topic you were reading before" + keys(QKeySequence::Back));
+    forwardBtn->setEnabled(!forwardPlaces.isEmpty());
+    forwardBtn->setToolTip(forwardPlaces.isEmpty()
+        ? "Forward: available after you have gone back"
+        : "Forward to the topic you came back from" + keys(QKeySequence::Forward));
+}
+
+void HtmlWindow::widenToPage()
+{
+/*
+    A page with a picture wider than the window (Thumbnail Anatomy) widens it, as far as
+    the screen allows, so the picture is not cut off.
+*/
+    const int missing = text->horizontalScrollBar()->maximum();
+    if (missing <= 0 || isMaximized() || isFullScreen() || !screen()) return;
+    const QRect available = screen()->availableGeometry();
+    const int w = qMin(width() + missing, available.width());
+    if (w <= width()) return;
+    const int left = qMax(available.left(), qMin(x(), available.right() + 1 - w));
+    resize(w, height());
+    move(left, y());
 }
 
 bool HtmlWindow::event(QEvent *e)
@@ -257,7 +449,12 @@ bool HtmlWindow::event(QEvent *e)
     // the override swallows any QAction shortcut this window could carry.
     if (e->type() == QEvent::ShortcutOverride) {
         auto *ke = static_cast<QKeyEvent *>(e);
-        if (ke->matches(QKeySequence::Find)) findBar->focusFind();
+        const auto mods = ke->modifiers() & ~Qt::KeypadModifier;
+        if (ke->key() == Qt::Key_F && mods == (Qt::ControlModifier | Qt::ShiftModifier))
+            findBar->toggleAllHelp();
+        else if (ke->matches(QKeySequence::Back)) goBack();
+        else if (ke->matches(QKeySequence::Forward)) goForward();
+        else if (ke->matches(QKeySequence::Find)) findBar->focusFind();
         else if (ke->matches(QKeySequence::FindNext)) findBar->step(+1);
         else if (ke->matches(QKeySequence::FindPrevious)) findBar->step(-1);
         e->accept();

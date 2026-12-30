@@ -23,7 +23,7 @@ Help > Report issues or feedback... (`MW::reportIssue`, Main/diagnostics.cpp) of
 - A "Hide folder names in the report" checkbox, ticked by default.
 - Issue forms are in `.github/ISSUE_TEMPLATE/`. Developer docs are in
   notes/Documentation.md 22.7, 22.7.1 and 22.7.2. The user help page is
-  Docs/winnowhelp.html, "Reporting a problem".
+  Docs/reportissuehelp.html, "Reporting a Problem or Sending Feedback".
 
 `MW::prepareReport(hideFolders)` writes `<AppData>/Log/Report/WinnowReport.txt`:
 - a header from `issueSystemInfo()`

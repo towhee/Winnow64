@@ -18,13 +18,15 @@ struct State
     cmsHTRANSFORM bgraPremul = nullptr; // Format_ARGB32_Premultiplied
     cmsHTRANSFORM rgba = nullptr;       // Format_RGBX8888 / RGBA8888
     cmsHTRANSFORM rgbaPremul = nullptr; // Format_RGBA8888_Premultiplied
+    cmsHTRANSFORM back = nullptr;       // display -> sRGB, float: FromDisplay
 
     ~State()
     {
-        for (cmsHTRANSFORM t : {rgb, bgra, bgraPremul, rgba, rgbaPremul})
+        for (cmsHTRANSFORM t : {rgb, bgra, bgraPremul, rgba, rgbaPremul, back})
             if (t) cmsDeleteTransform(t);
     }
-    bool complete() const { return rgb && bgra && bgraPremul && rgba && rgbaPremul; }
+    bool complete() const { return rgb && bgra && bgraPremul && rgba && rgbaPremul
+                                    && back; }
 };
 
 QMutex stateMutex;
@@ -85,6 +87,8 @@ void Rebuild()
             s->bgraPremul = make(TYPE_BGRA_8_PREMUL);
             s->rgba = make(TYPE_RGBA_8);
             s->rgbaPremul = make(TYPE_RGBA_8_PREMUL);
+            s->back = cmsCreateTransform(out, TYPE_RGB_FLT, in, TYPE_RGB_FLT,
+                                         INTENT_PERCEPTUAL, cmsFLAGS_NOCACHE);
             if (!s->complete())
                 G::issue("Warning", "Could not build the display color transform.",
                          "DisplayColor::Rebuild", -1, G::winOutProfilePath);
@@ -103,6 +107,14 @@ void Rebuild()
 bool IsActive()
 {
     return current() != nullptr;
+}
+
+void FromDisplay(float rgb[3])
+{
+    const std::shared_ptr<const State> s = current();
+    if (!s) return;
+    const float in[3] = {rgb[0], rgb[1], rgb[2]};
+    cmsDoTransform(s->back, in, rgb, 1);
 }
 
 QImage ToDisplay(const QImage &srgb)

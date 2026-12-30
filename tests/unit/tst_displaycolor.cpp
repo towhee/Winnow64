@@ -136,6 +136,31 @@ private slots:
         }
     }
 
+    void backFromTheDisplay()
+    {
+        /* The color sampler reads the screen: what the loupe sent there comes back as
+           the color it was. Not exact: the screen is read in whole levels, and one level
+           there is two in the dark channel of a strong color. */
+        use(p3Path);
+        for (const QRgb c : {qRgb(200, 40, 30), qRgb(30, 160, 60), qRgb(128, 128, 128)}) {
+            const QRgb s = DisplayColor::ToDisplay(
+                filled(4, 4, QImage::Format_RGB32, c)).pixel(1, 1);
+            float rgb[3] = {qRed(s) / 255.0f, qGreen(s) / 255.0f, qBlue(s) / 255.0f};
+            DisplayColor::FromDisplay(rgb);
+            QVERIFY(qAbs(rgb[0] * 255.0f - qRed(c)) <= 2.5f);
+            QVERIFY(qAbs(rgb[1] * 255.0f - qGreen(c)) <= 2.5f);
+            QVERIFY(qAbs(rgb[2] * 255.0f - qBlue(c)) <= 2.5f);
+        }
+        /* The display's own green is more than sRGB has: kept, not clipped. */
+        float green[3] = {0.0f, 1.0f, 0.0f};
+        DisplayColor::FromDisplay(green);
+        QVERIFY(green[0] < 0.0f);
+        use(QString());
+        float same[3] = {0.2f, 0.4f, 0.6f};
+        DisplayColor::FromDisplay(same);
+        QCOMPARE(same[1], 0.4f);
+    }
+
     void alphaIsCarried()
     {
         use(p3Path);

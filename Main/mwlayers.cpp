@@ -943,20 +943,14 @@ void MW::onPaintColorWanted(double xFraction, double yFraction)
 */
     if (!developProperties) return;
     double rgb[3];
-    if (!shownColorAt(xFraction, yFraction, rgb)) {
+    if (!shownColorSrgb(xFraction, yFraction, rgb)) {
         if (G::popup)
             G::popup->showPopup(tr("The photo is still being prepared for Develop. Try "
                                    "again in a moment."), 3000);
         return;
     }
-    QColor c = QColor::fromRgbF(float(rgb[0]), float(rgb[1]), float(rgb[2]));
-    /* A soft proof is rendered into the space it proofs (Develop/softproof.h). For a
-       printer the output step has already brought it to the display. */
-    if (developProof.active() && !developProof.usesPrinter()) {
-        const QColorSpace from = OutputTransform::ColorSpaceOf(developProof.renderSpace());
-        c = from.transformationToColorSpace(QColorSpace(QColorSpace::SRgb)).map(c);
-    }
-    developProperties->setPaintColor(c);
+    developProperties->setPaintColor(QColor::fromRgbF(float(rgb[0]), float(rgb[1]),
+                                                      float(rgb[2])));
 }
 
 /* ---- Packing the brush strokes ---- */

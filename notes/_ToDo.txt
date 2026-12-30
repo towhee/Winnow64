@@ -5,8 +5,6 @@ WHAT'S NEW
 - Masks now rotate when the image is rotated.
 
 BUGS / TO DO
-- Confirm and fix Subject, Sky, Depth and Range masks may land in the wrong place after you rotate a raw photo.
-- Pixels action button?
 - Spline curves?
 - Add metadata template option to text layer item
 - Color sampler needs TLC

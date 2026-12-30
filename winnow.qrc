@@ -234,6 +234,7 @@
         <file>Docs/findduplicateshelp.html</file>
         <file>Docs/pixeldeltahelp.html</file>
         <file>Docs/winnowhelp.html</file>
+        <file>Docs/overviewhelp.html</file>
         <file>Docs/filtershelp.fld/colorschememapping.xml</file>
         <file>Docs/filtershelp.fld/filelist.xml</file>
         <file>Docs/filtershelp.fld/themedata.thmx</file>
@@ -277,6 +278,7 @@
         <file>Docs/developcolorhelp.html</file>
         <file>Docs/developcolorgradehelp.html</file>
         <file>Docs/developpointcolorhelp.html</file>
+        <file>Docs/developsampleshelp.html</file>
         <file>Docs/developcolormixerhelp.html</file>
         <file>Docs/developdetailhelp.html</file>
         <file>Docs/developeffectshelp.html</file>
