@@ -12210,6 +12210,7 @@ queueLibraryStateRestore and restoreFoldersState (before its first FSTree::selec
 
 - folderAndFileChangePath makes the current image the load's START row (MW::folderChanged).
 - MW::applySelectionRestore re-selects BY KEY on metadataLoaded, emitted at the end of metadataComplete after the Library's restored sort, so a proxy row taken earlier cannot name another image.
+- Whether the current image still needs selecting is asked of the selection model, not dm->currentKey: MW::folderChanged has already set that to the start row, so the old test skipped the select in the Library and it waited for MetaRead (2026-12-30).
 - The current image is selected through Selection::select(key) and the rest added with Selection::selectRows(rows, add = true). If the current image is gone, the first surviving one becomes current. A later filter restore keeps the selection (filterChange saves and recovers it).
 - Folders may span several loads (the first root plus one add per further root), so the restore waits for up to one metadataLoaded per root, applying what is present each time, and ends when everything is found.
 - A second queue for the same current image keeps the LONGER list: at start-up the snapshot path (restoreParkedLibrary) queues the snapshot's current image after the LibraryState selection and must not shrink it.
@@ -12247,6 +12248,8 @@ MW::lowerLoadCurtain is called on every path that ends the wait, because a cover
 - Nothing-to-load paths: loadCatalogRows / loadCatalogResults empty, and FilterPanel::searchNotLoaded from applySearchResult, which says "No images to show." over an empty model.
 
 lowerLoadCurtain(src, revealView) switches to prevCentralView BEFORE hiding for the "ready" lifts, so a stale "Collating folders ..." message pane is never shown for the \~140 ms before the grid.
+
+It then centers the visible views on the current image (MW::centerViewsOnCurrent, 2026-12-30; untested in-app). The load-end sort scrolls only visible views, and the grid page is hidden behind the message page until this switch, so the grid came up at the top of the Library and jumped later. IconView::centerOnRow also re-aims a pending resize rejustify, which would otherwise put the view back at the top 500 ms later.
 
 #### 17.14.3 QStackedLayout Raises the Page It Switches To
 

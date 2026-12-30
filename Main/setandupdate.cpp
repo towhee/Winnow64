@@ -1476,6 +1476,8 @@ void MW::lowerLoadCurtain(QString src, bool revealView)
     if (revealView && dm && dm->sf->rowCount() > 0 && !inMapModule()
         && centralLayout->currentIndex() == MessageTab)
         centralLayout->setCurrentIndex(prevCentralView);
+    // and on the current image, so the first frame is not the top of the Library
+    if (revealView) centerViewsOnCurrent("MW::lowerLoadCurtain");
     if (G::isLogger) G::log("MW::lowerLoadCurtain", src);
     if (G::isPerfProbe)
         qDebug().noquote() << "[PERF] CURTAIN lower  src =" << src
@@ -1486,6 +1488,40 @@ void MW::lowerLoadCurtain(QString src, bool revealView)
     if (thumbCurtain) thumbCurtain->hide();
     /*  The status bar mirrored the load message; now it describes what is loaded. */
     updateStatus(true, "", "MW::lowerLoadCurtain");
+}
+
+void MW::centerViewsOnCurrent(const QString &src)
+{
+/*
+    Center every visible view on the current image, as a load's cover is about to lift.
+
+    The load-end sort cannot do it: scrollToCurrentRowIfNotVisible skips a hidden view,
+    and the grid page is hidden behind the message page until lowerLoadCurtain switches
+    to it. The grid then came up at the top of the Library, and moved to the current
+    image only when MetaRead got round to selecting it.
+
+    The page just switched to is sized first, as in MW::gridDisplay: QStackedLayout sizes
+    only its current widget, by a posted event. The row comes from currentDmIdx, because
+    currentSfIdx is not set until the image is selected.
+*/
+    if (G::isLogger) G::log("MW::centerViewsOnCurrent", src);
+    if (!dm || !dm->currentDmIdx.isValid()) return;
+    const int sfRow = dm->sf->mapFromSource(dm->currentDmIdx).row();
+    if (sfRow < 0) return;                                  // filtered out
+
+    if (layout()) layout()->activate();
+    if (centralLayout->geometry().isValid())
+        centralLayout->setGeometry(centralLayout->geometry());
+    {
+        G::ScrollSignalGuard scrollGuard;   // our own scrolls, not the user's
+        if (thumbView->isVisible()) thumbView->centerOnRow(sfRow, src);
+        if (gridView->isVisible()) gridView->centerOnRow(sfRow, src);
+        if (tableView->isVisible())
+            tableView->scrollTo(dm->sf->index(sfRow, 0),
+                                QAbstractItemView::PositionAtCenter);
+    }
+    dm->scrollToIcon = sfRow;               // what a view shown next scrolls to
+    scheduleIconRangeSettle(src);           // the thumbnails now on screen
 }
 
 void MW::saveLibraryState()
@@ -1776,7 +1812,18 @@ void MW::applySelectionRestore()
     /*  The current image may be gone (deleted, filtered out of a smaller Library); the
         first surviving one then becomes current, as a click on it would. */
     if (haveCurrent) {
-        if (dm->currentKey != restore.first()) sel->select(restore.first());
+        /*  ASK THE SELECTION, NOT dm->currentKey. MW::folderChanged has already made the
+            load's start row the datamodel's current image, so that test always passed
+            in the Library and nothing was selected here: the selection waited for
+            MetaRead to return the row, or for its whole pass when the index had already
+            supplied the thumbnail, and then cleared the other rows restored below. */
+        const QString selected = sel->sm
+            ? sel->sm->currentIndex().siblingAtColumn(0).data(G::KeyRole).toString()
+            : QString();
+        const bool isCurrent = selected == restore.first()
+                               && dm->currentKey == restore.first();
+        if (!isCurrent && dm->proxyRowFromKey(restore.first()) >= 0)
+            sel->select(restore.first());
         if (!rows.isEmpty()) sel->selectRows(rows, true);
     }
     else if (!rows.isEmpty()) {

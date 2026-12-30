@@ -1522,6 +1522,20 @@ void IconView::scrollToRow(int row, QString source)
     scrollTo(idx, QAbstractItemView::PositionAtCenter);
 }
 
+void IconView::centerOnRow(int row, const QString &source)
+{
+/*
+    scrollToRow, and it holds through a resize that is still settling. A view just shown
+    at a new width has a rejustify pending (resizeEvent, 500 ms) that puts back the
+    position captured before this scroll, usually the top.
+*/
+    scrollToRow(row, source);
+    if (resizeAnchorRow >= 0) {
+        resizeAnchorRow = row;
+        resizeAnchorAtTop = false;
+    }
+}
+
 void IconView::scrollToCurrent(QString source)
 /*
     Called from MW::fileSelectionChange.

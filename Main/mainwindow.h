@@ -663,6 +663,7 @@ public:
         comes off, so the reveal is the finished view rather than the message pane
         underneath. For the "ready" lifts; not for Esc or leaving the Library. */
     void lowerLoadCurtain(QString src, bool revealView = false);
+    void centerViewsOnCurrent(const QString &src);
     bool isLoadCurtainUp() const { return loadCurtainUp; }
     bool loadCurtainUp = false;
     LoadCurtain *centralCurtain = nullptr;
