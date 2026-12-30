@@ -3,7 +3,9 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include "Utilities/netdrives.h"
 #include "Utilities/volumeinfo.h"
+#include <QElapsedTimer>
 
 namespace {
 constexpr int kChunk = 2 << 20;
@@ -162,10 +164,16 @@ NetFetch::Result NetFetch::fetch(const QString &path, const std::function<bool()
                     }
                 }
                 if (stop) break;
+                QElapsedTimer t;
+                t.start();
                 const qint64 n = f.read(buf.data(), buf.size());
                 if (n < 0) { res = Result::Failed; err = f.errorString(); break; }
                 if (n == 0) break;
                 job->done.fetch_add(n, std::memory_order_relaxed);
+                /*  The drive's speed (Utilities/netdrives.h), from the image on screen
+                    only: the background reads share the link. */
+                if (job->asForeground)
+                    NetDrives::instance().noteRead(path, n, t.nsecsElapsed() / 1e6);
             }
         }
     }

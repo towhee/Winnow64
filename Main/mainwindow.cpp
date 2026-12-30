@@ -4771,6 +4771,14 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
             if (obj == fsTree->viewport()) {
                 QContextMenuEvent *e = static_cast<QContextMenuEvent *>(event);
                 QModelIndex idx = fsTree->indexAt(e->pos());
+                contextNetDrive = fsTree->netDriveAt(idx);
+                removeNetworkDriveAction->setVisible(!contextNetDrive.isEmpty());
+                if (!contextNetDrive.isEmpty()) {
+                    const QString title =
+                        NetDrives::instance().drive(contextNetDrive).title();
+                    removeNetworkDriveAction->setText(
+                        tr("Remove network drive \"%1\"").arg(title));
+                }
                 if (idx.isValid()) {
                     QModelIndex idx0 = idx.sibling(idx.row(), 0);
                     folderName = idx0.data(QFileSystemModel::FileNameRole).toString();

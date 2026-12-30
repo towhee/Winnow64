@@ -2,6 +2,8 @@
 #include "Utilities/msgbox.h"
 #include <memory>
 #include "Main/mainwindow.h"
+#include "Dialogs/addnetworkdrivedlg.h"
+#include "Utilities/netdrives.h"
 #include "Utilities/versionkey.h"
 #include "Metadata/versions.h"
 #include "Utilities/rowtrail.h"
@@ -1555,6 +1557,38 @@ void MW::createFolderFromContext()
     if (mouseOverFolderPath.isEmpty()) return;
     if (refuseCacheFolder(mouseOverFolderPath)) return;
     fsTree->createFolder(mouseOverFolderPath);
+}
+
+void MW::addNetworkDrive()
+{
+/*
+    Folders context menu "Add network drive...". The dialog only chooses; FSTree connects,
+    adds and opens, after the dialog has closed and stopped looking for computers.
+*/
+    if (G::isLogger) G::log("MW::addNetworkDrive");
+    AddNetworkDriveDlg::Choice choice;
+    {
+        AddNetworkDriveDlg dlg(this);
+        if (dlg.exec() != QDialog::Accepted) return;
+        choice = dlg.choice();
+    }
+    if (!choice.connected.path.isEmpty()) fsTree->addNetDrive(choice.connected);
+    else fsTree->connectToServer(choice.server, choice.share);
+}
+
+void MW::removeNetworkDrive()
+{
+/*
+    Folders context menu "Remove network drive": off the list only. It stays connected,
+    and what is loaded from it stays loaded.
+*/
+    if (G::isLogger) G::log("MW::removeNetworkDrive", contextNetDrive);
+    const NetDrives::Drive d = NetDrives::instance().drive(contextNetDrive);
+    if (d.share.isEmpty()) return;
+    NetDrives::instance().remove(contextNetDrive);
+    contextNetDrive.clear();
+    G::popup->showPopup(tr("%1 was removed from Folders.\nNo files were changed.")
+                            .arg(d.title()), 3000);
 }
 
 void MW::deleteFolder()

@@ -8,6 +8,7 @@
 #include "Utilities/cloudroots.h"
 #include "Utilities/volumeinfo.h"
 #include "Utilities/dirlisting.h"
+#include "Utilities/netdrives.h"
 #include "Utilities/versionkey.h"
 #include "Datamodel/savedpicks.h"
 #include "Cache/duplicateclassify.h"
@@ -2908,10 +2909,16 @@ void DataModel::addFolder(const QString &folderPath)
                 listedLower.insert(n.toLower());
             }
             names.reserve(entries.size());
+            const DirListing::Entry *largest = nullptr;
             for (const DirListing::Entry &e : entries) {
                 names << e.name;
                 facts.insert(dir.filePath(e.name), e);
+                if (!e.dataless && (!largest || e.size > largest->size)) largest = &e;
             }
+            /*  How fast this drive is, once a session: off this thread, and before the
+                thumbnails start to share the link (Utilities/netdrives.h). */
+            if (largest && largest->size >= (2 << 20))
+                NetDrives::instance().measure(dir.filePath(largest->name));
         }
     }
     if (!bulk) names = dir.entryList(QDir::Files, QDir::NoSort);

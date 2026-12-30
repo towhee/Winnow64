@@ -3,6 +3,7 @@
 #include "Utilities/fileops.h"
 #include "Utilities/dragintent.h"
 #include "Utilities/pinnedcolumns.h"
+#include "Utilities/startuptrace.h"
 #include <QSet>
 #include "Main/global.h"
 #include "Utilities/htmlwindow.h"
@@ -20,6 +21,30 @@
 
 extern QStringList mountedDrives;
 QStringList mountedDrives;
+
+/*  The drives FSFilter shows at the top level on Windows. Nowhere else are they used, and
+    asking is not free: a drive's status is asked of the drive, and a mapped network drive
+    whose computer is asleep takes many seconds to answer. So a network drive is listed
+    unasked -- FSFilter hides it unless the user added it (Utilities/netdrives.h). */
+static void readMountedDrives()
+{
+    mountedDrives.clear();
+#if defined(Q_OS_WIN)
+    const DWORD letters = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        if (!(letters & (1u << i))) continue;
+        const QString root = QString(QChar('A' + i)) + ":/";
+        const std::wstring native = (QString(QChar('A' + i)) + ":\\").toStdWString();
+        if (GetDriveTypeW(native.c_str()) == DRIVE_REMOTE) {
+            mountedDrives << root;
+            continue;
+        }
+        const QStorageInfo storage(root);
+        if (storage.isValid() && storage.isReady() && !storage.isReadOnly())
+            mountedDrives << storage.rootPath();
+    }
+#endif
+}
 
 /*------------------------------------------------------------------------------
 FSTree Subsystem Overview
@@ -314,6 +339,14 @@ void FSFilter::refresh()
     this->invalidate();
 }
 
+void FSFilter::setHiddenMounts(const QStringList &paths)
+{
+    const QSet<QString> now(paths.cbegin(), paths.cend());
+    if (now == hiddenMounts) return;
+    hiddenMounts = now;
+    invalidate();
+}
+
 bool FSFilter::lessThan(const QModelIndex &left, const QModelIndex &right) const
 {
     if (!left.parent().isValid() && !right.parent().isValid())
@@ -330,8 +363,12 @@ bool FSFilter::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) 
         const QModelIndex idx = sourceModel()->index(sourceRow, 0, sourceParent);
         if (idx.data(FSRoots::CloudRootRole).toBool()) return true;
         if (idx.data(FSRoots::CloudDuplicateRole).toBool()) return false;
-        // a network computer (a server row): not a folder, always shown
-        if (!idx.data(FSRoots::NetServerRole).toString().isEmpty()) return true;
+        // a network drive not connected: not a folder, always shown
+        if (idx.data(FSRoots::NetOfflineRole).toBool()) return true;
+        // a mounted share Folders does not show: out before anything below stats it
+        if (!hiddenMounts.isEmpty()
+            && hiddenMounts.contains(idx.data(QFileSystemModel::FilePathRole).toString()))
+            return false;
     }
 
 #ifdef Q_OS_WIN
@@ -459,6 +496,8 @@ bool FSModel::hasChildren(const QModelIndex &parent) const
         once, the answer is read on the probe pool and cached, and childrenKnown makes
         the view take the arrows of the leaf folders away as the answers land. */
     if (isSlowPath(path)) {
+        // the drive itself: opening it is the first time it is read
+        if (slowRoots.contains(path)) return true;
         const auto it = subfolderCache.constFind(path);
         if (it != subfolderCache.constEnd()) return it.value();
         if (!subfolderPending.contains(path)) {
@@ -661,6 +700,9 @@ QVariant FSModel::data(const QModelIndex &index, int role) const
                 all reading the same share when it takes seconds over the network. The
                 ellipsis says a count is on its way. */
             if (countPending.contains(dPath)) return QString(QChar(0x2026));
+            /*  NOT ON A SLOW NETWORK DRIVE: each visible folder is one more listing on a
+                link the pictures need. Blank, and the tooltip says why. */
+            if (NetDrives::instance().isSlow(dPath)) return QVariant();
             countPending.insert(dPath);
 
             // Cache folder eligible image count
@@ -689,6 +731,12 @@ QVariant FSModel::data(const QModelIndex &index, int role) const
 
         if (role == Qt::TextAlignmentRole) {
             return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
+        }
+
+        if (role == Qt::ToolTipRole) {
+            const QString dPath = filePath(index);
+            if (!count.contains(dPath) && NetDrives::instance().isSlow(dPath))
+                return tr("Images are not counted on a slow network drive.");
         }
 
         return QVariant();  // Show nothing until count is ready
@@ -827,20 +875,7 @@ void FSTree::createModel()
     fsModel->setRootPath("");  //
     //fsModel->setRootPath(fsModel->myComputer().toString());
 
-    // get mounted drives only
-    foreach (const QStorageInfo &storage, QStorageInfo::mountedVolumes()) {
-          /*
-          qDebug() << G::t.restart() << "\t" << "FSTree::createModel  " << storage.rootPath()
-                 << "storage.isValid()" << storage.isValid()
-                 << "storage.isReady()" << storage.isReady()
-                 << "storage.isReadOnly()" << storage.isReadOnly();
-                 //                 */
-        if (storage.isValid() && storage.isReady()) {
-            if (!storage.isReadOnly()) {
-                mountedDrives << storage.rootPath();
-            }
-        }
-    }
+    readMountedDrives();
 
     /*  NETWORK SHARES ANSWER OFF THE GUI THREAD (FSModel::hasChildren): the answers
         arrive in bursts, one re-layout for each burst puts the expand arrows right. A
@@ -865,22 +900,27 @@ void FSTree::createModel()
     fsRoots->setSourceModel(fsModel);
     fsRoots->setIconColor(G::cloudColor);
     fsRoots->setRoots(CloudRoots::roots());
-    /*  The network computers after them, each with its connected shares
-        (Utilities/netservers.h). Browsing starts once, and keeps the rows current. */
+    /*  The network drives the user added after them (Utilities/netdrives.h). Nothing on
+        the network is looked for or touched here: the list is from settings, and what is
+        mounted from the system's own table. */
     fsRoots->setNetworkIcon(style()->standardIcon(QStyle::SP_DriveNetIcon));
-    {
-        NetServers &net = NetServers::instance();
-        refreshNetwork();
-        connect(&net, &NetServers::serversChanged, this, &FSTree::refreshNetwork,
-                Qt::UniqueConnection);
-        connect(&net, &NetServers::connectFinished, this, &FSTree::onNetworkConnected,
-                Qt::UniqueConnection);
-        net.start();
-    }
+    fsRoots->setOfflineColor(G::disabledColor);
 
     fsFilter = new FSFilter(fsModel);
     fsFilter->setSourceModel(fsRoots);
     fsFilter->setSortRole(QFileSystemModel::FilePathRole);
+
+    {
+        NetDrives &drives = NetDrives::instance();
+        drives.load(G::settings);
+        refreshNetwork();
+        applyNetDrives();
+        connect(&drives, &NetDrives::changed, this, &FSTree::applyNetDrives,
+                Qt::UniqueConnection);
+        connect(&NetServers::instance(), &NetServers::connectFinished,
+                this, &FSTree::onNetworkConnected, Qt::UniqueConnection);
+        StartupTrace::Mark("FSTree: network drives listed");
+    }
 
     // apply model to treeview
     setModel(fsFilter);
@@ -898,15 +938,7 @@ void FSTree::refreshModel()
 */
     if (G::isLogger) G::log("FSTree::refreshModel");
     // qDebug() << "FSTree::refreshModel";
-    mountedDrives.clear();
-    // get mounted drives only
-    foreach (const QStorageInfo &storage, QStorageInfo::mountedVolumes()) {
-        if (storage.isValid() && storage.isReady()) {
-            if (!storage.isReadOnly()) {
-                mountedDrives << storage.rootPath();
-            }
-        }
-    }
+    readMountedDrives();
     refreshCloudRoots();
     refreshNetwork();
     fsModel->clearCount();
@@ -925,13 +957,40 @@ void FSTree::refreshCloudRoots()
 
 void FSTree::refreshNetwork()
 {
-    if (!fsRoots) return;
-    NetServers &net = NetServers::instance();
-    const QList<NetServers::Share> shares = net.shares();
-    QStringList paths;
-    for (const NetServers::Share &s : shares) paths << s.path;
-    fsModel->setSlowRoots(paths);
-    fsRoots->setNetwork(net.servers(), shares);
+    QElapsedTimer t;
+    t.start();
+    // applyNetDrives follows when this changes anything (NetDrives::changed)
+    NetDrives::instance().setMounts(NetServers::instance().shares());
+    if (t.elapsed() > 50)
+        G::issue("Comment", "Reading the network drives took "
+                 + QString::number(t.elapsed()) + " ms", "FSTree::refreshNetwork");
+}
+
+void FSTree::applyNetDrives()
+{
+/*
+    Show the network drives as NetDrives has them. A drive is a folder in the tree only
+    once the user has opened it in this session (openedNetDrives); until then, and when it
+    is not mounted, it is a dimmed row with nothing behind it. Every mounted share that is
+    not shown as a folder is kept out of its place under /Volumes too.
+*/
+    if (!fsRoots || !fsFilter) return;
+    QList<FSRoots::NetDrive> rows;
+    QStringList hidden = NetDrives::instance().hiddenPaths();
+    for (const NetDrives::Drive &d : NetDrives::instance().drives()) {
+        if (!d.isConnected()) openedNetDrives.remove(d.key());
+        const bool shown = isNetDriveShown(d);
+        if (d.isConnected() && !shown) hidden << d.path;
+        QString tip = tr("%1 on %2").arg(d.share, d.computer);
+        if (shown) tip += "\n" + QDir::toNativeSeparators(d.path);
+        tip += "\n" + NetDrives::speedText(d.mbps, d.speed);
+        if (!shown) tip += "\n" + tr("Not connected. Click to connect.");
+        rows << FSRoots::NetDrive{d.key(), d.title(), shown ? d.path : QString(), tip};
+    }
+    fsModel->setSlowRoots(NetDrives::instance().mountPaths());
+    fsFilter->setHiddenMounts(hidden);
+    fsRoots->setNetwork(rows);
+    viewport()->update();                   // the counts follow a drive's speed
 }
 
 QString FSTree::networkPlaceOf(const QString &path) const
@@ -1010,37 +1069,96 @@ void FSTree::onListingTick()
     listingPopupShown = true;
 }
 
-QString FSTree::serverAt(const QModelIndex &viewIndex) const
+QString FSTree::netDriveAt(const QModelIndex &viewIndex) const
 {
     if (!viewIndex.isValid() || viewIndex.model() != fsFilter) return QString();
-    return fsRoots->serverName(fsFilter->mapToSource(viewIndex.sibling(viewIndex.row(), 0)));
+    return fsRoots->netDriveKey(fsFilter->mapToSource(viewIndex.sibling(viewIndex.row(), 0)));
 }
 
-void FSTree::connectToServer(const QString &serverName)
+void FSTree::openNetDrive(const QString &key)
 {
-    if (G::isLogger) G::log("FSTree::connectToServer", serverName);
-    NetServers::instance().connectTo(serverName, this);
+    if (G::isLogger) G::log("FSTree::openNetDrive", key);
+    refreshNetwork();                       // it may have been connected elsewhere
+    const NetDrives::Drive d = NetDrives::instance().drive(key);
+    if (d.share.isEmpty()) return;
+    if (d.isConnected()) {
+        /*  MOUNTED, BUT ITS COMPUTER MAY BE ASLEEP: the first question asked of it then
+            waits for many seconds. Asked on a pool thread, under a popup, and the drive
+            is opened when it answers. */
+        if (netDriveOpening == key) return;             // clicked again while waiting
+        netDriveOpening = key;
+        if (G::popup)
+            G::popup->showPopupNow(tr("Opening %1 on %2 ...").arg(d.share, d.computer),
+                                   0, true, 0.75);
+        QPointer<FSTree> self(this);
+        QThreadPool::globalInstance()->start([self, d] {
+            const bool there = QFileInfo::exists(d.path);
+            QMetaObject::invokeMethod(qApp, [self, d, there] {
+                if (!self) return;
+                self->netDriveOpening.clear();
+                if (G::popup) G::popup->reset();
+                if (there) {
+                    self->select(d.path, "", "FSTree::openNetDrive");
+                    return;
+                }
+                G::issue("Warning", "The network drive did not answer",
+                         "FSTree::openNetDrive", -1, d.path);
+                if (G::popup)
+                    G::popup->showPopup(tr("%1 on %2 did not answer.\nCheck that the "
+                                           "computer is awake, then try again.")
+                                            .arg(d.share, d.computer), 6000);
+            }, Qt::QueuedConnection);
+        });
+        return;
+    }
+    connectToServer({d.computer, d.host}, d.share);
+}
+
+void FSTree::addNetDrive(const NetServers::Share &share)
+{
+    NetDrives::instance().add(share);
+    openNetDrive(NetDrives::key(share.server, share.name));
+}
+
+void FSTree::connectToServer(const NetServers::Server &server, const QString &share)
+{
+    if (G::isLogger) G::log("FSTree::connectToServer", server.name + " " + share);
+    sharesBefore = NetDrives::instance().mountPaths();
+    NetServers::instance().connectTo(server, share, this);
 }
 
 void FSTree::onNetworkConnected(const QString &serverName, bool ok, const QString &path,
                                 const QString &)
 {
 /*
-    A connection ended (NetServers::done tells the user about a failure). The share now
-    in the mount table becomes a row under its server; it is shown open and LOADED, as
-    Finder opens the share it connects to -- the click on the computer was asking for
-    its pictures. Linux's gio does not say where it mounted, so there the server's only
-    share is taken, and with several the user picks one in the tree.
+    A connection ended (NetServers::done tells the user about a failure, and a drive that
+    did not connect stays dimmed). What it mounted is found in the mount table: the path
+    the system named, and whatever appeared on that computer since the connection began --
+    macOS lets several shares be chosen at once, and Linux's gio does not say where it
+    mounted. Each is added, if it was not, and the first is opened and LOADED.
 */
     refreshNetwork();
     if (!ok) return;
-    const QModelIndex sv = fsFilter->mapFromSource(fsRoots->serverIndex(serverName));
-    if (sv.isValid()) setExpanded(sv, true);
-    QString target = path;
-    if (target.isEmpty() && sv.isValid() && model()->rowCount(sv) == 1)
-        target = modelIndexOf(model()->index(0, 0, sv)).data(QFileSystemModel::FilePathRole)
-                     .toString();
-    if (!target.isEmpty()) select(target, "", "FSTree::onNetworkConnected");
+    const QString server = NetServers::matchKey(serverName);
+    QList<NetServers::Share> connected;
+    for (const NetServers::Share &s : NetServers::instance().shares()) {
+        const bool isNew = !sharesBefore.contains(s.path)
+                           && NetServers::matchKey(s.server) == server;
+        if (s.path == path) connected.prepend(s);
+        else if (isNew) connected.append(s);
+    }
+    if (connected.isEmpty()) {
+        /*  Said to have connected, and nothing is there: never silent. */
+        G::issue("Warning", "Connected, but no shared folder was found",
+                 "FSTree::onNetworkConnected", -1, serverName);
+        const QString msg = tr("Connected to %1, but no shared folder was found.")
+                                .arg(serverName);
+        // after NetServers::done has reset the popup it held
+        QTimer::singleShot(0, this, [msg] { if (G::popup) G::popup->showPopup(msg, 4000); });
+        return;
+    }
+    for (const NetServers::Share &s : std::as_const(connected)) NetDrives::instance().add(s);
+    select(connected.first().path, "", "FSTree::onNetworkConnected");
 }
 
 QModelIndex FSTree::viewIndexOf(const QModelIndex &modelIndex) const
@@ -1420,6 +1538,21 @@ bool FSTree::select(QString folderPath , QString modifier, QString src)
     if (folderPath == "") return false;
 
     selectSrc = src;
+    /*  A FOLDER ON A NETWORK DRIVE (a drive clicked, a bookmark): the user asked for it,
+        so its drive is opened, and added when it was not -- the tree has no row for it
+        otherwise. */
+    const NetServers::Share share = NetDrives::instance().shareOf(folderPath);
+    if (!share.path.isEmpty()) {
+        const QString key = NetDrives::key(share.server, share.name);
+        const bool known = NetDrives::instance().contains(key);
+        const bool opened = openedNetDrives.contains(key);
+        openedNetDrives.insert(key);
+        if (!known) NetDrives::instance().add(share);           // -> applyNetDrives
+        else if (!opened) applyNetDrives();
+        if (!known && src != "FSTree::onNetworkConnected" && G::popup)
+            G::popup->showPopup(tr("%1 on %2 was added to Folders.")
+                                    .arg(share.name, share.server), 3000);
+    }
     QDir test(folderPath);
     if (!test.exists()) {
         G::popup->showPopup("The folder path " + folderPath + " was not found.", 2000);
@@ -1934,18 +2067,6 @@ void FSTree::updateContentWidth()
 
 void FSTree::onItemExpanded(const QModelIndex &index)
 {
-    /*  A network computer opened with nothing connected: opening it is asking for its
-        shares. Closed again -- it has no rows until the connection makes one. */
-    {
-        const QString server = serverAt(index);
-        if (!server.isEmpty()) {
-            if (model()->rowCount(index) == 0) {
-                QTreeView::setExpanded(index, false);
-                connectToServer(server);
-            }
-            return;
-        }
-    }
     if (index.data(FSModel::OverLimitRole).toBool()) {
         /*
         qDebug() << "Blocking manual expansion of OverLimit item:"
@@ -2105,19 +2226,13 @@ void FSTree::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    /*  A NETWORK COMPUTER is not a folder: a click connects to it when nothing of its is
-        connected, and otherwise opens or closes it. Never a folder selection, and the
-        release is swallowed so QTreeView does not select it either. */
-    {
-        const QString server = serverAt(index0);
-        if (!server.isEmpty()) {
-            if (event->button() == Qt::LeftButton) {
-                if (model()->rowCount(index0) == 0) connectToServer(server);
-                else setExpanded(index0, !isExpanded(index0));
-            }
-            pressWasExpander = true;
-            return;
-        }
+    /*  A NETWORK DRIVE NOT CONNECTED is not a folder yet: a click connects to it. Never a
+        folder selection, and the release is swallowed so QTreeView does not select it
+        either. */
+    if (index0.data(FSRoots::NetOfflineRole).toBool()) {
+        if (event->button() == Qt::LeftButton) openNetDrive(netDriveAt(index0));
+        pressWasExpander = true;
+        return;
     }
 
     if (ms < 500) {

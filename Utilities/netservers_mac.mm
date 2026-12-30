@@ -19,6 +19,7 @@
 namespace {
 
 DNSServiceRef browseRef = nullptr;
+QPointer<QSocketNotifier> browseNotifier;
 
 void DNSSD_API browseReply(DNSServiceRef, DNSServiceFlags flags, uint32_t,
                            DNSServiceErrorType err, const char *name, const char *type,
@@ -57,7 +58,9 @@ void NetServersPlatform::browse(NetServers *ns)
     }
     auto *notifier = new QSocketNotifier(DNSServiceRefSockFD(browseRef),
                                          QSocketNotifier::Read, ns);
+    browseNotifier = notifier;
     QObject::connect(notifier, &QSocketNotifier::activated, ns, [notifier] {
+        if (!browseRef) return;
         if (DNSServiceProcessResult(browseRef) != kDNSServiceErr_NoError) {
             /*  The daemon went away (mDNSResponder restarted): stop listening rather
                 than spin on a dead socket. */
@@ -68,6 +71,18 @@ void NetServersPlatform::browse(NetServers *ns)
     });
 }
 
+void NetServersPlatform::stopBrowse()
+{
+    // the notifier first: it watches the socket the deallocation closes
+    if (browseNotifier) {
+        browseNotifier->setEnabled(false);
+        browseNotifier->deleteLater();
+        browseNotifier = nullptr;
+    }
+    if (browseRef) DNSServiceRefDeallocate(browseRef);
+    browseRef = nullptr;
+}
+
 QList<NetServers::Share> NetServersPlatform::connected()
 {
     extern QList<NetServers::Share> netServersMountedShares();
@@ -75,16 +90,18 @@ QList<NetServers::Share> NetServersPlatform::connected()
 }
 
 void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &server,
-                                 QWidget *)
+                                 const QString &share, QWidget *)
 {
     /*  smb://Boson._smb._tcp.local -- the Bonjour service, as Finder addresses it -- or
-        the host a mounted share came from. No share and no user in the URL, and the UI
-        allowed: NetFS asks for the sign-in (or uses the keychain) and shows the share
-        list, as Finder's "Connect As" does. */
+        the host a mounted share came from. No user in the URL, and the UI allowed: NetFS
+        asks for the sign-in (or uses the keychain) and, when no share is given, shows
+        the share list, as Finder's "Connect As" does. */
     const QString host = server.host.contains("._smb.")
         ? QString::fromLatin1(QUrl::toPercentEncoding(server.name)) + "._smb._tcp.local"
         : server.host;
-    const QString urlText = "smb://" + host;
+    const QString urlText = "smb://" + host
+        + (share.isEmpty() ? QString()
+                           : "/" + QString::fromLatin1(QUrl::toPercentEncoding(share)));
     CFURLRef url = CFURLCreateWithString(nullptr, urlText.toCFString(), nullptr);
     if (!url) {
         NetServersPlatform::done(ns, server.name, false, {},
@@ -103,14 +120,17 @@ void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &serve
                                       &request, dispatch_get_main_queue(),
                                       ^(int status, AsyncRequestID, CFArrayRef mountpoints) {
         QString path;
-        if (status == 0 && mountpoints && CFArrayGetCount(mountpoints) > 0)
+        if ((status == 0 || status == EEXIST) && mountpoints
+            && CFArrayGetCount(mountpoints) > 0)
             path = QString::fromCFString(
                 static_cast<CFStringRef>(CFArrayGetValueAtIndex(mountpoints, 0)));
+        /*  Already mounted (by Finder, meanwhile): what was asked for is there. */
+        const bool ok = status == 0 || status == EEXIST;
         QString error;
         if (status == -128 /* userCanceledErr */ || status == ECANCELED)
             error = NetServers::kCancelled;
-        else if (status != 0) error = errorText(status);
-        if (self) NetServersPlatform::done(self, name, status == 0, path, error);
+        else if (!ok) error = errorText(status);
+        if (self) NetServersPlatform::done(self, name, ok, path, error);
     });
     CFRelease(open);
     CFRelease(url);

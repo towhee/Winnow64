@@ -5,6 +5,7 @@
 #include "Utilities/utilities.h"
 #include "hoverdelegate.h"
 #include "File/fsroots.h"
+#include "Utilities/netdrives.h"
 
 #ifndef FSTREE_H
 #define FSTREE_H
@@ -43,6 +44,10 @@ class FSFilter : public QSortFilterProxyModel
 public:
     FSFilter(QObject *parent);
     void refresh();
+    /*  Network shares the system has mounted that Folders does not show as such
+        (Utilities/netdrives.h): their rows, under /Volumes or as a drive letter, are
+        left out. Paths only; nothing is asked of the share. */
+    void setHiddenMounts(const QStringList &paths);
 
 protected:
     bool filterAcceptsRow(int source_row,
@@ -50,6 +55,9 @@ protected:
     /*  Top-level rows keep FSRoots' order ("/" or the drives, then the cloud roots in
         the order CloudRoots lists them); below that, by path as before. */
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
+
+private:
+    QSet<QString> hiddenMounts;
 };
 
 class FSModel : public QFileSystemModel
@@ -143,14 +151,20 @@ public:
     /*  Discover the cloud drives again (Utilities/cloudroots.h) and add or drop their
         top-level rows. Cheap: a few stats. */
     void refreshCloudRoots();
-    /*  Re-read the network computers and their connected shares (Utilities/netservers.h)
-        into FSRoots' server rows. Cheap: the mount table. */
+    /*  Read the mount table again and show the network drives the user added
+        (Utilities/netdrives.h) as it says. Never waits for a server. */
     void refreshNetwork();
-    /*  The network computer a tree row is, or empty when it is not a server row. */
-    QString serverAt(const QModelIndex &viewIndex) const;
-    /*  Connect to a network computer: the system's sign-in and share list, under a held
-        popup. On success the share is selected and loaded (onNetworkConnected). */
-    void connectToServer(const QString &serverName);
+    /*  The key of the network drive a tree row is, or empty when it is none. */
+    QString netDriveAt(const QModelIndex &viewIndex) const;
+    /*  Open an added drive: connect to it if the system has not, then select and load
+        it. */
+    void openNetDrive(const QString &key);
+    /*  Add a share the system has already connected, then open it. */
+    void addNetDrive(const NetServers::Share &share);
+    /*  Connect to a computer: the system's sign-in, and its share list when share is
+        empty, under a held popup. On success what was connected is added to the network
+        drives and opened (onNetworkConnected). */
+    void connectToServer(const NetServers::Server &server, const QString &share);
 
 	QModelIndex getCurrentIndex();
     void scrollToCurrent();
@@ -211,6 +225,7 @@ private slots:
     // void hasExpanded(const QPersistentModelIndex &index);
     void onItemExpanded(const QModelIndex &index);
     void onWatchedDirectoryChanged(const QString &path);
+    void applyNetDrives();
     void onNetworkConnected(const QString &serverName, bool ok, const QString &path,
                             const QString &error);
     void onListingStarted(const QString &path);
@@ -332,6 +347,14 @@ private:
     QHash<QString, QElapsedTimer> listingPending;
     bool listingPopupShown = false;
     QString networkPlaceOf(const QString &path) const;
+    /*  The added drives the user has opened this session. One the system has mounted
+        but nobody has opened is shown as not connected and never touched: its computer
+        may be asleep, and then one stat of it waits for many seconds. */
+    QSet<QString> openedNetDrives;
+    QString netDriveOpening;    // the drive openNetDrive is waiting for
+    QStringList sharesBefore;   // mounted when a connection began (onNetworkConnected)
+    bool isNetDriveShown(const NetDrives::Drive &d) const
+    { return d.isConnected() && openedNetDrives.contains(d.key()); }
 };
 
 #endif // FSTREE_H

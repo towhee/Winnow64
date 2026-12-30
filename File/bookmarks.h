@@ -63,6 +63,7 @@ public slots:
 private:
     void addBookmark(QString itemPath);
     void resizeColumns();
+    QString countText(const QString &path);
     int diskCount(const QString &path);
     void styleItem(QTreeWidgetItem *item);
 

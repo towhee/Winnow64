@@ -3,6 +3,7 @@
 #include "Utilities/dragintent.h"
 #include "Utilities/foldertree.h"
 #include "Utilities/cloudroots.h"
+#include "Utilities/netdrives.h"
 #include <QSet>
 #include "Main/global.h"
 #include "Utilities/htmlwindow.h"
@@ -143,6 +144,10 @@ void BookMarks::styleItem(QTreeWidgetItem *item)
               "<p style='color:" + color.name() + "'>"
               + tr("Not in library, switch to Folders to access") + "</p>";
     }
+    else if (NetDrives::instance().isNetwork(path)) {
+        // not asked whether it exists: its computer may be asleep
+        tip += tr("\n\nOn a network drive: its images are not counted.");
+    }
     else if (!QFileInfo::exists(path)) {
         color = G::disabledColor;
         tip += tr("\n\nNot available: the folder does not exist or its volume is not "
@@ -248,6 +253,17 @@ void BookMarks::updateBookmarks()
     updateCount();
 }
 
+QString BookMarks::countText(const QString &path)
+{
+/*
+    Blank on a network drive: diskCount stats every file on the GUI thread, ~7 ms each
+    over SMB, so one bookmarked folder of 3,000 images froze the window for 20 s -- at
+    startup too, and again after every file operation (styleItem's tooltip says why).
+*/
+    if (NetDrives::instance().isNetwork(path)) return QString();
+    return QString::number(diskCount(path));
+}
+
 int BookMarks::diskCount(const QString &path)
 {
 /*
@@ -281,7 +297,7 @@ void BookMarks::updateCount()
      while (*it) {
          const QString path = pathOf(*it);
          QString text;
-         if (!libraryMode) text = QString::number(diskCount(path));
+         if (!libraryMode) text = countText(path);
          else if (libraryKnown) {
              int n = 0;
              const QStringList f = libraryFolders(path);
@@ -305,7 +321,7 @@ void BookMarks::updateCount(QString dPath)
      QTreeWidgetItemIterator it(this);
      while (*it) {
          if (pathOf(*it) == dPath) {
-             (*it)->setText(1, QString::number(diskCount(dPath)));
+             (*it)->setText(1, countText(dPath));
              return;
          }
          ++it;

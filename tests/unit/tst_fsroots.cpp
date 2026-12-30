@@ -14,9 +14,9 @@
     cases: the synthetic row stands for the root; its children hang from it; the
     duplicate in the root's real place has no children; folders added and removed on
     disk arrive under the synthetic row; and a root whose folder is deleted drops out.
-    Network computers (setNetwork): a server row has no source behind it, a connected
-    share hangs from it as a synthetic root and its real row is the duplicate, and a
-    server that goes does not re-point the persistent index of the one after it.
+    Network drives (setNetwork): a connected one is a synthetic root, one that is not has
+    nothing behind it, and connecting, disconnecting, adding or removing one does not
+    re-point the persistent indexes of the others.
 */
 
 #include <QtTest>
@@ -54,8 +54,9 @@ private slots:
     void setRootsDiffs();
     void deletedRootDropsOut();
     void dataLessHelpers();
-    void serverRowsHoldTheirShares();
-    void serverGoingKeepsTheRowsAfterIt();
+    void networkDrivesAreTopLevelRows();
+    void connectingKeepsTheOtherRows();
+    void unmountedDriveComesBackOffline();
 
 private:
     QTemporaryDir *tmp = nullptr;
@@ -232,69 +233,93 @@ void TstFsRoots::dataLessHelpers()
     QVERIFY(!CloudRoots::isDataless(QString()));
 }
 
-void TstFsRoots::serverRowsHoldTheirShares()
+void TstFsRoots::networkDrivesAreTopLevelRows()
 {
     const QString share = QFileInfo(tmp->path() + "/visible").canonicalFilePath();
-    roots->setNetwork({{"Boson", "Boson._smb._tcp.local"}, {"Nas", "nas"}},
-                      {{share, "Photos", "Boson"}, {share + "x", "Gone", "Nowhere"}});
+    roots->setNetwork({{"boson/photos", "Photos (Boson)", share, "tip"},
+                       {"nas/pictures", "Pictures (Nas)", "", "Not connected"}});
     const int top = fsm->rowCount();
-    QCOMPARE(roots->rowCount(), top + 1 + 2);           // source, the cloud, two servers
+    QCOMPARE(roots->rowCount(), top + 1 + 2);           // source, the cloud, two drives
 
-    const QModelIndex boson = roots->index(top + 1, 0);
-    QCOMPARE(boson.data(FSRoots::NetServerRole).toString(), QString("Boson"));
-    QCOMPARE(boson.data().toString(), QString("Boson"));
-    QCOMPARE(roots->serverName(boson), QString("Boson"));
-    QCOMPARE(roots->serverIndex("Boson"), boson);
-    QVERIFY(!roots->mapToSource(boson).isValid());
-    QVERIFY(roots->hasChildren(boson));
-    QVERIFY(boson.flags() & Qt::ItemIsEnabled);
-
-    // the share: a synthetic root under its server
-    QCOMPARE(roots->rowCount(boson), 1);
-    const QModelIndex photos = roots->index(0, 0, boson);
-    QCOMPARE(photos.parent(), boson);
-    QCOMPARE(photos.data().toString(), QString("Photos"));
-    QVERIFY(photos.data(FSRoots::NetShareRole).toBool());
+    // connected: a synthetic root, in place of its real row
+    const QModelIndex photos = roots->index(top + 1, 0);
+    QVERIFY(!photos.parent().isValid());
+    QCOMPARE(photos.data().toString(), QString("Photos (Boson)"));
+    QCOMPARE(photos.data(Qt::ToolTipRole).toString(), QString("tip"));
+    QCOMPARE(photos.data(FSRoots::NetDriveRole).toString(), QString("boson/photos"));
+    QVERIFY(!photos.data(FSRoots::NetOfflineRole).toBool());
     QCOMPARE(roots->mapToSource(photos), fsm->index(share));
     QCOMPARE(roots->mapFromSource(fsm->index(share)), photos);
-
-    // its real row is the duplicate, with no children
     const QModelIndex src = fsm->index(share);
     const QModelIndex dup = roots->index(src.row(), 0,
                                          roots->mapFromSource(src.parent()));
     QVERIFY(dup.data(FSRoots::CloudDuplicateRole).toBool());
     QCOMPARE(roots->rowCount(dup), 0);
 
-    // a server with nothing connected still opens; a share of an unknown server is out
+    // not connected: a row with nothing behind it
     const QModelIndex nas = roots->index(top + 2, 0);
-    QCOMPARE(roots->serverName(nas), QString("Nas"));
-    QCOMPARE(roots->rowCount(nas), 0);
-    QVERIFY(roots->hasChildren(nas));
+    QCOMPARE(nas.data().toString(), QString("Pictures (Nas)"));
+    QCOMPARE(roots->netDriveKey(nas), QString("nas/pictures"));
+    QVERIFY(nas.data(FSRoots::NetOfflineRole).toBool());
+    QVERIFY(nas.data(QFileSystemModel::FilePathRole).toString().isEmpty());
     QVERIFY(!roots->mapToSource(nas).isValid());
+    QVERIFY(!roots->hasChildren(nas));
+    QVERIFY(nas.flags() & Qt::ItemIsEnabled);
+    // the cloud drive is not a network drive
+    QVERIFY(roots->index(top, 0).data(FSRoots::NetDriveRole).toString().isEmpty());
 }
 
-void TstFsRoots::serverGoingKeepsTheRowsAfterIt()
+void TstFsRoots::connectingKeepsTheOtherRows()
+{
+    using D = FSRoots::NetDrive;
+    const QString share = QFileInfo(tmp->path() + "/visible").canonicalFilePath();
+    const D a{"a/a", "A", "", ""}, aOn{"a/a", "A", share, ""}, b{"b/b", "B", "", ""},
+            c{"c/c", "C", "", ""};
+    const int first = fsm->rowCount() + 1;
+    roots->setNetwork({a, c});
+    const QPersistentModelIndex keep = roots->index(first + 1, 0);
+    QCOMPARE(keep.data().toString(), QString("C"));
+
+    roots->setNetwork({aOn, c});                        // connects, in its place
+    QCOMPARE(roots->index(first, 0).data().toString(), QString("A"));
+    QCOMPARE(roots->mapToSource(roots->index(first, 0)), fsm->index(share));
+    QCOMPARE(keep.row(), first + 1);
+
+    roots->setNetwork({aOn, b, c});                     // one added between
+    QCOMPARE(keep.row(), first + 2);
+    QCOMPARE(keep.data().toString(), QString("C"));
+    QCOMPARE(roots->index(first + 1, 0).data().toString(), QString("B"));
+
+    QSignalSpy inserted(roots, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removed(roots, &QAbstractItemModel::rowsRemoved);
+    roots->setNetwork({aOn, b, c});                     // the same: nothing happens
+    QCOMPARE(inserted.size() + removed.size(), 0);
+
+    roots->setNetwork({a, b, c});                       // disconnects
+    QVERIFY(!roots->mapToSource(roots->index(first, 0)).isValid());
+    // its real row is an ordinary folder again
+    QVERIFY(!roots->mapFromSource(fsm->index(share)).data(FSRoots::CloudDuplicateRole)
+                 .toBool());
+    QCOMPARE(keep.row(), first + 2);
+    roots->setNetwork({c});
+    QCOMPARE(keep.row(), first);
+    // the cloud drives come and go above them
+    roots->setRoots({});
+    QCOMPARE(keep.row(), first - 1);
+    QCOMPARE(keep.data().toString(), QString("C"));
+}
+
+void TstFsRoots::unmountedDriveComesBackOffline()
 {
     const QString share = QFileInfo(tmp->path() + "/visible").canonicalFilePath();
-    roots->setNetwork({{"Boson", "Boson"}, {"Nas", "nas"}}, {{share, "Photos", "Boson"}});
-    const int top = fsm->rowCount();
-    const QPersistentModelIndex nas = roots->index(top + 2, 0);
-    QCOMPARE(nas.data().toString(), QString("Nas"));
-
-    roots->setNetwork({{"Nas", "nas"}}, {});
-    QCOMPARE(roots->rowCount(), top + 1 + 1);
-    QVERIFY(nas.isValid());
-    QCOMPARE(nas.row(), top + 1);
-    QCOMPARE(nas.data().toString(), QString("Nas"));
-    QCOMPARE(roots->serverName(nas), QString("Nas"));
-    // the share's real row is an ordinary folder again
-    const QModelIndex src = fsm->index(share);
-    QVERIFY(!roots->mapFromSource(src).data(FSRoots::CloudDuplicateRole).toBool());
-
-    // and back: a share connected later arrives under its server
-    roots->setNetwork({{"Nas", "nas"}}, {{share, "Photos", "Nas"}});
-    QCOMPARE(roots->rowCount(nas), 1);
-    QCOMPARE(roots->index(0, 0, nas).data().toString(), QString("Photos"));
+    waitLoaded(QFileInfo(share).absolutePath());
+    const int first = fsm->rowCount() + 1;
+    roots->setNetwork({{"a/a", "A", share, ""}});
+    QVERIFY(QDir(share).removeRecursively());           // its mount point goes
+    QTRY_COMPARE_WITH_TIMEOUT(roots->rowCount(), first, 5000);
+    roots->setNetwork({{"a/a", "A", "", ""}});
+    QCOMPARE(roots->rowCount(), first + 1);
+    QVERIFY(roots->index(first, 0).data(FSRoots::NetOfflineRole).toBool());
 }
 
 QTEST_MAIN(TstFsRoots)

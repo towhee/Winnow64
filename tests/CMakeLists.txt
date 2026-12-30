@@ -1121,6 +1121,13 @@ winnow_add_unit_test(tst_cloudroots unit/tst_cloudroots.cpp)
 winnow_add_unit_test(tst_netservers unit/tst_netservers.cpp
     ${CMAKE_SOURCE_DIR}/Utilities/netserversparse.cpp)
 target_link_libraries(tst_netservers PRIVATE Qt6::Network)
+# tst_netdrives pins Utilities/netdrives.h: the network drives added to Folders, which
+# mounted share is which, what is hidden, and the slow / fast verdict. No network.
+winnow_add_unit_test(tst_netdrives unit/tst_netdrives.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/netdrives.cpp
+    ${CMAKE_SOURCE_DIR}/Utilities/netdrives.h
+    ${CMAKE_SOURCE_DIR}/Utilities/netserversparse.cpp)
+target_link_libraries(tst_netdrives PRIVATE Qt6::Network)
 # tst_dirlisting pins Utilities/dirlisting.h, the one-call folder listing a network
 # folder loads from: the same files as QDir::Files, the same facts as QFileInfo.
 winnow_add_unit_test(tst_dirlisting unit/tst_dirlisting.cpp

@@ -4,6 +4,7 @@
 #include "Utilities/linux.h"
 #endif
 #include "Main/global.h"
+#include "Utilities/netdrives.h"
 #include "Develop/workingimagecache.h"
 #include "ImageFormats/Raw/rawformat.h"
 #include "Utilities/ingestprobe.h"
@@ -980,6 +981,12 @@ void ImageCache::setTargetRange(int key)
 
     float imgMB;
 
+    /*  NO READ-AHEAD ON A SLOW NETWORK DRIVE (Utilities/netdrives.h): the neighbors would
+        share the link with the image being looked at and make it late. Asked once, of the
+        current image. The range is still walked, so the images already read stay cached
+        and going back to one is instant. */
+    const bool readAhead = !NetDrives::instance().isSlow(pathAt(key));
+
     // Function to add to target range and to cache queue
     auto addToQueue = [&](int pos) {
 
@@ -1003,6 +1010,12 @@ void ImageCache::setTargetRange(int key)
         if (stateOf(fPath).status == ImageDecoder::Status::Invalid) {
             setStateCached(fPath, true);
             emit setCached(pos, fPath, G::CacheNone, instance);
+            return;
+        }
+
+        if (!readAhead && pos != key && !icd->contains(fPath)) {
+            if (toCache.contains(pos)) toCacheRemove(pos);      // passed by, not read yet
+            count++;
             return;
         }
 

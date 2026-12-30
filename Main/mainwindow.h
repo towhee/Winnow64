@@ -2021,6 +2021,8 @@ private slots:
     void revealFileFromContext();
     void syncFiltersFolder();
     void createFolderFromContext();
+    void addNetworkDrive();
+    void removeNetworkDrive();
     void revealInFileBrowser(QString path);
     void openInFinder();
     void openInExplorer();
@@ -2264,6 +2266,9 @@ private:
     QAction *exportDevelopedAction;     // Cmd/Ctrl+Shift+E: File, Develop + thumb context menus
     QAction *revealFileActionFromContext;
     QAction *createFolderFromContextAction;
+    QAction *addNetworkDriveAction;
+    QAction *removeNetworkDriveAction;
+    QString contextNetDrive;            // the network drive right-clicked in Folders
     QAction *copyFolderPathFromContextAction;
     QAction *copyImagePathFromContextAction;
     QAction *openWithMenuAction;

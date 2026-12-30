@@ -3,7 +3,7 @@
 #include <QCollator>
 #include <QDir>
 #include <QPointer>
-#include <QStorageInfo>
+#include <QFile>
 #include <QThreadPool>
 #include <QWidget>
 #include "Main/global.h"
@@ -18,7 +18,10 @@
 #pragma comment(lib, "dnsapi.lib")
 #pragma comment(lib, "netapi32.lib")
 #pragma comment(lib, "mpr.lib")
-#elif !defined(Q_OS_MAC)
+#elif defined(Q_OS_MAC)
+#include <sys/mount.h>
+#include <sys/param.h>
+#else
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -26,6 +29,7 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QProcess>
+#include <dirent.h>
 #include <unistd.h>
 #endif
 
@@ -48,8 +52,19 @@ void NetServers::start()
     NetServersPlatform::browse(this);
 }
 
+void NetServers::stop()
+{
+    if (!started) return;
+    started = false;
+    if (G::isLogger) G::log("NetServers::stop");
+    NetServersPlatform::stopBrowse();
+    seen.clear();
+    refs.clear();
+}
+
 void NetServers::found(const QString &name, const QString &host)
 {
+    if (!started) return;                           // an answer that came after stop()
     if (name.isEmpty() || isThisComputer(name)) return;
     if (refs[name]++ > 0) return;                   // seen on another interface too
     seen.append({name, host});
@@ -113,20 +128,23 @@ bool NetServers::isConnecting(const QString &serverName) const
     return connecting.contains(serverName);
 }
 
-void NetServers::connectTo(const QString &serverName, QWidget *parent)
+void NetServers::connectTo(const Server &server, const QString &share, QWidget *parent)
 {
+    const QString serverName = server.name;
     if (serverName.isEmpty() || connecting.contains(serverName)) return;
-    Server server{serverName, serverName};
-    for (const Server &s : servers()) if (s.name == serverName) server = s;
     if (G::isLogger) G::log("NetServers::connectTo", serverName + " " + server.host);
     connecting << serverName;
     /*  Held until done(): the sign-in and the share list are the system's, and may take
         as long as the user does, or as long as a sleeping server takes to wake. */
     if (G::popup)
-        G::popup->showPopupNow(tr("Connecting to %1 ...\n"
-                                  "Sign in and choose a shared folder if asked.")
-                                   .arg(serverName), 0, true, 0.75);
-    NetServersPlatform::connect(this, server, parent);
+        G::popup->showPopupNow(share.isEmpty()
+                                   ? tr("Connecting to %1 ...\n"
+                                        "Sign in and choose a shared folder if asked.")
+                                         .arg(serverName)
+                                   : tr("Connecting to %1 on %2 ...\n"
+                                        "Sign in if asked.").arg(share, serverName),
+                               0, true, 0.75);
+    NetServersPlatform::connect(this, server, share, parent);
 }
 
 void NetServers::done(const QString &serverName, bool ok, const QString &path,
@@ -149,20 +167,43 @@ void NetServers::done(const QString &serverName, bool ok, const QString &path,
 
 #if !defined(Q_OS_WIN)
 /*  macOS and Linux: network filesystems in the mount table. Not static: the macOS
-    half (netservers_mac.mm) uses it too. */
+    half (netservers_mac.mm) uses it too.
+
+    THE TABLE AS IT STANDS, never a question to a server: this runs on the GUI thread, at
+    startup and on every activation, and QStorageInfo::mountedVolumes asks every volume
+    for its size, which on a share whose computer is asleep waits for it. MNT_NOWAIT and
+    /proc/self/mounts answer from the kernel's own memory. */
 QList<NetServers::Share> netServersMountedShares()
 {
     QList<NetServers::Share> out;
-    for (const QStorageInfo &si : QStorageInfo::mountedVolumes()) {
-        if (!si.isValid()) continue;
-        const NetServers::Source src =
-            NetServers::parseMountSource(QString::fromUtf8(si.device()),
-                                         QString::fromUtf8(si.fileSystemType()));
-        if (src.host.isEmpty()) continue;
-        const QString root = QDir::fromNativeSeparators(si.rootPath());
+    auto note = [&out](const QString &device, const QString &fsType, const QString &root) {
+        const NetServers::Source src = NetServers::parseMountSource(device, fsType);
+        if (src.host.isEmpty()) return;
         const QString name = src.share.isEmpty() ? QDir(root).dirName() : src.share;
-        out.append({root, name, src.host});
+        out.append({root, name, src.host, src.rawHost});
+    };
+#if defined(Q_OS_MAC)
+    int n = getfsstat(nullptr, 0, MNT_NOWAIT);
+    if (n <= 0) return out;
+    QList<struct statfs> table(n + 8);              // room for one mounted meanwhile
+    n = getfsstat(table.data(), int(table.size() * sizeof(struct statfs)), MNT_NOWAIT);
+    for (int i = 0; i < n; ++i)
+        note(QString::fromUtf8(table[i].f_mntfromname),
+             QString::fromUtf8(table[i].f_fstypename),
+             QFile::decodeName(table[i].f_mntonname));
+#else
+    QFile f("/proc/self/mounts");
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    /*  "device root type options 0 0", with a space in a name written \040. */
+    auto plain = [](QByteArray s) {
+        s.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
+        return QFile::decodeName(s);
+    };
+    for (const QByteArray &line : f.readAll().split('\n')) {
+        const QList<QByteArray> w = line.split(' ');
+        if (w.size() >= 3) note(plain(w[0]), QString::fromUtf8(w[2]), plain(w[1]));
     }
+#endif
     return out;
 }
 #endif
@@ -176,6 +217,7 @@ namespace {
 
 NetServers *browseTarget = nullptr;
 DNS_SERVICE_CANCEL browseCancel{};
+bool browsing = false;
 
 void WINAPI browseCallback(DWORD status, PVOID, PDNS_RECORD records)
 {
@@ -224,9 +266,16 @@ void NetServersPlatform::browse(NetServers *ns)
     req.pBrowseCallback = browseCallback;
     req.pQueryContext = nullptr;
     const DNS_STATUS st = DnsServiceBrowse(&req, &browseCancel);
-    if (st != DNS_REQUEST_PENDING)
+    browsing = st == DNS_REQUEST_PENDING;
+    if (!browsing)
         G::issue("Comment", "Network computers are not listed: DnsServiceBrowse "
                  + QString::number(st), "NetServersPlatform::browse");
+}
+
+void NetServersPlatform::stopBrowse()
+{
+    if (browsing) DnsServiceBrowseCancel(&browseCancel);
+    browsing = false;
 }
 
 QList<NetServers::Share> NetServersPlatform::connected()
@@ -253,7 +302,7 @@ QList<NetServers::Share> NetServersPlatform::connected()
             const QString local = nr[i].lpLocalName
                 ? QString::fromWCharArray(nr[i].lpLocalName) + "/" : QString();
             const QString path = local.isEmpty() ? "//" + host + "/" + share : local;
-            out.append({path, share, host});
+            out.append({path, share, host, host});
         }
     }
     WNetCloseEnum(h);
@@ -261,7 +310,7 @@ QList<NetServers::Share> NetServersPlatform::connected()
 }
 
 void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &server,
-                                 QWidget *parent)
+                                 const QString &wanted, QWidget *parent)
 {
     /*  On a pool thread, because every step can wait on the network. The sign-in
         (CONNECT_PROMPT) is the Windows credential dialog, owned by Winnow's window. */
@@ -270,7 +319,7 @@ void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &serve
     const QString name = server.name;
     const QString host = reachableHost(server);
     const HWND hwnd = parent ? reinterpret_cast<HWND>(parent->window()->winId()) : nullptr;
-    QThreadPool::globalInstance()->start([self, owner, name, host, hwnd] {
+    QThreadPool::globalInstance()->start([self, owner, name, host, hwnd, wanted] {
         const std::wstring unc = (QStringLiteral("\\\\") + host).toStdWString();
         auto listShares = [&unc](QStringList &names) -> DWORD {
             SHARE_INFO_1 *info = nullptr;
@@ -312,6 +361,14 @@ void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &serve
             st = listShares(names);
         }
         if (st != NERR_Success) { finish(false, {}, errorText(st)); return; }
+        if (!wanted.isEmpty()) {
+            if (!names.contains(wanted, Qt::CaseInsensitive)) {
+                finish(false, {}, QObject::tr("it does not share a folder named %1")
+                                      .arg(wanted));
+                return;
+            }
+            names = QStringList{wanted};
+        }
         if (names.isEmpty()) {
             finish(false, {}, QObject::tr("it has no shared folders, or none you may open"));
             return;
@@ -401,12 +458,25 @@ bool askCredentials(QWidget *parent, const QString &server, QByteArray &answers)
 
 } // namespace
 
+namespace { QPointer<QProcess> avahi; }
+
+void NetServersPlatform::stopBrowse()
+{
+    if (!avahi) return;
+    avahi->disconnect();
+    avahi->kill();
+    avahi->waitForFinished(500);
+    avahi->deleteLater();
+    avahi = nullptr;
+}
+
 void NetServersPlatform::browse(NetServers *ns)
 {
     /*  avahi-browse, kept running: '=' lines name a resolved server (with its host
         name), '-' lines one that left. Missing (avahi-utils not installed): no servers
         are listed, and connected shares still are. */
     auto *p = new QProcess(ns);
+    avahi = p;
     QObject::connect(p, &QProcess::readyReadStandardOutput, ns, [ns, p] {
         while (p->canReadLine()) {
             const QString line = QString::fromUtf8(p->readLine()).trimmed();
@@ -433,16 +503,22 @@ QList<NetServers::Share> NetServersPlatform::connected()
     QList<NetServers::Share> out = netServersMountedShares();
     // what the file manager's "Connect to Server" made: gvfs FUSE directories
     const QDir gvfs(gvfsDir());
-    for (const QString &d : gvfs.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    // names only: a stat of one waits for its server
+    QStringList names;
+    if (DIR *dir = opendir(QFile::encodeName(gvfs.path()).constData())) {
+        while (const dirent *e = readdir(dir)) names << QFile::decodeName(e->d_name);
+        closedir(dir);
+    }
+    for (const QString &d : std::as_const(names)) {
         const NetServers::Source src = NetServers::parseGvfsName(d);
         if (src.host.isEmpty()) continue;
-        out.append({gvfs.filePath(d), src.share, src.host});
+        out.append({gvfs.filePath(d), src.share, src.host, src.rawHost});
     }
     return out;
 }
 
 void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &server,
-                                 QWidget *parent)
+                                 const QString &wanted, QWidget *parent)
 {
     QPointer<NetServers> self(ns);
     QPointer<QWidget> owner(parent);
@@ -453,16 +529,21 @@ void NetServersPlatform::connect(NetServers *ns, const NetServers::Server &serve
             if (self) NetServersPlatform::done(self, name, ok, path, error);
         }, Qt::QueuedConnection);
     };
-    QThreadPool::globalInstance()->start([owner, name, host, finish] {
+    QThreadPool::globalInstance()->start([owner, name, host, wanted, finish] {
         const QString base = "smb://" + host + "/";
         QString out, err;
         run("gio", {"mount", base}, out, err);              // may already be mounted
-        if (!run("gio", {"list", base}, out, err)) {
+        /*  A share asked for by name needs no list, which a guest may be refused. */
+        if (wanted.isEmpty() && !run("gio", {"list", base}, out, err)) {
             finish(false, {}, err.isEmpty() ? QObject::tr("the shares could not be listed")
                                              : err);
             return;
         }
         QStringList names;
+        if (!wanted.isEmpty()) {
+            names << wanted;
+            out.clear();
+        }
         for (QString n : out.split('\n', Qt::SkipEmptyParts)) {
             n = n.trimmed();
             if (n.endsWith('/')) n.chop(1);

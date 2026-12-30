@@ -341,7 +341,7 @@
   - [9.9 Horizontal Scroll in Folders, Filters and Keywords](#99-horizontal-scroll-in-folders-filters-and-keywords)
   - [9.10 Thumbnail Drag Rules](#910-thumbnail-drag-rules)
   - [9.11 Cloud Drives (iCloud Drive, OneDrive, Dropbox)](#911-cloud-drives-icloud-drive-onedrive-dropbox)
-  - [9.12 Network Computers in Folders](#912-network-computers-in-folders)
+  - [9.12 Network Drives in Folders](#912-network-drives-in-folders)
 - [10 Raw Decoding](#10-raw-decoding)
   - [10.1 Pipeline](#101-pipeline)
     - [10.1.1 Why the Decode Stops at Camera-Native](#1011-why-the-decode-stops-at-camera-native)
@@ -5381,7 +5381,7 @@ Key files: Views/iconview.cpp, Utilities/dragintent.h, Utilities/mac.mm, File/fs
 
 ### 9.11 Cloud Drives (iCloud Drive, OneDrive, Dropbox)
 
-The Folders tree lists each cloud drive as a top-level row beside "/", with a drawn cloud glyph in G::cloudColor and the provider's own name ("iCloud Drive", "OneDrive", "OneDrive - Contoso", "Dropbox", "Google Drive"). Network computers (Finder's "Network" locations) are not covered: a mounted share already shows under /Volumes.
+The Folders tree lists each cloud drive as a top-level row beside "/", with a drawn cloud glyph in G::cloudColor and the provider's own name ("iCloud Drive", "OneDrive", "OneDrive - Contoso", "Dropbox", "Google Drive"). Network drives are in [9.12](#912-network-drives-in-folders).
 
 **Where they are.** Utilities/cloudroots.h (CloudRoots::roots, cached, mutex-guarded) finds them. They are ordinary local folders, but on macOS under the hidden ~/Library, which FSFilter hides, so without this they could not be reached at all.
 
@@ -5429,37 +5429,105 @@ Status (2026-12-16): tst_fsroots, tst_cloudroots pass (scratchpad build); tst_fi
 
 Key files: Utilities/cloudroots.*, Utilities/cloudthumbs.* (+ cloudthumbs_mac.mm), File/fsroots.*, File/clouddownload.*, File/fstree.cpp, Cache/reader.cpp, Cache/imagedecoder.cpp, Cache/catalog.cpp, Datamodel/filters.cpp, Main/initialize.cpp (createFSTree), Main/mainwindow.cpp.
 
-### 9.12 Network Computers in Folders
+### 9.12 Network Drives in Folders
 
-Finder's "Network" computers (Boson, MacBookProRetina, a NAS) are rows in the Folders tree, after the cloud drives, each holding its CONNECTED SHARES:
+Folders shows only the network drives the user ADDED (Folders context menu > Add network
+drive..., 2026-12-30), after the cloud drives, one row each:
 
 ```
   /
   iCloud Drive
-  Boson                 a network computer (server row)
-  MacBookProRetina
-    Pictures            a connected share = /Volumes/Pictures
+  Photos (Boson)                 opened: a folder (/Volumes/Photos)
+  Pictures (MacBookProRetina)    not opened this session: dimmed, a click connects
 ```
 
-**Finding them (Utilities/netservers.h).** Bonjour, the source of Finder's list: every Mac with File Sharing on, and most NAS boxes, advertise _smb._tcp. Browsed continuously from FSTree::createModel (NetServers::start), so a computer that sleeps or wakes leaves or arrives (serversChanged -> FSTree::refreshNetwork). This computer's own advertisement is left out (isThisComputer). A name seen on several interfaces is counted, and goes when the last one does.
+**Why only those.** Until 2026-12-30 Winnow browsed the network from startup to quit,
+listed every computer it found, and showed every share the system had mounted. A share
+stalls the GUI thread even when every call of ours is off it. Measured on Quark, probe
+2026-12-30, QFileSystemModel::fetchMore (the call that lists a folder, GUI thread):
+
+```
+  /Users, /Volumes, /Volumes/Yukon          1 to 13 ms
+  /Volumes/Pictures (the share)             8 to 1,058 ms
+  the same with DontWatchForChanges         0.1 to 0.3 ms, once 106
+```
+
+The time is mostly Qt adding the folder to its watcher. The option is for the whole model,
+so turning it off would also end the live update of local folders; it is left on, and a
+share is not listed before the user opens it. A full startup trace with a share connected
+has not been taken.
+
+**The list (Utilities/netdrives.h, NetDrives).** Computer, host, share and last speed, in
+settings ("NetworkDrives"); never a user name or password. The key ignores how the
+computer is spelled (NetServers::matchKey). What is mounted is pushed in by
+FSTree::refreshNetwork (startup, activation, a mount change, a connection), which reads
+the system's table and never waits for a server: getfsstat MNT_NOWAIT on macOS,
+/proc/self/mounts and the names in the gvfs folder on Linux, WNetOpenEnum on Windows.
+
+**Opened, not only mounted (FSTree::openedNetDrives).** A drive is a folder in the tree
+once the user opens it in this session. One that is still mounted from before stays dimmed
+until it is clicked, because its computer may be asleep, and then one stat waits for many
+seconds. A mounted share that is not shown as a folder is kept out of /Volumes too
+(FSFilter::setHiddenMounts), as is a mapped drive letter on Windows (readMountedDrives
+lists network letters without asking them). Selecting a folder on a share (a bookmark)
+opens its drive, and adds it when it was not added, with a popup (FSTree::select).
+
+**The rows (File/fsroots.h, setNetwork).** An opened drive is a synthetic root exactly
+like a cloud drive. One that is not has nothing in the source behind it (an offline row,
+NetOfflineRole); its internal id is (stable id << 3) | 2, so a drive that comes or goes
+does not re-point the persistent indexes of the rows after it.
+
+**Adding (Dialogs/addnetworkdrivedlg.h).** Shares already connected, with their speed;
+drives already added, disabled; computers found; and an address box (smb://nas/photos,
+\\\\nas\photos, 10.0.0.5). The network is searched while the dialog is open and at no
+other time (NetServers::start / stop):
 
 ```
   macOS    dns_sd DNSServiceBrowse, drained by a QSocketNotifier (netservers_mac.mm)
   Windows  DnsServiceBrowse (windns.h, Windows 10 1809+); TTL 0 = goodbye
-  Linux    avahi-browse -p -r -k _smb._tcp, kept running; none if avahi-utils is missing
+  Linux    avahi-browse -p -r -k _smb._tcp; none if avahi-utils is missing
 ```
 
-**Connected shares** are read from the system each time (NetServers::shares): macOS and Linux network filesystems in the mount table (smbfs, afpfs, cifs, smb3, nfs, webdav) and Linux gvfs folders under /run/user/<uid>/gvfs; Windows WNetOpenEnum(RESOURCE_CONNECTED). Each is attributed to a server by its host (parseMountSource, parseGvfsName), matched to a Bonjour name by matchKey ("MacBook-Pro-Retina.local" = "MacBookProRetina"). A share whose host no Bonjour name matches (a NAS reached by IP) makes a server row of its own. Refreshed on a mount change (MW::onVolumesChanged), on app activation, and after a connection. Measured on Quark 2026-12-16: /Volumes/Pictures (smbfs, "//...@MacBookProRetina._smb._tcp.local/Pictures") -> MacBookProRetina / Pictures; Quark recognized as this computer.
+The dialog only chooses. FSTree connects after it has closed, so the system's sign-in is
+not behind a modal window.
 
-**The rows (File/fsroots.h, setNetwork).** A server row has nothing in the source behind it (mapToSource is invalid); its internal id is (stable id << 3) | 2, so a computer that leaves does not re-point the persistent indexes of the rows after it. A connected share is a synthetic root, exactly like a cloud root, parented by its server; its row under /Volumes becomes the hidden duplicate. FSFilter always shows server rows (NetServerRole). A drop on a server row is refused (no folder).
+**Removing** (the row's context menu) takes the drive off the list. It stays connected and
+no file is touched.
 
-**Connecting.** A click on a computer with nothing connected, or expanding it, connects (FSTree::connectToServer -> NetServers::connectTo). The system does the sign-in, so Winnow never sees a password:
+**Connecting** (FSTree::openNetDrive, connectToServer -> NetServers::connectTo). A drive
+still mounted is asked whether it is there on a pool thread, under a popup "Opening ...",
+since a sleeping computer takes long to answer. Otherwise the system does the sign-in, so Winnow never sees a password, except on Linux, where a dialog passes
+it to gio. An added drive's share is asked for by name; for a computer the user chooses:
 
-- macOS: NetFSMountURLAsync on smb://<name>._smb._tcp.local with kNAUIOptionAllowUI: the sign-in window (or the keychain) and the share list Finder's "Connect As" shows. The share mounts in /Volumes.
-- Windows: NetShareEnum lists the disk shares; access denied signs in to \\host\IPC$ with WNetAddConnection3 CONNECT_INTERACTIVE | CONNECT_PROMPT (the Windows credential dialog); a share is chosen in a list when there are several, then connected. The host is <name>.local (spaces to dashes), which Windows resolves by mDNS. UNTESTED.
-- Linux: gio (gvfs): `gio list smb://host/` for the shares, a list to choose from, `gio mount smb://host/share`; when the guest attempt is refused, a name/domain/password dialog answers gio's questions on its stdin. UNTESTED.
+- macOS: NetFSMountURLAsync on smb://<host>[/share] with kNAUIOptionAllowUI: the sign-in
+  window (or the keychain) and Finder's share list. EEXIST counts as connected.
+- Windows: NetShareEnum, then WNetAddConnection3; the Windows credential dialog. UNTESTED.
+- Linux: gio (gvfs). A named share is mounted without listing the others. UNTESTED.
 
-ANNOUNCED: a held popup "Connecting to <name> ... Sign in and choose a shared folder if asked." from the start until it ends, reset LAST; a failure is a 6 s popup with the reason and an issue Warning; a cancel is silent. On success the server opens and the share is selected and LOADED (FSTree::onNetworkConnected), as Finder opens the share it connects to. A folder listing on a network volume already announces itself ([9.11](#911-cloud-drives-icloud-drive-onedrive-dropbox), "Slow listings are announced").
+ANNOUNCED: a held popup until it ends, reset LAST; a failure is a 6 s popup with the
+reason and an issue Warning; a cancel is silent and the row stays dimmed. On success
+whatever was mounted is added (macOS lets several shares be chosen), and the first is
+selected and LOADED (FSTree::onNetworkConnected).
+
+**Fast or slow (NetDrives::classify).** Known only by reading. MacBookProRetina's Pictures
+gave 4.8 to 7.7 MB/s in 2 MB reads (2026-12-30).
+
+- MEASURED once a session per drive, on a pool thread, when the first folder with a file
+  of 2 MB or more is loaded: up to four uncached 2 MB reads of its largest file, 2 s at
+  most (NetDrives::measure, from DataModel::addFolder). The drive is never searched for a
+  file to read: that took most of a 37 s probe.
+- REFINED by NetFetch's reads of the image on screen, not the background ones, which share
+  the link. The figure is the median of the last 9 reads.
+- Slow below 25 MB/s, fast above 35, in between unchanged. Not measured counts as slow.
+  The last figure is kept in settings. It is shown in the row's tooltip and the dialog.
+
+On a SLOW drive:
+- no image counts in Folders (FSModel::data): blank, and the tooltip says why;
+- no read-ahead (ImageCache::setTargetRange): only the current image is queued. The range
+  is still walked, so images already read stay cached.
+
+Bookmarks on any network drive have no count: BookMarks::diskCount stats every file on the
+GUI thread, ~7 ms each, at startup and after each file operation.
 
 **Speed on a share: never a stat per file on the GUI thread.** Over SMB every stat is a round trip, ~7 ms, and is not cached (a second pass is as slow). Measured 2026-12-16, Quark reading MacBookProRetina's Pictures (142 folders; "Big Folder renamed" holds 3,034 images):
 
@@ -5473,7 +5541,7 @@ ANNOUNCED: a held popup "Connecting to <name> ... Sign in and choose a shared fo
 ```
 
 What is done about it:
-- **Expand arrows** (FSModel::hasChildren): for a path under a connected share (setSlowRoots, from FSTree::refreshNetwork; UNC paths always) the answer is read on a 4-thread pool and cached; the arrow shows until then, and childrenKnown (coalesced 150 ms) re-lays the view out so the arrows of leaf folders go. All 142 folders answer in about 2 s, with the window live. Everywhere, the answer is FSModel::hasSubfolder: readdir's d_type / FindFirstFileEx with FindExSearchLimitToDirectories, no stat per entry (local folders gain too).
+- **Expand arrows** (FSModel::hasChildren): for a path under a mounted share (setSlowRoots, from FSTree::applyNetDrives; UNC paths always) the answer is read on a 4-thread pool and cached; the arrow shows until then, and childrenKnown (coalesced 150 ms) re-lays the view out so the arrows of leaf folders go. All 142 folders answer in about 2 s, with the window live. Everywhere, the answer is FSModel::hasSubfolder: readdir's d_type / FindFirstFileEx with FindExSearchLimitToDirectories, no stat per entry (local folders gain too).
 - **Folder watching** (FSTree::visibleFolderPaths): share folders are never put in FSTree's QFileSystemWatcher. Qt's FSEvents engine stats its watched folders again on every event under them, holding its lock; over SMB that held it for seconds, and removePaths on the GUI thread waited -- the second beachball, sampled 2026-12-16 (updateWatchedFolders -> removePaths -> lockInternal; engine queue in checkDir -> stat). FSEvents does not report server-side changes anyway; Refresh does.
 - **Image counts** (ImageCounter): one per folder at a time (it was one more thread per repaint while a count was out); "…" until it lands; on a share counted from the names alone (FSModel::entryNames), so a zero-byte file there is counted.
 - **Listing a share folder's subfolders** is QFileSystemModel's own thread, which stats every entry (~20 s for 3,000 images). FSModel::fetchMore says when one starts; after 0.5 s FSTree::onListingTick shows "Reading the folders in X on <computer> ... n s" until directoryLoaded (reset LAST); after 120 s it gives up with a popup and an issue Warning.
@@ -5490,11 +5558,18 @@ What is done about it:
 - STOPPABLE AT ANY TIME, with Esc (MW::keyReleaseEvent, first in the chain): NetFetch::cancelAll, CloudDownload::cancel (a cloud download is stoppable now too) and FSTree::cancelListings (closes share folders still listing). A loading folder stops too. Every read ends at its next chunk; what the user sees stops AT ONCE even when a read() is stuck in a network stall (one returned 5 s later, measured). After Esc nothing new starts in the background: the thumbnails not read show "Not read / select to read" (Reader::Placeholder::Stopped), the decoder's verdict is Status::Cancelled, terminal in ImageCache::okToDecode. Selecting an image (or opening the loupe on it) asks for it again: NetFetch::allow, ImageCache::invalidate, the tile dropped and the row re-read (MW::updateNetForeground). A new folder forgets every stop (NetFetch::allow("") after DataModel::clearDataModel). Moving to another image ends the old image's foreground read (Aborted, not stopped).
 - Measured on the share, scratchpad probe 2026-12-16: 2 background reading + 1 waiting; the loupe image started beside them and both background reads froze at their next chunk; after Esc nothing was visible at once and every thread had returned within 0.1-5 s; a new background read after Esc was refused in 17 ms.
 
-Not covered: disconnecting (Eject in Finder, or unmount); Windows computers that do not advertise Bonjour (they appear once a share is connected); AFP-only servers.
+Not covered: disconnecting (Eject, or the system's file browser); AFP-only servers.
+MountSnapshot::take and VolumeMonitor (Library availability) still ask every mounted
+volume through QStorageInfo, so a mounted share whose computer is asleep may delay those.
 
-Status (2026-12-16): tst_fsroots (server rows, under QAbstractItemModelTester) and tst_netservers (parsers) pass in a scratchpad build; untested in-app on all platforms.
+Status (2026-12-30): tst_fsroots (under QAbstractItemModelTester), tst_netdrives and
+tst_netservers pass on macOS; untested in-app on all platforms, and the Windows and Linux
+code has not been compiled.
 
-Key files: Utilities/netservers.* (+ netservers_mac.mm, netserversparse.cpp), Utilities/dirlisting.*, File/fsroots.*, File/fstree.cpp, Datamodel/datamodel.cpp (addFolder).
+Key files: Utilities/netdrives.*, Utilities/netservers.* (+ netservers_mac.mm,
+netserversparse.cpp), Dialogs/addnetworkdrivedlg.*, Utilities/dirlisting.*,
+File/fsroots.*, File/fstree.cpp, File/netfetch.*, Cache/imagecache.cpp,
+Datamodel/datamodel.cpp (addFolder).
 
 ## 10 Raw Decoding
 

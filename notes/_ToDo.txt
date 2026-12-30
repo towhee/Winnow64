@@ -1,8 +1,12 @@
 WHAT'S NEW
-- Follow an exported file.
+- Follow an exported file to it's new location.
 - Connect brush strokes with a straight stroke.
 - New Lighting mask.
 - Masks now rotate when the image is rotated.
+- Restructured help.
+- Panning a crop is more intuitive.
+- Accessing network drives is now optional to improve performance.
+
 
 BUGS / TO DO
 - Spline curves?

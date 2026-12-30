@@ -62,7 +62,7 @@ NetServers::Source NetServers::parseMountSource(const QString &device, const QSt
     if (fs == "webdav") {
         const QUrl u(d);
         const QString share = u.path().section('/', -1, -1, QString::SectionSkipEmpty);
-        return {serverNameOf(u.host()), share};
+        return {serverNameOf(u.host()), share, u.host()};
     }
     if (fs.startsWith("nfs")) {
         // host:/export/path
@@ -70,7 +70,7 @@ NetServers::Source NetServers::parseMountSource(const QString &device, const QSt
         if (colon <= 0) return {};
         const QString path = d.mid(colon + 1);
         return {serverNameOf(d.left(colon)),
-                path.section('/', -1, -1, QString::SectionSkipEmpty)};
+                path.section('/', -1, -1, QString::SectionSkipEmpty), d.left(colon)};
     }
     // smb / afp / cifs: //[user[;domain]@]host[:port]/share[/sub]
     while (d.startsWith('/') || d.startsWith('\\')) d.remove(0, 1);
@@ -82,7 +82,7 @@ NetServers::Source NetServers::parseMountSource(const QString &device, const QSt
     const int colon = hostPart.lastIndexOf(':');
     if (colon > 0 && !hostPart.contains("::")) hostPart = hostPart.left(colon);
     if (hostPart.isEmpty()) return {};
-    return {serverNameOf(hostPart), share};
+    return {serverNameOf(hostPart), share, hostPart};
 }
 
 NetServers::Source NetServers::parseGvfsName(const QString &dirName)
@@ -101,7 +101,7 @@ NetServers::Source NetServers::parseGvfsName(const QString &dirName)
     }
     if (kind != "smb-share" && kind != "afp-volume") return {};
     if (host.isEmpty() || share.isEmpty()) return {};
-    return {serverNameOf(host), share};
+    return {serverNameOf(host), share, host};
 }
 
 QString NetServers::parseAvahiLine(const QString &line)

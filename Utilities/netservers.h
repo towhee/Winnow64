@@ -10,13 +10,13 @@
 class QWidget;
 
 /*
-    NETWORK COMPUTERS FOR THE FOLDERS TREE: the file servers Finder lists under
-    "Network" (Boson, MacBookProRetina, a NAS), and the shares of theirs that are
-    connected.
+    NETWORK COMPUTERS: the file servers Finder lists under "Network" (Boson,
+    MacBookProRetina, a NAS), and the shares of theirs that are connected. Which of them
+    Folders shows is the user's choice (Utilities/netdrives.h).
 
     FINDING THEM. Finder's list is Bonjour: every Mac with File Sharing on, and most NAS
-    boxes, advertise _smb._tcp on the local network. Browsed continuously, so a computer
-    that wakes or sleeps comes and goes:
+    boxes, advertise _smb._tcp on the local network. Browsed while the Add Network
+    Drive dialog is open, so a computer that wakes or sleeps comes and goes in it:
       macOS    dns_sd (DNSServiceBrowse), part of the system (netservers_mac.mm)
       Windows  DnsServiceBrowse (windns.h, Windows 10 1809+), an mDNS browse of its own
       Linux    avahi-browse, when avahi-utils is installed; nothing otherwise
@@ -24,7 +24,8 @@ class QWidget;
     old NAS, one reached by IP) still appears once one of its shares is connected:
     every connected share's server is a server.
 
-    WHAT IS CONNECTED. shares() reads it fresh each time, from the mount table:
+    WHAT IS CONNECTED. shares() reads it fresh each time, from the mount table, and never
+    waits for a server (the table is read as it stands):
       macOS    smbfs / afpfs / nfs / webdav mounts, at /Volumes/<share>
       Linux    cifs / smb3 / nfs mounts, and gvfs's FUSE directories under
                /run/user/<uid>/gvfs (what the file manager's "Connect" makes)
@@ -56,27 +57,34 @@ public:
         QString path;           // where it is browsed: /Volumes/Pictures, //nas/photos
         QString name;           // "Pictures"
         QString server;         // Server::name it belongs to
+        QString host;           // the host as the system spells it, to connect again
     };
 
     static NetServers &instance();
 
-    /*  Start browsing (idempotent). GUI thread. */
+    /*  Look for computers, and stop looking. GUI thread. Only while the Add Network
+        Drive dialog is open (Dialogs/addnetworkdrivedlg.h): it used to run from startup
+        to quit. stop() forgets the computers seen. */
     void start();
+    void stop();
     /*  The servers seen, plus each connected share's server, by name. */
     QList<Server> servers() const;
+    /*  The computers found by the search alone. */
+    QList<Server> found() const { return seen; }
     /*  The connected shares, read now. */
     QList<Share> shares() const;
     /*  The computer a path is on, for messages ("from MacBookProRetina"); "the network"
         when no connected share holds it. */
     QString serverOf(const QString &path) const;
 
-    /*  Connect to server: sign in and choose a share, the system's way. finished() when
-        it ends. Ignored while one is already connecting to the same server. */
-    void connectTo(const QString &serverName, QWidget *parent);
+    /*  Connect to server: sign in, the system's way, and choose a share unless one is
+        given. connectFinished() when it ends. Ignored while one is already connecting to
+        the same server. A share already connected must not be asked for. */
+    void connectTo(const Server &server, const QString &share, QWidget *parent);
     bool isConnecting(const QString &serverName) const;
 
     /* Pure helpers, exposed for tests. */
-    struct Source { QString host; QString share; };
+    struct Source { QString host; QString share; QString rawHost = QString(); };
     /*  The server and share a mount came from, from its device string and filesystem
         type: "//me@Boson._smb._tcp.local/Photos" smbfs -> {"Boson", "Photos"};
         "nas.local:/volume1/photos" nfs -> {"nas", "photos"}. Empty for a local mount. */
@@ -128,8 +136,10 @@ struct NetServersPlatform
     /*  Connected shares, server = the raw host they came from (NetServers
         attributes them to a server). */
     static QList<NetServers::Share> connected();
+    static void stopBrowse();
+    /*  share empty = the user chooses. */
     static void connect(NetServers *ns, const NetServers::Server &server,
-                        QWidget *parent);
+                        const QString &share, QWidget *parent);
 
     // for the platform code, which is not a friend's member function in a lambda
     static void found(NetServers *ns, const QString &name, const QString &host)

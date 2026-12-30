@@ -35,9 +35,9 @@ bool isTagged(const void *p)
     return (reinterpret_cast<quintptr>(p) & 7) == 1;
 }
 
-/*  A server row's internal id: (id << 3) | 2, see fsroots.h. */
-quintptr serverTag(quint32 id) { return (quintptr(id) << 3) | 2; }
-bool isServerTag(quintptr v) { return (v & 7) == 2; }
+/*  An offline row's internal id: (id << 3) | 2, see fsroots.h. */
+quintptr offlineTag(quint32 id) { return (quintptr(id) << 3) | 2; }
+bool isOfflineTag(quintptr v) { return (v & 7) == 2; }
 
 } // namespace
 
@@ -74,7 +74,7 @@ void FSRoots::setIconColor(const QColor &color)
         return ic;
     }();
     for (int k = 0; k < roots.size(); ++k) {
-        if (roots[k].server) continue;                  // a share keeps its own icon
+        if (roots[k].net) continue;                     // it has the network icon
         const QModelIndex i = synthetic(k, 0);
         emit dataChanged(i, i, {Qt::DecorationRole});
     }
@@ -83,10 +83,15 @@ void FSRoots::setIconColor(const QColor &color)
 void FSRoots::setNetworkIcon(const QIcon &icon)
 {
     networkIcon = icon;
-    for (int s = 0; s < servers.size(); ++s) {
-        const QModelIndex i = serverRow(s, 0);
+    for (int s = 0; s < nets.size(); ++s) {
+        const QModelIndex i = netRow(s, 0);
         emit dataChanged(i, i, {Qt::DecorationRole});
     }
+}
+
+void FSRoots::setOfflineColor(const QColor &color)
+{
+    offlineColor = color;
 }
 
 QFileSystemModel *FSRoots::fs() const
@@ -142,10 +147,22 @@ FSRoots::Root FSRoots::makeRoot(const CloudRoots::Root &info) const
 
 void FSRoots::removeRoot(int k)
 {
-    const QModelIndex parent = parentOfRoot(k);
+    /*  A network drive goes as a whole; the next setNetwork puts it back, offline. */
+    for (int s = 0; s < nets.size(); ++s)
+        if (nets[s].id == roots[k].net) { removeNet(s); return; }
     const int row = rowOfRoot(k);
-    beginRemoveRows(parent, row, row);
+    beginRemoveRows(QModelIndex(), row, row);
     roots.removeAt(k);
+    endRemoveRows();
+}
+
+void FSRoots::removeNet(int s)
+{
+    const int row = sourceTopRows() + cloudCount() + s;
+    beginRemoveRows(QModelIndex(), row, row);
+    const int k = rootOfNet(nets[s].id);
+    if (k >= 0) roots.removeAt(k);
+    nets.removeAt(s);
     endRemoveRows();
 }
 
@@ -153,7 +170,7 @@ void FSRoots::setRoots(const QList<CloudRoots::Root> &wanted)
 {
     // gone: remove from the end so the rows above keep their numbers
     for (int k = roots.size() - 1; k >= 0; --k) {
-        if (roots[k].server) continue;                  // a network share: setNetwork's
+        if (roots[k].net) continue;                     // a network drive: setNetwork's
         bool keep = false;
         for (const CloudRoots::Root &w : wanted) keep |= w.path == roots[k].info.path;
         if (keep && roots[k].src.isValid()) continue;
@@ -163,7 +180,7 @@ void FSRoots::setRoots(const QList<CloudRoots::Root> &wanted)
     for (const CloudRoots::Root &w : wanted) {
         int k = -1;
         for (int i = 0; i < roots.size(); ++i)
-            if (!roots[i].server && roots[i].info.path == w.path) k = i;
+            if (!roots[i].net && roots[i].info.path == w.path) k = i;
         if (k >= 0) {
             if (roots[k].info.name != w.name || roots[k].info.provider != w.provider) {
                 roots[k].info = w;
@@ -177,149 +194,110 @@ void FSRoots::setRoots(const QList<CloudRoots::Root> &wanted)
             row count as it stands. */
         Root r = makeRoot(w);
         if (!r.src.isValid()) continue;     // the folder is not there
-        const int row = sourceTopRows() + topRootCount();
+        const int row = sourceTopRows() + cloudCount();
         beginInsertRows(QModelIndex(), row, row);
         roots << r;
         endInsertRows();
     }
 }
 
-void FSRoots::setNetwork(const QList<NetServers::Server> &wantedServers,
-                         const QList<NetServers::Share> &wantedShares)
+void FSRoots::setNetwork(const QList<NetDrive> &wanted)
 {
-    auto serverId = [this](const QString &name) -> quint32 {
-        for (const Server &sv : std::as_const(servers)) if (sv.name == name) return sv.id;
-        return 0;
-    };
-    auto nameOfId = [this](quint32 id) -> QString {
-        for (const Server &sv : std::as_const(servers)) if (sv.id == id) return sv.name;
-        return QString();
-    };
-    QSet<QString> wantedNames;
-    for (const NetServers::Server &w : wantedServers) wantedNames.insert(w.name);
-
-    // shares gone, moved to another server, or whose server is gone
-    for (int k = roots.size() - 1; k >= 0; --k) {
-        if (!roots[k].server) continue;
-        const QString server = nameOfId(roots[k].server);
+    // gone, or connected / disconnected / mounted elsewhere: its row is remade below
+    for (int s = nets.size() - 1; s >= 0; --s) {
         bool keep = false;
-        for (const NetServers::Share &w : wantedShares)
-            keep |= w.path == roots[k].info.path && w.server == server;
-        if (keep && wantedNames.contains(server) && roots[k].src.isValid()) continue;
-        removeRoot(k);
+        for (const NetDrive &w : wanted)
+            keep |= w.key == nets[s].info.key && w.path == nets[s].info.path;
+        const int k = rootOfNet(nets[s].id);
+        if (keep && !nets[s].info.path.isEmpty() && (k < 0 || !roots[k].src.isValid()))
+            keep = false;                               // shown offline, or its node went
+        if (!keep) removeNet(s);
     }
-    // servers gone (their shares went above)
-    const int base = sourceTopRows() + topRootCount();
-    for (int s = servers.size() - 1; s >= 0; --s) {
-        if (wantedNames.contains(servers[s].name)) continue;
-        beginRemoveRows(QModelIndex(), base + s, base + s);
-        servers.removeAt(s);
-        endRemoveRows();
-    }
-    // servers new, in name order
-    for (const NetServers::Server &w : wantedServers) {
-        if (serverId(w.name)) continue;
-        int pos = 0;
-        while (pos < servers.size()
-               && QString::compare(servers[pos].name, w.name, Qt::CaseInsensitive) < 0)
-            ++pos;
-        beginInsertRows(QModelIndex(), base + pos, base + pos);
-        servers.insert(pos, {w.name, nextServerId++});
-        endInsertRows();
-    }
-    // shares new; a kept one renamed
-    for (const NetServers::Share &w : wantedShares) {
-        const quint32 id = serverId(w.server);
-        if (!id) continue;
-        int k = -1;
-        for (int i = 0; i < roots.size(); ++i)
-            if (roots[i].server == id && roots[i].info.path == w.path) k = i;
-        if (k >= 0) {
-            if (roots[k].info.name != w.name) {
-                roots[k].info.name = w.name;
-                const QModelIndex i = synthetic(k, 0);
-                emit dataChanged(i, i);
-            }
+    // what is left is in the wanted order, so each new one goes in at its own place
+    for (int i = 0; i < wanted.size(); ++i) {
+        const NetDrive &w = wanted.at(i);
+        if (i < nets.size() && nets[i].info.key == w.key) {
+            if (nets[i].info.title == w.title && nets[i].info.tip == w.tip) continue;
+            nets[i].info = w;
+            const QModelIndex at = netRow(i, 0);
+            emit dataChanged(at, at);
             continue;
         }
-        Root r = makeRoot({w.path, w.name, w.server});
-        if (!r.src.isValid()) continue;
-        r.server = id;
-        int s = 0;
-        while (servers[s].id != id) ++s;
-        const int row = sharesOf(id);
-        beginInsertRows(serverRow(s, 0), row, row);
-        roots << r;
+        /*  Resolve the node BEFORE announcing the row, as in setRoots. One that cannot be
+            resolved is shown as not connected. */
+        Root r;
+        if (!w.path.isEmpty()) r = makeRoot({w.path, w.title, QString()});
+        const int row = sourceTopRows() + cloudCount() + i;
+        beginInsertRows(QModelIndex(), row, row);
+        nets.insert(i, {w, nextNetId++});
+        if (r.src.isValid()) {
+            r.net = nets[i].id;
+            roots << r;
+        }
         endInsertRows();
     }
 }
 
-QString FSRoots::serverName(const QModelIndex &proxy) const
+QString FSRoots::netDriveKey(const QModelIndex &proxy) const
 {
-    const int s = serverOf(proxy);
-    return s >= 0 ? servers[s].name : QString();
+    const int s = netOf(proxy);
+    return s >= 0 ? nets[s].info.key : QString();
 }
 
-QModelIndex FSRoots::serverIndex(const QString &name) const
-{
-    for (int s = 0; s < servers.size(); ++s)
-        if (servers[s].name == name) return serverRow(s, 0);
-    return QModelIndex();
-}
-
-int FSRoots::topRootCount() const
+int FSRoots::cloudCount() const
 {
     int n = 0;
-    for (const Root &r : roots) if (!r.server) ++n;
+    for (const Root &r : roots) if (!r.net) ++n;
     return n;
 }
 
-int FSRoots::sharesOf(quint32 server) const
-{
-    int n = 0;
-    for (const Root &r : roots) if (r.server == server) ++n;
-    return n;
-}
-
-int FSRoots::rootAt(quint32 server, int pos) const
+int FSRoots::cloudAt(int pos) const
 {
     for (int k = 0; k < roots.size(); ++k)
-        if (roots[k].server == server && pos-- == 0) return k;
+        if (!roots[k].net && pos-- == 0) return k;
+    return -1;
+}
+
+int FSRoots::rootOfNet(quint32 id) const
+{
+    for (int k = 0; k < roots.size(); ++k) if (id && roots[k].net == id) return k;
     return -1;
 }
 
 int FSRoots::rowOfRoot(int k) const
 {
+    if (roots[k].net) {
+        for (int s = 0; s < nets.size(); ++s)
+            if (nets[s].id == roots[k].net) return sourceTopRows() + cloudCount() + s;
+        return -1;
+    }
     int pos = 0;
-    for (int i = 0; i < k; ++i) if (roots[i].server == roots[k].server) ++pos;
-    return roots[k].server ? pos : sourceTopRows() + pos;
+    for (int i = 0; i < k; ++i) if (!roots[i].net) ++pos;
+    return sourceTopRows() + pos;
 }
 
-QModelIndex FSRoots::parentOfRoot(int k) const
+QModelIndex FSRoots::netRow(int s, int column) const
 {
-    if (k < 0 || k >= roots.size() || !roots[k].server) return QModelIndex();
-    for (int s = 0; s < servers.size(); ++s)
-        if (servers[s].id == roots[k].server) return serverRow(s, 0);
-    return QModelIndex();
+    if (s < 0 || s >= nets.size()) return QModelIndex();
+    const int k = rootOfNet(nets[s].id);
+    if (k >= 0) return synthetic(k, column);
+    return createIndex(sourceTopRows() + cloudCount() + s, column, offlineTag(nets[s].id));
 }
 
-QModelIndex FSRoots::serverRow(int s, int column) const
+bool FSRoots::isOfflineRow(const QModelIndex &proxy) const
 {
-    if (s < 0 || s >= servers.size()) return QModelIndex();
-    return createIndex(sourceTopRows() + topRootCount() + s, column,
-                       serverTag(servers[s].id));
+    return proxy.isValid() && proxy.model() == this && isOfflineTag(proxy.internalId());
 }
 
-bool FSRoots::isServerRow(const QModelIndex &proxy) const
+int FSRoots::netOf(const QModelIndex &proxy) const
 {
-    return proxy.isValid() && proxy.model() == this && isServerTag(proxy.internalId());
-}
-
-int FSRoots::serverOf(const QModelIndex &proxy) const
-{
-    if (!isServerRow(proxy)) return -1;
-    const quint32 id = quint32(proxy.internalId() >> 3);
-    for (int s = 0; s < servers.size(); ++s) if (servers[s].id == id) return s;
+    quint32 id = 0;
+    if (isOfflineRow(proxy)) id = quint32(proxy.internalId() >> 3);
+    else if (isSynthetic(proxy)) {
+        const int k = rootOfPointer(untag(proxy.internalPointer()));
+        if (k >= 0) id = roots[k].net;
+    }
+    for (int s = 0; id && s < nets.size(); ++s) if (nets[s].id == id) return s;
     return -1;
 }
 
@@ -376,13 +354,13 @@ bool FSRoots::isSynthetic(const QModelIndex &proxy) const
 bool FSRoots::isDuplicate(const QModelIndex &proxy) const
 {
     return proxy.isValid() && proxy.model() == this && !isTagged(proxy.internalPointer())
-        && !isServerRow(proxy) && rootOfPointer(proxy.internalPointer()) >= 0;
+        && !isOfflineRow(proxy) && rootOfPointer(proxy.internalPointer()) >= 0;
 }
 
 QModelIndex FSRoots::mapToSource(const QModelIndex &proxy) const
 {
     if (!proxy.isValid() || !sourceModel()) return QModelIndex();
-    if (isServerRow(proxy)) return QModelIndex();       // nothing behind it
+    if (isOfflineRow(proxy)) return QModelIndex();       // nothing behind it
     if (isSynthetic(proxy)) {
         const int k = rootOfPointer(untag(proxy.internalPointer()));
         if (k < 0) return QModelIndex();
@@ -406,24 +384,18 @@ QModelIndex FSRoots::index(int row, int column, const QModelIndex &parent) const
         const int top = sourceTopRows();
         if (row < top) return identity(sourceModel()->index(row, column));
         if (column >= columnCount()) return QModelIndex();
-        const int nTop = topRootCount();
-        if (row < top + nTop) return synthetic(rootAt(0, row - top), column);
-        return serverRow(row - top - nTop, column);
+        const int nCloud = cloudCount();
+        if (row < top + nCloud) return synthetic(cloudAt(row - top), column);
+        return netRow(row - top - nCloud, column);
     }
-    if (parent.column() > 0 || isDuplicate(parent)) return QModelIndex();
-    if (isServerRow(parent)) {
-        if (column >= columnCount()) return QModelIndex();
-        const int s = serverOf(parent);
-        return s >= 0 ? synthetic(rootAt(servers[s].id, row), column) : QModelIndex();
-    }
+    if (parent.column() > 0 || isDuplicate(parent) || isOfflineRow(parent))
+        return QModelIndex();
     return identity(sourceModel()->index(row, column, mapToSource(parent)));
 }
 
 QModelIndex FSRoots::parent(const QModelIndex &child) const
 {
-    if (!child.isValid() || isServerRow(child)) return QModelIndex();
-    if (isSynthetic(child))
-        return parentOfRoot(rootOfPointer(untag(child.internalPointer())));
+    if (!child.isValid() || isOfflineRow(child) || isSynthetic(child)) return QModelIndex();
     return asParent(mapToSource(child).parent());
 }
 
@@ -436,19 +408,15 @@ QModelIndex FSRoots::sibling(int row, int column, const QModelIndex &idx) const
 int FSRoots::rowCount(const QModelIndex &parent) const
 {
     if (!sourceModel()) return 0;
-    if (!parent.isValid()) return sourceTopRows() + topRootCount() + int(servers.size());
-    if (parent.column() > 0 || isDuplicate(parent)) return 0;
-    if (isServerRow(parent)) {
-        const int s = serverOf(parent);
-        return s >= 0 ? sharesOf(servers[s].id) : 0;
-    }
+    if (!parent.isValid()) return sourceTopRows() + cloudCount() + int(nets.size());
+    if (parent.column() > 0 || isDuplicate(parent) || isOfflineRow(parent)) return 0;
     return sourceModel()->rowCount(mapToSource(parent));
 }
 
 int FSRoots::columnCount(const QModelIndex &parent) const
 {
     if (!sourceModel()) return 0;
-    if (isServerRow(parent)) return sourceModel()->columnCount();
+    if (isOfflineRow(parent)) return sourceModel()->columnCount();
     return sourceModel()->columnCount(mapToSource(parent));
 }
 
@@ -456,65 +424,53 @@ bool FSRoots::hasChildren(const QModelIndex &parent) const
 {
     if (!sourceModel()) return false;
     if (!parent.isValid()) return rowCount() > 0 || sourceModel()->hasChildren();
-    if (isDuplicate(parent)) return false;
-    /*  A server always shows an expander: expanding one with nothing connected is how
-        the user connects to it (FSTree). */
-    if (isServerRow(parent)) return parent.column() == 0;
+    if (isDuplicate(parent) || isOfflineRow(parent)) return false;
     return sourceModel()->hasChildren(mapToSource(parent));
 }
 
 bool FSRoots::canFetchMore(const QModelIndex &parent) const
 {
-    if (!sourceModel() || isDuplicate(parent) || isServerRow(parent)) return false;
+    if (!sourceModel() || isDuplicate(parent) || isOfflineRow(parent)) return false;
     return sourceModel()->canFetchMore(mapToSource(parent));
 }
 
 void FSRoots::fetchMore(const QModelIndex &parent)
 {
-    if (!sourceModel() || isDuplicate(parent) || isServerRow(parent)) return;
+    if (!sourceModel() || isDuplicate(parent) || isOfflineRow(parent)) return;
     sourceModel()->fetchMore(mapToSource(parent));
 }
 
 QVariant FSRoots::data(const QModelIndex &proxy, int role) const
 {
     if (!proxy.isValid() || !sourceModel()) return QVariant();
-    if (isServerRow(proxy)) {
-        const int s = serverOf(proxy);
+    if (role == NetDriveRole) return netDriveKey(proxy);
+    if (role == NetOfflineRole) return isOfflineRow(proxy);
+    if (isOfflineRow(proxy)) {
+        const int s = netOf(proxy);
         if (s < 0) return QVariant();
-        if (role == NetServerRole) return servers[s].name;
-        if (role == CloudRootRole || role == CloudDuplicateRole || role == NetShareRole)
-            return false;
+        if (role == CloudRootRole || role == CloudDuplicateRole) return false;
+        if (role == Qt::ToolTipRole) return nets[s].info.tip;
         if (proxy.column() != 0) return QVariant();
-        if (role == Qt::DisplayRole || role == Qt::EditRole) return servers[s].name;
+        if (role == Qt::DisplayRole || role == Qt::EditRole) return nets[s].info.title;
         if (role == Qt::DecorationRole && !networkIcon.isNull()) return networkIcon;
-        if (role == Qt::ToolTipRole)
-            return tr("%1: a computer on the network.\n"
-                      "Click or expand it to connect to one of its shares.")
-                .arg(servers[s].name);
+        if (role == Qt::ForegroundRole && offlineColor.isValid()) return QBrush(offlineColor);
         return QVariant();
     }
     if (role == CloudRootRole) return isSynthetic(proxy);
     if (role == CloudDuplicateRole) return isDuplicate(proxy);
-    if (role == NetServerRole) return QVariant();
-    if (role == NetShareRole) {
-        if (!isSynthetic(proxy)) return false;
-        const int k = rootOfPointer(untag(proxy.internalPointer()));
-        return k >= 0 && roots[k].server != 0;
-    }
     if (proxy.column() == 0 && isSynthetic(proxy)) {
         const int k = rootOfPointer(untag(proxy.internalPointer()));
         if (k >= 0) {
+            const int s = netOf(proxy);
             if (role == Qt::DisplayRole || role == Qt::EditRole)
-                return roots[k].info.name;
-            if (role == Qt::DecorationRole && !roots[k].server && !cloudIcon.isNull())
-                return cloudIcon;
-            if (role == Qt::ToolTipRole) {
-                if (roots[k].server)
-                    return tr("%1 on %2\n%3").arg(roots[k].info.name,
-                                                   roots[k].info.provider,
-                                                   roots[k].info.path);
-                return roots[k].info.name + "\n" + roots[k].info.path;
+                return s >= 0 ? nets[s].info.title : roots[k].info.name;
+            if (role == Qt::DecorationRole) {
+                const QIcon &icon = s >= 0 ? networkIcon : cloudIcon;
+                if (!icon.isNull()) return icon;
             }
+            if (role == Qt::ToolTipRole)
+                return s >= 0 ? nets[s].info.tip
+                              : roots[k].info.name + "\n" + roots[k].info.path;
         }
     }
     return sourceModel()->data(mapToSource(proxy), role);
@@ -522,7 +478,7 @@ QVariant FSRoots::data(const QModelIndex &proxy, int role) const
 
 Qt::ItemFlags FSRoots::flags(const QModelIndex &proxy) const
 {
-    if (isServerRow(proxy)) return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
+    if (isOfflineRow(proxy)) return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
     return QAbstractProxyModel::flags(proxy);
 }
 
@@ -632,13 +588,13 @@ void FSRoots::onLayoutAboutToBeChanged(const QList<QPersistentModelIndex> &paren
     layoutProxy.clear();
     layoutSource.clear();
     layoutSynthetic.clear();
-    layoutServer.clear();
+    layoutNet.clear();
     const QModelIndexList persistent = persistentIndexList();
     for (const QModelIndex &pi : persistent) {
         layoutProxy << QPersistentModelIndex(pi);
         layoutSource << QPersistentModelIndex(mapToSource(pi));
         layoutSynthetic << isSynthetic(pi);
-        layoutServer << (isServerRow(pi) ? quint32(pi.internalId() >> 3) : 0u);
+        layoutNet << (isOfflineRow(pi) ? quint32(pi.internalId() >> 3) : 0u);
     }
 }
 
@@ -648,12 +604,12 @@ void FSRoots::onLayoutChanged(const QList<QPersistentModelIndex> &,
     for (int i = 0; i < layoutProxy.size(); ++i) {
         const QModelIndex s = layoutSource.at(i);
         QModelIndex now;
-        if (layoutServer.at(i)) {
-            /*  A server row: nothing in the source moved it. Re-made from its id, as
+        if (layoutNet.at(i)) {
+            /*  An offline row: nothing in the source moved it. Re-made from its id, as
                 the source's top-level row count is what places it. */
-            for (int sv = 0; sv < servers.size(); ++sv)
-                if (servers[sv].id == layoutServer.at(i))
-                    now = serverRow(sv, layoutProxy.at(i).column());
+            for (int n = 0; n < nets.size(); ++n)
+                if (nets[n].id == layoutNet.at(i))
+                    now = netRow(n, layoutProxy.at(i).column());
         }
         else if (s.isValid()) {
             if (layoutSynthetic.at(i)) now = synthetic(rootOf(s), s.column());
@@ -664,7 +620,7 @@ void FSRoots::onLayoutChanged(const QList<QPersistentModelIndex> &,
     layoutProxy.clear();
     layoutSource.clear();
     layoutSynthetic.clear();
-    layoutServer.clear();
+    layoutNet.clear();
     emit layoutChanged(layoutParents, hint);
     layoutParents.clear();
 }
@@ -679,7 +635,7 @@ void FSRoots::onModelReset()
     for (Root &r : roots)
         r.src = fs() ? QPersistentModelIndex(fs()->index(r.info.path)) : QPersistentModelIndex();
     /*  A root whose folder is gone has no row to stand for: dropped inside the reset, so
-        no row count counts it. */
+        no row count counts it. A network drive's row stays, not connected. */
     roots.removeIf([](const Root &r) { return !r.src.isValid(); });
     endResetModel();
 }

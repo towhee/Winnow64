@@ -228,6 +228,7 @@ set(WINNOW_SOURCES
 
     # Dialogs
     Dialogs/aboutdlg.cpp
+    Dialogs/addnetworkdrivedlg.cpp
     Dialogs/addthumbnailsdlg.cpp
     Dialogs/appdlg.cpp
     Dialogs/catalogrootsdlg.cpp
@@ -594,6 +595,7 @@ set(WINNOW_SOURCES
     File/netfetch.cpp
     Utilities/cloudroots.cpp
     Utilities/cloudthumbs.cpp
+    Utilities/netdrives.cpp
     Utilities/netservers.cpp
     Utilities/netserversparse.cpp
     Utilities/fileops.cpp
@@ -787,6 +789,7 @@ set(WINNOW_HEADERS
     Develop/Presets/presetsview.h
 
     Dialogs/aboutdlg.h
+    Dialogs/addnetworkdrivedlg.h
     Dialogs/addthumbnailsdlg.h
     Dialogs/appdlg.h
     Dialogs/catalogrootsdlg.h
@@ -1048,6 +1051,7 @@ set(WINNOW_HEADERS
     File/netfetch.h
     Utilities/cloudroots.h
     Utilities/cloudthumbs.h
+    Utilities/netdrives.h
     Utilities/netservers.h
     Utilities/backgroundpriority.h
     Utilities/dragintent.h

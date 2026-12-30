@@ -6,7 +6,7 @@
 #include <QFileSystemModel>
 #include <QPersistentModelIndex>
 #include "Utilities/cloudroots.h"
-#include "Utilities/netservers.h"
+#include <QColor>
 
 /*
     EXTRA TOP-LEVEL ROWS FOR THE FOLDERS TREE: THE CLOUD DRIVES.
@@ -49,23 +49,24 @@
     (the folder was deleted) is dropped the same way, before the source's own removal
     is forwarded.
 
-    NETWORK COMPUTERS (setNetwork, Utilities/netservers.h). After the cloud rows, one
-    SERVER row per network computer: not a folder, nothing in the source behind it. Its
-    children are the computer's CONNECTED SHARES, each a synthetic root exactly like a
-    cloud root (a row that stands for the share's source node, /Volumes/Pictures), only
-    parented by the server row instead of the top level; the share's own row under
-    /Volumes is then the hidden duplicate. A server with nothing connected still shows
-    an expander: FSTree connects to it when it is expanded or clicked.
+    NETWORK DRIVES (setNetwork). After the cloud rows, one top-level row per network
+    drive the user added (Utilities/netdrives.h), in the order given:
 
-        /                       source rows
-        iCloud Drive            synthetic root, top level
-        Boson                   server row
-          Photos                synthetic root under the server (/Volumes/Photos)
+        /                              source rows
+        iCloud Drive                   synthetic root
+        Photos (Boson)                 connected: a synthetic root (/Volumes/Photos)
+        Pictures (MacBookProRetina)    not connected: an OFFLINE ROW
 
-    A server row's internal id is (stable id << 3) | 2 -- never a node pointer (those
-    are 8-aligned) nor a tagged one (bit 0). The id is stable, not the server's
-    position, so a computer that comes or goes does not re-point the persistent indexes
-    of the rows after it.
+    A CONNECTED drive is a synthetic root exactly like a cloud drive; its own row under
+    /Volumes is then the hidden duplicate. One that is NOT CONNECTED has nothing in the
+    source behind it (mapToSource is invalid), no children and dimmed text; FSTree
+    connects to it when it is clicked. Connecting replaces the row with the other kind,
+    in the same place.
+
+    An offline row's internal id is (stable id << 3) | 2 -- never a node pointer (those
+    are 8-aligned) nor a tagged one (bit 0). The id is stable, not the drive's position,
+    so a drive that comes or goes does not re-point the persistent indexes of the rows
+    after it.
 */
 class FSRoots : public QAbstractProxyModel
 {
@@ -75,8 +76,8 @@ public:
     enum {
         CloudRootRole = Qt::UserRole + 401,       // true on a synthetic top-level row
         CloudDuplicateRole = Qt::UserRole + 402,  // true on the hidden duplicate
-        NetServerRole = Qt::UserRole + 403,       // the server's name, on a server row
-        NetShareRole = Qt::UserRole + 404,        // true on a connected share's row
+        NetDriveRole = Qt::UserRole + 403,        // a network drive's key, on its row
+        NetOfflineRole = Qt::UserRole + 404,      // true when that drive is not connected
     };
 
     explicit FSRoots(QObject *parent = nullptr);
@@ -87,14 +88,20 @@ public:
     /*  The cloud glyph's color (G::cloudColor, set by FSTree). */
     void setIconColor(const QColor &color);
     QStringList rootPaths() const;
-    /*  The network computers and their connected shares. Diffed. A share whose server
-        is not in servers is left out. */
-    void setNetwork(const QList<NetServers::Server> &servers,
-                    const QList<NetServers::Share> &shares);
+    /*  A network drive to show; path is empty when it is not connected. */
+    struct NetDrive {
+        QString key;
+        QString title;
+        QString path;
+        QString tip;
+    };
+    /*  The network drives, in order. Diffed. */
+    void setNetwork(const QList<NetDrive> &drives);
+    void setOfflineColor(const QColor &color);
     void setNetworkIcon(const QIcon &icon);
-    /*  The server row's name, or empty when proxy is not a server row. */
-    QString serverName(const QModelIndex &proxy) const;
-    QModelIndex serverIndex(const QString &name) const;
+    /*  The key of the drive whose row proxy is, connected or not, else empty. */
+    QString netDriveKey(const QModelIndex &proxy) const;
+    bool isOfflineRow(const QModelIndex &proxy) const;
 
     QModelIndex mapToSource(const QModelIndex &proxy) const override;
     QModelIndex mapFromSource(const QModelIndex &source) const override;
@@ -141,16 +148,17 @@ private:
     struct Root {
         CloudRoots::Root info;
         QPersistentModelIndex src;      // column 0 of the root's source node
-        quint32 server = 0;             // the server row's id; 0 = top level (cloud)
+        quint32 net = 0;                // the network drive's id; 0 = a cloud drive
     };
     QList<Root> roots;
-    struct Server {
-        QString name;
+    struct Net {
+        NetDrive info;
         quint32 id;                     // stable, never 0
     };
-    QList<Server> servers;
-    quint32 nextServerId = 1;
+    QList<Net> nets;                    // a connected one also has a Root (Root::net)
+    quint32 nextNetId = 1;
     QIcon networkIcon;
+    QColor offlineColor;
     /*  The macOS icon provider gives a cloud folder the plain folder icon, so the
         rows carry a cloud glyph, drawn (no icon-engine plugin needed). */
     QIcon cloudIcon;
@@ -162,18 +170,16 @@ private:
     int rootOfPointer(const void *ptr) const;
     QModelIndex identity(const QModelIndex &src) const;
     QModelIndex synthetic(int k, int column) const;
-    /*  Where root k sits: its parent (invalid at the top level, else its server row)
-        and its row there. */
-    QModelIndex parentOfRoot(int k) const;
     int rowOfRoot(int k) const;
-    int topRootCount() const;
-    /*  The pos-th root under the server with this id (0 = top level), or -1. */
-    int rootAt(quint32 server, int pos) const;
-    int sharesOf(quint32 server) const;
-    QModelIndex serverRow(int s, int column) const;
-    /*  The position in `servers` of the server row proxy is, or -1. */
-    int serverOf(const QModelIndex &proxy) const;
-    bool isServerRow(const QModelIndex &proxy) const;
+    int cloudCount() const;
+    /*  The pos-th cloud root, and the root of a network drive, or -1. */
+    int cloudAt(int pos) const;
+    int rootOfNet(quint32 id) const;
+    /*  The row of the drive at position s in nets: its root, or its offline row. */
+    QModelIndex netRow(int s, int column) const;
+    /*  The position in nets of the drive whose row proxy is, or -1. */
+    int netOf(const QModelIndex &proxy) const;
+    void removeNet(int s);
     void removeRoot(int k);
     /*  How a SOURCE PARENT appears: a root's node is its synthetic row. */
     QModelIndex asParent(const QModelIndex &srcParent) const;
@@ -186,7 +192,7 @@ private:
     QList<QPersistentModelIndex> layoutProxy;
     QList<QPersistentModelIndex> layoutSource;
     QList<bool> layoutSynthetic;
-    QList<quint32> layoutServer;        // a server row's id, else 0
+    QList<quint32> layoutNet;           // an offline row's id, else 0
     QList<QPersistentModelIndex> layoutParents;
 };
 

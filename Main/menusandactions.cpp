@@ -250,6 +250,18 @@ void MW::createFileActions()
     addAction(refreshFoldersAction);
     connect(refreshFoldersAction, &QAction::triggered, this, &MW::refresh);
 
+    addNetworkDriveAction = new QAction(tr("Add network drive..."), this);
+    addNetworkDriveAction->setObjectName("addNetworkDrive");
+    addAction(addNetworkDriveAction);
+    connect(addNetworkDriveAction, &QAction::triggered, this, &MW::addNetworkDrive);
+
+    // shown only on a network drive's own row (MW::eventFilter)
+    removeNetworkDriveAction = new QAction(tr("Remove network drive"), this);
+    removeNetworkDriveAction->setObjectName("removeNetworkDrive");
+    removeNetworkDriveAction->setVisible(false);
+    addAction(removeNetworkDriveAction);
+    connect(removeNetworkDriveAction, &QAction::triggered, this, &MW::removeNetworkDrive);
+
     /*  THE CATALOG'S TWO FILE COMMANDS. Both used to live in the Filter dock: a
         Folders|Catalog toggle at the top and a "Manage..." button under its footer.
         Opening the catalog is choosing what to browse, which is what the File menu is
@@ -3985,6 +3997,8 @@ void MW::createFSTreeContextMenu()
     fsTreeActions->append(refreshFoldersAction);
     // fsTreeActions->append(refreshCurrentAction);
     fsTreeActions->append(collapseFoldersAction);
+    fsTreeActions->append(addNetworkDriveAction);
+    fsTreeActions->append(removeNetworkDriveAction);
     fsTreeActions->append(separatorAction);
     fsTreeActions->append(ejectActionFromContextMenu);
     // fsTreeActions->append(eraseUsbActionFromContextMenu);
