@@ -362,10 +362,6 @@ void MW::createDataModel()
     // picks saved at the last close, restored as their folders load (MW::restoreSavedPicks)
     loadSavedPicks();
 
-    if (settings->contains("showThumbNailSymbolHelp"))
-        dm->showThumbNailSymbolHelp = settings->value("showThumbNailSymbolHelp").toBool();
-    else dm->showThumbNailSymbolHelp = true;
-
     connect(dm, &DataModel::stop, this, &MW::stop, Qt::BlockingQueuedConnection);
     connect(dm, &DataModel::folderChange, this, &MW::folderChanged);
     connect(filters, &Filters::searchStringChange, dm, &DataModel::searchStringChange);
@@ -3791,6 +3787,11 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::pasteSpots);
     connect(developProperties, &DevelopProperties::spotCountsChanged,
             replacePanel, &ReplacePanel::setSpotCounts);
+    connect(developProperties, &DevelopProperties::wholeImageEditsChanged, this,
+            [this](bool transformed, bool repaired){
+        transformPanel->setHasEdits(transformed);
+        replacePanel->setHasEdits(repaired);
+    });
     /* Size: the slider drives the loupe brush, and the wheel / [ ] on the loupe move
        the slider. ImageView clamps, so the slider settles on the size actually used. */
     connect(replacePanel, &ReplacePanel::brushSizeChanged,

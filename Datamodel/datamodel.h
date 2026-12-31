@@ -914,8 +914,6 @@ public:
        building filters too long */
     bool abort;
 
-    bool showThumbNailSymbolHelp = true;
-    void setShowThumbNailSymbolHelp(bool showHelp);
     bool okManyImagesWarning();
 
     struct Fld {
@@ -1345,8 +1343,6 @@ public:
 
     QString errMsg;
 
-    void setThumbnailLegend();
-    QString thumbnailHelp;
     QMutex placeholderMutex;                // see notePlaceholderIcon
     QSet<QString> placeholderIconKeys;
 };

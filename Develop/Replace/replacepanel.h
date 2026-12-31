@@ -66,6 +66,8 @@ public:
     static QString paintAreaKeysHint();
 
     void setMode(int mode);                // the tool chosen in the Replace menu
+    /* The image has repairs: without any the eye is grayed out. */
+    void setHasEdits(bool on);
     void setPreviewShown(bool shown);      // sync the eye (no signal emitted)
     /* onImage = Spot-tool repairs on the current image, copied = spots held for Paste. */
     void setSpotCounts(int onImage, int copied);
@@ -116,6 +118,7 @@ private:
     QLabel      *copiedLbl   = nullptr;    // what Paste will add
 
     int  currentMode  = 0;
+    bool hasEdits = false;                 // see setHasEdits
     bool previewShown = true;
     int  spotsOnImage = 0;
     int  spotsCopied  = 0;

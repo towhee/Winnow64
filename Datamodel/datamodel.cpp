@@ -264,7 +264,6 @@ DataModel::DataModel(QObject *parent,
     }
 
     emptyImg.load(":/images/no_image.png");
-    setThumbnailLegend();
 
     iconChunkSize = G::maxIconChunk;
 
@@ -8098,56 +8097,6 @@ int DataModel::recurseImageCount(QString &parentFolder)
     return count;
 }
 
-void DataModel::setThumbnailLegend()
-{
-    QString white = "<font color=\"white\">White </font>";
-    QString gray = "<font color=\"#969696\">Light gray </font>";
-    QString green = "<font color=\"green\">Green </font>";
-    QString blue = "<font color=\"blue\">Blue </font>";
-    QString red = "<font color=\"red\">Red </font>";
-    QString redMedBullet = "<font color=\"red\"><b>●</b></font>";
-    QString yellowMedBullet = "<font color=\"yellow\"><b>●</b></font>";
-    QString lockSym = "🔒";
-    QString header = "<p>THUMBNAIL LEGEND:<table>";
-    QString rowa = "<tr><td align=\"right\">" + white + "</td><td>border = Current image</td></tr>";
-    QString rowb = "<tr><td align=\"right\">" + gray + "</td><td>border = Selected</td></tr>";
-    QString rowc = "<tr><td align=\"right\">" + green + "</td><td>border = Picked</td></tr>";
-    QString rowd = "<tr><td align=\"right\">" + blue + "</td><td>border = Ingested</td></tr>";
-    QString rowe = "<tr><td align=\"right\">" + red + "</td><td>border = Rejected</td></tr>";
-    QString row1 = "<tr><td><center>" + redMedBullet    + "</center></td><td>Full size image not cached</td></tr>";
-    // QString row2 = "<tr><td><center>" + yellowMedBullet + "</center></td><td>Missing embedded thumbnail</td></tr>";
-    QString row3 = "<tr><td><center>" + lockSym         + "</center></td><td>File is locked</td></tr>";
-    QString endTable = "</table>";
-    QString footnote = "<p>Show/hide this tooltip legend in Preferences > User Interface";
-    thumbnailHelp =
-            header +
-            rowa +
-            rowb +
-            rowc +
-            rowd +
-            rowe +
-            row1 +
-            // row2 +
-            row3 +
-            endTable +
-            footnote
-            ;
-}
-
-void DataModel::setShowThumbNailSymbolHelp(bool showHelp)
-{
-    if (G::isLogger) G::log("DataModel::setShowThumbNailSymbolHelp");
-    showThumbNailSymbolHelp = showHelp;
-    // refresh datamodel
-    for (int row = 0; row < rowCount(); row++) {
-        QModelIndex dmIdx = index(row, G::PathColumn);
-        QString fPath = dmIdx.data(G::SourcePathRole).toString();
-        QString tip = fPath;  //fileInfo.absoluteFilePath();
-        if (showThumbNailSymbolHelp) tip += thumbnailHelp;
-        // setData(dmIdx, tip, Qt::ToolTipRole);
-    }
-}
-
 QString DataModel::diagnosticsAllRows()
 {
     if (G::isLogger) G::log("DataModel::diagnostics");
@@ -8279,7 +8228,6 @@ QString DataModel::diagnostics()
     rpt << "\n" << G::sj("folderHasMissingEmbeddedThumb", dots) << G::s(folderHasMissingEmbeddedThumb);
     rpt << "\n" << G::sj("filtersBuilt", dots) << G::s(filters->filtersBuilt);
     rpt << "\n" << G::sj("bytesUsed", dots) << Utilities::fitNumber(bytesUsed, 18);
-    rpt << "\n" << G::sj("showThumbNailSymbolHelp", dots) << G::s(showThumbNailSymbolHelp);
     rpt << "\n";
     rpt << "\n" << G::sj("subFolderTreeCount", dots) << Utilities::fitNumber(static_cast<quint64>(subFolderTreeCount), 14);
     rpt << "\n" << G::sj("subFolderTreeCounter", dots) << Utilities::fitNumber(static_cast<quint64>(subFolderTreeCounter), 14);

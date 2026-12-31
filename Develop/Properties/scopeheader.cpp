@@ -356,7 +356,7 @@ void ScopeHeader::setRowTips(int layer, const ScopeRowInfo &info)
 QString ScopeHeader::eyeOffReason(int layer) const
 {
     if (layer != 0 || baseHasEdits || !enabledStates.value(0, true)) return QString();
-    return tr("Base has no edits to hide");
+    return tr("The base layer has no edits to hide");
 }
 
 void ScopeHeader::setBaseHasEdits(bool on)

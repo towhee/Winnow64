@@ -252,7 +252,9 @@ public slots:
        active mask / spot / crop tool (click toggles zoom, drag pans); release resumes the
        tool. MW's global event filter drives this on Space press/release, since ImageView
        usually lacks keyboard focus in Develop mode. A change arriving mid-gesture is
-       deferred to the next mouse release (see spacePanDeferred). */
+       deferred to the next mouse release (see spacePanDeferred). The plain crop tool pans
+       without Space, so there Space does the opposite: it cancels the pan, and a drag
+       inside the frame draws a new one (cropPanCancelled). */
     void setSpacePanOverride(bool on);
 
     /* Develop mask editing. beginMaskEdit makes a spatial mask tool the active overlay target (its
@@ -1019,6 +1021,8 @@ private:
        from that press to its release. A real Space change meanwhile is deferred. */
     bool    cropInsidePan = false;
     void    endCropInsidePan();
+    /* Space is down over the plain crop tool: a press inside the frame does not pan. */
+    bool    cropPanCancelled = false;
     void    drawSpotOverlay(QPainter *p, const QRectF &br);  // pins + stroke + cursor
 
     /* ------- Develop mask editing ------- */
@@ -1484,6 +1488,7 @@ private:
     void    cropSyncFrameFromN();                   // recompute frame/quad from cropN/cropQuadN
     void    cropEmitChanged();                      // clamp cropN to [0,1] and emit cropChanged
     int     cropHitTest(QPoint vp) const;           // handle under vp (-1 none, 8 = inside)
+    bool    cropOwnsCanvas() const;                 // plain crop: no warp, no other tool
     bool    cropPansAt(QPoint vp, Qt::KeyboardModifiers m) const;   // a press there pans
     void    cropUpdateHoverCursor(QPoint vp);       // crop / pan / level / resize cursor at vp
     void    cropResizeFromHandle(QPoint vp);        // move handle cropDrag to vp (aspect-aware)

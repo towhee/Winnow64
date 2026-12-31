@@ -1263,6 +1263,9 @@ signals:
     void spotPinsChanged(const QStringList &spotParams);
     /* Fill Replace panel: Spot-tool repairs on the current image, spots held to paste. */
     void spotCountsChanged(int onImage, int copied);
+    /* Does the current image have a crop / straighten / warp, and any repairs? The
+       Transform and Replace eyes are grayed out without. Repeats; the panels dedupe. */
+    void wholeImageEditsChanged(bool transformed, bool repaired);
     void maskFeatherChanged(double feather);    // Feather slider -> live overlay ramp update
     /* Rotation slider -> ImageView turns the Linear Gradient, which persists the new
        geometry through maskGeometryChanged (setActiveMaskParams owns history + render). */
@@ -1717,7 +1720,12 @@ private:
     void togglePreviewSection(int group);   // flip the flag, refresh icon, re-render (no value change)
     void resetSection(int group);           // restore the group's defaults, repopulate, re-render
     void resetRenderingPair();              // Raw panel: Profile + Tone mapping to defaults
-    void refreshPreviewButtons();           // sync every eye icon from the active scope's flags
+    /* Sync every eye from the active scope: its icon, and grayed out with the reason while
+       its section has no edits (unless it is closed, when it must work). */
+    void refreshPreviewButtons();
+    /* The section holds non-default values: its " *", and whether its eye works. */
+    static bool groupEdited(const EditParams &p, int group);
+    void syncWholeImageEyes();              // emit wholeImageEditsChanged
     void showRawDemosaic();                 // Global + expand: reveal raw Core rows
     /* PV_* -> EditParams::Group (Basic for PV_Scope). */
     static EditParams::Group paramsGroup(int group);

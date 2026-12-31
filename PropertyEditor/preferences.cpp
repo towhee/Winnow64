@@ -143,13 +143,6 @@ void Preferences::itemChange(QModelIndex idx)
         mw->setClassificationBadgeImageDiam(value);
     }
 
-    if (source == "showThumbNailSymbolHelp") {
-        bool value = v.toBool();
-        mw->dm->setShowThumbNailSymbolHelp(value);
-        mw->settings->setValue("showThumbNailSymbolHelp", value);
-
-    }
-
     if (source == "playPickAudio") {
         bool value = v.toBool();
         mw->settings->setValue("playPickAudio", value);
@@ -1290,19 +1283,6 @@ void Preferences::addUserInterface()
     i.delegateType = DT_Checkbox;
     i.type = "bool";
     addItem(i);
-
-    // Show IconView tooltip legend help
-    i.name = "showThumbNailSymbolHelp";
-    i.parentName = "UserInterfaceHeader";
-    i.captionText = "Show thumbnail tooltip legend";
-    i.tooltip = "Show or hide the legend in the thumbnail tooltip.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = mw->dm->showThumbNailSymbolHelp;
-    i.key = "showThumbNailSymbolHelp";
-    i.delegateType = DT_Checkbox;
-    i.type = "bool";
-    // addItem(i);
 
     // Ingest audio Header
     i.name = "PickAudioHeader";

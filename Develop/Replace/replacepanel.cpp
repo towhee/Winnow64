@@ -343,6 +343,13 @@ void ReplacePanel::updateSizeLabel()
                               "edge"));
 }
 
+void ReplacePanel::setHasEdits(bool on)
+{
+    if (hasEdits == on) return;
+    hasEdits = on;
+    updatePreviewButton();
+}
+
 void ReplacePanel::setPreviewShown(bool shown)
 {
     previewShown = shown;
@@ -354,6 +361,13 @@ void ReplacePanel::updatePreviewButton()
     if (!previewBtn) return;
     previewBtn->setIcon(previewShown ? ":/images/icon16/eye.png"
                                      : ":/images/icon16/eye_off.png", G::iconOpacity);
+    /* A closed eye always works, or the next repair could not be shown. */
+    const bool works = hasEdits || !previewShown;
+    previewBtn->setEnabled(works);
+    if (!works) {
+        previewBtn->setToolTip(tr("Replace has no repairs to hide"));
+        return;
+    }
     previewBtn->setToolTip(previewShown
         ? tr("Showing the repairs (click to see the photo without them)")
         : tr("Repairs hidden (click to show them)"));

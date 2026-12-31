@@ -41,7 +41,7 @@ class BarBtn;
             ----------------------------------------------------
             Warp:           Opt modifier                     reset (perspective)
             ----------------------------------------------------
-                            Space bar to pan                 (all modifiers)
+                            Space bar to cancel pan
           The grey tips (keys) share one column so they line up, except Flip's X, which
           follows the radios.
           There are no modes: the crop tool is always live on the image, Cmd (Ctrl) held
@@ -68,6 +68,8 @@ public:
     double  aspectRatio() const;
     static constexpr double kCustomRatio = -1.0;
 
+    /* The image has a crop, straighten or warp: without one the eye is grayed out. */
+    void setHasEdits(bool on);
     /* Sync the Preview eye to the current image's stored Geometry::show (no signal emitted). */
     void setPreviewShown(bool shown);
     /* Sync the Level angle field to the current image's stored straighten (no signal emitted). */
@@ -168,6 +170,7 @@ private:
     BarBtn      *headerResetBtn = nullptr;  // clear crop/straighten/warp back to identity
     BarBtn      *closeBtn     = nullptr;    // [X] at the extreme right: close the panel
 
+    bool hasEdits = false;                 // see setHasEdits
     bool previewShown = true;              // mirror of the current image's Geometry::show
     bool aspectLocked = false;
     bool aspectFlipped = false;            // true = portrait: honour 1/ratio

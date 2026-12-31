@@ -4052,33 +4052,76 @@ const QVector<BlurTypeDef> &blurTypeDefs()
 }
 }  // namespace
 
+bool DevelopProperties::groupEdited(const EditParams &p, int group)
+{
+    if (group != PV_ColorPanel) return !EditParams::groupIsDefault(p, paramsGroup(group));
+    return !EditParams::groupIsDefault(p, EditParams::Group::ColorGrade) ||
+           !EditParams::groupIsDefault(p, EditParams::Group::PointColor) ||
+           !EditParams::groupIsDefault(p, EditParams::Group::Mixer) ||
+           !EditParams::groupIsDefault(p, EditParams::Group::Calibrate);
+}
+
+void DevelopProperties::syncWholeImageEyes()
+{
+    bool transformed = false, repaired = false;
+    const auto it = stackCache.constFind(currentImagePath);
+    if (it != stackCache.constEnd()) {
+        transformed = !it->geometry.isIdentity();
+        for (const FillSpot &sp : it->spots) if (sp.enabled) repaired = true;
+    }
+    emit wholeImageEditsChanged(transformed, repaired);
+}
+
 void DevelopProperties::refreshPreviewButtons()
 {
     EditScope *l = activeScope();
-    auto set = [](BarBtn *b, bool shown) {
+    /* An open eye with nothing to hide is grayed out, with the reason. A closed one never
+       is, or the next edit in its section would be invisible with no way to show it. This
+       runs on every slider tick, so a button is only touched when its state flips. */
+    auto set = [](BarBtn *b, bool shown, bool edited, const QString &name,
+                  const QString &tip) {
         if (!b) return;
-        b->setIcon(shown ? ":/images/icon16/eye.png" : ":/images/icon16/eye_off.png", G::iconOpacity);
+        const bool works = edited || !shown;
+        const QString toolTip = works ? tip : name + " has no edits to hide";
+        if (b->toolTip() != toolTip) b->setToolTip(toolTip);
+        const int state = (shown ? 1 : 0) | (works ? 2 : 0);
+        const QVariant was = b->property("eyeState");
+        if (was.isValid() && was.toInt() == state) return;
+        b->setProperty("eyeState", state);
+        b->setIcon(shown ? ":/images/icon16/eye.png" : ":/images/icon16/eye_off.png",
+                   G::iconOpacity);
+        b->setEnabled(works);
+        /* A click on a grayed eye must not fall through to the header under it, which
+           would open or close the section. */
+        b->setAttribute(Qt::WA_NoMousePropagation, !works);
     };
-    set(basicEyeBtn,    l ? l->showBasic    : true);
-    set(curvesEyeBtn,   l ? l->showCurves   : true);
-    set(colorEyeBtn,    l ? l->showColor    : true);
-    set(calibrateEyeBtn,  l ? l->showCalibrate  : true);
-    set(colorGradeEyeBtn, l ? l->showColorGrade : true);
-    set(pointColorEyeBtn, l ? l->showPointColor : true);
-    set(mixerEyeBtn,      l ? l->showMixer      : true);
+    auto setGroup = [&](BarBtn *b, int group, bool shown) {
+        set(b, shown, l && groupEdited(l->params, group), groupLabel(group),
+            "Show or hide these changes");
+    };
+    setGroup(basicEyeBtn,      PV_Basic,      l ? l->showBasic      : true);
+    setGroup(curvesEyeBtn,     PV_Curves,     l ? l->showCurves     : true);
+    setGroup(colorEyeBtn,      PV_Color,      l ? l->showColor      : true);
+    setGroup(calibrateEyeBtn,  PV_Calibrate,  l ? l->showCalibrate  : true);
+    setGroup(colorGradeEyeBtn, PV_ColorGrade, l ? l->showColorGrade : true);
+    setGroup(pointColorEyeBtn, PV_PointColor, l ? l->showPointColor : true);
+    setGroup(mixerEyeBtn,      PV_Mixer,      l ? l->showMixer      : true);
     /* The combined panel's eye is open only while all four of its groups show. */
-    set(colorPanelEyeBtn, l ? (l->showColorGrade && l->showPointColor && l->showMixer &&
-                               l->showCalibrate)
-                            : true);
-    set(detailEyeBtn,   l ? l->showDetail   : true);
-    set(effectsEyeBtn,  l ? l->showEffects  : true);
+    setGroup(colorPanelEyeBtn, PV_ColorPanel,
+             l ? (l->showColorGrade && l->showPointColor && l->showMixer &&
+                  l->showCalibrate)
+               : true);
+    setGroup(detailEyeBtn,     PV_Detail,     l ? l->showDetail     : true);
+    setGroup(effectsEyeBtn,    PV_Effects,    l ? l->showEffects    : true);
+    setGroup(lensEyeBtn,       PV_Lens,       l ? l->showLens       : true);
     if (effectEyeBtn) {
-        const bool *f = effectShowFlag(l, shownEffect());
-        set(effectEyeBtn, f ? *f : true);
-        effectEyeBtn->setToolTip(QString("Show or hide %1")
-                                     .arg(effectDefs().at(shownEffect()).label));
+        const int e = shownEffect();
+        const bool *f = effectShowFlag(l, e);
+        const QString name = effectDefs().at(e).label;
+        set(effectEyeBtn, f ? *f : true,
+            l && effectEdited(stackCache.value(currentImagePath), activeScopeIndex, e),
+            name, "Show or hide " + name);
     }
-    set(lensEyeBtn,     l ? l->showLens     : true);
     /* The whole-mask eye lives in the ScopeHeader widget, not the tree. */
     if (scopeHeader) scopeHeader->setPreviewShown(l ? l->showScope : true);
     if (scopeHeader) {
@@ -10194,17 +10237,8 @@ void DevelopProperties::updateSectionHeaderCaptions()
 
     for (int i = 0; i < int(sizeof(hdrs) / sizeof(HdrDef)); ++i) {
         const HdrDef &h = hdrs[i];
-        bool edited = false;
-        if (haveParams) {
-            const EditParams &sp = s.scopes.at(scopeIdx).params;
-            if (h.group == PV_ColorPanel)      // the combined panel: any of its four
-                edited = !EditParams::groupIsDefault(sp, EditParams::Group::ColorGrade) ||
-                         !EditParams::groupIsDefault(sp, EditParams::Group::PointColor) ||
-                         !EditParams::groupIsDefault(sp, EditParams::Group::Mixer) ||
-                         !EditParams::groupIsDefault(sp, EditParams::Group::Calibrate);
-            else
-                edited = !EditParams::groupIsDefault(sp, paramsGroup(h.group));
-        }
+        const bool edited = haveParams
+                            && groupEdited(s.scopes.at(scopeIdx).params, h.group);
         if (hdrStar[i] == int(edited)) continue;     // caption already correct
         const QModelIndex idx = findCaptionIndex(h.name);
         if (!idx.isValid()) continue;
@@ -10270,6 +10304,9 @@ void DevelopProperties::updateSectionHeaderCaptions()
             if (effectsCombo->itemText(ix) != text) effectsCombo->setItemText(ix, text);
         }
     }
+
+    refreshPreviewButtons();        // an eye works while its section has the " *"
+    syncWholeImageEyes();           // Transform's and Replace's
 }
 
 /* ----------------------------------------------------------------------------------------
@@ -10940,6 +10977,7 @@ void DevelopProperties::setCurrentGeometry(const Geometry &g)
         mergeKey = "geom/crop";
     }
     s.geometry = g;
+    syncWholeImageEyes();           // the crop tool does not emit paramsChanged
     /* Whole-image, so no scope prefix. An identical re-set records nothing. */
     if (action.isEmpty()) {
         dirty.insert(currentImagePath);

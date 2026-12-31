@@ -4431,8 +4431,9 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
         }
     }
 
-    /* DEVELOP MODE: hold Space to borrow the loupe zoom/pan gesture over a mask / spot /
-       crop tool (click toggles zoom, drag pans a zoomed image); release resumes the tool.
+    /* DEVELOP MODE: hold Space to borrow the loupe zoom/pan gesture over a mask / spot
+       tool (click toggles zoom, drag pans a zoomed image); release resumes the tool. The
+       crop tool pans without it, and there Space cancels the pan (setSpacePanOverride).
        ImageView usually lacks keyboard focus in Develop, so drive it from this global
        filter, which sees KeyPress AND KeyRelease. Space is bound to zoomToggleAction
        globally, so the ShortcutOverride pass is accepted to free the key (as

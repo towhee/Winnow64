@@ -194,7 +194,7 @@ void TransformPanel::buildUi()
     QLabel *cropHint = makeHint(tr("No modifier"));
     cropHint->setToolTip(tr("Drag a handle to resize the frame; drag outside it to "
                             "draw a new one. Drag inside the frame to move the picture "
-                            "under it, or hold Shift to draw a new frame there"));
+                            "under it, or hold Space to draw a new frame there"));
 
     /* -------- Warp group: only the modifier that drags the corners -------- */
     QLabel *warpHint = makeHint(tr("%1 modifier").arg(optKey));
@@ -207,9 +207,10 @@ void TransformPanel::buildUi()
                               "warping, the first press squares up the warp)"));
     QLabel *cancelHint = makeHint(tr("Esc to cancel"));
     cancelHint->setToolTip(tr("Esc discards this session's changes and closes the panel"));
-    QLabel *panHint = makeHint(tr("Space bar to pan"));
-    panHint->setToolTip(tr("Drag inside the crop frame to move the picture under it. "
-                           "Hold Space to do so from anywhere"));
+    QLabel *panHint = makeHint(tr("Space bar to cancel pan"));
+    panHint->setWordWrap(true);         // as the commit line
+    panHint->setToolTip(tr("A drag inside the crop frame moves the picture under it. Hold "
+                           "Space and drag to draw a new frame there instead"));
 
     /* -------- Per-group reset buttons (all in the last column so they align) -------- */
     auto makeRowReset = [&](int part, const QString &tip) {
@@ -285,13 +286,13 @@ void TransformPanel::buildUi()
     grid->addWidget(warpHint,                       8, 2);
     grid->addWidget(warpResetBtn,                   8, 3);
 
-    /* The session keys, and Space, which pans under every Transform modifier, not only
-       Warp, so they sit below their own divider rather than in the Warp group. The commit
-       line spans into the reset column for room. */
+    /* The session keys, and Space, which is not Warp's, so they sit below their own
+       divider rather than in the Warp group. The commit and Space lines span into the
+       reset column for room. */
     addRule(9);
     grid->addWidget(commitHint,                     10, 2, 1, 2);
     grid->addWidget(cancelHint,                     11, 2);
-    grid->addWidget(panHint,                        12, 2);
+    grid->addWidget(panHint,                        12, 2, 1, 2);
 
     /* -------- Assemble -------- */
     /* The bottom margin reserves the panel separator rule drawn in paintEvent. */
@@ -703,8 +704,23 @@ void TransformPanel::updatePreviewButton()
     if (!previewBtn) return;
     previewBtn->setIcon(previewShown ? ":/images/icon16/eye.png"
                                      : ":/images/icon16/eye_off.png", G::iconOpacity);
+    /* Here the closed eye is the normal state (cropping), so it is the one grayed out;
+       an open eye always works, to go back to cropping. */
+    const bool works = hasEdits || previewShown;
+    previewBtn->setEnabled(works);
+    if (!works) {
+        previewBtn->setToolTip(tr("Transform has no edits to show"));
+        return;
+    }
     previewBtn->setToolTip(previewShown ? tr("Showing the crop result (click to keep editing)")
                                         : tr("Preview the crop result (click to apply and view)"));
+}
+
+void TransformPanel::setHasEdits(bool on)
+{
+    if (hasEdits == on) return;
+    hasEdits = on;
+    updatePreviewButton();
 }
 
 void TransformPanel::setPreviewShown(bool shown)
