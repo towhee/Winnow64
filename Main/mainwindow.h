@@ -71,7 +71,7 @@ class RawPanel;
 class QToolBar;
 class ScreenSampler;
 class ColorSamples;
-class SamplesBand;
+class SampleDetails;
 class TitleBarStrip;
 #include "Embellish/Properties/embelproperties.h"
 #include "Develop/Properties/developproperties.h"
@@ -1575,7 +1575,7 @@ private slots:
     void onColorSampled(QPointF at);
     void onScreenSampled(float r, float g, float b);
     void showSampleMarks();
-    void showSamplesMenu(QPoint at);
+    void showSamplerMenu();                 // the action-row pipette
     void toggleMaskOverlay();     // "O": hide/show the active mask overlay tint
     /* "\" in Develop mode: flip the loupe between Before (the first History entry, the
        baseline at the bottom of History) and After (the current state). */
@@ -2526,15 +2526,27 @@ private:
     ScreenSampler *screenSampler = nullptr;
     QAction *colorSamplerAction = nullptr;
     ColorSamples *colorSamples = nullptr;
-    SamplesBand *samplesBand = nullptr;
+    SampleDetails *sampleDetails = nullptr;     // made when first opened
+    bool sampleDetailsWanted = false;           // open, whenever Develop is
     bool colorSamplerOn = false;
     int samplesMaskTool = -1;              // the mask on the photo, -1 = none
     QString samplesPath;                   // the FILE whose points are in colorSamples
     void createColorSamples();
-    void createSamplesBand(QWidget *parent, QVBoxLayout *layout);
+    void connectColorSampler();
     void setColorSampler(bool on);
     bool colorSamplerActive() const;
-    void showSampleMenu(int kind, int id, QPoint at);       // kind: ColorSamples::Kind
+    QString colorSamplerBlocked() const;                    // why not now; empty = it can
+    /* kind: ColorSamples::Kind. What waits for a color gets it; false = nothing does. */
+    QString sampleWaitedFor(bool *needsPoint = nullptr) const;
+    bool giveSample(int kind, int id);
+    void showSampleWaiting();
+    void openSampleDetails();
+    void addSampleUses(QMenu *menu);                        // these: for the lit sample
+    void addSampleCopies(QMenu *menu);
+    void keepSample();
+    void deleteSample();
+    void clearAllSamples();
+    void showSamplesMoreMenu(QPoint at);
     void rereadSamples();
     void loadSamples(const QString &fPath);
     void flushSamples();

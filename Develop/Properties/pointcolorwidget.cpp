@@ -479,8 +479,9 @@ bool PointColorWidget::event(QEvent *e)
                       ? tr("All %1 points are in use -- delete one to sample another.")
                             .arg(PointColor::kMaxPts)
                       : tr("Sample a color as a new point: click here, then click the "
-                           "image. Shift-click the image to add the sample to the "
-                           "selected point instead.");
+                           "image, or a sample in the color sampler's menu. "
+                           "Shift-click the image to add the sample to the selected "
+                           "point instead.");
         else if (hasSel() && addSampleRect().contains(pos))
             tip = canAddSample()
                       ? tr("Add a sample to the selected point: click here, then click "

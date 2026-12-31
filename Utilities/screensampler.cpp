@@ -18,6 +18,7 @@
 #include <cmath>
 
 #ifdef Q_OS_MAC
+#include "Utilities/mac.h"
 #include <CoreGraphics/CoreGraphics.h>
 #include <unistd.h>
 #endif
@@ -76,6 +77,9 @@ protected:
     }
     void mouseMoveEvent(QMouseEvent *e) override
     {
+#ifdef Q_OS_MAC
+        Mac::applyCursor(winId());      // Qt does so only in the key window
+#endif
         sampler->aim(e->globalPosition().toPoint());
     }
     void leaveEvent(QEvent *) override { sampler->aimLeft(); }
@@ -235,6 +239,7 @@ bool ScreenSampler::arm(const QCursor &cursor)
     cutHoles();
     for (const QPointer<QWidget> &o : overlays) if (o) o->show();
     holeTimer->start();
+    aimAtPointer();
     return true;
 }
 
@@ -290,6 +295,12 @@ QRegion ScreenSampler::winnowOnTop()
                         .toAlignedRect();
     }
     CFRelease(list);
+    /* The always-on-top ones are over the other app too: whole again. */
+    for (const QWidget *w : windows)
+        if (w->isVisible() && !w->isMinimized() && w->objectName() != "samplerOverlay"
+            && w->objectName() != "samplerLoupe"
+            && w->windowFlags().testFlag(Qt::WindowStaysOnTopHint))
+            mine += w->frameGeometry();
 #endif
     return mine;
 }
@@ -321,6 +332,13 @@ void ScreenSampler::aim(QPoint globalPos)
     if (!aimTimer->isActive()) aimTimer->start();
 }
 
+void ScreenSampler::aimAtPointer()
+{
+    /* Over Winnow the photo has its own grid, and the panels have none. */
+    const QPoint at = QCursor::pos();
+    if (!winnowOnTop().contains(at)) aim(at);
+}
+
 void ScreenSampler::aimLeft()
 {
     aimTimer->stop();
@@ -349,6 +367,7 @@ void ScreenSampler::takeSample()
     if (armed) {
         cutHoles();
         for (const QPointer<QWidget> &o : overlays) if (o) o->show();
+        aimAtPointer();
     }
     if (good) emit sampled(rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f);
     else      emit failed();

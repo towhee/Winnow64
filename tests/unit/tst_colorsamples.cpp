@@ -46,9 +46,12 @@ private slots:
     void turningBackPutsPointsBack();
     void proxyAndFullRenderReadAlike();
     void valuesAreHsl();
+    void copiesAreWhatOtherAppsTake();
     void rereadHoldsAPointOutsideTheCrop();
     void trailsStartAgain();
     void aPickIsTakenOnceAndLeavesNoPoint();
+    void tenSamplesInAll();
+    void numbersAreShownWithUnits();
     void dirtyFollowsEdits();
     void sidecarKeepsTheRest();
     void noPointsWritesNoSidecar();
@@ -69,7 +72,7 @@ void tst_colorsamples::numbersAreNeverReused_whileInUse()
     QVERIFY(s.point(1) && !s.point(2) && s.point(3));
     QCOMPARE(s.point(3)->at, QPointF(0.3, 0.1));
     QCOMPARE(s.addPoint({0.4, 0.1}, kRed), 2);
-    while (s.points().size() < ColorSampling::kMaxPoints)
+    while (s.points().size() < ColorSampling::kMaxSamples)
         QVERIFY(s.addPoint({0.5, 0.5}, kRed) > 0);
     QCOMPARE(s.addPoint({0.5, 0.5}, kRed), 0);
 }
@@ -153,6 +156,18 @@ void tst_colorsamples::valuesAreHsl()
     QCOMPARE(v[1], 0);
 }
 
+void tst_colorsamples::copiesAreWhatOtherAppsTake()
+{
+    const float rgb[3] = {1.0f, 0.5f, 0.0f};
+    QCOMPARE(ColorSampling::hexText(rgb), QString("#ff8000"));
+    QCOMPARE(ColorSampling::rgbText(rgb), QString("rgb(255, 128, 0)"));
+    QCOMPARE(ColorSampling::hslText(rgb), QString("hsl(30, 100%, 50%)"));
+    /* A screen color can lie outside sRGB, and is kept so. */
+    const float wide[3] = {1.2f, -0.1f, 0.02f};
+    QCOMPARE(ColorSampling::hexText(wide), QString("#ff0005"));
+    QCOMPARE(ColorSampling::rgbText(wide), QString("rgb(255, 0, 5)"));
+}
+
 void tst_colorsamples::rereadHoldsAPointOutsideTheCrop()
 {
     ColorSamples s;
@@ -185,8 +200,9 @@ void tst_colorsamples::aPickIsTakenOnceAndLeavesNoPoint()
     ColorSamples s;
     QColor got;
     int times = 0;
-    s.requestPick(&s, [&](const QColor &c) { got = c; ++times; });
+    s.requestPick(&s, [&](const QColor &c) { got = c; ++times; }, "Text Color");
     QVERIFY(s.pickWaiting());
+    QCOMPARE(s.pickName(), QString("Text Color"));
     s.finishPick(kRed);
     QVERIFY(!s.pickWaiting());
     s.finishPick(kBlue);
@@ -206,6 +222,33 @@ void tst_colorsamples::aPickIsTakenOnceAndLeavesNoPoint()
     s.cancelPick();
     QCOMPARE(ended.count(), 1);
     QCOMPARE(times, 1);
+}
+
+void tst_colorsamples::tenSamplesInAll()
+{
+    ColorSamples s;
+    for (int k = 0; k < 6; ++k) QVERIFY(s.addPoint({0.1, 0.1}, kRed) > 0);
+    for (int k = 0; k < 4; ++k) QVERIFY(s.addColor(kBlue, false) > 0);
+    QVERIFY(s.isFull());
+    QCOMPARE(s.addPoint({0.1, 0.1}, kRed), 0);
+    QCOMPARE(s.addColor(kRed, false), 0);
+    QCOMPARE(s.points().size() + s.colors().size(), 10);
+    s.removePoint(3);
+    QCOMPARE(s.addPoint({0.1, 0.1}, kRed), 3);
+    /* Saved when 20 were allowed: none is lost. */
+    QCOMPARE(ColorSampling::decode("1,0.5,0.5,0,0,0;18,0.5,0.5,0,0,0").size(), 2);
+}
+
+void tst_colorsamples::numbersAreShownWithUnits()
+{
+    const float rgb[3] = {0.332f, 0.5f, 0.332f};
+    const QStringList v = ColorSampling::valueTexts(rgb);
+    QCOMPARE(v.at(0), QString("33.2%"));
+    QCOMPARE(v.at(1), QString("50.0%"));
+    QCOMPARE(v.at(3), QString("120") + QChar(0x00B0));
+    QCOMPARE(ColorSampling::rowText("1", rgb), QString("1\t33.2\t50.0\t33.2\t120\t20.2\t41.6"));
+    const float nearlyRed[3] = {1.0f, 0.0f, 0.002f};        // 359.9 is 0, not 360
+    QCOMPARE(ColorSampling::valueTexts(nearlyRed).at(3), QString("0") + QChar(0x00B0));
 }
 
 void tst_colorsamples::dirtyFollowsEdits()

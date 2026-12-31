@@ -190,10 +190,9 @@ set(WINNOW_SOURCES
     Develop/Samples/chipstrip.cpp
     Develop/Samples/colorpopup.cpp
     Develop/Samples/colorsamples.cpp
-    Develop/Samples/samplesband.cpp
     Develop/Samples/samplestore.cpp
-    Develop/Properties/analyzepage.cpp
-    Develop/Properties/analyzewheel.cpp
+    Develop/Samples/sampledetails.cpp
+    Develop/Samples/samplewheel.cpp
     Develop/Layers/developbake.cpp
     Develop/Layers/developregroup.cpp
     Develop/Layers/developselect.cpp
@@ -757,10 +756,9 @@ set(WINNOW_HEADERS
     Develop/Samples/colorpopup.h
     Develop/Samples/colorsample.h
     Develop/Samples/colorsamples.h
-    Develop/Samples/samplesband.h
     Develop/Samples/samplestore.h
-    Develop/Properties/analyzepage.h
-    Develop/Properties/analyzewheel.h
+    Develop/Samples/sampledetails.h
+    Develop/Samples/samplewheel.h
     Develop/Layers/drawingpanel.h
     Develop/Layers/textbox.h
     Develop/Layers/panelparts.h

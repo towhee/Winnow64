@@ -13,8 +13,8 @@
 /*
     A COLOR SAMPLE -- a numbered point on a photo and the color found there.
 
-    Made by the color sampler (C in Develop), read by everything else: the Samples band,
-    the color buttons' popup and the Color panel's Analyze page. ColorSamples
+    Made by the color sampler (C in Develop), read by everything else: the sampler button's
+    menu, the Sample Details window and the color buttons' popup. ColorSamples
     (Develop/Samples/colorsamples.h) holds the list; this header is the data and the pure
     functions on it, so tst_colorsamples can pin them.
 
@@ -39,12 +39,15 @@ struct ColorSample
 
 namespace ColorSampling {
 
-constexpr int kMaxPoints = 20;
+constexpr int kMaxSamples = 10;         // points and colors together: ColorSamples::isFull
+/* The highest number that is read. The limit was 20 points until 2026-12-31, and reading
+   fewer would drop the others from the sidecar at the next save. */
+constexpr int kMaxNumber = 20;
 
 /* The lowest number not in use, or 0 when there is no room for another point. */
 inline int nextNumber(const QVector<ColorSample> &points)
 {
-    for (int n = 1; n <= kMaxPoints; ++n) {
+    for (int n = 1; n <= kMaxNumber; ++n) {
         const bool used = std::any_of(points.cbegin(), points.cend(),
                                       [n](const ColorSample &s) { return s.number == n; });
         if (!used) return n;
@@ -73,11 +76,11 @@ inline QVector<ColorSample> decode(const QString &text)
     QVector<ColorSample> out;
     for (const QString &item : text.split(';', Qt::SkipEmptyParts)) {
         const QStringList f = item.split(',');
-        if (f.size() != 6 || out.size() >= kMaxPoints) continue;
+        if (f.size() != 6 || out.size() >= kMaxNumber) continue;
         ColorSample s;
         bool good = false;
         s.number = f.at(0).toInt(&good);
-        if (!good || s.number < 1 || s.number > kMaxPoints) continue;
+        if (!good || s.number < 1 || s.number > kMaxNumber) continue;
         double v[5];
         for (int k = 0; k < 5 && good; ++k) {
             v[k] = f.at(k + 1).toDouble(&good);
@@ -130,8 +133,8 @@ inline bool meanAt(const QImage &im, double nx, double ny, double rgb[3])
 }
 
 /* rgb 0 to 1 -> R G B in percent, H in degrees, S and L in percent (HSL). Everything
-   that shows a sample's numbers uses this, so they always agree. */
-inline void values(const float rgb[3], int out[6])
+   that shows a sample's numbers starts from this, so they always agree. */
+inline void exactValues(const float rgb[3], double out[6])
 {
     float c[3];
     for (int k = 0; k < 3; ++k) c[k] = std::clamp(rgb[k], 0.0f, 1.0f);
@@ -145,10 +148,58 @@ inline void values(const float rgb[3], int out[6])
         else                 h = 60.0f * ((c[0] - c[1]) / d + 4.0f);
         if (h < 0.0f) h += 360.0f;
     }
-    for (int k = 0; k < 3; ++k) out[k] = int(std::lround(c[k] * 100.0f));
-    out[3] = int(std::lround(h)) % 360;                 // 359.6 is 0, not 360
-    out[4] = int(std::lround(s * 100.0f));
-    out[5] = int(std::lround(l * 100.0f));
+    for (int k = 0; k < 3; ++k) out[k] = c[k] * 100.0f;
+    out[3] = h;
+    out[4] = s * 100.0f;
+    out[5] = l * 100.0f;
+}
+
+/* The same in whole numbers. */
+inline void values(const float rgb[3], int out[6])
+{
+    double v[6];
+    exactValues(rgb, v);
+    for (int k = 0; k < 6; ++k) out[k] = int(std::lround(v[k]));
+    out[3] %= 360;                                      // 359.6 is 0, not 360
+}
+
+/* As they are shown: "33.2%", and the hue "118°". Without units for a spreadsheet,
+   which could not calculate with them. */
+inline QStringList valueTexts(const float rgb[3], bool units = true)
+{
+    double v[6];
+    exactValues(rgb, v);
+    QStringList out;
+    for (int k = 0; k < 6; ++k)
+        out << (k == 3 ? QString::number(std::lround(v[k]) % 360)
+                             + (units ? QString(QChar(0x00B0)) : QString())
+                       : QString::number(v[k], 'f', 1) + (units ? "%" : ""));
+    return out;
+}
+
+/* What other apps take: #rrggbb, and CSS with R G B from 0 to 255. */
+inline QString hexText(const float rgb[3])
+{
+    QString out = QStringLiteral("#");
+    for (int k = 0; k < 3; ++k)
+        out += QString("%1").arg(int(std::lround(std::clamp(rgb[k], 0.0f, 1.0f) * 255.0f)),
+                                 2, 16, QChar('0'));
+    return out;
+}
+
+inline QString rgbText(const float rgb[3])
+{
+    int v[3];
+    for (int k = 0; k < 3; ++k)
+        v[k] = int(std::lround(std::clamp(rgb[k], 0.0f, 1.0f) * 255.0f));
+    return QString("rgb(%1, %2, %3)").arg(v[0]).arg(v[1]).arg(v[2]);
+}
+
+inline QString hslText(const float rgb[3])
+{
+    int v[6];
+    values(rgb, v);
+    return QString("hsl(%1, %2%, %3%)").arg(v[3]).arg(v[4]).arg(v[5]);
 }
 
 /* Tab-separated, for a spreadsheet. */
@@ -156,11 +207,7 @@ inline QString headerText() { return QStringLiteral("Sample\tR\tG\tB\tH\tS\tL");
 
 inline QString rowText(const QString &name, const float rgb[3])
 {
-    int v[6];
-    values(rgb, v);
-    QStringList cells{name};
-    for (int k : v) cells << QString::number(k);
-    return cells.join('\t');
+    return (QStringList{name} + valueTexts(rgb, false)).join('\t');
 }
 
 }  // namespace ColorSampling

@@ -1,5 +1,5 @@
 #include "Main/mainwindow.h"
-#include "Develop/Samples/samplesband.h"
+#include "Develop/Samples/sampledetails.h"
 #include "Develop/Layers/shapetool.h"
 #include "Develop/Layers/texttool.h"
 #include "Utilities/startuptrace.h"
@@ -3656,7 +3656,7 @@ void MW::createDevelopDock()
     scopesView->setScopeLayout(static_cast<ScopesView::ScopeLayout>(developScopesLayout));
     scopesView->setExpanded(developScopesVisible);
     developScrollLayout->addWidget(scopesView);
-    createSamplesBand(developContainer, developScrollLayout);
+    connectColorSampler();
     /* Transform (crop + perspective) strip sits directly below the scopes and above the tree.
        ALWAYS starts hidden on launch (its visibility is not restored): a visible panel means the
        crop tool is active, which should never be the case before the user asks for it. */
@@ -4081,15 +4081,15 @@ void MW::createDevelopDock()
     developActionLayout->addSpacing(10);
 
     /* The color sampler: numbered points on the photo, plain colors from anywhere else
-       on screen, all in the Samples band (Main/mwsamples.cpp). The WB dropper's pipette
+       on screen. The click pops the samples and the way to their window
+       (MW::showSamplerMenu); C takes the sampler up at once. The WB dropper's pipette
        glyph, ghosted while armed like that dropper. */
     developSamplerBtn = new BarBtn();
     developSamplerBtn->setSide(devActSide);
     developSamplerBtn->setIcon(DevelopProperties::dropperIcon(false, devActSide));
-    developSamplerBtn->setToolTip("Sample colors: click the photo to leave a numbered "
-                                  "point, or anywhere else on screen for a plain "
-                                  "color.  (C)");
-    connect(developSamplerBtn, &BarBtn::clicked, this, &MW::toggleColorSampler);
+    developSamplerBtn->setToolTip("Sample colors from the photo or the screen, and use "
+                                  "the ones you have.  (C samples at once)");
+    connect(developSamplerBtn, &BarBtn::clicked, this, &MW::showSamplerMenu);
     developActionLayout->addWidget(developSamplerBtn);
     developActionLayout->addSpacing(10);
 
@@ -5135,7 +5135,6 @@ void MW::setDevelopPanelEnabled(bool visible, bool usable)
         scopesView->setEnabled(live);
         scopesView->setScopesEnabled(!replaceArmed);
     }
-    if (samplesBand) samplesBand->setEnabled(live && !replaceArmed);
     if (!live) cancelColorSampler();
     if (developActionRow) developActionRow->setEnabled(live);
     /* Transform is a SIBLING of the property panel inside the dock (a pinned strip, not
@@ -5401,6 +5400,10 @@ void MW::setOperationMode(G::OperationMode mode)
        off-thread; the seed below is what spares the current image a decode.) */
     if (developProperties && mode != G::OperationMode::Develop) {
         cancelColorSampler();
+        if (sampleDetails && sampleDetails->isVisible()) {
+            sampleDetails->savePlace();
+            sampleDetails->hide();              // back with Develop: sampleDetailsWanted
+        }
         flushSamples();
         developProperties->flushAll();
         WorkingImageCache::instance().setPinned(QString());   // no edit session now
@@ -5479,6 +5482,7 @@ void MW::setOperationMode(G::OperationMode mode)
             developProperties->setCurrentImage(selIsVideo || !dm ? QString()
                                                                  : dm->currentKey);
             loadSamples(selIsVideo || !dm ? QString() : dm->currentKey);
+            if (sampleDetailsWanted) openSampleDetails();
             /* Entering Develop re-decodes the current image (~3s). If it has a "Denoise
                raw" amount, start that decode NOW so its progress shows immediately --
                otherwise it would not fire until the clean decode + settle. Produces the

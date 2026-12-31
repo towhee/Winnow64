@@ -32,7 +32,6 @@ class ScopeHeader;
 struct DrawnCommands;
 namespace LightVariants { struct Variant; }   // Develop/lightvariants.h
 class RawPanel;
-class AnalyzePage;
 class MaskPanel;
 class LayerNotice;
 class LayerPanel;
@@ -60,6 +59,10 @@ class DevelopProperties : public PropertyEditor
 {
     Q_OBJECT
 public:
+    /* A color of the selected annotations (annotationColors). Up here because moc takes
+       no type under slots:. */
+    enum class AnnotationColor { Strokes, Text, TextOutline, ShapeFill, ShapeLine };
+
     DevelopProperties(QWidget *parent, QSettings *setting);
 
     /* The pipette glyph, drawn, not a resource. Public: the WB dropper and MW's screen
@@ -1051,16 +1054,19 @@ public slots:
     void setPointColorPickActive(bool on, bool addSample = false);
     void cancelPointColorPick() { setPointColorPickActive(false); }
     bool isPointColorPickActive() const { return pointColorPickActive; }
-    /* The color samples (Main/mwsamples.cpp). Is the Analyze page on screen? Its points
-       are then shown on the photo. */
-    bool isAnalyzeShown() const;
-    void setSamplerArmed(bool on);
+    /* ---- The color samples (Main/mwsamples.cpp) ---- */
     /* The picture has only the visualized range in color: not one to sample. */
     bool isPointColorVisualized() const { return pointColorVisualize; }
     bool hasPointColorRoom() const;
     /* A Color Range mask is open to add a color to, sRGB 0 to 1. */
     bool canAddColorRangeSample() const;
     void addColorRangeSample(float r, float g, float b);
+    /* Color Grade's selected range takes a sample's hue and keeps its own strength. */
+    QString gradeRangeName() const;
+    void setGradeFromSample(float r, float g, float b);
+    /* The colors of the annotations in hand that a sample can be used for. */
+    QVector<AnnotationColor> annotationColors() const;
+    void setAnnotationColor(AnnotationColor which, const QColor &color);
     void samplesHelp();
     void addPointColorFromPixel(float r, float g, float b,      // sRGB-encoded 0..1
                                 bool extend = false);
@@ -1131,8 +1137,6 @@ public slots:
     bool currentUsesAppleLook() const;
 
 signals:
-    void analyzeShownChanged();
-    void samplerToggleWanted();             // the Analyze page's Sample button
     void paramsChanged();           // a develop value changed (decode hook; deferred)
     /* "Fit camera look..." chosen at the foot of the Profile row (Camera Match):
        MW opens the Camera Match sheet (Develop/CameraMatch/cameramatchsheet.h). */
@@ -1372,14 +1376,9 @@ private:
        four groups (eye, Reset, the edited star). */
     void addColorPanel();
     bool combinedColorPanel = true;
-    int  colorPanelMode = 0;               // 0 Tone, 1 Hue, 2 Mix, 3 RGB, 4 Analyze
+    int  colorPanelMode = 0;               // 0 Tone, 1 Hue, 2 Mix, 3 RGB
     QPointer<QWidget> colorPanelModesRow;  // the radios' row, centred in the panel
-    /* Tone/Hue/Mix/RGB, " *" when edited, and Analyze, which edits nothing. */
-    QPointer<QRadioButton> colorPanelRadios[5];
-    static constexpr int kAnalyzeMode = 4;
-    void addAnalyzeBody(const QModelIndex &parIdx, const QString &parent);
-    QPointer<AnalyzePage> analyzePage;           // null unless the mode is Analyze
-    bool samplerArmed = false;
+    QPointer<QRadioButton> colorPanelRadios[4];  // " *" when edited
     int  colorPanelModeGroup() const;      // the PV_* the selected mode shows
     /* A panel's centred mode radios + their gaps (the Color and Lens panels). */
     void addModeRadioRow(const QModelIndex &parIdx, const QString &parent,

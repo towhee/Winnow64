@@ -42,6 +42,9 @@ public:
     static void setTitleBarColor(WId wId, const QColor &bgColor);
     static void setTitleTextVisible(WId wId, bool visible);
     static void titleBarDoubleClick(WId wId);
+    /* Show the cursor Qt has chosen for this window NOW, also when another window of
+       Winnow has the keyboard. Call only while the pointer is over it. See mac.mm. */
+    static void applyCursor(WId wId);
     static int titleBarButtonsRight(WId wId);
     static QString getDisplayProfileURL();
     static float getMouseCursorMagnification();

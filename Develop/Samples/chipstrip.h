@@ -5,9 +5,8 @@
 #include <QWidget>
 
 /*
-    A row of color chips to click, wrapping to as many lines as it needs. The Samples band
-    and the color buttons' popup are made of these. It holds no colors of its own: the
-    owner sets the chips again whenever the list changes.
+    A row of color chips to click, wrapping to as many lines as it needs. The color
+    buttons' popup is made of these. It holds no colors of its own.
 */
 class ChipStrip : public QWidget
 {
@@ -23,24 +22,21 @@ public:
         bool lit = false;
         bool dim = false;               // a point that is cropped away
         bool loose = false;             // not kept: a dashed edge
-        bool apart = false;             // a rule before it: another group
     };
     explicit ChipStrip(QWidget *parent = nullptr);
     void setChips(const QVector<Chip> &chips);
 
     /* The chips every strip makes the same way. */
     static QVector<Chip> pointChips();
-    static QVector<Chip> colorChips(bool keptOnly);
+    static QVector<Chip> colorChips();
 
 signals:
     void clicked(ColorSamples::Kind kind, int id, QColor color);
-    void menuWanted(ColorSamples::Kind kind, int id, QPoint globalPos);
 
 protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
-    void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *) override { place(); }
     bool event(QEvent *event) override;
 

@@ -1,5 +1,4 @@
 #include "Develop/Properties/developproperties.h"
-#include "Develop/Properties/analyzepage.h"
 #include "Utilities/msgbox.h"
 #include "Utilities/waitcursor.h"
 #include "Develop/subjectmask.h"     // autoSubmaskIsNull: the AI refs' "found nothing"
@@ -24,6 +23,9 @@
 #include "Develop/Properties/maskpanel.h"
 #include "Develop/Layers/layerassets.h"
 #include "Develop/Layers/layerdrawing.h"
+#include "Develop/Layers/drawingpanel.h"
+#include "Develop/Layers/shapepanel.h"
+#include "Develop/Layers/strokeitems.h"
 #include "Develop/Layers/layerpanel.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Properties/maskeditor.h"
@@ -234,8 +236,9 @@ void DevelopProperties::initialize()
     {
         int m = setting->value("Develop/colorPanelMode", 0).toInt();
         if (m == 2) m = 3;
-        colorPanelMode = qBound(0, setting->value("Develop/colorPanelMode4", m).toInt(),
-                                kAnalyzeMode);
+        colorPanelMode = setting->value("Develop/colorPanelMode4", m).toInt();
+        /* 4 was Analyze, for a few days: now in the Sample Details window. */
+        if (colorPanelMode < 0 || colorPanelMode > 3) colorPanelMode = 0;
     }
     mixerKindMode = qBound(0, setting->value("Develop/mixerKindMode", 3).toInt(), 3);
     lensPanelMode = qBound(0, setting->value("Develop/lensPanelMode", 0).toInt(), 2);
@@ -3883,9 +3886,9 @@ void DevelopProperties::showSectionMenu(int group)
        section's changes. */
     QMenu menu(this);
     /* The combined Color panel resets the mode on show first, then all three. */
-    static const char *kModeName[] = {"Tone", "Hue", "Mix", "RGB", "Analyze"};
+    static const char *kModeName[] = {"Tone", "Hue", "Mix", "RGB"};
     QAction *aResetMode = nullptr;
-    if (group == PV_ColorPanel && colorPanelMode != kAnalyzeMode) {   // nothing to reset
+    if (group == PV_ColorPanel) {
         aResetMode = menu.addAction(tr("Reset %1").arg(kModeName[colorPanelMode]));
         aResetMode->setEnabled(!currentImagePath.isEmpty());
     }
@@ -6098,7 +6101,8 @@ void DevelopProperties::addWhiteBalanceRow(QModelIndex parIdx)
         drop->setIconSize(QSize(16, 16));
         drop->setToolTip("Click a neutral (grey/white) area of the image to set the "
                          "white balance from it.\nOpt/Alt-click a lit area of skin to "
-                         "correct the skin color instead.");
+                         "correct the skin color instead.\nOr choose a numbered "
+                         "point from the color sampler's menu.");
         /* Enabled whenever there IS an image -- deliberately NOT gated on the cached
            WorkingImage. The row is built by buildTree, which can run before the decode
            has populated WorkingImageCache, and the enabled state was only re-evaluated
@@ -8037,7 +8041,6 @@ int DevelopProperties::colorPanelModeGroup() const
     case 1:  return PV_PointColor;
     case 2:  return PV_Mixer;
     case 3:  return PV_Calibrate;
-    /* Analyze has no settings, so no group: callers ask for the mode first. */
     default: return PV_ColorGrade;
     }
 }
@@ -8126,22 +8129,19 @@ void DevelopProperties::addColorPanel()
     if (G::isLogger) G::log("DevelopProperties::addColorPanel");
     addHeader("ColorPanelHeader", "???", "Color",
               "Color: Tone (grading by tonal range), Hue (adjust sampled colors), "
-              "Mix (adjust eight hue bands), RGB (re-point the primaries) and Analyze "
-              "(see sampled colors on a wheel).",
+              "Mix (adjust eight hue bands) and RGB (re-point the primaries).",
               PV_ColorPanel);
     QModelIndex parIdx = capIdx;
 
     addModeRadioRow(parIdx, "ColorPanelHeader", "colorPanelModes",
-                    {"Tone", "Hue", "Mix", "RGB", "Analyze"},
+                    {"Tone", "Hue", "Mix", "RGB"},
                     {"Grade by tonal range: tint the shadows, midtones, highlights or the "
                      "whole image.",
                      "Sample colors in the image and shift their hue, saturation and "
                      "luminance.",
                      "Shift the hue, saturation and luminance of eight color ranges "
                      "(reds, oranges, ... magentas).",
-                     "Adjust the base red, green and blue colors.  Also called 'Calibration'",
-                     "See the colors you sample on a large color wheel, with their "
-                     "numbers. It changes nothing."},
+                     "Adjust the base red, green and blue colors.  Also called 'Calibration'"},
                     colorPanelMode, colorPanelModesRow, colorPanelRadios,
                     [this](int id) {
         colorPanelMode = id;
@@ -8155,54 +8155,8 @@ void DevelopProperties::addColorPanel()
     case 1:  addPointColorBody(parIdx, "ColorPanelHeader"); break;
     case 2:  addMixerBody(parIdx, "ColorPanelHeader");      break;
     case 3:  addCalibrateBody(parIdx, "ColorPanelHeader");  break;
-    case kAnalyzeMode: addAnalyzeBody(parIdx, "ColorPanelHeader"); break;
     default: addColorGradeBody(parIdx, "ColorPanelHeader"); break;
     }
-}
-
-/* The Color panel's Analyze mode: one row, the whole page. It shows the color samples and
-   holds no params, so nothing here joins the reset, star, preset or history sweeps. */
-void DevelopProperties::addAnalyzeBody(const QModelIndex &parIdx, const QString &parent)
-{
-    clearItemInfo(i);
-    i.name = "analyzePage";
-    i.parIdx = parIdx;
-    i.parentName = parent;
-    i.captionText = "";
-    i.isIndent = true;
-    i.hasValue = false;
-    i.captionIsEditable = false;
-    addItem(i);
-    const QPersistentModelIndex idx = capIdx;
-    setFirstColumnSpanned(idx.row(), parIdx, true);
-    AnalyzePage *page = new AnalyzePage;
-    analyzePage = page;
-    page->setArmed(samplerArmed);
-    const auto fit = [this, idx](int height) {
-        if (idx.isValid())
-            model->setData(idx, height - G::propertyRowHeight(), UR_ExtraRowHeight);
-    };
-    fit(page->heightFor());
-    /* Queued: it is asked for from inside the layout that the new height starts again. */
-    connect(page, &AnalyzePage::heightWanted, this, fit, Qt::QueuedConnection);
-    connect(page, &AnalyzePage::samplerClicked,
-            this, &DevelopProperties::samplerToggleWanted);
-    connect(page, &AnalyzePage::shownChanged,
-            this, &DevelopProperties::analyzeShownChanged, Qt::QueuedConnection);
-    connect(page, &QObject::destroyed,
-            this, &DevelopProperties::analyzeShownChanged, Qt::QueuedConnection);
-    setIndexWidget(idx, page);
-}
-
-bool DevelopProperties::isAnalyzeShown() const
-{
-    return analyzePage && analyzePage->isVisible();
-}
-
-void DevelopProperties::setSamplerArmed(bool on)
-{
-    samplerArmed = on;
-    if (analyzePage) analyzePage->setArmed(on);
 }
 
 bool DevelopProperties::hasPointColorRoom() const
@@ -8235,6 +8189,70 @@ void DevelopProperties::addColorRangeSample(float r, float g, float b)
     const QString json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     setActiveMaskParams(json);
     emit maskRangeChanged(json);            // the loupe's copy, and its tint
+}
+
+QString DevelopProperties::gradeRangeName() const
+{
+    static const char *const kName[] = {QT_TR_NOOP("Shadows"), QT_TR_NOOP("Midtones"),
+                                        QT_TR_NOOP("Highlights"), QT_TR_NOOP("Global")};
+    return tr(kName[firstActiveGradeRange()]);
+}
+
+void DevelopProperties::setGradeFromSample(float r, float g, float b)
+{
+/*
+    A sample's hue for the tint of the selected range. Its saturation is the photo's, far
+    too strong for a tint, so the range keeps the strength it has; one that has none gets
+    a modest one, or nothing would show.
+*/
+    if (G::isLogger) G::log("DevelopProperties::setGradeFromSample");
+    if (currentImagePath.isEmpty()) return;
+    constexpr float kStartSat = 20.0f;                  // of 100
+    float hue = 0.0f, sat = 0.0f;
+    RangeMask::rgb2hs(qBound(0.0f, r, 1.0f), qBound(0.0f, g, 1.0f), qBound(0.0f, b, 1.0f),
+                      hue, sat);
+    noteNonMaskInteraction();
+    if (!(gradeActiveMask & 0xF)) gradeActiveMask = 0x2;
+    const EditParams &p = activeParams();
+    const float had[4] = {p.gradeShadowSat, p.gradeMidSat, p.gradeHighSat, p.gradeGlobalSat};
+    const bool none = had[firstActiveGradeRange()] <= 0.0f;
+    setGradeHueSat(true, hue);
+    if (none) setGradeHueSat(false, kStartSat);
+    noteEdit("Color grade hue", QString::number(qRound(hue)));
+    refreshColorGradeRow();
+    updateSectionHeaderCaptions();
+    emit paramsChanged();
+}
+
+QVector<DevelopProperties::AnnotationColor> DevelopProperties::annotationColors() const
+{
+    QVector<AnnotationColor> out;
+    if (currentImagePath.isEmpty() || !activeIsPixelLayer()) return out;
+    if (strokesOf(activePixels()) && !selectedItems().isEmpty())
+        out << AnnotationColor::Strokes;
+    if (const auto text = activeText()) {
+        out << AnnotationColor::Text;
+        if (text->outlined) out << AnnotationColor::TextOutline;
+    }
+    if (const auto shape = activeShape()) {
+        const bool line = shape->kind == LayerDrawing::Kind::Line;
+        if (!line && shape->filled) out << AnnotationColor::ShapeFill;
+        if (line || shape->outlined) out << AnnotationColor::ShapeLine;
+    }
+    return out;
+}
+
+void DevelopProperties::setAnnotationColor(AnnotationColor which, const QColor &color)
+{
+    /* The same doors as the panels' color buttons, so history and the render follow. */
+    if (G::isLogger) G::log("DevelopProperties::setAnnotationColor");
+    switch (which) {
+    case AnnotationColor::Strokes:     onStrokeStyle(StrokeItems::Color, color);         break;
+    case AnnotationColor::Text:        onTextStyle(DrawingPanel::Color, color);          break;
+    case AnnotationColor::TextOutline: onTextStyle(DrawingPanel::OutlineColor, color);   break;
+    case AnnotationColor::ShapeFill:   onShapeStyle(ShapePanel::Fill, color);            break;
+    case AnnotationColor::ShapeLine:   onShapeStyle(ShapePanel::Outline, color);         break;
+    }
 }
 
 void DevelopProperties::samplesHelp()
@@ -14444,8 +14462,7 @@ void DevelopProperties::sectionHelp(int group)
     case PV_PointColor: doc = "developpointcolorhelp"; break;
     case PV_Mixer:      doc = "developcolormixerhelp"; break;
     case PV_ColorPanel:                                 // the shown mode
-        if (colorPanelMode == kAnalyzeMode) samplesHelp();
-        else sectionHelp(colorPanelModeGroup());
+        sectionHelp(colorPanelModeGroup());
         return;
     case PV_Detail:     doc = "developdetailhelp";     break;
     case PV_Effects:    doc = "developeffectshelp";    break;

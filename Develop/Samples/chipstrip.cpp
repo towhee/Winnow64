@@ -10,14 +10,12 @@ namespace {
 
 constexpr int kChip = 24;
 constexpr int kGap = 6;
-constexpr int kApart = 10;              // more, where another group starts
 
 QString numbers(const float rgb[3])
 {
-    int v[6];
-    ColorSampling::values(rgb, v);
+    const QStringList v = ColorSampling::valueTexts(rgb);
     return QString("R %1  G %2  B %3    H %4  S %5  L %6")
-        .arg(v[0]).arg(v[1]).arg(v[2]).arg(v[3]).arg(v[4]).arg(v[5]);
+        .arg(v.at(0), v.at(1), v.at(2), v.at(3), v.at(4), v.at(5));
 }
 
 }   // namespace
@@ -51,13 +49,12 @@ QVector<ChipStrip::Chip> ChipStrip::pointChips()
     return out;
 }
 
-QVector<ChipStrip::Chip> ChipStrip::colorChips(bool keptOnly)
+QVector<ChipStrip::Chip> ChipStrip::colorChips()
 {
     QVector<Chip> out;
     const ColorSamples *all = ColorSamples::instance();
     if (!all) return out;
     for (const ColorSamples::Color &k : all->colors()) {
-        if (keptOnly && !k.keptId) continue;
         Chip c;
         c.kind = ColorSamples::Loose;
         c.id = k.id;
@@ -65,8 +62,8 @@ QVector<ChipStrip::Chip> ChipStrip::colorChips(bool keptOnly)
         c.tip = numbers(k.rgb);
         c.loose = !k.keptId;
         if (c.loose)
-            c.tip += "\n" + tr("Not kept: it is gone when Winnow quits. Right-click to "
-                               "keep it.");
+            c.tip += "\n" + tr("Not kept: it is gone when Winnow quits. Keep it in "
+                               "the Sample Details window.");
         c.lit = all->selectedKind() == ColorSamples::Loose && all->selectedId() == k.id;
         out << c;
     }
@@ -85,7 +82,6 @@ void ChipStrip::place()
     rects.clear();
     int x = 0, y = 0;
     for (const Chip &c : std::as_const(list)) {
-        if (c.apart && x > 0) x += kApart;
         if (x > 0 && x + kChip > width()) { x = 0; y += kChip + kGap; }
         rects << QRect(x, y, kChip, kChip);
         x += kChip + kGap;
@@ -111,11 +107,6 @@ void ChipStrip::paintEvent(QPaintEvent *)
     for (int k = 0; k < list.size() && k < rects.size(); ++k) {
         const Chip &c = list.at(k);
         const QRect r = rects.at(k);
-        if (c.apart && r.x() > 0) {
-            p.setPen(QPen(QColor(128, 128, 128, 140), 1.0));
-            const double x = r.x() - (kGap + kApart) / 2.0;
-            p.drawLine(QPointF(x, r.top() + 2), QPointF(x, r.bottom() - 1));
-        }
         QPen edge(c.lit ? G::appleBlue : QColor(128, 128, 128), c.lit ? 2.5 : 1.0);
         if (c.loose && !c.lit) edge.setStyle(Qt::DashLine);
         p.setPen(edge);
@@ -142,14 +133,6 @@ void ChipStrip::mouseMoveEvent(QMouseEvent *event)
 {
     setCursor(at(event->position().toPoint()) >= 0 ? Qt::PointingHandCursor
                                                    : Qt::ArrowCursor);
-}
-
-void ChipStrip::contextMenuEvent(QContextMenuEvent *event)
-{
-    const int k = at(event->pos());
-    if (k < 0) { event->ignore(); return; }
-    event->accept();
-    emit menuWanted(list.at(k).kind, list.at(k).id, event->globalPos());
 }
 
 bool ChipStrip::event(QEvent *event)

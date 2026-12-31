@@ -32,8 +32,9 @@ void ColorSwatch::edit(const QString &title)
     if (!ColorSamples::instance()) { editInDialog(title); return; }
     ColorPopup *popup = new ColorPopup(title, window());
     connect(popup, &ColorPopup::chosen, this, &ColorSwatch::take);
-    connect(popup, &ColorPopup::pickWanted, this, [this] {
-        ColorSamples::instance()->requestPick(this, [this](const QColor &c) { take(c); });
+    connect(popup, &ColorPopup::pickWanted, this, [this, title] {
+        ColorSamples::instance()->requestPick(this, [this](const QColor &c) { take(c); },
+                                              title);
     });
     /* After the popup has gone: a dialog opened from inside its click can lose the
        keyboard to it. */

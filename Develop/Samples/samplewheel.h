@@ -1,10 +1,11 @@
-#ifndef ANALYZEWHEEL_H
-#define ANALYZEWHEEL_H
+#ifndef SAMPLEWHEEL_H
+#define SAMPLEWHEEL_H
 
 #include "Develop/Properties/huesatwheel.h"
+#include "Develop/Samples/colorsamples.h"
 
 /*
-    AnalyzeWheel -- the photo's sampled colors on the hue/saturation disc that the Color
+    SampleWheel -- the photo's sampled colors on the hue/saturation disc that the Color
     panel's Tone page and the Color Range mask use, so a color sits in the same place on
     all of them. It shows ColorSamples and edits nothing.
 
@@ -13,13 +14,16 @@
       small dot      a color without a place.
       hollow dot     a color so dark that its hue and saturation are mostly noise.
 
-    A click lights the sample, here, in the Samples band and on the photo.
+    A click is passed on: what it does depends on what waits for a color.
 */
-class AnalyzeWheel : public HueSatWheel
+class SampleWheel : public HueSatWheel
 {
     Q_OBJECT
 public:
-    explicit AnalyzeWheel(QWidget *parent = nullptr);
+    explicit SampleWheel(QWidget *parent = nullptr);
+
+signals:
+    void clicked(ColorSamples::Kind kind, int id);
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -29,4 +33,4 @@ private:
     QPointF placeOf(const float rgb[3]) const;
 };
 
-#endif // ANALYZEWHEEL_H
+#endif // SAMPLEWHEEL_H

@@ -9,24 +9,26 @@
 
 <h2>What it does</h2>
 <p>The color sampler picks up colors, from the photo or from anything else on your
-screen. The colors are collected in one place, <b>Samples</b>, and you can use them for
-paint, text, shapes and color changes.</p>
+screen. Winnow keeps a list of the colors, and you can use them for paint, text, shapes
+and color changes.</p>
 
 <p>You can also place numbered points on the photo and watch how their colors change
 while you edit.</p>
 
 <h2>A first try</h2>
 <ol>
-<li>Press <b>C</b>, or click the dropper in the row of buttons.</li>
+<li>Click the dropper in the row of buttons and choose <b>Get sample</b>, or press
+<b>C</b>.</li>
 <li>Click two or three places on the photo. Each click leaves a numbered point.</li>
-<li>Look at <b>Samples</b>, under the Scopes. Each point has a chip with its color.</li>
-<li>In the <b>Color</b> panel, choose <b>Analyze</b>. The points are on a color wheel.</li>
+<li>Click the dropper again. Each point is in the menu, with its color.</li>
+<li>Choose <b>Sample details...</b>. A window opens with the numbers of each point and a
+color wheel.</li>
 <li>Move a slider, such as Exposure or Temp. The points move on the wheel.</li>
 <li>Press <b>Esc</b> to put the sampler away.</li>
 </ol>
 
 <h2>Taking samples</h2>
-<p><b>Click the photo</b> to leave a point. A photo can have up to 20.</p>
+<p><b>Click the photo</b> to leave a point.</p>
 
 <p><b>Drag a point</b> to move it. Its color is read again as you drag.</p>
 
@@ -37,46 +39,83 @@ a point.</p>
 this to compare Winnow with another app, because both colors are then read the same
 way.</p>
 
+<p>There can be <b>10 samples</b>, counting both the points on this photo and the colors
+without a point. When the list is full, delete one to add another.</p>
+
 <p>The sampler stays on until you press <b>Esc</b> or <b>C</b>, or take up another tool.
 The rest of the Develop panel still works while it is on.</p>
 
 <p>On Windows and Linux, a color in another window can be sampled only where that window
 does not lie over Winnow.</p>
 
-<h2>Samples</h2>
-<p>The numbered chips are the points on this photo. The chips after the line are colors
-without a point. They are the same for every photo.</p>
+<h2>The sampler menu</h2>
+<p>Click the dropper in the row of buttons to see your samples. Each one is
+shown as a small square of its color, and a point also has its number. Rest the pointer on
+it to see its hue, saturation and lightness.</p>
 
-<p><b>Click a chip</b> to see its numbers. The chip, the point on the photo and the dot on
-the wheel light up together.</p>
+<p>The points on this photo come first, in the order of their numbers. After them are the
+colors without a point, which are the same for every photo.</p>
 
-<p><b>Right-click a chip</b> to use it, keep it, copy its numbers or delete it.</p>
+<p><b>Click a sample</b> to choose it. If something is waiting for a color, it gets this
+one. If not, Sample Details opens with the sample selected.</p>
 
-<p>A chip with a <b>dashed edge</b> is not kept, and is gone when you quit Winnow. Choose
-<b>Keep Color</b> to have it next time.</p>
+<p><b>Clear all samples</b> removes the points on this photo and the colors without a
+point. If you have kept colors, Winnow asks whether to delete those too.</p>
 
-<p>A <b>faint</b> numbered chip is a point outside the crop. It shows the last color it
-had.</p>
-
-<h2>Using a sample</h2>
-<p>Right-click a chip and choose <b>Use For</b>:</p>
+<h2>Choosing a color from a sample</h2>
+<p>These wait for a color, and take the next one you click, on the photo, in the sampler
+menu or in the Sample Details window:</p>
 
 <ul>
+<li><b>The color buttons</b> for paint, text and shapes. The button shows your samples, so
+you can often click one right there. <b>Pick From Photo</b> waits for a click.
+<b>More Colors...</b> opens the color chooser.</li>
+<li><b>The Point Color dropper</b>. See <a href="developpointcolorhelp.html">Point
+Color</a>.</li>
+<li><b>The White Balance dropper</b>. It needs a point on the photo, on something that
+should be gray, so the menu then shows only the points.</li>
+</ul>
+
+<p>The menu and the window say what is waiting. Press <b>Esc</b> to stop waiting.</p>
+
+<h2>Sample Details</h2>
+<p>Choose <b>Sample details...</b> in the sampler menu. The window stays on top while you
+work, and its numbers change as you edit.</p>
+
+<p><b>Click a sample</b> to select it. Its row, its point on the photo and its dot on the
+wheel light up together. Then use the buttons, or right-click the row:</p>
+
+<ul>
+<li><b>Use For</b>: see below.</li>
+<li><b>Copy</b>: copies the color as text for another app, or as numbers for a
+spreadsheet.</li>
+<li><b>Keep Color</b>: a color marked <b>Not kept</b> is gone when you quit Winnow. Keep it
+to have it next time.</li>
+<li><b>Delete</b>: removes the sample.</li>
+</ul>
+
+<p><b>Outside the crop</b> means that the point is on a part of the photo that is cropped
+away. It shows the last color it had.</p>
+
+<h2>Use For</h2>
+<ul>
 <li><b>Paint</b>: paint with this color.</li>
+<li><b>Text</b>, <b>Text Outline</b>, <b>Shape Fill</b>, <b>Shape Line</b> and <b>Selected
+Strokes</b>: color what you have selected on the photo. They are in the menu only when
+there is something to color.</li>
 <li><b>New Point Color</b>: change this color in the photo. See <a
 href="developpointcolorhelp.html">Point Color</a>.</li>
 <li><b>Add to Color Range</b>: add this color to the Color Range mask you have open.</li>
+<li><b>Color Grade Hue</b>: tint the shadows, midtones, highlights or the whole photo with
+this hue. The menu says which one, and you choose it under <b>Tone</b> in the Color panel.
+The strength stays as it is. If it was 0, it becomes 20.</li>
 <li><b>White Balance</b>: make this point gray, and shift the whole photo with it. It
-needs a point, on something that should be gray.</li>
+needs a numbered sample.</li>
 </ul>
 
-<p>The color buttons for paint, text and shapes show the samples too. Click the button,
-and then a color. <b>Pick From Photo</b> takes the color of the next place you click, and
-<b>More Colors...</b> opens the color chooser.</p>
-
-<h2>Analyze</h2>
-<p><b>Analyze</b> is the last choice at the top of the Color panel. It only shows colors
-and never changes the photo.</p>
+<h2>The color wheel</h2>
+<p>The wheel is at the bottom of Sample Details. It only shows colors and never changes
+the photo. Click <b>Color Wheel</b> to hide or show it.</p>
 
 <p>On the wheel, the <b>direction</b> from the middle is the hue, and the <b>distance</b>
 from the middle is how strong the color is. Grays are in the middle.</p>
@@ -86,29 +125,28 @@ without a point.</p>
 
 <p>The <b>thin line</b> starts at the color the point had when you placed it, so you can
 see what your edits have done. To start the lines again from the colors of now, choose
-<b>Start Trails From Here</b> in the <b>[&#8942;]</b> menu of Samples.</p>
+<b>Start Trails From Here</b> in the window's <b>[&#8942;]</b> menu.</p>
 
 <p>A <b>hollow dot</b> is almost black. Its place on the wheel does not mean much.</p>
 
-<p>The table has the numbers for each color. <b>Copy</b> puts it on the clipboard, to
-paste into a spreadsheet.</p>
-
 <h2>What the numbers mean</h2>
-<p><b>R</b>, <b>G</b> and <b>B</b> are how much red, green and blue there is, from 0 to
-100.</p>
+<p><b>R</b>, <b>G</b> and <b>B</b> are how much red, green and blue there is, from 0%
+to 100%. Copy gives other apps the 0 to 255 they expect.</p>
 
-<p><b>H</b> is the hue, from 0 to 359: 0 is red, 120 is green and 240 is blue.</p>
+<p><b>H</b> is the hue, from 0&deg; to 359&deg;: 0&deg; is red, 120&deg; is green and 240&deg; is
+blue.</p>
 
-<p><b>S</b> is the saturation and <b>L</b> is the lightness, from 0 to 100.</p>
+<p><b>S</b> is the saturation and <b>L</b> is the lightness, from 0% to 100%.</p>
 
 <h2>If other apps cannot be sampled</h2>
 <p>macOS asks your permission before an app may read the screen. Without it you can still
-sample the photo, and Samples tells you what is missing.</p>
+sample the photo.</p>
 
-<p>Click <b>Open Settings</b> there, turn Winnow on in the list, and restart Winnow.</p>
+<p>Choose <b>Allow sampling other apps...</b> in the sampler menu, turn Winnow on in the
+list, and restart Winnow. The item is there only while the permission is missing.</p>
 
 <h2>Hiding the points</h2>
-<p>The points show on the photo while the sampler is on or Analyze is open. Press
+<p>The points show on the photo while the sampler is on or Sample Details is open. Press
 <b>H</b> to hide them, and again to show them.</p>
 
 <p>They are never part of an exported photo.</p>

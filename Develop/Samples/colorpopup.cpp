@@ -40,7 +40,7 @@ ColorPopup::ColorPopup(const QString &title, QWidget *parent)
         l->addWidget(strip);
     };
     section(tr("Samples on this photo"), ChipStrip::pointChips());
-    section(tr("Sampled colors"), ChipStrip::colorChips(false));
+    section(tr("Sampled colors"), ChipStrip::colorChips());
     QVector<ChipStrip::Chip> recent;
     if (const ColorSamples *all = ColorSamples::instance())
         for (const QColor &c : all->recent()) {
@@ -60,7 +60,8 @@ ColorPopup::ColorPopup(const QString &title, QWidget *parent)
         l->addWidget(b);
     };
     button(tr("Pick From Photo"), tr("Take the color of the next place you click on the "
-                                     "photo."), &ColorPopup::pickWanted);
+                                     "photo, or of the next sample you click in the "
+                                     "Sample Details window."), &ColorPopup::pickWanted);
     button(tr("More Colors..."), tr("Choose any color."), &ColorPopup::dialogWanted);
 }
 

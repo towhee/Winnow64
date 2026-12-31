@@ -52,6 +52,7 @@ void ColorSamples::setPoints(const QVector<ColorSample> &points)
 
 int ColorSamples::addPoint(QPointF at, const float rgb[3])
 {
+    if (isFull()) return 0;
     ColorSample s;
     s.number = ColorSampling::nextNumber(pts);
     if (s.number == 0) return 0;
@@ -143,6 +144,10 @@ const ColorSamples::Color *ColorSamples::color(int id) const
 
 int ColorSamples::addColor(const float rgb[3], bool keep)
 {
+    if (isFull()) {
+        error = tr("there are already %1 samples").arg(ColorSampling::kMaxSamples);
+        return 0;
+    }
     Color c;
     c.id = nextId++;
     copy3(c.rgb, rgb);
@@ -236,10 +241,12 @@ QColor ColorSamples::toColor(const float rgb[3])
                             qBound(0.0f, rgb[2], 1.0f));
 }
 
-/* ---- One color from the photo ---- */
+/* ---- One color, for a color button ---- */
 
-void ColorSamples::requestPick(QObject *owner, const std::function<void(QColor)> &take)
+void ColorSamples::requestPick(QObject *owner, const std::function<void(QColor)> &take,
+                               const QString &name)
 {
+    pickFor = name;
     pickOwner = owner;
     pickTake = take;
     emit pickRequested();

@@ -39,7 +39,8 @@ class SamplerLoupe;
 
     macOS NEEDS SCREEN RECORDING PERMISSION to read other apps' windows; without it the
     system returns the wallpaper in their place, so the sampler does not arm rather than
-    give wrong numbers, and the Samples band says why. Granting it takes effect after
+    give wrong numbers, and the sampler button's menu and the Sample
+    Details window say why. Granting it takes effect after
     Winnow restarts. Run from Qt Creator, the permission belongs to Qt Creator, which
     launched the process. Winnow's own windows can always be read (readAt). Windows and
     Linux need no permission. All grab through QScreen::grabWindow, which a Wayland
@@ -78,6 +79,7 @@ signals:
 private:
     friend class SamplerOverlay;
     void aim(QPoint globalPos);         // overlay: cursor moved
+    void aimAtPointer();                // without waiting for the mouse to move
     void aimLeft();                     // overlay: cursor went to a window of Winnow
     void showLoupe();
     void takeSample();                  // after the overlay has gone; then re-shows it

@@ -913,9 +913,19 @@ private:
     /* The color sampler: see beginColorSample. */
     bool    colorSampleMode = false;
     bool    colorSampleOneShot = false;
+    /* The grid at the pointer: for the sampler and the Point Color eyedropper. */
     bool    colorSampleLoupeOn = false;
     QPoint  colorSampleVp;
-    QCursor colorSampleCursor;            // the pipette, or a hand on a point
+    int     colorSampleOver = 0;          // number of the point under it, 0 = none
+    void    aimColorSample(QPoint vp);
+    void    applyCursorNow();             // macOS, when the window is not the active one
+    /* The pipette, held on the photo while a dropper is armed (dropperTimer). */
+    void    holdDropper();
+    bool    dropperArmed() const { return colorSampleMode || pointColorPickMode || wbPickMode; }
+    bool    pointerOnPhoto(QPoint &vp, QWidget **other = nullptr) const;
+    QTimer *dropperTimer = nullptr;
+    bool    dropperHeld = false;
+    void    aimColorSampleAtPointer();    // without waiting for the mouse to move
     int     colorSampleDrag = 0;          // number of the point in hand, 0 = none
     bool    colorSampleMoving = false;    // it has left where it was pressed
     QPointF colorSampleDragAt;

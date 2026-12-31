@@ -1,11 +1,12 @@
 #include "Main/mainwindow.h"
 #include "Develop/Layers/layertool.h"
 #include "Develop/Samples/colorsamples.h"
-#include "Develop/Samples/samplesband.h"
+#include "Develop/Samples/sampledetails.h"
 #include "Develop/Samples/samplestore.h"
 #include "Develop/outputtransform.h"
 #include "Develop/softproof.h"
 #include "Utilities/displaycolor.h"
+#include "Utilities/msgbox.h"
 #include "Utilities/screensampler.h"
 #include "Utilities/versionkey.h"
 #include <QColorSpace>
@@ -19,9 +20,16 @@
 
 static constexpr int kPopupMs = 3000;
 
+static QString samplesFullText()
+{
+    return QObject::tr("There can be %1 samples, counting colors without a point. Delete "
+                       "one in Sample Details to add another.")
+        .arg(ColorSampling::kMaxSamples);
+}
+
 void MW::createColorSamples()
 {
-    /* Before the panels: the color buttons and the Analyze page look for the list. */
+    /* Before the panels: the color buttons look for the list. */
     if (G::isLogger) G::log("MW::createColorSamples");
     colorSamples = new ColorSamples(this);
     connect(colorSamples, &ColorSamples::changed, this, [this] {
@@ -33,30 +41,17 @@ void MW::createColorSamples()
     connect(colorSamples, &ColorSamples::pickRequested, this, [this] {
         setColorSampler(false);
         if (imageView) imageView->beginColorSample(true);
+        showSampleWaiting();
     });
     connect(colorSamples, &ColorSamples::pickEnded, this, [this] {
         if (imageView) imageView->endColorSample();
+        showSampleWaiting();
     });
 }
 
-void MW::createSamplesBand(QWidget *parent, QVBoxLayout *layout)
+void MW::connectColorSampler()
 {
-    if (G::isLogger) G::log("MW::createSamplesBand");
-    samplesBand = new SamplesBand(colorSamples, parent);
-    samplesBand->setExpanded(settings->value("Develop/samplesVisible", false).toBool());
-    layout->addWidget(samplesBand);
-    connect(samplesBand, &SamplesBand::expandToggled, this, [this](bool expanded) {
-        settings->setValue("Develop/samplesVisible", expanded);
-    });
-    connect(samplesBand, &SamplesBand::samplerClicked, this, &MW::toggleColorSampler);
-    connect(samplesBand, &SamplesBand::settingsWanted, this,
-            [] { ScreenSampler::askPermission(); });
-    connect(samplesBand, &SamplesBand::menuRequested, this, &MW::showSamplesMenu);
-    connect(samplesBand, &SamplesBand::sampleMenuRequested, this,
-            [this](ColorSamples::Kind kind, int id, QPoint at) {
-        showSampleMenu(int(kind), id, at);
-    });
-
+    if (G::isLogger) G::log("MW::connectColorSampler");
     screenSampler = new ScreenSampler(this);
     connect(screenSampler, &ScreenSampler::sampled, this, &MW::onScreenSampled);
     connect(screenSampler, &ScreenSampler::exitWanted, this,
@@ -86,10 +81,12 @@ void MW::createSamplesBand(QWidget *parent, QVBoxLayout *layout)
             &ScreenSampler::readAt);
     connect(imageView, &ImageView::colorSampleExited, this, &MW::cancelColorSampler);
 
-    connect(developProperties, &DevelopProperties::samplerToggleWanted,
-            this, &MW::toggleColorSampler);
-    connect(developProperties, &DevelopProperties::analyzeShownChanged,
-            this, &MW::showSampleMarks);
+    /* The droppers wait for a color too, and a sample will do (giveSample). */
+    for (const auto dropper : {&DevelopProperties::wbDropperBegin,
+                               &DevelopProperties::wbDropperEnd,
+                               &DevelopProperties::pointColorPickBegin,
+                               &DevelopProperties::pointColorPickEnd})
+        connect(developProperties, dropper, this, &MW::showSampleWaiting);
     /* One tool has the photo at a time: another one taken up puts the sampler down. */
     const auto away = [this] { cancelColorSampler(); };
     connect(developProperties, &DevelopProperties::wbDropperBegin, this, away);
@@ -113,21 +110,24 @@ void MW::createSamplesBand(QWidget *parent, QVBoxLayout *layout)
 
 /* ---- The sampler ---- */
 
+QString MW::colorSamplerBlocked() const
+{
+    if (G::operationMode != G::OperationMode::Develop)
+        return tr("The color sampler works in Develop. Press D to open it.");
+    if (currentIsVideo()) return tr("A video cannot be sampled.");
+    if (developTransformVisible) return tr("Close Transform (R) first, then sample colors.");
+    return QString();
+}
+
 void MW::toggleColorSampler()
 {
 /*
-    "C" in Develop mode, the action-row pipette, the Samples band's and the Analyze
-    page's button: take up the color sampler, or put it down.
+    "C" in Develop mode, Get sample in the pipette's menu and the Sample Details window's
+    button: take up the color sampler, or put it down.
 */
     if (G::isLogger) G::log("MW::toggleColorSampler");
     if (colorSamplerOn) { setColorSampler(false); return; }
-    QString why;
-    if (G::operationMode != G::OperationMode::Develop)
-        why = tr("The color sampler works in Develop. Press D to open it.");
-    else if (currentIsVideo())
-        why = tr("A video cannot be sampled.");
-    else if (developTransformVisible)
-        why = tr("Close Transform (R) first, then sample colors.");
+    const QString why = colorSamplerBlocked();
     if (!why.isEmpty()) {
         if (G::popup) G::popup->showPopup(why, kPopupMs);
         return;
@@ -137,7 +137,7 @@ void MW::toggleColorSampler()
 
 void MW::setColorSampler(bool on)
 {
-    if (!imageView || !developProperties || !samplesBand || on == colorSamplerOn) return;
+    if (!imageView || !developProperties || !screenSampler || on == colorSamplerOn) return;
     if (G::isLogger) G::log("MW::setColorSampler", QVariant(on).toString());
     if (on) {
         colorSamples->cancelPick();
@@ -151,18 +151,20 @@ void MW::setColorSampler(bool on)
     colorSamplerOn = on;
     if (on) {
         imageView->beginColorSample(false);
-        samplesBand->setScreenBlocked(!screenSampler->arm(imageView->samplerCursor()));
-        if (!samplesBand->isExpanded()) {
-            samplesBand->setExpanded(true);
-            settings->setValue("Develop/samplesVisible", true);
+        static bool told = false;               // once a session; the menu goes on saying so
+        if (!screenSampler->arm(imageView->samplerCursor()) && !told) {
+            told = true;
+            if (G::popup)
+                G::popup->showPopup(tr("The photo can be sampled, but not other apps' "
+                                       "windows until macOS allows it. Click the color "
+                                       "sampler button to allow it."), 6000);
         }
     }
     else {
         screenSampler->disarm();
         imageView->endColorSample();
     }
-    samplesBand->setArmed(on);
-    developProperties->setSamplerArmed(on);
+    if (sampleDetails) sampleDetails->setArmed(on);
     if (developSamplerBtn) {
         developSamplerBtn->setIcon(DevelopProperties::dropperIcon(
             on, developSamplerBtn->iconSize().width()));
@@ -201,8 +203,7 @@ void MW::onColorSampled(QPointF at)
     if (const int number = colorSamples->addPoint(at, rgb))
         colorSamples->select(ColorSamples::Point, number);
     else if (G::popup)
-        G::popup->showPopup(tr("A photo can have %1 points. Delete one to add another.")
-                                .arg(ColorSampling::kMaxPoints), kPopupMs);
+        G::popup->showPopup(samplesFullText(), kPopupMs);
 }
 
 void MW::onScreenSampled(float r, float g, float b)
@@ -210,7 +211,15 @@ void MW::onScreenSampled(float r, float g, float b)
     if (G::isLogger) G::log("MW::onScreenSampled");
     float rgb[3] = {r, g, b};
     DisplayColor::FromDisplay(rgb);
-    colorSamples->select(ColorSamples::Loose, colorSamples->addColor(rgb, false));
+    const int id = colorSamples->addColor(rgb, false);
+    if (id == 0) {
+        if (G::popup) G::popup->showPopup(samplesFullText(), kPopupMs);
+        return;
+    }
+    colorSamples->select(ColorSamples::Loose, id);
+    /* It leaves no mark on the photo, so without the window nothing would show it. */
+    if (G::popup && !(sampleDetails && sampleDetails->isVisible()))
+        G::popup->showPopup(tr("Color added to the samples."), 1500);
 }
 
 /* ---- Reading the picture ---- */
@@ -261,8 +270,7 @@ void MW::showSampleMarks()
     if (!imageView || !colorSamples) return;
     QVector<ImageView::SampleMark> marks;
     const bool show = G::operationMode == G::OperationMode::Develop
-                      && (colorSamplerOn
-                          || (developProperties && developProperties->isAnalyzeShown()));
+                      && (colorSamplerOn || (sampleDetails && sampleDetails->isVisible()));
     if (show)
         for (const ColorSample &s : colorSamples->points()) {
             ImageView::SampleMark m;
@@ -317,104 +325,341 @@ void MW::rotateSamples(const QString &file, int degrees)
                                 .arg(QFileInfo(file).fileName(), why), 5000);
 }
 
-/* ---- The menus ---- */
+/* ---- A sample for whatever waits for a color ---- */
 
-void MW::showSamplesMenu(QPoint at)
+QString MW::sampleWaitedFor(bool *needsPoint) const
 {
-    if (G::isLogger) G::log("MW::showSamplesMenu");
-    const bool points = !colorSamples->points().isEmpty();
-    const bool any = points || !colorSamples->colors().isEmpty();
-    QMenu menu(this);
-    QAction *copy = menu.addAction(tr("Copy All"));
-    copy->setEnabled(any);
-    menu.addSeparator();
-    QAction *trails = menu.addAction(tr("Start Trails From Here"));
-    trails->setEnabled(points);
-    QAction *clear = menu.addAction(tr("Clear Points"));
-    clear->setEnabled(points);
-    menu.addSeparator();
-    QAction *help = menu.addAction(tr("Samples help"));
-    const QAction *chosen = menu.exec(at);
-    if (!chosen) return;
-    if (chosen == copy) {
-        QGuiApplication::clipboard()->setText(colorSamples->tableText());
-        if (G::popup) G::popup->showPopup(tr("Samples copied."), 1500);
+    /* A color button's Pick From Photo, or an armed dropper. */
+    if (needsPoint) *needsPoint = false;
+    if (colorSamples && colorSamples->pickWaiting()) {
+        const QString name = colorSamples->pickName();
+        return name.isEmpty() ? tr("Color") : name;
     }
-    else if (chosen == trails) colorSamples->restartTrails();
-    else if (chosen == clear) colorSamples->clearPoints();
-    else if (chosen == help) developProperties->samplesHelp();
+    if (!developProperties) return QString();
+    if (developProperties->isPointColorPickActive()) return tr("Point Color");
+    if (developProperties->isWbDropperActive()) {
+        if (needsPoint) *needsPoint = true;
+        return tr("White Balance");
+    }
+    return QString();
 }
 
-void MW::showSampleMenu(int kind, int id, QPoint at)
+bool MW::giveSample(int kind, int id)
+{
+    bool needsPoint = false;
+    if (sampleWaitedFor(&needsPoint).isEmpty()) return false;
+    if (G::isLogger) G::log("MW::giveSample");
+    const ColorSample *point = kind == ColorSamples::Point ? colorSamples->point(id) : nullptr;
+    const ColorSamples::Color *loose = point ? nullptr : colorSamples->color(id);
+    if (!point && !loose) return true;                      // gone under an open menu
+    if (needsPoint) {
+        if (point) {
+            const QPointF at = point->at;
+            developProperties->onWbSampled(at.x(), at.y(), false);
+        }
+        else if (G::popup)
+            G::popup->showPopup(tr("White Balance needs a place on the photo. Choose a "
+                                   "numbered sample."), kPopupMs);
+        return true;
+    }
+    float rgb[3];
+    std::copy_n(point ? point->now : loose->rgb, 3, rgb);
+    if (colorSamples->pickWaiting()) colorSamples->finishPick(rgb);
+    else developProperties->addPointColorFromPixel(rgb[0], rgb[1], rgb[2]);
+    return true;
+}
+
+void MW::showSampleWaiting()
+{
+    if (sampleDetails) sampleDetails->setWaiting(sampleWaitedFor());
+}
+
+/* ---- The sampler button's menu ---- */
+
+void MW::showSamplerMenu()
 {
 /*
-    Right-click on a sample. What cannot be done now is disabled and says why in its
-    text, since a menu item's tooltip is easily missed.
+    The action row's pipette. A sample is one click: for whatever waits for a color, or
+    else it is selected in the Sample Details window, where all that can be done with one
+    is found.
 */
-    if (G::isLogger) G::log("MW::showSampleMenu");
-    float rgb[3];
-    if (!colorSamples->selectedColor(rgb)) return;
-    const bool isPoint = kind == ColorSamples::Point;
-    const ColorSample *point = isPoint ? colorSamples->point(id) : nullptr;
-    const ColorSamples::Color *loose = isPoint ? nullptr : colorSamples->color(id);
-    const bool edits = !developTransformVisible && !developProperties->isSpotActive();
+    if (G::isLogger) G::log("MW::showSamplerMenu");
+    if (G::operationMode != G::OperationMode::Develop) { toggleColorSampler(); return; }
+    constexpr int kLatest = ColorSampling::kMaxSamples;     // the window has all
+    bool needsPoint = false;
+    const QString waits = sampleWaitedFor(&needsPoint);
 
     QMenu menu(this);
-    QMenu *use = menu.addMenu(tr("Use For"));
-    const auto item = [use](const QString &text, const QString &reason) {
-        QAction *a = use->addAction(reason.isEmpty() ? text : text + "  (" + reason + ")");
-        a->setEnabled(reason.isEmpty());
-        return a;
-    };
-    const QString busy = edits ? QString() : tr("another tool is open");
-    QAction *paint = item(tr("Paint"), QString());
-    QAction *hue = item(tr("New Point Color"),
-                        !edits ? busy
-                        : developProperties->hasPointColorRoom() ? QString()
-                                                                 : tr("no room for more"));
-    QAction *range = item(tr("Add to Color Range"),
-                          !edits ? busy
-                          : developProperties->canAddColorRangeSample()
-                              ? QString() : tr("open a Color Range mask first"));
-    QAction *wb = item(tr("White Balance (make it neutral)"),
-                       !edits ? busy
-                       : !isPoint ? tr("needs a point on the photo") : QString());
+    const QString why = colorSamplerBlocked();
+    QAction *get = menu.addAction(colorSamplerOn ? tr("Stop sampling\tEsc")
+                                  : why.isEmpty() ? tr("Get sample\tC")
+                                                  : tr("Get sample") + "  (" + why + ")");
+    get->setEnabled(colorSamplerOn || why.isEmpty());
+    /* Queued: the sampler's overlays must not come up under a menu that is closing. */
+    connect(get, &QAction::triggered, this, &MW::toggleColorSampler, Qt::QueuedConnection);
+    if (!ScreenSampler::havePermission())
+        connect(menu.addAction(tr("Allow sampling other apps...")), &QAction::triggered,
+                this, [] { ScreenSampler::askPermission(); });
     menu.addSeparator();
-    QAction *keep = menu.addAction(isPoint || (loose && !loose->keptId)
-                                       ? tr("Keep Color") : tr("Color Is Kept"));
-    keep->setEnabled(isPoint || (loose && !loose->keptId));
-    QAction *copy = menu.addAction(tr("Copy"));
-    QAction *del = menu.addAction(isPoint ? tr("Delete Point") : tr("Delete Color"));
 
-    /* point and loose are not used after this: the list can change under a menu. */
+    if (!waits.isEmpty())
+        menu.addAction(tr("Choose a sample for: %1").arg(waits))->setEnabled(false);
+    /* The swatch, and a point's number, by the user's wish: the rest is in the tooltip. */
+    menu.setToolTipsVisible(true);
+    const auto item = [&](const QString &name, const float rgb[3], int kind, int id) {
+        constexpr int kChip = 16;
+        const qreal dpr = devicePixelRatioF();
+        QPixmap chip(QSize(kChip, kChip) * dpr);
+        chip.setDevicePixelRatio(dpr);
+        chip.fill(Qt::transparent);
+        {
+            QPainter p(&chip);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(QColor(128, 128, 128));
+            p.setBrush(ColorSamples::toColor(rgb));
+            p.drawRoundedRect(QRectF(0.5, 0.5, kChip - 1, kChip - 1), 3, 3);
+        }
+        const QStringList v = ColorSampling::valueTexts(rgb);
+        QAction *a = menu.addAction(QIcon(chip), kind == ColorSamples::Point
+                                                 ? QString::number(id) : QString());
+        a->setToolTip(name + tr("    H %1  S %2  L %3").arg(v.at(3), v.at(4), v.at(5)));
+        connect(a, &QAction::triggered, this, [this, kind, id] {
+            colorSamples->select(ColorSamples::Kind(kind), id);
+            if (!giveSample(kind, id)) openSampleDetails();
+        });
+    };
+    for (const ColorSample &s : colorSamples->points())
+        item(s.inFrame ? tr("Point %1").arg(s.number)
+                       : tr("Point %1 (outside the crop)").arg(s.number),
+             s.now, ColorSamples::Point, s.number);
+    const auto &colors = colorSamples->colors();
+    /* White Balance can only use a point, and a bare swatch could not say why not. */
+    if (!needsPoint)
+        for (qsizetype k = qMax(qsizetype(0), colors.size() - kLatest); k < colors.size(); ++k)
+            item(tr("Color"), colors.at(k).rgb, ColorSamples::Loose, colors.at(k).id);
+    const bool none = colorSamples->points().isEmpty() && colors.isEmpty();
+    if (none || (needsPoint && colorSamples->points().isEmpty()))
+        menu.addAction(none ? tr("No samples yet")
+                            : tr("No samples on this photo"))->setEnabled(false);
+
+    menu.addSeparator();
+    connect(menu.addAction(tr("Sample details...")), &QAction::triggered,
+            this, &MW::openSampleDetails);
+    QAction *clear = menu.addAction(tr("Clear all samples"));
+    clear->setEnabled(!none);
+    connect(clear, &QAction::triggered, this, &MW::clearAllSamples, Qt::QueuedConnection);
+    connect(menu.addAction(tr("Help")), &QAction::triggered,
+            developProperties, &DevelopProperties::samplesHelp);
+    menu.exec(QCursor::pos());
+}
+
+/* ---- The Sample Details window ---- */
+
+void MW::openSampleDetails()
+{
+    if (G::isLogger) G::log("MW::openSampleDetails");
+    if (!sampleDetails) {
+        sampleDetails = new SampleDetails(colorSamples, this);
+        connect(sampleDetails, &SampleDetails::sampleClicked, this,
+                [this](ColorSamples::Kind kind, int id) {
+            colorSamples->select(kind, id);
+            giveSample(int(kind), id);
+        });
+        connect(sampleDetails, &SampleDetails::samplerClicked, this, &MW::toggleColorSampler);
+        connect(sampleDetails, &SampleDetails::useMenuWanted, this, [this](QPoint at) {
+            QMenu menu(this);
+            addSampleUses(&menu);
+            menu.exec(at);
+        });
+        connect(sampleDetails, &SampleDetails::copyMenuWanted, this, [this](QPoint at) {
+            QMenu menu(this);
+            addSampleCopies(&menu);
+            menu.exec(at);
+        });
+        connect(sampleDetails, &SampleDetails::rowMenuWanted, this, [this](QPoint at) {
+            QMenu menu(this);
+            addSampleUses(menu.addMenu(tr("Use For")));
+            addSampleCopies(menu.addMenu(tr("Copy")));
+            const ColorSamples::Color *c = colorSamples->selectedKind() == ColorSamples::Loose
+                ? colorSamples->color(colorSamples->selectedId()) : nullptr;
+            const bool kept = c && c->keptId;
+            QAction *keep = menu.addAction(kept ? tr("Color Is Kept") : tr("Keep Color"));
+            keep->setEnabled(!kept);
+            connect(keep, &QAction::triggered, this, &MW::keepSample);
+            connect(menu.addAction(tr("Delete")), &QAction::triggered,
+                    this, &MW::deleteSample);
+            menu.exec(at);
+        });
+        connect(sampleDetails, &SampleDetails::keepClicked, this, &MW::keepSample);
+        connect(sampleDetails, &SampleDetails::deleteClicked, this, &MW::deleteSample);
+        connect(sampleDetails, &SampleDetails::moreMenuWanted, this, &MW::showSamplesMoreMenu);
+        connect(sampleDetails, &SampleDetails::settingsWanted, this,
+                [] { ScreenSampler::askPermission(); });
+        connect(sampleDetails, &SampleDetails::shownChanged, this, &MW::showSampleMarks);
+        connect(sampleDetails, &SampleDetails::closed, this,
+                [this] { sampleDetailsWanted = false; });
+        sampleDetails->setArmed(colorSamplerOn);
+    }
+    sampleDetailsWanted = true;
+    showSampleWaiting();
+    sampleDetails->show();
+    sampleDetails->raise();
+}
+
+void MW::addSampleUses(QMenu *menu)
+{
+/*
+    What the lit sample can be used for. What cannot be done now is disabled and says why
+    in its text, since a menu item's tooltip is easily missed.
+*/
+    float c[3];
+    if (!developProperties || !colorSamples->selectedColor(c)) return;
+    const float r = c[0], g = c[1], b = c[2];
+    const QColor color = ColorSamples::toColor(c);
+    const ColorSample *point = colorSamples->selectedKind() == ColorSamples::Point
+                                   ? colorSamples->point(colorSamples->selectedId()) : nullptr;
+    const bool isPoint = point != nullptr;
     const QPointF where = point ? point->at : QPointF();
-    const QAction *chosen = menu.exec(at);
-    if (!chosen) return;
-    const QColor color = ColorSamples::toColor(rgb);
-    if (chosen == paint) {
+    const QString busy = G::operationMode != G::OperationMode::Develop || currentIsVideo()
+                             ? tr("needs a photo in Develop")
+                         : developTransformVisible || developProperties->isSpotActive()
+                             ? tr("another tool is open") : QString();
+    const auto item = [this, menu](const QString &text, const QString &reason,
+                                   const std::function<void()> &use) {
+        QAction *a = menu->addAction(reason.isEmpty() ? text : text + "  (" + reason + ")");
+        a->setEnabled(reason.isEmpty());
+        connect(a, &QAction::triggered, this, use);
+    };
+
+    item(tr("Paint"), QString(), [this, color] {
         developProperties->setPaintColor(color);
         colorSamples->noteUsed(color);
         if (G::popup) G::popup->showPopup(tr("Paint has this color now."), 1500);
+    });
+    /* Only those there are: five disabled ones would hide the rest. */
+    using Use = DevelopProperties::AnnotationColor;
+    if (busy.isEmpty())
+        for (const Use which : developProperties->annotationColors()) {
+            const QString name = which == Use::Strokes     ? tr("Selected Strokes")
+                               : which == Use::Text        ? tr("Text")
+                               : which == Use::TextOutline ? tr("Text Outline")
+                               : which == Use::ShapeFill   ? tr("Shape Fill")
+                                                           : tr("Shape Line");
+            item(name, QString(), [this, which, color] {
+                developProperties->setAnnotationColor(which, color);
+                colorSamples->noteUsed(color);
+            });
+        }
+    menu->addSeparator();
+    item(tr("New Point Color"),
+         !busy.isEmpty() ? busy : developProperties->hasPointColorRoom()
+                                      ? QString() : tr("no room for more"),
+         [this, r, g, b] { developProperties->addPointColorFromPixel(r, g, b); });
+    item(tr("Add to Color Range"),
+         !busy.isEmpty() ? busy : developProperties->canAddColorRangeSample()
+                                      ? QString() : tr("open a Color Range mask first"),
+         [this, r, g, b] { developProperties->addColorRangeSample(r, g, b); });
+    int v[6];
+    ColorSampling::values(c, v);
+    item(tr("Color Grade Hue: %1").arg(developProperties->gradeRangeName()),
+         !busy.isEmpty() ? busy : v[4] < 2 ? tr("a gray has no hue") : QString(),
+         [this, r, g, b] { developProperties->setGradeFromSample(r, g, b); });
+    item(tr("White Balance (make it neutral)"),
+         !busy.isEmpty() ? busy : isPoint ? QString() : tr("needs a point on the photo"),
+         [this, where] { developProperties->onWbSampled(where.x(), where.y(), false); });
+}
+
+void MW::addSampleCopies(QMenu *menu)
+{
+    const auto item = [this, menu](const QString &title, const QString &text) {
+        connect(menu->addAction(title), &QAction::triggered, this, [text] {
+            QGuiApplication::clipboard()->setText(text);
+            if (G::popup) G::popup->showPopup(tr("Copied."), 1000);
+        });
+    };
+    float rgb[3];
+    QString name;
+    if (colorSamples->selectedColor(rgb, &name)) {
+        /* The item is what is copied. */
+        for (const QString &text : {ColorSampling::hexText(rgb), ColorSampling::rgbText(rgb),
+                                    ColorSampling::hslText(rgb)})
+            item(text, text);
+        item(tr("Row for a Spreadsheet"), ColorSampling::headerText() + "\n"
+                                          + ColorSampling::rowText(name, rgb));
+        menu->addSeparator();
     }
-    else if (chosen == hue) developProperties->addPointColorFromPixel(rgb[0], rgb[1], rgb[2]);
-    else if (chosen == range)
-        developProperties->addColorRangeSample(rgb[0], rgb[1], rgb[2]);
-    else if (chosen == wb) developProperties->onWbSampled(where.x(), where.y(), false);
-    else if (chosen == keep) {
-        const bool kept = isPoint ? colorSamples->addColor(rgb, true) != 0
-                                  : colorSamples->keepColor(id);
-        if (!kept && G::popup)
-            G::popup->showPopup(tr("The color could not be kept: %1")
+    item(tr("All Samples for a Spreadsheet"), colorSamples->tableText());
+}
+
+void MW::keepSample()
+{
+    if (G::isLogger) G::log("MW::keepSample");
+    float rgb[3];
+    if (!colorSamples->selectedColor(rgb)) return;
+    const bool kept = colorSamples->selectedKind() == ColorSamples::Point
+                          ? colorSamples->addColor(rgb, true) != 0
+                          : colorSamples->keepColor(colorSamples->selectedId());
+    if (!kept && G::popup)
+        G::popup->showPopup(tr("The color could not be kept: %1")
+                                .arg(colorSamples->lastError()), 5000);
+}
+
+void MW::deleteSample()
+{
+    if (G::isLogger) G::log("MW::deleteSample");
+    const int id = colorSamples->selectedId();
+    if (colorSamples->selectedKind() == ColorSamples::Point) colorSamples->removePoint(id);
+    else if (!colorSamples->removeColor(id) && G::popup)
+        G::popup->showPopup(tr("The color could not be deleted: %1")
+                                .arg(colorSamples->lastError()), 5000);
+}
+
+void MW::clearAllSamples()
+{
+/*
+    This photo's points and every color. The kept colors were meant to last and are shared
+    by all photos, so with any of those the user is asked first.
+*/
+    if (G::isLogger) G::log("MW::clearAllSamples");
+    int kept = 0;
+    QVector<int> loose, all;
+    for (const ColorSamples::Color &c : colorSamples->colors()) {
+        all << c.id;
+        if (c.keptId) ++kept;
+        else loose << c.id;
+    }
+    bool keptToo = false;
+    if (kept) {
+        const auto ret = MsgBox::question(this, tr("Clear All Samples"),
+            tr("Delete the colors you have kept too (%1)? They are shared by all photos, "
+               "and this cannot be undone.\n\nNo clears the other samples only.").arg(kept),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
+        if (ret != QMessageBox::Yes && ret != QMessageBox::No) return;
+        keptToo = ret == QMessageBox::Yes;
+    }
+    colorSamples->clearPoints();
+    for (const int id : keptToo ? all : loose) {
+        if (colorSamples->removeColor(id)) continue;
+        if (G::popup)
+            G::popup->showPopup(tr("Not every color could be deleted: %1")
                                     .arg(colorSamples->lastError()), 5000);
+        return;
     }
-    else if (chosen == copy)
-        QGuiApplication::clipboard()->setText(
-            ColorSampling::headerText() + "\n"
-            + ColorSampling::rowText(isPoint ? QString::number(id) : tr("Color"), rgb));
-    else if (chosen == del) {
-        if (isPoint) colorSamples->removePoint(id);
-        else if (!colorSamples->removeColor(id) && G::popup)
-            G::popup->showPopup(tr("The color could not be deleted: %1")
-                                    .arg(colorSamples->lastError()), 5000);
-    }
+}
+
+void MW::showSamplesMoreMenu(QPoint at)
+{
+    if (G::isLogger) G::log("MW::showSamplesMoreMenu");
+    const bool points = !colorSamples->points().isEmpty();
+    QMenu menu(this);
+    QAction *trails = menu.addAction(tr("Start Trails From Here"));
+    trails->setEnabled(points);
+    connect(trails, &QAction::triggered, colorSamples, &ColorSamples::restartTrails);
+    QAction *clear = menu.addAction(tr("Clear Points"));
+    clear->setEnabled(points);
+    connect(clear, &QAction::triggered, colorSamples, &ColorSamples::clearPoints);
+    menu.addSeparator();
+    connect(menu.addAction(tr("Samples help")), &QAction::triggered,
+            developProperties, &DevelopProperties::samplesHelp);
+    menu.exec(at);
 }

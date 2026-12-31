@@ -683,7 +683,7 @@
     - [11.46.1 The List and Where It Is Kept](#11461-the-list-and-where-it-is-kept)
     - [11.46.2 Reading a Color](#11462-reading-a-color)
     - [11.46.3 What Uses the Samples](#11463-what-uses-the-samples)
-    - [11.46.4 The Analyze Page](#11464-the-analyze-page)
+    - [11.46.4 The Sample Details Window](#11464-the-sample-details-window)
 - [12 Previews](#12-previews)
   - [12.1 Original and Developed Previews](#121-original-and-developed-previews)
   - [12.2 Which Picture Is Shown](#122-which-picture-is-shown)
@@ -6991,13 +6991,13 @@ View toggles (2026-12-05; on the Scopes header since 2026-12-23, before that at 
 
 #### 11.13.2 The Color Sampler
 
-C in Develop, the pipette after Annotations on the action row, the dropper on the Samples band and Sample on the Analyze page all call MW::toggleColorSampler (Main/mwsamples.cpp). Until 2026-12-29 this was the Screen Sampler, a window of its own with a table of readings; what it read now goes into the list described in [11.46](#1146-color-samples). It has two halves, armed together by MW::setColorSampler:
+C in Develop, Get sample in the menu of the action row's pipette (MW::showSamplerMenu) and Get Sample in the Sample Details window all call MW::toggleColorSampler (Main/mwsamples.cpp). Until 2026-12-29 this was the Screen Sampler, a window of its own with a table of readings; what it read now goes into the list described in [11.46](#1146-color-samples). It has two halves, armed together by MW::setColorSampler:
 
 - ON THE PHOTO, ImageView::beginColorSample. A click leaves a numbered point, a press on a point lights it and a drag moves it, and Opt/Alt-click asks for the SCREEN to be read there (ScreenSampler::readAt), which is what compares with another app. It joins developToolActive, selectionOwnsMouse, lightOwnsMouse and curvePickOwnsMouse, as every canvas tool must. Its one-shot form serves a color button's Pick From Photo.
 - ELSEWHERE ON SCREEN, ScreenSampler (Utilities/screensampler.*), a QObject without a window. While armed, an overlay per screen (painted at alpha 1/255, so macOS delivers the clicks to it rather than to the app underneath) takes the click, and a magnifier follows the cursor showing 11x11 physical pixels with the 5x5 block outlined. The overlay tints what it covers by up to one level, so the sample is taken 80 ms after hiding it and the magnifier.
-- THE HOLE. The overlay is cut away (QWidget::setMask) over every visible window of Winnow, looked at again every 200 ms, so the photo, sliders and menus work as usual while the sampler is on. On macOS the parts of Winnow that another app's window covers are left covered by the overlay (CGWindowListCopyWindowInfo gives the places of windows without any permission). On Windows and Linux they are cut away too, so a click on a window lying over Winnow goes to that app.
-- macOS PERMISSION: reading other apps' windows needs Screen Recording. Without it (CGPreflightScreenCaptureAccess) the screen half does not arm, the photo half works, and the band says why with an Open Settings button. macOS is only asked (CGRequestScreenCaptureAccess) on that button. Run from Qt Creator, the permission belongs to Qt Creator.
-- THE POINTER is the pipette wherever a click takes a sample, on the photo and elsewhere on screen, and an ordinary arrow over Winnow's panels. ImageView::setCursor stands in for QWidget's so that nothing else on the photo (a render, a zoom, a new photo) can take the pointer while the sampler is on (2026-12-30).
+- THE HOLE. The overlay is cut away (QWidget::setMask) over every visible window of Winnow, looked at again every 200 ms, so the photo, sliders and menus work as usual while the sampler is on. On macOS the parts of Winnow that another app's window covers are left covered by the overlay (CGWindowListCopyWindowInfo gives the places of windows without any permission), but Winnow's always-on-top windows, such as Sample Details, are cut away whole: they lie over the other app. On Windows and Linux they are cut away too, so a click on a window lying over Winnow goes to that app.
+- macOS PERMISSION: reading other apps' windows needs Screen Recording. Without it (CGPreflightScreenCaptureAccess) the screen half does not arm, the photo half works, a popup says so once a session, the pipette's menu has "Allow sampling other apps..." and the Sample Details window an Open Settings button. macOS is only asked (CGRequestScreenCaptureAccess) on one of those. Run from Qt Creator, the permission belongs to Qt Creator.
+- THE POINTER is the pipette, with the grid of magnified pixels beside it, wherever a click takes a sample, on the photo and elsewhere on screen, and an ordinary arrow over Winnow's panels. Since 2026-12-31 (user's request) that includes a point on the photo and one being dragged, where it was a hand without the grid; the grid's last line says a drag moves the point. The grid is there at once, not at the first mouse move (ImageView::aimColorSampleAtPointer, ScreenSampler::aimAtPointer), and the Point Color eyedropper has it too. Not while Space pans. On macOS Qt shows a changed cursor at once only in the key window, so after a click in Sample Details or on an overlay the photo kept its arrow; ImageView::setCursor and the overlay call Mac::applyCursor. That did not cover taking the sampler up from its menu, so while any dropper is armed ImageView::holdDropper also gives the window the pipette directly, from the pointer's place alone, on every move and every 40 ms (dropperTimer), and puts the right pointer back when it leaves the photo. ImageView::setCursor stands in for QWidget's so that nothing else on the photo (a render, a zoom, a new photo) can take the pointer while the sampler is on (2026-12-30).
 - ONE TOOL AT A TIME. Taking it up puts away the other droppers, Replace and the layer tools; taking up any of those, Transform or another mask tool puts it down. It stays on from photo to photo, until Esc (MW::developShortcutIntercept, since the focus is often in the dock) or C.
 
 #### 11.13.3 The Layers Bar (ScopeHeader)
@@ -8991,7 +8991,7 @@ The layout switch (temporary): combinedColorPanel, QSettings "Develop/combinedCo
 
 Open question before removal: the OLD Color panel's own sliders (Red / Green / Blue gains, Hue, Luminance; Group::Color) have no place in the combined panel. Images that set them still render them, but they cannot be edited in the combined layout. Decide whether they move (e.g. under RGB) or are retired.
 
-ANALYZE (2026-12-29) is a fifth radio, mode 4 (kAnalyzeMode). It edits nothing, so it has no PV_* group: colorPanelModeGroup must not be asked for it, the reset, eye and star sweeps leave it out, the section menu has no "Reset Analyze", and Help opens the Color Samples page. See [11.46.4](#11464-the-analyze-page).
+ANALYZE was a fifth radio, mode 4, from 2026-12-29 to 2026-12-31. Its wheel and table are now the Sample Details window ([11.46.4](#11464-the-sample-details-window)); a stored mode 4 reads as Tone.
 
 #### 11.33.1 Mix: the Color Mixer
 
@@ -9903,7 +9903,8 @@ SPEED, measured 2026-12-23 outside the app on an M1 Ultra, at 3.8, 24 and 50 MP:
 
 #### 11.46.1 The List and Where It Is Kept
 
-- POINTS belong to a photo: a number, a place in mask space (the whole upright photo before the crop, so a point stays on its subject through crop and straighten) and the color when it was placed. The number is the point's name and never changes; a new point takes the lowest free one, up to 20.
+- POINTS belong to a photo: a number, a place in mask space (the whole upright photo before the crop, so a point stays on its subject through crop and straighten) and the color when it was placed. The number is the point's name and never changes; a new point takes the lowest free one.
+- THE LIMIT is 10 samples, points and colors together (ColorSampling::kMaxSamples, ColorSamples::isFull; 2026-12-31, user's request, 20 points before). A full list refuses another and says so; nothing is dropped. A photo saved with more, or one with points beside many kept colors, still shows them all, so decode reads numbers up to 20 (kMaxNumber).
 - They are saved as `winnow:Samples` in the sidecar (SampleStore), NOT in the recipe: there they would mark the photo as developed, change the recipe's hash and rebuild its previews. So they are not in History, and versions share their master's points (the key is VersionKey::sourceOf).
 - MW::flushSamples writes them once, when the photo or Develop is left, before a file operation (FileOps::setFlushHook) and on quit. A failure is told to the user. MW::rotateSamples turns them once per file.
 - COLORS WITHOUT A PLACE are shown for every photo. One read off the screen lasts until Winnow quits; Keep Color puts it in userdata.db (KeptColors, table kept_color, schema 8).
@@ -9917,13 +9918,28 @@ SPEED, measured 2026-12-23 outside the app on an M1 Ultra, at 3.8, 24 and 50 MP:
 
 #### 11.46.3 What Uses the Samples
 
-- THE SAMPLES BAND (SamplesBand), under the Scopes strip and folding like it (settings Develop/samplesVisible, closed at first; taking up the sampler opens it). Right-click a chip for Use For: Paint, New Point Color, Add to Color Range, White Balance. An item that cannot be used now is disabled with the reason in its text. The older droppers stay: they act at once.
+Few users sample colors, so nothing about samples takes room in the dock (2026-12-31, user's request; until then there was a Samples band under the Scopes and an Analyze page in the Color panel).
+
+- THE PIPETTE'S MENU (MW::showSamplerMenu): Get sample, the samples as swatches, a point with its number, with H S L in the tooltip (every point, and the latest 10 colors without a place; only the points while White Balance waits), Sample details..., Clear all samples (MW::clearAllSamples, which asks before it deletes kept colors) and Help. No submenus: a sample is one click.
+- WHAT WAITS GETS IT. A click on a sample, in the menu or the window, goes to MW::giveSample, which gives it to what waits for a color: a color button's Pick From Photo (ColorSamples::requestPick, with its name), the Point Color dropper, or the White Balance dropper, which needs a numbered point because it solves from the undeveloped pixel there. MW::sampleWaitedFor names it for the menu and the window. With nothing waiting, the menu selects the sample and opens the window. A new dropper that can take a sample belongs in those two functions and in MW::connectColorSampler, which keeps the window's line up to date.
+- USE FOR (MW::addSampleUses, in the window) starts from the sample instead: Paint, the colors of the selected annotations (DevelopProperties::annotationColors, only those there are), New Point Color, Add to Color Range, Color Grade Hue, White Balance. One that cannot be used now is disabled with the reason in its text. A Color Range mask is only here: it always takes clicks while it is open, so it would take every sample.
+- COLOR GRADE takes the hue only (DevelopProperties::setGradeFromSample): a photo's saturation is far too strong for a tint. A range with no strength gets 20.
 - COLOR BUTTONS (ColorSwatch::edit): ColorPopup shows the samples, the recent colors, Pick From Photo and More Colors... (the color dialog).
-- THE POINTS ON THE PHOTO (ImageView::drawSampleMarks) show while the sampler is on or Analyze is open. H hides them.
+- NOT OFFERED: the mask overlay's color and the Color Range hue chips, which are fixed choices.
+- THE POINTS ON THE PHOTO (ImageView::drawSampleMarks) show while the sampler is on or the window is open. H hides them.
 
-#### 11.46.4 The Analyze Page
+#### 11.46.4 The Sample Details Window
 
-AnalyzePage is one widget on one row of the tree: AnalyzeWheel, a table and three buttons. Its height follows the number of samples (heightWanted sets UR_ExtraRowHeight). The wheel is the HSV disc of the Tone page and the Color Range mask (HueSatWheel), so a color is in the same place on all three. A line runs from the color a point had when placed to the one it has now. A color whose brightest channel is under 0.08 is drawn hollow, since its saturation is mostly noise.
+SampleDetails (Develop/Samples/sampledetails.*) is a table of every sample (SampleTable), the buttons Use For, Copy, Keep Color and Delete for the selected one, and the color wheel, which folds. It shows ColorSamples and emits what was clicked; MW does the work.
+
+- It is a Qt::Tool window that stays on top, of other apps too, so their colors can be compared (WA_MacAlwaysShowToolWindow, or macOS hides it with Winnow in the back). A Wayland session may keep it above Winnow only.
+- It is NOT a QDialog and nothing in it takes the focus: MW::developShortcutIntercept leaves a dialog's keys alone, and C, H and Esc must go on working there. Esc with no tool in hand closes it.
+- It hides when Develop is left and comes back with it (MW::sampleDetailsWanted), but is not opened at launch. Its place and the wheel's fold are in the settings (Develop/sampleDetailsPlace, Develop/sampleDetailsWheel).
+- Its height always fits its content (fitHeight): the samples, up to 10 before the list scrolls (fewer on a low screen), and the wheel when unfolded. Only the width can be dragged. A saved height used to come back as empty space under the list.
+- Copy gives #rrggbb, rgb() with 0 to 255 and hsl(), as other apps want them, and rows for a spreadsheet, which have the window's numbers without the units.
+- Numbers are shown as 33.2% and, for the hue, 118° (ColorSampling::valueTexts), here and in the tooltips.
+
+THE WHEEL (SampleWheel) is the HSV disc of the Tone page and the Color Range mask (HueSatWheel), so a color is in the same place on all three. A line runs from the color a point had when placed to the one it has now. A color whose brightest channel is under 0.08 is drawn hollow, since its saturation is mostly noise.
 
 Not built: dragging a dot to change that color (through Point Color, whose strength is uncalibrated), and harmony guides.
 

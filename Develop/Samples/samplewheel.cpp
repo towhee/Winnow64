@@ -1,4 +1,4 @@
-#include "Develop/Properties/analyzewheel.h"
+#include "Develop/Samples/samplewheel.h"
 #include "Develop/Samples/colorsamples.h"
 #include "Develop/rangemask.h"
 #include "Main/global.h"
@@ -16,12 +16,12 @@ bool isDark(const float rgb[3]) { return std::max({rgb[0], rgb[1], rgb[2]}) < kD
 
 }   // namespace
 
-AnalyzeWheel::AnalyzeWheel(QWidget *parent) : HueSatWheel(parent)
+SampleWheel::SampleWheel(QWidget *parent) : HueSatWheel(parent)
 {
     discMargin = 12.0f;                 // a dot on the rim stays whole
 }
 
-QPointF AnalyzeWheel::placeOf(const float rgb[3]) const
+QPointF SampleWheel::placeOf(const float rgb[3]) const
 {
     float h, s;
     RangeMask::rgb2hs(qBound(0.0f, rgb[0], 1.0f), qBound(0.0f, rgb[1], 1.0f),
@@ -29,7 +29,7 @@ QPointF AnalyzeWheel::placeOf(const float rgb[3]) const
     return posFor(h, s);
 }
 
-void AnalyzeWheel::paintEvent(QPaintEvent *)
+void SampleWheel::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -75,7 +75,7 @@ void AnalyzeWheel::paintEvent(QPaintEvent *)
     }
 }
 
-void AnalyzeWheel::mousePressEvent(QMouseEvent *event)
+void SampleWheel::mousePressEvent(QMouseEvent *event)
 {
     ColorSamples *all = ColorSamples::instance();
     if (!all || event->button() != Qt::LeftButton) { event->ignore(); return; }
@@ -89,5 +89,5 @@ void AnalyzeWheel::mousePressEvent(QMouseEvent *event)
     };
     for (const ColorSamples::Color &c : all->colors()) weigh(c.rgb, ColorSamples::Loose, c.id);
     for (const ColorSample &s : all->points()) weigh(s.now, ColorSamples::Point, s.number);
-    if (kind != ColorSamples::None) all->select(kind, id);
+    if (kind != ColorSamples::None) emit clicked(kind, id);
 }

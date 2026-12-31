@@ -307,6 +307,22 @@ void Mac::setTitleTextVisible(WId wId, bool visible)
     window.titleVisibility = visible ? NSWindowTitleVisible : NSWindowTitleHidden;
 }
 
+void Mac::applyCursor(WId wId)
+{
+/*
+    QCocoaWindow::setWindowCursor stores a new cursor, but shows it at once only in the KEY
+    window (or a titled utility window). In any other the pointer keeps the shape it had
+    until AppKit happens to ask, which over one big view can be never: the photo kept its
+    arrow under the color sampler after a click in Sample Details (2026-12-31, Qt 6.11).
+    QNSView's cursor is what Qt chose. With another app in front macOS allows no change.
+*/
+    NSView *view = reinterpret_cast<NSView *>(wId);
+    if (!view || !NSApp.active || ![view respondsToSelector:@selector(cursor)]) return;
+    id cursor = [view performSelector:@selector(cursor)];
+    if ([cursor isKindOfClass:[NSCursor class]]) [static_cast<NSCursor *>(cursor) set];
+    else [[NSCursor arrowCursor] set];                  // Qt has none for it
+}
+
 void Mac::titleBarDoubleClick(WId wId)
 {
 /*

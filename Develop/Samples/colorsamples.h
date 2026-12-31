@@ -8,8 +8,8 @@
 #include <functional>
 
 /*
-    THE LIST OF SAMPLED COLORS. The sampler puts them in; the Samples band, the color
-    buttons and the Analyze page show what is here and never keep a copy.
+    THE LIST OF SAMPLED COLORS. The sampler puts them in; its button's menu, the
+    Sample Details window and the color buttons show what is here and never keep a copy.
 
       points   on the current photo (ColorSample). Saved with the photo, in its sidecar's
                winnow:Samples (Develop/Samples/samplestore.h) -- not in the recipe: a
@@ -43,6 +43,9 @@ public:
     const QVector<ColorSample> &points() const { return pts; }
     const ColorSample *point(int number) const;
     void setPoints(const QVector<ColorSample> &points);     // another photo's: not an edit
+    /* No room for another sample of either kind. A photo saved with more, or one with
+       points beside many kept colors, still shows them all. */
+    bool isFull() const { return pts.size() + cols.size() >= ColorSampling::kMaxSamples; }
     int  addPoint(QPointF at, const float rgb[3]);          // its number, 0 = no room
     void movePoint(int number, QPointF at, const float rgb[3], bool done);
     void removePoint(int number);
@@ -59,7 +62,7 @@ public:
     /* ---- Colors ---- */
     const QVector<Color> &colors() const { return cols; }
     const Color *color(int id) const;
-    int  addColor(const float rgb[3], bool keep);           // its id
+    int  addColor(const float rgb[3], bool keep);           // its id, 0 = no room
     bool keepColor(int id);                                 // false: lastError()
     bool removeColor(int id);
     QString lastError() const { return error; }
@@ -77,10 +80,13 @@ public:
     QString tableText() const;                              // every sample, for Copy All
     static QColor toColor(const float rgb[3]);
 
-    /* ---- One color from the photo, for a color button ---- */
-    /* The next click on the photo goes to take, and leaves no point. A new request, or
-       cancelPick, drops the one waiting. */
-    void requestPick(QObject *owner, const std::function<void(QColor)> &take);
+    /* ---- One color, for a color button ---- */
+    /* The next click on the photo, or on a sample in the menu or the window, goes to
+       take, and leaves no point. A new request, or cancelPick, drops the one waiting.
+       name says what it is for ("Text Color"). */
+    void requestPick(QObject *owner, const std::function<void(QColor)> &take,
+                     const QString &name = QString());
+    QString pickName() const { return pickFor; }
     bool pickWaiting() const { return bool(pickTake); }
     void finishPick(const float rgb[3]);
     void cancelPick();
@@ -103,6 +109,7 @@ private:
     QString error;
     std::function<void(QColor)> pickTake;
     QPointer<QObject> pickOwner;
+    QString pickFor;
 };
 
 #endif // COLORSAMPLES_H

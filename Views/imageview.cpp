@@ -1,4 +1,7 @@
 #include <QGraphicsDropShadowEffect>
+#ifdef Q_OS_MAC
+#include "Utilities/mac.h"
+#endif
 #include <math.h>
 #include <cmath>
 #include "Main/global.h"
@@ -239,6 +242,9 @@ ImageView::ImageView(QWidget *parent,
     cropCursor = buildCropCursor();
     levelCursor = buildLevelCursor();
     dropperCursor = buildDropperCursor();
+    dropperTimer = new QTimer(this);
+    dropperTimer->setInterval(40);
+    connect(dropperTimer, &QTimer::timeout, this, &ImageView::holdDropper);
     pixmap = new Pixmap(this, dm, metadata);
 
     LayerTool::Canvas canvas;
@@ -1439,6 +1445,7 @@ void ImageView::beginWbPick()
     wbPickMode = true;
     wbLoupeOn = false;                  // no panel until the pointer is over the image
     setCursor(dropperCursor);           // the dropper is now "in the user's hand"
+    holdDropper();
     viewport()->update();
 }
 
@@ -1449,6 +1456,7 @@ void ImageView::endWbPick()
     wbPickMode = false;
     wbLoupeOn = false;
     unsetCursor();
+    holdDropper();                      // puts the pointer back
     viewport()->update();
 }
 
@@ -1491,7 +1499,7 @@ void ImageView::beginPointColorPick()
     if (G::isLogger) G::log("ImageView::beginPointColorPick");
     pointColorPickMode = true;
     setCursor(dropperCursor);           // the pipette is now "in the user's hand"
-    viewport()->update();
+    aimColorSampleAtPointer();
 }
 
 void ImageView::endPointColorPick()
@@ -1499,8 +1507,10 @@ void ImageView::endPointColorPick()
     if (!pointColorPickMode) return;
     if (G::isLogger) G::log("ImageView::endPointColorPick");
     pointColorPickMode = false;
+    colorSampleLoupeOn = false;
     if (!developToolActive())
         setCursor(isScrollable ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    holdDropper();                      // puts the pointer back
     viewport()->update();
 }
 
@@ -1509,13 +1519,27 @@ void ImageView::setCursor(const QCursor &cursor)
     /* Not while Space pans, nor over the mask chip's action line: a click there is not
        the sampler's. */
     const bool sampler = colorSampleMode && !spacePanOverride && !maskLegendActionHover;
-    QGraphicsView::setCursor(sampler ? colorSampleCursor : cursor);
+    QGraphicsView::setCursor(sampler ? dropperCursor : cursor);
+    applyCursorNow();
+}
+
+void ImageView::applyCursorNow()
+{
+#ifdef Q_OS_MAC
+    /* Qt does it itself in the active window. underMouse: a tool can be taken up with the
+       pointer over a panel, whose cursor is not ours to change. */
+    if (window()->isActiveWindow() || !viewport()->underMouse()) return;
+    if (const WId id = effectiveWinId()) Mac::applyCursor(id);
+#endif
 }
 
 void ImageView::unsetCursor()
 {
     if (colorSampleMode) setCursor(Qt::ArrowCursor);
-    else                 QGraphicsView::unsetCursor();
+    else {
+        QGraphicsView::unsetCursor();
+        applyCursorNow();
+    }
 }
 
 void ImageView::beginColorSample(bool oneShot)
@@ -1523,11 +1547,99 @@ void ImageView::beginColorSample(bool oneShot)
     if (G::isLogger) G::log("ImageView::beginColorSample");
     colorSampleMode = true;
     colorSampleOneShot = oneShot;
-    colorSampleLoupeOn = false;         // no panel until the pointer is over the photo
     colorSampleDrag = 0;
-    colorSampleCursor = dropperCursor;
     setCursor(dropperCursor);
+    aimColorSampleAtPointer();
+}
+
+void ImageView::aimColorSample(QPoint vp)
+{
+    /* The grid is there wherever a click would take a color, also on a point and while one
+       is dragged: what is under the pointer is what the user is choosing. */
+    QPointF shown;
+    colorSampleVp = vp;
+    colorSampleLoupeOn = displayedNormAt(vp, shown);
+    colorSampleOver = colorSampleDrag ? colorSampleDrag
+                      : colorSampleMode && !colorSampleOneShot ? sampleMarkAt(vp) : 0;
     viewport()->update();
+}
+
+void ImageView::aimColorSampleAtPointer()
+{
+    QPoint vp;
+    colorSampleLoupeOn = false;
+    colorSampleOver = 0;
+    if (pointerOnPhoto(vp)) aimColorSample(vp);
+    else viewport()->update();
+    holdDropper();
+}
+
+bool ImageView::pointerOnPhoto(QPoint &vp, QWidget **other) const
+{
+    /* From the pointer's place alone. other: the window of Winnow lying over this one
+       there, such as Sample Details. A popup message lets the mouse through. */
+    const QPoint at = QCursor::pos();
+    vp = viewport()->mapFromGlobal(at);
+    const QWidgetList windows = QApplication::topLevelWidgets();
+    for (QWidget *w : windows)
+        if (w != window() && w->isVisible() && !w->isMinimized()
+            && !w->objectName().startsWith("sampler")
+            && !w->testAttribute(Qt::WA_TransparentForMouseEvents)
+            && w->frameGeometry().contains(at)) {
+            if (other) *other = w;
+            return false;
+        }
+    return isVisible() && viewport()->rect().contains(vp);
+}
+
+void ImageView::holdDropper()
+{
+/*
+    While a dropper is armed the pipette is on the photo, whatever Qt makes of the pointer.
+    setCursor is not enough: Qt gives a widget's cursor to the window only when it knows
+    the pointer to be over that widget, which it can lose track of when a menu closes, and
+    on macOS it shows it at once only in the key window. Taken up from the sampler button's
+    menu, the arrow stayed (2026-12-31). So the window is given the cursor directly, on
+    every move and by dropperTimer, and gets back what belongs under the pointer when that
+    leaves the photo or the dropper is put away.
+*/
+    const bool armed = dropperArmed();
+    if (armed && !dropperTimer->isActive()) dropperTimer->start();
+    if (!armed) dropperTimer->stop();
+    QWidget *native = window();
+    if (const QWidget *p = nativeParentWidget()) native = const_cast<QWidget *>(p);
+    QWindow *handle = native ? native->windowHandle() : nullptr;
+    /* A menu has the pointer, or a wait cursor is showing: looked at again later. */
+    if (!handle || QApplication::activePopupWidget() || QGuiApplication::overrideCursor())
+        return;
+
+    QPoint vp;
+    QWidget *other = nullptr;
+    const bool on = pointerOnPhoto(vp, &other);
+    if (armed && on && !spacePanOverride && !maskLegendActionHover) {
+        if (!dropperHeld || handle->cursor() != dropperCursor) handle->setCursor(dropperCursor);
+#ifdef Q_OS_MAC
+        Mac::applyCursor(native->winId());
+#endif
+        dropperHeld = true;
+        /* And the grid, should the moves have gone elsewhere. */
+        if (!wbPickMode && (!colorSampleLoupeOn || vp != colorSampleVp)) {
+            QPointF shown;
+            if (colorSampleLoupeOn || displayedNormAt(vp, shown)) aimColorSample(vp);
+        }
+        return;
+    }
+    if (!dropperHeld) return;
+    dropperHeld = false;
+    const QPoint inWindow = native->mapFromGlobal(QCursor::pos());
+    const bool here = !other && native->rect().contains(inWindow);
+    const QWidget *under = here ? native->childAt(inWindow) : nullptr;
+    handle->setCursor(under ? under->cursor() : QCursor(Qt::ArrowCursor));
+#ifdef Q_OS_MAC
+    /* Elsewhere on screen the sampler's overlay has the pipette too. */
+    if (other) Mac::applyCursor(other->winId());
+    else if (here || !colorSampleMode) Mac::applyCursor(native->winId());
+#endif
 }
 
 void ImageView::endColorSample()
@@ -1538,6 +1650,7 @@ void ImageView::endColorSample()
     colorSampleLoupeOn = false;
     colorSampleDrag = 0;
     resetToolCursor();
+    holdDropper();                      // puts the pointer back
     viewport()->update();
 }
 
@@ -1894,15 +2007,19 @@ void ImageView::paintEvent(QPaintEvent *event)
         QPainter p(viewport());
         drawSampleMarks(p);
     }
-    if (colorSampleMode && colorSampleLoupeOn) {
+    if ((colorSampleMode || pointColorPickMode) && colorSampleLoupeOn && !spacePanOverride) {
         double rgb[3];
         QPointF n;
         const bool known = readShownColor && displayedNormAt(colorSampleVp, n)
                            && readShownColor(n, rgb);
         QPainter p(viewport());
         drawSampleLoupe(p, colorSampleVp, tr("Sample a color:"),
-                        colorSampleOneShot ? tr("Esc: cancel")
-                                           : tr("Opt/Alt-click: as on screen"),
+                        !colorSampleMode     ? tr("Shift-click: add to the point")
+                        : colorSampleOneShot ? tr("Esc: cancel")
+                        : colorSampleDrag    ? tr("Release: point %1 stays here")
+                                                   .arg(colorSampleDrag)
+                        : colorSampleOver    ? tr("Drag: move point %1").arg(colorSampleOver)
+                                             : tr("Opt/Alt-click: as on screen"),
                         false, known ? rgb : nullptr);
     }
     /* Where the Detail panel's 1:1 preview is looking. Painted here, in viewport coords
@@ -7533,9 +7650,9 @@ void ImageView::scrollChange(int /*value*/)
 void ImageView::enterEvent(QEnterEvent *event)
 {
     wheelSpinningOnEntry = G::wheelSpinning;
-    if (colorSampleMode) {              // no hand left from a point it was over
-        colorSampleCursor = dropperCursor;
+    if (colorSampleMode || pointColorPickMode) {
         setCursor(dropperCursor);
+        aimColorSample(event->position().toPoint());
     }
 
     /* The mask overlay is "active and visible whenever the mouse is over the imageView". */
@@ -7565,6 +7682,16 @@ void ImageView::leaveEvent(QEvent *event)
     wheelSpinningOnEntry = false;
     maskLegendActionHover = false;
     emit cursorLeftImage();     // clear the Develop scopes readout marker
+#ifdef Q_OS_MAC
+    /* The pipette must not go along to the panels. Deferred: Qt sets the cursor of what
+       was entered after this. Not when it was another window: that has its own. */
+    if (!window()->isActiveWindow())
+        QTimer::singleShot(0, this, [this] {
+            QWidget *w = QApplication::widgetAt(QCursor::pos());
+            const WId id = effectiveWinId();
+            if (w && id && w->window() == window()) Mac::applyCursor(id);
+        });
+#endif
     if (colorSampleLoupeOn) {
         colorSampleLoupeOn = false;
         viewport()->update();
@@ -8588,6 +8715,7 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
        re-applies its cursor from mouseMoveEvent. */
     if (!spacePanOverride && wbPickMode) {
         setCursor(dropperCursor);
+        holdDropper();
         /* Track the tip for the "pick a target neutral" loupe; hide it once the pointer
            leaves the image, where there is nothing to sample. */
         wbLoupeVp = event->pos();
@@ -8610,6 +8738,8 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
     /* Point Color eyedropper: the pipette, re-asserted for the same reason. */
     if (!spacePanOverride && pointColorPickMode) {
         setCursor(dropperCursor);
+        aimColorSample(event->pos());
+        holdDropper();
         event->accept();
         return;
     }
@@ -8624,14 +8754,9 @@ void ImageView::mouseMoveEvent(QMouseEvent *event)
             colorSampleDragAt = maskViewportToNorm(event->pos());
             emit colorSampleMoved(colorSampleDrag, colorSampleDragAt, false);
         }
-        const bool grab = colorSampleDrag
-                          || (!colorSampleOneShot && sampleMarkAt(event->pos()));
-        colorSampleCursor = colorSampleDrag ? QCursor(Qt::ClosedHandCursor)
-                            : grab          ? QCursor(Qt::OpenHandCursor) : dropperCursor;
-        setCursor(colorSampleCursor);
-        colorSampleVp = event->pos();
-        colorSampleLoupeOn = on && !grab;
-        viewport()->update();
+        setCursor(dropperCursor);
+        aimColorSample(event->pos());
+        holdDropper();
         if (on) emit cursorImagePos(shown.x(), shown.y());
         else    emit cursorLeftImage();
         event->accept();
@@ -9028,6 +9153,7 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
         const int number = colorSampleDrag;
         colorSampleDrag = 0;
         if (colorSampleMoving) emit colorSampleMoved(number, colorSampleDragAt, true);
+        aimColorSample(event->pos());
         event->accept();
         return;
     }
