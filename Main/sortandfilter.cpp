@@ -1634,7 +1634,7 @@ void MW::followCurrentAfterReorder()
     column of a row -- a rotation under an Orientation sort, a rating under a Rating sort
     -- takes that row out and puts it back where the sort says, and emits layoutChanged.
     The selection model follows (persistent indexes), but dm->currentSfRow, the
-    delegates' current row, the status bar "Pos" and the scroll did not: the yellow
+    delegates' current row, the status bar "Pos" and the scroll did not: the white
     current frame stayed on the old position, now a different image, and the image just
     edited slid out of view.
 

@@ -21,7 +21,7 @@
         • currentDmRow, currentSfRow
 
         IconViewDelegate::paint uses dm->currentSfIdx to identify the current index and
-        paints it with a yellow border.
+        paints it with a white border.
 
     Views
 
@@ -550,7 +550,7 @@ void Selection::freeze(const QModelIndexList &sfRows)
 {
 /*
     Compare view holds the selection to the images in its grid: thumbnail clicks and
-    navigation keys may move the current (yellow) image among them, nothing may add,
+    navigation keys may move the current (white) image among them, nothing may add,
     remove or replace one. The selection is set to exactly sfRows first, which drops any
     selected images beyond the grid limit so the thumbnails match the grid.
 

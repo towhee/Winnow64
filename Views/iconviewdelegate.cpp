@@ -70,7 +70,7 @@ Point coordinates:
 5 = itemRect.topLeft() + alignOffset (centres the pixmap by aspect ratio)
 6 = outerThumbRect.topLeft() + bboOffset (black border offset)
 
-Outlines, outermost first: current (yellow, inset from cellRect), selected (white, on
+Outlines, outermost first: current (white, inset from cellRect), selected (light gray, on
 frameRect), frame border (grey, on frameRect), pick / ingested / rejected (on
 outerThumbRect).
 
@@ -855,7 +855,7 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
         else if (pickStatus == "Rejected") tooltip += "\nRed border: rejected";
     }
     else {
-        tooltip = "Borders:\n  Yellow:\t Current \n  White:\t Selected \n  Green:\t Picked\n  Blue:\t Ingested\n  Red:\t Rejected";
+        tooltip = "Borders:\n  White:\t Current \n  Light gray:\t Selected \n  Green:\t Picked\n  Blue:\t Ingested\n  Red:\t Rejected";
         if (labelVisible)
             tooltip = "Color label: " + colorClass + "\n\n" + tooltip;
     }

@@ -4879,7 +4879,7 @@ Develop > Export with Preset is a QMenu rebuilt on aboutToShow from the export p
 
 ### 7.6 Compare View Freezes the Selection
 
-In Compare the thumbnail selection is the set of images in the compare grid. Only the current (yellow) image may change, and only to another image in the grid; nothing can add, remove or replace a selected image. MW::compareDisplay calls Selection::freeze(compareImages->indexes()) after the grid loads. That sets the selection to exactly the grid images (more than 16 selected are trimmed to the 16 compared) and records their keys. Loupe / Grid / Table display, MW::reset and MW::folderAndFileSelectionChange call Selection::unfreeze.
+In Compare the thumbnail selection is the set of images in the compare grid. Only the current (white) image may change, and only to another image in the grid; nothing can add, remove or replace a selected image. MW::compareDisplay calls Selection::freeze(compareImages->indexes()) after the grid loads. That sets the selection to exactly the grid images (more than 16 selected are trimmed to the 16 compared) and records their keys. Loupe / Grid / Table display, MW::reset and MW::folderAndFileSelectionChange call Selection::unfreeze.
 
 While frozen:
 

@@ -8100,8 +8100,8 @@ int DataModel::recurseImageCount(QString &parentFolder)
 
 void DataModel::setThumbnailLegend()
 {
-    QString yellow = "<font color=\"yellow\">Yellow </font>";
     QString white = "<font color=\"white\">White </font>";
+    QString gray = "<font color=\"#969696\">Light gray </font>";
     QString green = "<font color=\"green\">Green </font>";
     QString blue = "<font color=\"blue\">Blue </font>";
     QString red = "<font color=\"red\">Red </font>";
@@ -8109,9 +8109,9 @@ void DataModel::setThumbnailLegend()
     QString yellowMedBullet = "<font color=\"yellow\"><b>●</b></font>";
     QString lockSym = "🔒";
     QString header = "<p>THUMBNAIL LEGEND:<table>";
-    QString rowa = "<tr><td align=\"right\">" + yellow + "</td><td>border = Primary selected</td></tr>";
-    QString rowb = "<tr><td align=\"right\">" + white + "</td><td>border = Other selected</td></tr>";
-    QString rowc = "<tr><td align=\"right\">" + green + "</td><td>border = Pickedd</td></tr>";
+    QString rowa = "<tr><td align=\"right\">" + white + "</td><td>border = Current image</td></tr>";
+    QString rowb = "<tr><td align=\"right\">" + gray + "</td><td>border = Selected</td></tr>";
+    QString rowc = "<tr><td align=\"right\">" + green + "</td><td>border = Picked</td></tr>";
     QString rowd = "<tr><td align=\"right\">" + blue + "</td><td>border = Ingested</td></tr>";
     QString rowe = "<tr><td align=\"right\">" + red + "</td><td>border = Rejected</td></tr>";
     QString row1 = "<tr><td><center>" + redMedBullet    + "</center></td><td>Full size image not cached</td></tr>";
