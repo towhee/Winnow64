@@ -1,5 +1,7 @@
 #include "pointcolorwidget.h"
 
+#include <QCursor>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QMouseEvent>
@@ -15,7 +17,7 @@ constexpr int   kPad        = 6;      // left / right inset
 constexpr int   kRowH       = 24;     // dropper + swatch row
 constexpr int   kSwatch     = 18;
 constexpr int   kSwatchGap  = 5;
-constexpr int   kFieldTop   = kRowH + 8;
+constexpr int   kRowGap     = 8;      // under the swatches, and under the samples
 constexpr int   kFieldH     = 110;
 constexpr int   kStripW     = 18;
 constexpr int   kStripGap   = 8;
@@ -56,12 +58,90 @@ PointColorWidget::PointColorWidget(QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_TranslucentBackground);
     setMouseTracking(true);
+    samples = new ChipStrip(this);
+    samples->setOneLine(true);
+    connect(samples, &ChipStrip::clicked, this,
+            [this](ColorSamples::Kind kind, int id) { onSampleClicked(kind, id); });
+    refreshSamples();
     setMinimumHeight(preferredHeight());
 }
 
-int PointColorWidget::preferredHeight()
+int PointColorWidget::preferredHeight() const
 {
-    return kFieldTop + kFieldH + kBarGap + kBarH + 4;
+    return fieldTop() + kFieldH + kBarGap + kBarH + 4;
+}
+
+/* ---- The color samples ------------------------------------------------------------- */
+
+void PointColorWidget::refreshSamples()
+{
+/*
+    Runs on every change of the samples, which for a point on the photo is every render of
+    a slider drag, so the layout is touched only when the row comes or goes.
+*/
+    samplesUsable = roomForSample();
+    QVector<ChipStrip::Chip> chips = ChipStrip::pointChips() + ChipStrip::colorChips();
+    for (ChipStrip::Chip &c : chips) {
+        c.lit = false;          // the lit sample is not the selected point: do not suggest it
+        /* The strip shows its own tooltips, disabled or not, so the reason goes here. */
+        c.tip += "\n" + (samplesUsable
+                             ? tr("Click to adjust this color. Shift-click to add it to "
+                                  "the selected point instead.")
+                             : tr("All %1 points are in use -- delete one to adjust this "
+                                  "color.").arg(PointColor::kMaxPts));
+    }
+    samples->setChips(chips);
+    samples->setEnabled(samplesUsable);
+    if (hasSamples == !chips.isEmpty()) return;
+    hasSamples = !chips.isEmpty();
+    placeSamples();
+    setMinimumHeight(preferredHeight());
+    updateGeometry();
+    update();
+    emit heightChanged();
+}
+
+int PointColorWidget::captionHeight() const { return fontMetrics().height() + 3; }
+
+int PointColorWidget::samplesHeight() const
+{
+    return hasSamples ? captionHeight() + ChipStrip::lineHeight() + kRowGap : 0;
+}
+
+int PointColorWidget::fieldTop() const { return kRowH + kRowGap + samplesHeight(); }
+
+void PointColorWidget::placeSamples()
+{
+    samples->setGeometry(kPad, kRowH + kRowGap + captionHeight(),
+                         qMax(0, width() - 2 * kPad), samples->height());
+}
+
+void PointColorWidget::changeEvent(QEvent *e)
+{
+    QWidget::changeEvent(e);
+    if (e->type() != QEvent::FontChange || !hasSamples) return;
+    placeSamples();
+    setMinimumHeight(preferredHeight());
+    emit heightChanged();
+}
+
+bool PointColorWidget::roomForSample() const
+{
+    /* With every point in use a sample can still go to the selected point, through the
+       add-sample dropper. */
+    return n < PointColor::kMaxPts || (armed && armedAdd);
+}
+
+void PointColorWidget::onSampleClicked(ColorSamples::Kind kind, int id)
+{
+    const bool extend = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
+    if (extend && hasSel() && !canAddSample()) {
+        QToolTip::showText(QCursor::pos(),
+                           tr("This point already has %1 samples.")
+                               .arg(PointColor::kMaxSamples), this);
+        return;
+    }
+    emit sampleChosen(kind, id, extend);
 }
 
 QSize PointColorWidget::sizeHint() const
@@ -84,6 +164,7 @@ void PointColorWidget::setPoints(int count, const PointColor::Point *p, int sele
                        qMax(kFieldHueSpanDeg * kDegToRad,
                             env.hh + kFieldHueMarginDeg * kDegToRad));
     }
+    if (samplesUsable != roomForSample()) refreshSamples();
     update();
 }
 
@@ -100,6 +181,7 @@ void PointColorWidget::setPickArmed(bool on, bool addMode)
     if (armed == on && armedAdd == addMode) return;
     armed = on;
     armedAdd = addMode;
+    if (samplesUsable != roomForSample()) refreshSamples();
     update();
 }
 
@@ -139,7 +221,7 @@ QRect PointColorWidget::addSampleRect() const
 
 QRect PointColorWidget::fieldRect() const
 {
-    return QRect(kPad, kFieldTop, width() - 2 * kPad - kStripW - kStripGap, kFieldH);
+    return QRect(kPad, fieldTop(), width() - 2 * kPad - kStripW - kStripGap, kFieldH);
 }
 
 QRect PointColorWidget::stripRect() const
@@ -150,7 +232,7 @@ QRect PointColorWidget::stripRect() const
 
 QRect PointColorWidget::barRect() const
 {
-    return QRect(kPad, kFieldTop + kFieldH + kBarGap, width() - 2 * kPad, kBarH);
+    return QRect(kPad, fieldTop() + kFieldH + kBarGap, width() - 2 * kPad, kBarH);
 }
 
 int PointColorWidget::swatchAt(const QPoint &pos) const
@@ -290,6 +372,12 @@ void PointColorWidget::paintEvent(QPaintEvent *)
         p.drawLine(QPointF(x.right() - m, x.top() + m), QPointF(x.left() + m, x.bottom() - m));
     }
 
+    if (hasSamples) {
+        p.setPen(text);
+        p.drawText(QRect(kPad, kRowH + kRowGap, width() - 2 * kPad, captionHeight()),
+                   Qt::AlignLeft | Qt::AlignTop, tr("Samples"));
+    }
+
     const QRect f = fieldRect();
     const QRect s = stripRect();
     const QRect b = barRect();
@@ -300,8 +388,12 @@ void PointColorWidget::paintEvent(QPaintEvent *)
         p.drawRoundedRect(QRectF(f.united(s)).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
         p.setPen(text);
         p.drawText(f.united(s).adjusted(12, 0, -12, 0), Qt::AlignCenter | Qt::TextWordWrap,
-                   tr("Click the eyedropper, then click a color in the image to "
-                      "adjust it.  You can select multiple colors."));
+                   hasSamples
+                       ? tr("Click a sample above, or click the eyedropper and then a "
+                            "color in the image, to adjust it.  You can select multiple "
+                            "colors.")
+                       : tr("Click the eyedropper, then click a color in the image to "
+                            "adjust it.  You can select multiple colors."));
         return;
     }
 
@@ -479,7 +571,7 @@ bool PointColorWidget::event(QEvent *e)
                       ? tr("All %1 points are in use -- delete one to sample another.")
                             .arg(PointColor::kMaxPts)
                       : tr("Sample a color as a new point: click here, then click the "
-                           "image, or a sample in the color sampler's menu. "
+                           "image or a sample. "
                            "Shift-click the image to add the sample to the selected "
                            "point instead.");
         else if (hasSel() && addSampleRect().contains(pos))

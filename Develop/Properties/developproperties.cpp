@@ -34,6 +34,7 @@
 #include "Develop/History/historystore.h"
 #include "Develop/Presets/presetsview.h"
 #include "Develop/fillspot.h"
+#include "Develop/Samples/colorsamples.h"
 #include "Develop/Replace/replacepanel.h"   // modeName: history steps name the tool
 #include "Utilities/inference/lamafill.h"   // autoSource: a Heal / Clone spot's source
 #include "Main/mainwindow.h"
@@ -8393,11 +8394,22 @@ void DevelopProperties::addPointColorBody(const QModelIndex &parIdx, const QStri
     i.captionIsEditable = false;
     addItem(i);
     const QModelIndex wIdx = capIdx;
-    model->setData(wIdx, PointColorWidget::preferredHeight() - 16, UR_ExtraRowHeight);
     setFirstColumnSpanned(wIdx.row(), parIdx, true);
     {
         PointColorWidget *w = new PointColorWidget;
         pointColorWidget = w;
+        model->setData(wIdx, w->preferredHeight() - 16, UR_ExtraRowHeight);
+        /* The color samples are in it, and its row grows for them. */
+        if (ColorSamples *samples = ColorSamples::instance())
+            connect(samples, &ColorSamples::changed, w, &PointColorWidget::refreshSamples);
+        connect(w, &PointColorWidget::heightChanged, this,
+                [this, w, row = QPersistentModelIndex(wIdx)] {
+            if (!row.isValid()) return;
+            model->setData(row, w->preferredHeight() - 16, UR_ExtraRowHeight);
+            scheduleDelayedItemsLayout();
+        });
+        connect(w, &PointColorWidget::sampleChosen, this,
+                &DevelopProperties::usePointColorSample);
         w->setDropperIcons(dropperIcon(false), dropperIcon(true));
         w->setPickArmed(pointColorPickActive, pointColorPickAdd);
         /* A dropper button toggles ITS mode: pressing the other one switches over. */
@@ -8549,6 +8561,39 @@ void DevelopProperties::addPointColorFromPixel(float r, float g, float b, bool e
     refreshPointColorRow();
     updateSectionHeaderCaptions();
     emit paramsChanged();
+}
+
+/* A color sample clicked in the panel: a new point, or another sample of the selected one
+   (extend, or the add-sample dropper is armed). A sample that already is a point selects
+   that point, so a second click does not use up another. */
+void DevelopProperties::usePointColorSample(int kind, int id, bool extend)
+{
+    if (G::isLogger) G::log("DevelopProperties::usePointColorSample");
+    const ColorSamples *all = ColorSamples::instance();
+    if (!all || currentImagePath.isEmpty()) return;
+    const float *rgb = nullptr;
+    if (kind == ColorSamples::Point) {
+        if (const ColorSample *s = all->point(id)) rgb = s->now;
+    }
+    else if (const ColorSamples::Color *c = all->color(id)) rgb = c->rgb;
+    if (!rgb) return;
+    if (!extend && !pointColorPickAdd) {
+        /* Points are stored to four decimals (addPointColorFromPixel). */
+        auto same = [](float a, float b) {
+            return std::abs(a - qBound(0.0f, b, 1.0f)) < 0.0002f;
+        };
+        const EditParams &p = activeParams();
+        for (int k = 0; k < p.pointColorN; ++k) {
+            const PointColor::Point &pt = p.pointColor[k];
+            if (!same(pt.r, rgb[0]) || !same(pt.g, rgb[1]) || !same(pt.b, rgb[2])) continue;
+            setPointColorPickActive(false);
+            pointColorSel = k;
+            refreshPointColorRow();
+            if (pointColorVisualize) emit paramsChanged();   // show this point's range
+            return;
+        }
+    }
+    addPointColorFromPixel(rgb[0], rgb[1], rgb[2], extend);
 }
 
 /* Drop the point's most recent added sample (all = every added one), narrowing it back

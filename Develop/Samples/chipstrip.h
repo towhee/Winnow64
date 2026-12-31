@@ -6,7 +6,8 @@
 
 /*
     A row of color chips to click, wrapping to as many lines as it needs. The color
-    buttons' popup is made of these. It holds no colors of its own.
+    buttons' popup is made of these, and the Color panel's Hue page has one. It holds no
+    colors of its own.
 */
 class ChipStrip : public QWidget
 {
@@ -25,6 +26,10 @@ public:
     };
     explicit ChipStrip(QWidget *parent = nullptr);
     void setChips(const QVector<Chip> &chips);
+    /* Never wraps: the chips get narrower instead, so the height does not depend on the
+       width. For a row whose height is set from outside. */
+    void setOneLine(bool on);
+    static int lineHeight();
 
     /* The chips every strip makes the same way. */
     static QVector<Chip> pointChips();
@@ -44,6 +49,7 @@ private:
     void place();
     int  at(QPoint pos) const;
 
+    bool oneLine = false;
     QVector<Chip> list;
     QVector<QRect> rects;
 };

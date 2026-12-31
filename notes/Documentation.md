@@ -8974,6 +8974,13 @@ Arming the eyedropper turns it off, since the dropper reads the displayed pixels
 
 PointColorWidget, an index widget on a spanned row: the dropper; swatches (the selected one outlined; right-click Delete Point / Delete All Points; a cross at the row's end deletes the selected one); the hue x chroma FIELD about the selected sample (x = sample hue +/- 75 deg, y = chroma 0..max(0.12, 2.2 x sample C)) with the luminance STRIP beside it; and the before | after bar. A small ring = the sample, a large ring = where the shifts take it. Dragging the large ring writes Hue + Sat Shift (field) or Lum Shift (strip) through the exact inverses in pointcolor.h (hueShiftFor / satShiftFor / lumShiftFor, pinned by tst_pointcolor). The sliders are ordinary addSlider rows whose keys ("pc\*") itemChange routes to setPointColorSlider for the selected point (pointColorSel, UI state); with no point they are greyed and the widget's empty field says why.
 
+THE SAMPLES ROW (2026-12-31): the color samples ([11.46 Color Samples](#1146-color-samples)), the photo's points and then the colors without a place, as a captioned ChipStrip between the swatches and the field. A sample is NOT a point until it is clicked: a point is an edit, there can be only 8, and samples are kept out of the recipe on purpose.
+
+- A click (DevelopProperties::usePointColorSample) makes a new point, or selects the point that already has that color. With Shift, or the add-sample dropper armed, it goes to the selected point.
+- With no samples the row is not there. PointColorWidget::heightChanged resizes the tree row when the first sample comes or the last one goes; other changes only repaint, since a point's color changes with every render.
+- The chips stay on one line and get narrower (ChipStrip::setOneLine), so the height does not depend on the dock's width.
+- With all 8 points in use the row is disabled and its tooltip says why.
+
 ### 11.33 The Combined Color Panel
 
 Tone / Hue / Mix / RGB. Added 2026-10-12 (Mix 2026-10-31), PENDING THE USER'S SIGN-OFF; after it the separate color sections are removed. One "Color" section (DevelopProperties::addColorPanel, header "ColorPanelHeader", PV_ColorPanel) in the old Color panel's slot, under Curves. Four radio buttons at its top pick what it shows: Tone = the Color Grade rows, Hue = the Point Color rows, Mix = the Color Mixer rows, RGB = the Calibrate rows.
@@ -9918,12 +9925,13 @@ SPEED, measured 2026-12-23 outside the app on an M1 Ultra, at 3.8, 24 and 50 MP:
 
 #### 11.46.3 What Uses the Samples
 
-Few users sample colors, so nothing about samples takes room in the dock (2026-12-31, user's request; until then there was a Samples band under the Scopes and an Analyze page in the Color panel).
+Few users sample colors, so nothing about samples takes room in the dock while there are none (2026-12-31, user's request; until then there was a Samples band under the Scopes and an Analyze page in the Color panel). The one place they show in the dock is the Color panel's Hue page, below.
 
-- THE PIPETTE'S MENU (MW::showSamplerMenu): Get sample, the samples as swatches, a point with its number, with H S L in the tooltip (every point, and the latest 10 colors without a place; only the points while White Balance waits), Sample details..., Clear all samples (MW::clearAllSamples, which asks before it deletes kept colors) and Help. No submenus: a sample is one click.
+- THE PIPETTE'S MENU (MW::showSamplerMenu): Get sample, Sample details..., the samples as swatches, a point with its number, with H S L in the tooltip (every point, and the latest 10 colors without a place; only the points while White Balance waits), Clear all samples (MW::clearAllSamples, which asks before it deletes kept colors) and Help. No submenus: a sample is one click.
 - WHAT WAITS GETS IT. A click on a sample, in the menu or the window, goes to MW::giveSample, which gives it to what waits for a color: a color button's Pick From Photo (ColorSamples::requestPick, with its name), the Point Color dropper, or the White Balance dropper, which needs a numbered point because it solves from the undeveloped pixel there. MW::sampleWaitedFor names it for the menu and the window. With nothing waiting, the menu selects the sample and opens the window. A new dropper that can take a sample belongs in those two functions and in MW::connectColorSampler, which keeps the window's line up to date.
 - USE FOR (MW::addSampleUses, in the window) starts from the sample instead: Paint, the colors of the selected annotations (DevelopProperties::annotationColors, only those there are), New Point Color, Add to Color Range, Color Grade Hue, White Balance. One that cannot be used now is disabled with the reason in its text. A Color Range mask is only here: it always takes clicks while it is open, so it would take every sample.
 - COLOR GRADE takes the hue only (DevelopProperties::setGradeFromSample): a photo's saturation is far too strong for a tint. A range with no strength gets 20.
+- THE HUE PAGE (Point Color, 2026-12-31, user's request) shows every sample under its swatches, for one click: see [11.32.6 The Widget](#11326-the-widget).
 - COLOR BUTTONS (ColorSwatch::edit): ColorPopup shows the samples, the recent colors, Pick From Photo and More Colors... (the color dialog).
 - NOT OFFERED: the mask overlay's color and the Color Range hue chips, which are fixed choices.
 - THE POINTS ON THE PHOTO (ImageView::drawSampleMarks) show while the sampler is on or the window is open. H hides them.

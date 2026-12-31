@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QImage>
 #include "Develop/pointcolor.h"
+#include "Develop/Samples/chipstrip.h"
 
 /*
     PointColorWidget -- the picture half of the Develop "Point Color" panel, modelled on
@@ -16,6 +17,8 @@
         it reaches -- see MULTIPLE SAMPLES in pointcolor.h) and a delete cross for the
         selected point. Right-click a swatch for Delete / Delete All and the sample
         removals.
+      o the user's COLOR SAMPLES (Develop/Samples), when there are any: a click makes a
+        point of one, a Shift-click adds it to the selected point.
       o the hue x saturation FIELD about the selected point (x = hue, the point's centre
         in the middle; y = chroma, saturated at the top) and, beside it, the LUMINANCE
         strip. The small rings are the samples (with a dashed box round the region they
@@ -39,7 +42,8 @@ public:
     /* addMode: armed by the add-sample dropper rather than the new-point one. */
     void setPickArmed(bool armed, bool addMode = false);
     QSize sizeHint() const override;
-    static int preferredHeight();
+    int preferredHeight() const;            // more with color samples to show
+    void refreshSamples();                  // from ColorSamples
 
 signals:
     void pickToggled();                     // the eyedropper button
@@ -50,6 +54,9 @@ signals:
     void pointDeleted(int index);
     void allPointsDeleted();
     void resetAllEditsRequested();          // the panel-wide reset, every menu
+    /* A color sample was clicked. extend: for the selected point, not a new one. */
+    void sampleChosen(ColorSamples::Kind kind, int id, bool extend);
+    void heightChanged();                   // preferredHeight, as samples come and go
     /* A drag of the large ring: the selected point's new shifts. commit on release. */
     void shiftsDragged(float hueShift, float satShift, float lumShift, bool commit);
 
@@ -59,6 +66,8 @@ protected:
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
+    void resizeEvent(QResizeEvent *) override { placeSamples(); }
+    void changeEvent(QEvent *) override;     // the font: the samples' caption
     bool event(QEvent *) override;           // region tooltips
 
 private:
@@ -67,6 +76,12 @@ private:
     QRect deleteRect() const;
     QRect addSampleRect() const;
     bool  canAddSample() const;
+    int   captionHeight() const;
+    int   samplesHeight() const;            // caption and chips, 0 with no samples
+    int   fieldTop() const;
+    void  placeSamples();
+    bool  roomForSample() const;
+    void  onSampleClicked(ColorSamples::Kind kind, int id);
     QRect fieldRect() const;
     QRect stripRect() const;
     QRect barRect() const;
@@ -81,6 +96,10 @@ private:
     float stripY(float L) const;
     void  rebuildFieldImage();
     void  dragTo(const QPoint &pos, bool commit);
+
+    ChipStrip *samples;
+    bool hasSamples = false;
+    bool samplesUsable = true;
 
     int n = 0;
     PointColor::Point pts[PointColor::kMaxPts];

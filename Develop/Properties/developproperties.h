@@ -1646,6 +1646,7 @@ private:
     bool pointColorVisualize = false;
     void refreshPointColorRow();           // stored points -> widget + the sliders
     void onPointColorShiftsDragged(float hue, float sat, float lum, bool commit);
+    void usePointColorSample(int kind, int id, bool extend);    // ColorSamples::Kind
     void deletePointColor(int index);      // -1 = all
     void removePointColorSamples(int index, bool all);   // added samples only
     void setPointColorSlider(const QString &key, float v);

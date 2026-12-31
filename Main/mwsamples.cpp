@@ -397,6 +397,8 @@ void MW::showSamplerMenu()
     get->setEnabled(colorSamplerOn || why.isEmpty());
     /* Queued: the sampler's overlays must not come up under a menu that is closing. */
     connect(get, &QAction::triggered, this, &MW::toggleColorSampler, Qt::QueuedConnection);
+    connect(menu.addAction(tr("Sample details...")), &QAction::triggered,
+            this, &MW::openSampleDetails);
     if (!ScreenSampler::havePermission())
         connect(menu.addAction(tr("Allow sampling other apps...")), &QAction::triggered,
                 this, [] { ScreenSampler::askPermission(); });
@@ -443,8 +445,6 @@ void MW::showSamplerMenu()
                             : tr("No samples on this photo"))->setEnabled(false);
 
     menu.addSeparator();
-    connect(menu.addAction(tr("Sample details...")), &QAction::triggered,
-            this, &MW::openSampleDetails);
     QAction *clear = menu.addAction(tr("Clear all samples"));
     clear->setEnabled(!none);
     connect(clear, &QAction::triggered, this, &MW::clearAllSamples, Qt::QueuedConnection);

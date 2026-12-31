@@ -77,9 +77,28 @@ void ChipStrip::setChips(const QVector<Chip> &chips)
     update();
 }
 
+void ChipStrip::setOneLine(bool on)
+{
+    oneLine = on;
+    place();
+    update();
+}
+
+int ChipStrip::lineHeight() { return kChip; }
+
 void ChipStrip::place()
 {
     rects.clear();
+    if (oneLine) {
+        constexpr int kTightGap = 3;
+        const int n = qMax(1, int(list.size()));
+        const int step = qMin(kChip + kGap, (width() + kTightGap) / n);
+        const int w = qBound(6, step - kTightGap, kChip);
+        for (int k = 0; k < list.size(); ++k) rects << QRect(k * step, 0, w, kChip);
+        const int h = list.isEmpty() ? 0 : kChip;
+        if (h != height() || minimumHeight() != h) setFixedHeight(h);
+        return;
+    }
     int x = 0, y = 0;
     for (const Chip &c : std::as_const(list)) {
         if (x > 0 && x + kChip > width()) { x = 0; y += kChip + kGap; }
