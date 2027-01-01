@@ -985,7 +985,7 @@ void MW::createGoActions()
 
     /*  Library only: hidden in Folders by updateLibraryOnlyActions. In the File menu and
         the Filters panel and thumbnail context menus (not the Go menu). */
-    syncFiltersFolderAction = new QAction(tr("Show current image folder"), this);
+    syncFiltersFolderAction = new QAction(tr("Show current image folder in Filters"), this);
     syncFiltersFolderAction->setObjectName("syncFiltersFolder");
     syncFiltersFolderAction->setShortcutVisibleInContextMenu(true);
     syncFiltersFolderAction->setToolTip(tr("Expand the Folders category to the folder "
@@ -4135,9 +4135,9 @@ void MW::createThumbViewContextMenu()
     openWithGroupAct->setMenu(openWithMenu);
     QAction *embelExportGroupAct = new QAction(tr("Embellish export..."), this);
     embelExportGroupAct->setMenu(embelExportMenu);
-    QAction *ratingGroupAct = new QAction(tr("Rating..."), this);
+    QAction *ratingGroupAct = new QAction(tr("Set Rating..."), this);
     ratingGroupAct->setMenu(ratingsMenu);
-    QAction *labelGroupAct = new QAction(tr("Color label..."), this);
+    QAction *labelGroupAct = new QAction(tr("Set Color Label..."), this);
     labelGroupAct->setMenu(labelsMenu);
 
     QList<QAction *> *thumbViewActions = new QList<QAction *>;
@@ -4150,6 +4150,8 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(separatorAction3);
     thumbViewActions->append(selectAllAction);
     thumbViewActions->append(invertSelectionAction);
+    /* Shown only when a selected image is in a burst (updateSelectBurstAction). */
+    thumbViewActions->append(selectBurstContextAction);
     thumbViewActions->append(scanSelectionAction);
 
     thumbViewActions->append(separatorAction);
@@ -4158,8 +4160,6 @@ void MW::createThumbViewContextMenu()
     /* Shown only when a selected image is a Library duplicate (updateDuplicateOkAction). */
     thumbViewActions->append(duplicateOkContextAction);
     thumbViewActions->append(showDuplicateTwinsContextAction);
-    /* Shown only when a selected image is in a burst (updateSelectBurstAction). */
-    thumbViewActions->append(selectBurstContextAction);
 
     /* COLLECTIONS, a section of their own. Lightroom's B is disabled with the reason in
        Folders; Remove shows only while a collection is checked
@@ -4172,7 +4172,6 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(revealFileAction);
     thumbViewActions->append(syncFiltersFolderAction);
     thumbViewActions->append(openWithGroupAct);
-    thumbViewActions->append(embelExportGroupAct);
     thumbViewActions->append(imageMergeContextAct); // Merge (Focus Stack runs directly)
 
     thumbViewActions->append(separatorAction2);
@@ -4213,6 +4212,7 @@ void MW::createThumbViewContextMenu()
     thumbViewActions->append(separatorAction9);
     thumbViewActions->append(saveAsFileAction);
     thumbViewActions->append(exportDevelopedAction);
+    thumbViewActions->append(embelExportGroupAct);
 
     thumbViewActions->append(separatorAction8);
     thumbViewActions->append(renameAction);

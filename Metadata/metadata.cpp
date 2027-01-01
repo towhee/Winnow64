@@ -1153,11 +1153,12 @@ bool Metadata::writeKeywordsToSidecar(const QString &fPath, const QStringList &s
         }
     }
 
-    /*  Nothing to write and nothing to clear: an image with no keywords and no sidecar
-        must not have one created for it. */
-    if (subject.isEmpty() && hierarchical.isEmpty()
-        && FileOps::existingSidecar(fPath).isEmpty())
-        return true;
+    /*  AN EMPTY PAIR IS WRITTEN EVEN WHEN THERE IS NO SIDECAR YET. Callers come here only
+        to change an image's keywords, so with no sidecar the keywords being removed are
+        inside the image file, which was not written above (not permitted, in the cloud,
+        or it failed). A sidecar without dc:subject is what says they are gone
+        (parseSidecar); returning here instead reported success and the next read of the
+        file brought them back. */
     const QString sPath = FileOps::prepareSidecarForWrite(fPath);
 
     // Refuse to write through a symlink, as every other sidecar writer here does.
