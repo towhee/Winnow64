@@ -20,6 +20,11 @@ Preferences::Preferences(QWidget *parent): PropertyEditor(parent)
 {
     mw = qobject_cast<MW*>(parent);
 
+    /* Rows are never selected here: a click edits a value or toggles a branch. With
+       selection on, keyboard focus or an arrow key selects a row, and Qt paints its
+       gutter (behind the decoration) blue. Same as DevelopProperties. */
+    setSelectionMode(QAbstractItemView::NoSelection);
+
     // necessary as the font size is changed in preferences so the slider action would not
     // work if being resized at the same time due to changes in font size
     ignoreFontSizeChangeSignals = true;
@@ -193,7 +198,7 @@ void Preferences::itemChange(QModelIndex idx)
     /* Developed previews. Only NEW previews are written at a changed size or quality --
        the ones already cached stay valid, because the staleness test is the recipe hash,
        not the dimensions or the encoding. Lowering either setting therefore reclaims disk
-       gradually; "Clear developed preview cache" on the Develop menu is the immediate
+       gradually; "Winnow Previews > Clear Cache" on the Develop menu is the immediate
        route. */
     if (source == "devPreviewSize") {
         G::devPreviewMaxEdge = devPreviewSizeValue(v.toString());
@@ -1575,8 +1580,8 @@ void Preferences::addCaching()
     // devPreview cache limit
     i.name = "devPreviewCacheSize";
     i.parentName = "CachingHeader";
-    i.captionText = "Developed preview cache size";
-    i.tooltip = "Disk space for developed previews. The oldest are removed when\n"
+    i.captionText = "Winnow preview cache size";
+    i.tooltip = "Disk space for Winnow previews. The oldest are removed when\n"
                 "it is full. Your edits are never lost.";
     i.hasValue = true;
     i.captionIsEditable = false;
@@ -1609,7 +1614,7 @@ void Preferences::addDevPreviews()
     i.isDecoration = true;
     i.decorateGradient = true;
     i.captionText = "Develop";
-    i.tooltip = "Developed previews and the default corrections applied to raw files.";
+    i.tooltip = "Winnow previews and the default corrections applied to raw files.";
     i.hasValue = false;
     i.captionIsEditable = false;
     i.delegateType = DT_None;
@@ -1618,8 +1623,8 @@ void Preferences::addDevPreviews()
     // devPreview size
     i.name = "devPreviewSize";
     i.parentName = "DevPreviewHeader";
-    i.captionText = "Developed preview size";
-    i.tooltip = "Size of the saved developed previews.\n"
+    i.captionText = "Winnow preview size";
+    i.tooltip = "Size of the saved Winnow previews.\n"
                 "Full size stays sharp when you zoom in but uses more disk space.";
     i.hasValue = true;
     i.captionIsEditable = false;
@@ -1637,8 +1642,8 @@ void Preferences::addDevPreviews()
     // devPreview quality
     i.name = "devPreviewQuality";
     i.parentName = "DevPreviewHeader";
-    i.captionText = "Developed preview quality";
-    i.tooltip = "JPEG quality of the saved developed previews (default 90).\n"
+    i.captionText = "Winnow preview quality";
+    i.tooltip = "JPEG quality of the saved Winnow previews (default 90).\n"
                 "Higher is sharper but uses more disk space. Applies to new\n"
                 "previews only.";
     i.hasValue = true;
@@ -1673,8 +1678,8 @@ void Preferences::addDevPreviews()
     // Build devPreviews in the background
     i.name = "buildDevPreviewsInBackground";
     i.parentName = "DevPreviewHeader";
-    i.captionText = "Build developed previews in background";
-    i.tooltip = "Make a developed preview in the background for every edited image in "
+    i.captionText = "Build Winnow previews in background";
+    i.tooltip = "Make a Winnow preview in the background for every edited image in "
                 "the folder, and for every raw file whose built-in preview is too small "
                 "for the screen, so they open as fast as JPEGs. In the Library this "
                 "covers the whole Library and can take many hours. Camera cards are "

@@ -252,6 +252,11 @@
         <file>images/busy_spinner.gif</file>
         <file>images/lock.svg</file>
         <file>images/stacks.svg</file>
+        <file>images/pictureunprocessed.svg</file>
+        <file>images/picturepreview.svg</file>
+        <file>images/pictureoriginal.svg</file>
+        <file>images/edited.svg</file>
+        <file>images/editedhidden.svg</file>
         <file>images/icon16/nolink.png</file>
         <file>Docs/performancetipshelp.html</file>
         <file>Docs/basicshelp.html</file>

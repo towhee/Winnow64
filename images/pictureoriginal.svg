@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Winnow thumbnail badge: the original. #00C800 is recolored to G::thumbDevPreviewColor. -->
+<svg width="24px" height="24px" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <rect x="1" y="4" width="22" height="16" rx="2" fill="none" stroke="#D2D2D2" stroke-width="2"/>
+  <rect x="2" y="5" width="20" height="14" rx="1" fill="#00C800"/>
+</svg>

@@ -11061,6 +11061,10 @@ void MW::devPreviewUpdated(const QString &fPath, const QImage &thumb)
        leaving it stale would keep serving the picture the user has just changed. */
     const QString blob = developProperties->developBlobFor(fPath);
     dm->setData(dm->index(dmRow, G::DevelopColumn), !blob.isEmpty());
+    /* The pencil badge: the icon views show column 0, so the change above does not repaint
+       the cell, and the icon itself is not always replaced below. */
+    if (thumbView) thumbView->viewport()->update();
+    if (gridView) gridView->viewport()->update();
     dm->setData(dm->index(dmRow, G::DevPreviewKeyColumn),
                 blob.isEmpty() ? QString() : Metadata::devPreviewKey(blob));
     /* And the cropped size: the recipe just written may have moved the crop. */
@@ -22818,11 +22822,11 @@ void MW::toggleBrowseCompare()
         QString path = fPath;       // Pixmap::load takes a non-const reference
         if (!pix.load(path, other) || other.isNull()) {
             if (G::popup)
-                G::popup->showPopup("This image has no original picture to compare with.",
+                G::popup->showPopup("This image has no unedited picture to compare with.",
                                     2500);
             return;
         }
-        label = isFileRaw(fPath) ? "Camera" : "Original";
+        label = isFileRaw(fPath) ? "Camera preview" : "Unedited";
     }
     else {
         if (!hasDev) {
@@ -22830,15 +22834,15 @@ void MW::toggleBrowseCompare()
                 G::popup->showPopup(
                     baseKey.isEmpty()
                         ? QString("This image has no edits to compare with.")
-                        : QString("This image has no developed preview yet.<br>"
+                        : QString("This image has no Winnow preview yet.<br>"
                                   "Open it in Develop (D), or use "
-                                  "Develop > Developed Previews > Build."), 3000);
+                                  "Develop > Winnow Previews > Build."), 3000);
             return;
         }
         const QByteArray jpg = DevPreviewCache::instance().get(fPath, key.toLatin1());
         if (jpg.isEmpty() || !other.loadFromData(jpg, "JPG") || other.isNull()) {
             if (G::popup)
-                G::popup->showPopup("The developed preview could not be read.", 2500);
+                G::popup->showPopup("The Winnow preview could not be read.", 2500);
             return;
         }
         /* A devPreview is sRGB (OutputTransform); bring it to the display the way
@@ -22849,7 +22853,8 @@ void MW::toggleBrowseCompare()
                 other = other.convertToFormat(QImage::Format_ARGB32);
             if (!other.isNull()) ICC::transform(QByteArray(), other);
         }
-        label = "Developed";
+        /* An unedited raw's default render has no edits in it: it is the original. */
+        label = baseKey.isEmpty() ? "Original" : "Edited";
     }
 
     imageView->showCompare(other, label);
@@ -22870,7 +22875,7 @@ void MW::clearDevelopCameraPreview()
     if (!developCameraShown) return;
     developCameraShown = false;
     developCameraPath.clear();
-    updateStatus(true, "", "MW::clearDevelopCameraPreview");   // "Preview" -> "Developed"
+    updateStatus(true, "", "MW::clearDevelopCameraPreview");
 }
 
 void MW::toggleDevelopCameraPreview()
@@ -22902,7 +22907,7 @@ void MW::toggleDevelopCameraPreview()
     if (developCameraShown) {
         clearDevelopCameraPreview();
         developParamsChange();          // proxy now, crisp full-res on settle
-        say("Developed", 500);
+        say("Edited", 500);
         return;
     }
 
@@ -22949,7 +22954,7 @@ void MW::toggleDevelopCameraPreview()
     imageView->setDevelopGeometry(Geometry(), shown);
     imageView->setDevelopPreview(cam, shown);
     updateStatus(true, "", "MW::toggleDevelopCameraPreview");
-    say(isFileRaw(fPath) ? "Camera Preview" : "Original", 500);
+    say(isFileRaw(fPath) ? "Camera preview" : "Unedited", 500);
 }
 
 void MW::toggleMaskOverlay()

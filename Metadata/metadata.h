@@ -174,7 +174,10 @@ public:
         writeKeywordsToSidecar when "Permit image file modification" is on. See
         Metadata/xmpembed.h. */
     static bool embedXmp(const QString &fPath, const std::function<void(Xmp &)> &edit,
-                         const QString &src);
+                         const QString &src, QString *why = nullptr);
+    /*  Tell the user that fPath could not take its metadata (why, from embedXmp) and the
+        sidecar has it instead. Call once the sidecar IS written. Any thread. */
+    static void reportSidecarFallback(const QString &fPath, const QString &why);
     static void markSidecarEmbedded(const QString &fPath);
     static QByteArray xmpNow();         // xmp:ModifyDate for "now"
 

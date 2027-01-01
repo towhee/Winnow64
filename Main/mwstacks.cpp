@@ -263,6 +263,10 @@ void MW::setStacksCollapsed(const QSet<QString> &ids, bool collapsed)
     }
     for (const QString &id : ids) dm->sf->setStackCollapsed(id, collapsed);
     filterChange("MW::setStacksCollapsed");
+    /*  The badge color shows the state, even when a filter already hid the other members
+        and no row came or went. */
+    if (thumbView) thumbView->viewport()->update();
+    if (gridView) gridView->viewport()->update();
 }
 
 void MW::expandStack()

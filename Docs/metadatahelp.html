@@ -55,6 +55,17 @@ image, named like photo.jxl.xmp. Winnow does not write into JPEG XL files.</p>
 date always goes to the .xmp sidecar beside the image, the same sidecar
 Lightroom uses.</p>
 
+<p><strong>Files in the cloud:</strong> when an image is in the cloud and
+not on this computer, the date goes to the sidecar, even with Permit
+image file modification on.</p>
+
+<p><strong>When the file cannot be written:</strong> the date goes to the
+sidecar instead, and a message tells you.</p>
+
+<p><strong>Several images selected:</strong> the Tags heading covers all of
+them. When they are saved in different places it says &ldquo;saved in the
+image file or a sidecar&rdquo;.</p>
+
 <p>In every case the date is saved as the XMP item
 exif:DateTimeOriginal. The capture date the camera recorded in the
 image's EXIF data is never changed, which is how Winnow knows the date

@@ -936,6 +936,7 @@ Q_NAMESPACE
     extern QColor sidecarColor;                     // thumb: has a sidecar
     extern QColor stackRailColor;                   // thumb: the rail joining a stack
     extern QColor stackRailEndColor;                // thumb: a stack's first and last dash
+    extern QColor stackCollapsedColor;              // thumb: stacks badge, stack collapsed
     extern QColor offlineColor;                     // thumb: volume not mounted
     extern QColor missingColor;                     // thumb: file gone
     extern QColor cloudColor;                       // thumb + Folders: in a cloud drive

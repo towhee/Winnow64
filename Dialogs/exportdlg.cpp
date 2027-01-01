@@ -355,7 +355,7 @@ QString ExportDlg::summaryOf(const QString &key) const
     }
     if (key == "Source")
         return v.source == ExportSettings::CameraPreview ? tr("Camera preview")
-                                                         : tr("Developed");
+                                                         : tr("Original, with edits");
     if (key == "Embellish") {
         if (!embel) return tr("None");
         return v.embellish + (tmplOut ? sep + tr("template's export settings") : "");
@@ -475,14 +475,14 @@ void ExportDlg::buildUi()
     QGridLayout *sourceGrid = nullptr;
     if (mode == Mode::Develop) {
         QVBoxLayout *sourceLay = addSection(lay, tr("Source"), "Source");
-        developedRadio = new QRadioButton(tr("Developed"), this);
-        developedRadio->setToolTip(tr("Export each image with its develop settings "
-                                      "applied"));
+        developedRadio = new QRadioButton(tr("Original, with edits"), this);
+        developedRadio->setToolTip(tr("Export each image, decoded at full size, with "
+                                      "your edits applied"));
         cameraPreviewRadio = new QRadioButton(tr("Camera preview"), this);
         cameraPreviewRadio->setToolTip(tr("Export a raw file's embedded preview: the "
-                                          "camera's own JPEG rendering, without develop "
-                                          "settings.\nRaw files only; other images "
-                                          "export developed."));
+                                          "camera's own JPEG rendering, without your "
+                                          "edits.\nRaw files only; other images "
+                                          "export with edits."));
         sourceNoteLab = new QLabel(this);
         sourceNoteLab->setStyleSheet("QLabel { color:" + G::disabledColor.name() + "; }");
         QHBoxLayout *sourceRow = new QHBoxLayout;
@@ -1252,7 +1252,7 @@ void ExportDlg::updateEnabledStates()
                                         : tr("No raw files: camera preview is for raw "
                                              "files only");
         else if (current.source == ExportSettings::CameraPreview && raws < targets.count())
-            note = tr("%1 of %2 are not raw and will be developed")
+            note = tr("%1 of %2 are not raw and will export with edits")
                        .arg(targets.count() - raws).arg(targets.count());
         sourceNoteLab->setText(note);
     }

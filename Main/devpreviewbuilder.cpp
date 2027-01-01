@@ -117,7 +117,7 @@ void MW::buildDevPreviews(const QStringList &paths, const QString &src)
     }
     if (candidates.isEmpty()) {
         if (src == "menu" && G::popup)
-            G::popup->showPopup("Every image already has a current developed preview.",
+            G::popup->showPopup("Every image already has a current Winnow preview.",
                                 2000);
         releaseHeldDevelopIcons();      // a held thumbnail whose build was not queued
         return;
@@ -183,7 +183,7 @@ void MW::startDevPreviewBuild(const QStringList &paths, const QString &src, int 
 
     if (paths.isEmpty()) {
         if (src == "menu" && G::popup)
-            G::popup->showPopup("Every image already has a current developed preview.",
+            G::popup->showPopup("Every image already has a current Winnow preview.",
                                 2000);
         return;
     }
@@ -701,7 +701,7 @@ void MW::devPreviewStore(const QString &fPath, const QImage &full,
 
         /* Thumbnail tier: a 256 px grid icon, in the sidecar for an edited image and in the
            cache row for an unedited raw, fixed at 85. It is deliberately NOT governed by the
-           "Developed preview quality" preference -- that setting is about what the loupe
+           "Winnow preview quality" preference -- that setting is about what the loupe
            shows at 100%, and a few KB of icon is not where disk is spent. */
         r.thumb = full.scaled(iconEdge, iconEdge,
                               Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -804,10 +804,10 @@ void MW::devPreviewBuildFinish(const QString &reason)
        unnoticed -- the row said it was happening and the grid shows the result. */
     if (!fromMenu || !G::popup) return;
     if (!reason.isEmpty())
-        G::popup->showPopup(QString("Developed previews: %1 built, %2.")
+        G::popup->showPopup(QString("Winnow previews: %1 built, %2.")
                                 .arg(done).arg(reason), 3000);
     else if (done > 0)
-        G::popup->showPopup(QString("Built %1 developed preview%2.")
+        G::popup->showPopup(QString("Built %1 Winnow preview%2.")
                                 .arg(done).arg(done == 1 ? "" : "s"), 2000);
 }
 
@@ -1067,13 +1067,13 @@ void MW::clearDevPreviewCache()
     const qint64 bytes = DevPreviewCache::instance().totalBytes();
     const int n = DevPreviewCache::instance().count();
     if (n == 0) {
-        if (G::popup) G::popup->showPopup("The developed preview cache is empty.", 2000);
+        if (G::popup) G::popup->showPopup("The Winnow preview cache is empty.", 2000);
         return;
     }
 
     const QMessageBox::StandardButton ret = MsgBox::question(
-        this, "Clear developed preview cache",
-        QString("Delete %1 cached developed previews (%2 GB)?\n\n"
+        this, "Clear Winnow preview cache",
+        QString("Delete %1 cached Winnow previews (%2 GB)?\n\n"
                 "Your develop edits are not affected -- they are stored with each image. "
                 "Previews are rebuilt as you visit and edit images again.")
             .arg(n).arg(double(bytes) / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2),
@@ -1086,5 +1086,5 @@ void MW::clearDevPreviewCache()
        clearing does not change what an image looks like -- so there is no repaint to do
        beyond letting the next visit re-render. */
     if (G::popup)
-        G::popup->showPopup(QString("Cleared %1 developed previews.").arg(n), 2000);
+        G::popup->showPopup(QString("Cleared %1 Winnow previews.").arg(n), 2000);
 }

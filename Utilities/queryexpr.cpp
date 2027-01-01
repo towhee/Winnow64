@@ -111,7 +111,7 @@ const QVector<Field> &fields()
         add("height", "Height (px)", G::HeightColumn, Type::Number);
         add("mp", "Megapixels", G::MegaPixelsColumn, Type::Number, {}, "24");
         add("gps", "Has GPS", G::HasGPSColumn, Type::Enum, {"Yes", "No"});
-        add("developed", "Developed", G::DevelopColumn, Type::Enum, {"Yes", "No"});
+        add("developed", "Edited", G::DevelopColumn, Type::Enum, {"Yes", "No"});
         /*  Bursts (Utilities/burstgroups.h): in one at all, and how many frames it has --
             burstsize:>=5 is a focus stack or a long burst, not a pair. */
         add("burst", "In a burst", G::InBurstColumn, Type::Enum, {"Yes", "No"});

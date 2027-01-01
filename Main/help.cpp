@@ -34,12 +34,12 @@ void MW::helpFocusStackingTips()
 void MW::helpPictures()
 {
 /*
-    Developed / Original / Camera, and the two controls (Show Edits for all images,
-    Compare for one). Opened from the status-bar picture chip, View and Help.
+    Previews, originals and edits, and the two controls (Show Edits for all images,
+    Compare for one). Opened from View and Help.
 */
     if (G::isLogger) G::log("MW::helpPictures");
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
-    new HtmlWindow("Winnow - Developed, Original and Camera",
+    new HtmlWindow("Winnow - Previews, Originals and Edits",
                    ":/Docs/pictureshelp.html",
                    QSize(600, 620), r, window());
 }

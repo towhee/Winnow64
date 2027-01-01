@@ -1327,7 +1327,7 @@ void MW::createUtilActions()
          Y    Show Edits (all images). A persistent lens over the whole collection:
               every thumbnail and the loupe show Developed, or the unedited picture.
               Rebuilds the icons and the image cache (setPreviewSource), so it is a
-              deliberate switch, and the status bar carries a pill while it is off.
+              deliberate switch, and the status bar says so while it is off.
          "\"  Compare the CURRENT image, on the loupe only, never persisted: its other
               picture swaps in and navigation takes it down (toggleBrowseCompare).
               Instant, no cache rebuild. In Develop the arbiter takes "\" for Before /
@@ -1351,7 +1351,7 @@ void MW::createUtilActions()
     /* Set here rather than in loadShortcuts so an existing profile gets it too. Never
        disabled: in Develop the arbiter claims "\" before this action sees it, and a
        menu click there is routed to Before / After by toggleBrowseCompare. */
-    browseCompareAction = new QAction(tr("Compare Original / Developed"), this);
+    browseCompareAction = new QAction(tr("Compare Edited / Unedited"), this);
     browseCompareAction->setObjectName("browseCompare");
     browseCompareAction->setShortcut(QKeySequence("\\"));
     browseCompareAction->setShortcutVisibleInContextMenu(true);
@@ -1363,7 +1363,7 @@ void MW::createUtilActions()
        picture (Preview mode does not decode raws), so it does what "\" does; in Develop
        it puts the embedded preview over the live render. Alt+key is outside the Develop
        arbiter's table, so the QAction shortcut fires in both modes. */
-    toggleCameraPreviewAction = new QAction(tr("Compare Camera / Developed"), this);
+    toggleCameraPreviewAction = new QAction(tr("Compare with Camera Preview"), this);
     toggleCameraPreviewAction->setObjectName("toggleCameraPreview");
     toggleCameraPreviewAction->setShortcut(QKeySequence("Alt+\\"));
     toggleCameraPreviewAction->setShortcutVisibleInContextMenu(true);
@@ -1582,7 +1582,7 @@ void MW::createUtilActions()
         new QAction(tr("Build Edited Previews (Filtered)"), this);
     buildFilteredEditedDevPreviewsAction->setObjectName("buildFilteredEditedDevPreviews");
     buildFilteredEditedDevPreviewsAction->setToolTip(
-        tr("Build developed previews for every edited image in the current filtered "
+        tr("Build Winnow previews for every edited image in the current filtered "
            "view, ignoring the selection"));
     addAction(buildFilteredEditedDevPreviewsAction);
     connect(buildFilteredEditedDevPreviewsAction, &QAction::triggered,
@@ -2738,7 +2738,7 @@ void MW::createHelpActions()
     addAction(helpFocusStackingTipsAction);
     connect(helpFocusStackingTipsAction, &QAction::triggered, this, &MW::helpFocusStackingTips);
 
-    helpPicturesAction = new QAction(tr("About Developed, Original and Camera..."), this);
+    helpPicturesAction = new QAction(tr("About Previews, Originals and Edits..."), this);
     helpPicturesAction->setObjectName("helpPictures");
     addAction(helpPicturesAction);
     connect(helpPicturesAction, &QAction::triggered, this, &MW::helpPictures);
@@ -3618,7 +3618,7 @@ void MW::createDevelopMenu()
     developMenu->addSeparator();
 
     /* Occasional, and good outside Develop too. */
-    QMenu *previewsMenu = developMenu->addMenu(tr("Developed Previews"));
+    QMenu *previewsMenu = developMenu->addMenu(tr("Winnow Previews"));
     previewsMenu->addAction(buildDevPreviewsAction);
     previewsMenu->addAction(buildEditedDevPreviewsAction);
     previewsMenu->addSeparator();
@@ -3714,19 +3714,6 @@ void MW::createViewMenu()
     viewMenu->addAction(browseCompareAction);
     viewMenu->addAction(toggleCameraPreviewAction);
     viewMenu->addAction(helpPicturesAction);
-
-    /* The status-bar picture chip's menu: the same actions as View, so the chip, the menu
-       and the keys can never disagree (one QAction each, enabled/texted in one place by
-       syncPreviewSourceEnabled). The chip is built in createStatusBar, before these
-       actions exist, which is why it is filled here. */
-    if (pictureChip && pictureChip->menu()) {
-        QMenu *m = pictureChip->menu();
-        m->addAction(togglePreviewSourceAction);
-        m->addAction(browseCompareAction);
-        m->addAction(toggleCameraPreviewAction);
-        m->addSeparator();
-        m->addAction(helpPicturesAction);
-    }
 
     viewMenu->addSeparator();
     viewMenu->addAction(ratingBadgeVisibleAction);

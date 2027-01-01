@@ -1139,6 +1139,7 @@ bool Metadata::writeKeywordsToSidecar(const QString &fPath, const QStringList &s
     if (isPreviewCachePath(fPath, "Metadata::writeKeywordsToSidecar")) return false;
     QMutexLocker sidecarLocker(&FileOps::sidecarLock(fPath));
 
+    QString embedError;         // why the file could not take it, for the popup
     // into the file when permitted, never into a cloud placeholder -- see writeXMP
     if (G::modifySourceFiles && XmpEmbed::canEmbed(fPath) && !CloudRoots::isDataless(fPath)) {
         auto edit = [&](Xmp &xmp) {
@@ -1146,7 +1147,7 @@ bool Metadata::writeKeywordsToSidecar(const QString &fPath, const QStringList &s
             xmp.setItemList("hierarchicalsubject", hierarchical);
             xmp.setItem("modifydate", xmpNow());
         };
-        if (embedXmp(fPath, edit, "Metadata::writeKeywordsToSidecar")) {
+        if (embedXmp(fPath, edit, "Metadata::writeKeywordsToSidecar", &embedError)) {
             markSidecarEmbedded(fPath);
             return true;
         }
@@ -1190,6 +1191,7 @@ bool Metadata::writeKeywordsToSidecar(const QString &fPath, const QStringList &s
                  "Metadata::writeKeywordsToSidecar", -1, sPath);
     }
     sidecarFile.close();
+    if (ok && !embedError.isEmpty()) reportSidecarFallback(fPath, embedError);
     return ok;
 }
 
@@ -1263,13 +1265,14 @@ bool Metadata::writeItemsToSidecar(const QString &fPath,
     if (isPreviewCachePath(fPath, src)) return false;
     QMutexLocker sidecarLocker(&FileOps::sidecarLock(fPath));
 
+    QString embedError;         // why the file could not take it, for the popup
     if (allowEmbed && G::modifySourceFiles && XmpEmbed::canEmbed(fPath)
         && !CloudRoots::isDataless(fPath)) {                // see writeXMP
         auto edit = [&](Xmp &xmp) {
             for (const auto &it : items) xmp.setItem(it.first, it.second);
             xmp.setItem("modifydate", xmpNow());
         };
-        if (embedXmp(fPath, edit, src)) {
+        if (embedXmp(fPath, edit, src, &embedError)) {
             markSidecarEmbedded(fPath);
             return true;
         }
@@ -1297,6 +1300,7 @@ bool Metadata::writeItemsToSidecar(const QString &fPath,
                  src, -1, sPath);
         return false;
     }
+    if (!embedError.isEmpty()) reportSidecarFallback(fPath, embedError);
     emit updateSidecarStatus(fPath);
     return true;
 }
@@ -1324,7 +1328,7 @@ QByteArray Metadata::xmpNow()
 }
 
 bool Metadata::embedXmp(const QString &fPath, const std::function<void(Xmp &)> &edit,
-                        const QString &src)
+                        const QString &src, QString *why)
 {
 /*
     Apply edit to the XMP packet INSIDE fPath and write it back. Returns false, having
@@ -1338,8 +1342,9 @@ bool Metadata::embedXmp(const QString &fPath, const std::function<void(Xmp &)> &
     allowed on a packet that was found.
 */
     if (G::isLogger) G::log("Metadata::embedXmp", fPath);
-    auto fail = [&](const QString &why) {
-        G::issue("Warning", "Could not write metadata into the file (" + why
+    auto fail = [&](const QString &reason) {
+        if (why) *why = reason;
+        G::issue("Warning", "Could not write metadata into the file (" + reason
                  + "). It was saved to the sidecar instead.", src, -1, fPath);
         return false;
     };
@@ -1369,6 +1374,54 @@ bool Metadata::embedXmp(const QString &fPath, const std::function<void(Xmp &)> &
     if (w != XmpEmbed::Result::Ok) return fail(XmpEmbed::describe(w));
     DevPreviewCache::instance().restamp(fPath, before.first, before.second);
     return true;
+}
+
+void Metadata::reportSidecarFallback(const QString &fPath, const QString &why)
+{
+/*
+    One popup for a whole edit, not one per image: the paths collect here and the popup is
+    raised once the writing loop has returned to the event loop. It waits for any popup
+    already showing (an edit's own result, a progress bar) rather than replacing it.
+*/
+    static QMutex mutex;
+    static QStringList paths;           // told of together; empty = nothing scheduled
+    static QString reason;              // the first one's
+    {
+        QMutexLocker lock(&mutex);
+        if (paths.contains(fPath)) return;
+        paths << fPath;
+        if (paths.size() > 1) return;   // already scheduled
+        reason = why;
+    }
+    struct Show {
+        static void later()
+        {
+            QTimer::singleShot(300, qApp, [] {
+                if (!G::popup) return;
+                if (G::popup->isVisible()) { later(); return; }
+                QStringList p;
+                QString r;
+                {
+                    QMutexLocker lock(&mutex);
+                    p.swap(paths);
+                    r.swap(reason);
+                }
+                if (p.isEmpty()) return;
+                const QString text = p.size() == 1
+                    ? QString("The edit could not be saved in %1 (%2). It was saved to the "
+                              "sidecar %3 instead.")
+                          .arg(QFileInfo(p.first()).fileName().toHtmlEscaped(),
+                               r.toHtmlEscaped(),
+                               QFileInfo(FileOps::sidecarPath(p.first())).fileName()
+                                   .toHtmlEscaped())
+                    : QString("The edit could not be saved in %1 image files. It was saved "
+                              "to their sidecars instead. See Help > Logs > View session "
+                              "issues.").arg(p.size());
+                G::popup->showPopup(text + " Lightroom will not see it.", 6000);
+            });
+        }
+    };
+    QMetaObject::invokeMethod(qApp, [] { Show::later(); }, Qt::QueuedConnection);
 }
 
 void Metadata::markSidecarEmbedded(const QString &fPath)
@@ -1558,8 +1611,10 @@ bool Metadata::writeXMP(const QString &fPath, QString src)
         lost -- only not where the user asked for it. */
     /*  NOT INTO A CLOUD PLACEHOLDER: rewriting the file would download it first. The edit
         goes to the sidecar, as for a format that cannot embed (MW::isSidecarWritable). */
+    QString embedError;         // why the file could not take it, for the popup
     if (G::modifySourceFiles && XmpEmbed::canEmbed(fPath) && !CloudRoots::isDataless(fPath)) {
-        if (embedXmp(fPath, [&](Xmp &xmp) { applyEdits(xmp, false); }, srcFun)) {
+        if (embedXmp(fPath, [&](Xmp &xmp) { applyEdits(xmp, false); }, srcFun,
+                     &embedError)) {
             markSidecarEmbedded(fPath);
             return true;
         }
@@ -1624,6 +1679,7 @@ bool Metadata::writeXMP(const QString &fPath, QString src)
         return false;
     }
 
+    if (!embedError.isEmpty()) reportSidecarFallback(fPath, embedError);
     if (updateSidecar) emit updateSidecarStatus(fPath);
 
     p.file.close();

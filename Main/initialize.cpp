@@ -1040,6 +1040,8 @@ void MW::createTableView()
             /* The color class column's header was "Colour" until 2026-11-21 (Winnow
                uses US spelling). MW::writeSettings rewrites the group, so this maps it once. */
             if (setField == "Colour") setField = "Color";
+            // The same for the column that was "Developed" until 2027-01-01
+            if (setField == "Developed") setField = "Edited";
             itemList = tableView->ok->findItems(setField);
             if (itemList.length()) {
                 int row = itemList[0]->row();
@@ -2075,22 +2077,17 @@ void MW::createStatusBar()
         switcher->setVisible(showStatusBarWorkflowSwitcher);
     }
 
-    /* THE PICTURE CHIP, at the LEFT of the status bar: names the picture of the current
-       image on the loupe (MW::getPictureShown: Developed / Original / Camera, or the
-       picture a compare put up) AND is the control for it -- the state and its options
-       in one place. Click: Show Edits (all images), the two compares, and the help page
-       (populated in createMenus, after the actions exist). While edits are hidden it
-       turns amber and says so, so an all-images switch can never be silently left on.
-       Text and state: MW::syncPictureChip. Styled in WidgetCSS (QToolButton#pictureChip). */
-    pictureChip = new QToolButton;
-    pictureChip->setObjectName("pictureChip");
-    pictureChip->setFocusPolicy(Qt::NoFocus);
-    pictureChip->setCursor(Qt::PointingHandCursor);
-    pictureChip->setPopupMode(QToolButton::InstantPopup);
-    pictureChip->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    pictureChip->setMenu(new QMenu(pictureChip));
-    pictureChip->setVisible(false);     // until there is an image to name
-    statusBar()->addWidget(pictureChip);
+    /* "Edits hidden (Y)" at the LEFT of the status bar, only while Show Edits is off: an
+       all-images switch must not be left on unnoticed. Plain text, not a control. Shown
+       and hidden by MW::syncEditsHiddenLabel. */
+    editsHiddenLabel = new QLabel(tr("Edits hidden (Y)"));
+    editsHiddenLabel->setObjectName("editsHiddenLabel");
+    editsHiddenLabel->setStyleSheet("QLabel {color:" + G::developColor.name()
+                                    + "; margin: 0px 6px;}");
+    editsHiddenLabel->setToolTip(tr("Edits are hidden for all images. Press Y to show "
+                                    "them."));
+    editsHiddenLabel->setVisible(false);
+    statusBar()->addWidget(editsHiddenLabel);
 
     // add process progress bar to left side of statusBar
     progressBar = new QProgressBar;
@@ -3098,7 +3095,7 @@ void MW::createDevelopDock()
             /* devPreview tier: the frame as rendered, capped only if the user asked for a
                cap. At the default (Full) this is a full sensor-resolution JPEG -- several
                MB rather than a few hundred KB, which is why the cache cap is measured in
-               tens of GB. Quality is the "Developed preview quality" preference and
+               tens of GB. Quality is the "Winnow preview quality" preference and
                defaults HIGH (90, not the 85 of the thumbnail tier) because these pixels
                are displayed at 100%, not just used as a placeholder during a decode.
 
@@ -4158,7 +4155,7 @@ void MW::createDevelopDock()
     BarBtn *developExportBtn = new BarBtn();
     developExportBtn->setSide(devActSide);
     developExportBtn->setIcon(devActIcons + "lightning_white.png", G::iconOpacity);
-    developExportBtn->setToolTip("Export the developed image(s)  (" +
+    developExportBtn->setToolTip("Export the edited image(s)  (" +
         QKeySequence("Ctrl+Shift+E").toString(QKeySequence::NativeText) + ")");
     connect(developExportBtn, &BarBtn::clicked, this, &MW::developExport);
     developActionLayout->addWidget(developExportBtn);

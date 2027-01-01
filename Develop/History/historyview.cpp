@@ -140,6 +140,9 @@ void HistoryView::refresh()
         const HistoryEntry *e = history->at(imagePath, i);
         if (!e) continue;
         QString action = e->action;
+        /* Stored as "Original" (a published name); shown as what it is, the photo with no
+           edits, since "original" now means the decoded source, edited or not. */
+        if (action == QLatin1String("Original")) action = tr("Unedited");
         /* Base is "Global" in the recipe and in every step saved before layers. */
         if (e->scope == "Global") action = tr("Base") + ": " + action;
         else if (!e->scope.isEmpty()) action = e->scope + ": " + action;
@@ -159,7 +162,7 @@ void HistoryView::refresh()
                              : tr("%1 earlier steps trimmed").arg(trimmed), this);
             m->setData(HistoryDelegate::EntryRole, -1);    // hover / click do nothing
             m->setData(HistoryDelegate::StateRole, HistoryDelegate::Marker);
-            m->setToolTip(tr("History keeps the newest %1 steps per image. Original "
+            m->setToolTip(tr("History keeps the newest %1 steps per image. Unedited "
                              "is always the image with no edits.")
                               .arg(DevelopHistory::kMaxEntries));
         }

@@ -5,61 +5,69 @@
 </head>
 <body>
 
-<h1>Developed, Original and Camera</h1>
+<h1>Previews, Originals and Edits</h1>
 
-<p>Every image can be shown as up to three pictures. The status bar shows which one
-you are looking at. Click it for the options below.</p>
+<p>Two things can be true of any image you see, and they have nothing to do with each
+other:</p>
 
-<h2>Developed</h2>
-<p>The image with your edits from the Develop workflow applied.</p>
-<p>A raw file you have not edited can have a developed picture too: Winnow's own
-rendering of the raw, with no adjustments. Its colors can differ from the camera's.</p>
-<p>Once Winnow has made that picture, both the thumbnail and the loupe show it. Until
-then, both show the Camera picture.</p>
-<p>Any other image you have not edited shows as Original.</p>
+<ul>
+<li>What picture Winnow has to show: nothing yet, a preview, or the original.</li>
+<li>Whether you have edited the image.</li>
+</ul>
 
-<h2>Original</h2>
-<p>The image with no edits: the file itself for a JPG, TIFF or PNG. In Develop,
-<b>Before</b> shows the Original of a raw file, rendered by Winnow with no
-adjustments.</p>
+<p>Each thumbnail shows both, at the lower right.</p>
 
-<h2>Camera</h2>
-<p>The JPEG preview your camera embedded in a raw file, as the camera rendered it.
-JPG, TIFF and PNG files have no separate camera picture: their Camera picture is the
-Original.</p>
+<h2>The picture: a small frame</h2>
 
-<p>When browsing, Winnow shows a raw file's Camera picture unless it already has a
-developed one, rather than decoding the raw. That keeps browsing fast. Winnow decodes the raw itself in Develop.</p>
+<p><b>Red, empty: unprocessed.</b> Winnow has no picture ready. It makes one when you go
+to the image.</p>
+
+<p><b>Purple, partly filled: a preview.</b> A smaller or ready-made picture that stands in
+for the image. Most often it is the JPEG your camera stored inside a raw file. It can
+also be a Winnow preview saved at a reduced size, which looks soft at 100%.</p>
+
+<p><b>Green, filled: the original.</b> The image file itself, opened at full size. For a
+raw file, this is the picture Winnow makes from the camera's sensor data. Winnow can
+save that picture so it opens quickly next time, and it still counts as the
+original.</p>
+
+<p>When browsing, Winnow shows a raw file's camera preview unless it has already made its
+own picture. That keeps browsing fast. The colors of the two can differ a little.</p>
+
+<p>In Develop a raw file is never red. Its camera preview shows at once while Winnow
+opens the original.</p>
+
+<p>To turn raw files green, choose Develop &gt; Winnow Previews &gt; Build. It makes
+full-size pictures for the selected images, or for the thumbnails on screen when one
+image is selected.</p>
+
+<h2>Your edits: a pencil</h2>
+
+<p>A white <b>pencil</b> means you have edited the image in Develop. No pencil means it is
+unedited.</p>
+
+<p>Your edits never change the image file, so you can always see the image without
+them.</p>
 
 <h2>Show Edits (Y): all images</h2>
-<p>Shows or hides your edits for <b>every</b> image, in the thumbnails and the loupe.
-While edits are hidden, the status bar turns amber and says <i>edits hidden</i>, so
-the setting is never left on by accident. Edits are always shown in Develop.</p>
+
+<p>Press <b>Y</b> to hide your edits on <b>every</b> image, in the thumbnails and the
+loupe. Press it again to show them.</p>
+
+<p>While edits are hidden, each pencil is crossed out and the status bar says <i>Edits
+hidden (Y)</i>.</p>
+
+<p>Develop always shows your edits.</p>
 
 <h2>Compare (\): this image only</h2>
-<p>Swaps the current image in the loupe to its other picture: Developed against
-Camera (raw) or Original (other files). Press \ again, or move to another image, to
-go back. Nothing else changes, and nothing is saved.</p>
-<p><b>Opt/Alt + \</b> compares with the Camera picture. In Develop, <b>\</b> is
-Before / After.</p>
 
-<p>The cache circle on a thumbnail shows how good a picture the loupe has ready for
-it:</p>
-<p><b>Green</b>: full size. A saved developed preview, a raw decoded from the sensor,
-an edited image with its edits applied, or a JPG, TIFF or HEIC loaded at full
-size.</p>
-<p><b>Dark purple</b>: smaller than full size. Either a raw file's embedded camera
-JPEG, or a developed preview saved at a reduced size (2560 pixels). Auto settings
-batches save reduced previews to stay fast, then build full-size ones when the batch
-finishes (on leaving Develop). Zooming one to 100% shows it enlarged until then.</p>
-<p><b>Red</b>: no preview yet. The loupe decodes the file when you go to it.</p>
-<p>Develop &gt; Developed Previews &gt; Build turns raws green: it saves a full-size
-developed preview for the selected images, or for the thumbnails on screen when one
-image is selected.</p>
-<p>A raw is never red in Develop: when you go to it, Develop shows its embedded camera
-JPEG at once while it decodes the raw, so it reads dark purple until something better
-is ready. In Browse a raw stays red until it has been loaded. Hover over the circle
-for a reminder of the colors.</p>
+<p>Press <b>\</b> in the loupe to switch the current image between edited and unedited.
+Press it again, or move to another image, to go back. Nothing is saved.</p>
+
+<p>When browsing, the unedited picture of a raw file is its camera preview.</p>
+
+<p><b>Opt/Alt + \</b> compares with the camera preview. In Develop, <b>\</b> is
+Before / After.</p>
 
 </body>
 </html>

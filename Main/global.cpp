@@ -17,7 +17,7 @@ namespace G
 {
 
 // Rory version (expanded cache pref, focus stack pref, update default workspace)
-bool isRory = true;
+bool isRory = false;
 
 QSettings *settings;
 
@@ -187,6 +187,7 @@ QColor thumbDevPreviewColor;
 QColor sidecarColor;
 QColor stackRailColor;
 QColor stackRailEndColor;
+QColor stackCollapsedColor;
 QColor offlineColor;
 QColor missingColor;
 QColor cloudColor;

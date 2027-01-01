@@ -29,7 +29,7 @@ void WidgetCSS::styleGlobals()
     /* ---------------------------------------------------------------------------------
        SHARED SEMANTIC COLORS (each used in more than one place)
        --------------------------------------------------------------------------------- */
-    G::developColor = QColor(150,110,20);                    // #966e14, amber, develop edits: thumb badge, hidden chip
+    G::developColor = QColor(255,179,64);                    // #ffb340, amber, edits hidden: pencil slash, status text
     G::excludedColor = QColor(208,96,96);                    // #d06060, red, excluded Filters/LibTree/Catalog item, bad query
     G::overLimitColor = QColor(255,165,0);                   // #ffa500, orange, FSTree/Bookmarks folder over the limit
     G::selectedOptionColor = QColor(240,196,25);             // #f0c419, yellow, Library | Folders, Module dock, map pin
@@ -75,12 +75,13 @@ void WidgetCSS::styleGlobals()
     G::rejectColor = QColor(255,0,0);                        // #ff0000, red, rejected: thumb + loupe badge
     G::ingestedColor = QColor(0,0,255);                      // #0000ff, blue, thumb: ingested
     G::thumbSelectedColor = QColor(150,150,150);             // #969696, light gray, thumb: selected border
-    G::thumbUncachedColor = QColor(200,0,0);                 // #c80000, red, thumb: no preview
-    G::thumbPartialPreviewColor = QColor(110,40,160);        // #6e28a0, dark purple, thumb: reduced/embedded
-    G::thumbDevPreviewColor = QColor(0,200,0);               // #00c800, green, thumb: full-size preview
+    G::thumbUncachedColor = QColor(240,50,50);               // #f03232, red, thumb: unprocessed
+    G::thumbPartialPreviewColor = QColor(110,40,160);        // #6e28a0, dark purple, thumb: preview
+    G::thumbDevPreviewColor = QColor(0,200,0);               // #00c800, green, thumb: original
     G::sidecarColor = QColor(5,82,56);                       // #055238, dark teal, thumb: has a sidecar
     G::stackRailColor = G::textColor;                        // derived, grey, thumb: stack rail dashes (gaps = background)
     G::stackRailEndColor = G::appleBlue;                     // derived, blue (#1571d3), thumb: first/last 3 rail dashes
+    G::stackCollapsedColor = QColor(255,179,64);             // #ffb340, amber, thumb: stacks badge, stack collapsed
     /* Availability. Offline is the calmer of the two on purpose: an ejected drive is a
        normal state a user creates dozens of times a day, while a file that is genuinely
        gone is the one worth alarming about. */
@@ -562,28 +563,8 @@ QString WidgetCSS::toolButton()
         "border:none;"
     "}"
 
-    /* Status-bar picture chip (MW::pictureChip, MW::syncPictureChip sets chipState).
-       normal = a quiet outline, so it reads as clickable without shouting; compare =
-       Apple blue outline, momentary; hidden = the amber of the thumbnails' has-edits
-       badge, the exception that must not be missed. The menu cue is a glyph in the
-       text, so the native indicator is suppressed. */
-    "QToolButton#pictureChip {"
-        "border: 1px solid " + QColor(l20,l20,l20).name() + ";"
-        "border-radius: 3px;"
-        "padding: 0px 6px;"
-        "margin: 0px 4px;"
-    "}"
-
-    "QToolButton#pictureChip:hover {"
-        "border-color: white;"
-    "}"
-
-    "QToolButton#pictureChip::menu-indicator {"
-        "image: none;"
-        "width: 0px;"
-    "}"
-
-    /* Status-bar sort chip (MW::sortChip): same quiet outline as the picture chip. */
+    /* Status-bar sort chip (MW::sortChip): a quiet outline, so it reads as clickable. The
+       menu cue is a glyph in the text, so the native indicator is suppressed. */
     "QToolButton#sortChip {"
         "border: 1px solid " + QColor(l20,l20,l20).name() + ";"
         "border-radius: 3px;"
@@ -600,19 +581,6 @@ QString WidgetCSS::toolButton()
         "width: 0px;"
     "}"
 
-    "QToolButton#pictureChip[chipState=\"compare\"] {"
-        "border-color: " + G::appleBlue.name() + ";"
-    "}"
-
-    "QToolButton#pictureChip[chipState=\"hidden\"] {"
-        "background-color: " + G::developColor.name() + ";"
-        "border-color: " + G::developColor.name() + ";"
-        "color: white;"
-    "}"
-
-    "QToolButton#pictureChip[chipState=\"hidden\"]:hover {"
-        "background-color: " + QColor(180,135,30).name() + ";"
-    "}"
     "QToolButton:hover {"
 //    "background:green;"
     "background:" + QColor(l30,l30,l30).name() + ";"

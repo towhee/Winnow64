@@ -6,6 +6,10 @@
 #include "Main/global.h"
 #include "Utilities/htmlwindow.h"
 #include "Metadata/xmpembed.h"
+#include "Cache/catalog.h"
+#include "Datamodel/rowselection.h"
+#include "Utilities/cloudroots.h"
+#include "Utilities/fileops.h"
 #include "Metadata/createddate.h"
 
 InfoDelegate::InfoDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
@@ -192,6 +196,16 @@ InfoView::InfoView(QWidget *parent, DataModel *dm, Metadata *metadata, IconView 
             SLOT(showInfoViewMenu(QPoint)));
 
     connect(ok, &QStandardItemModel::dataChanged, this, &InfoView::dataChanged);
+
+    /* The Tags header says where an edit to the SELECTION is saved, so it follows the
+       selection set, not only the current image. Coalesced: a rubber band emits
+       selectionChanged for every row it crosses. */
+    saveNoteTimer = new QTimer(this);
+    saveNoteTimer->setSingleShot(true);
+    saveNoteTimer->setInterval(150);
+    connect(saveNoteTimer, &QTimer::timeout, this, &InfoView::updateSaveNote);
+    connect(dm->selectionModel, &QItemSelectionModel::selectionChanged,
+            saveNoteTimer, qOverload<>(&QTimer::start));
     /*
     connect(itemDelegate(), &QStyledItemDelegate::closeEditor, this, &InfoView::editorClosed);
     connect(selectionModel(), &QItemSelectionModel::selectionChanged, this, &InfoView::selChanged);
@@ -682,13 +696,49 @@ void InfoView::copyEntry()
     }
 }
 
+int InfoView::saveTarget(const QString &path, bool inCloud)
+{
+/*
+    Where Metadata::writeXMP puts an edit to this file: the same test it makes. A cloud
+    placeholder (inCloud) is never written into, as that would download it first.
+*/
+    if (G::modifySourceFiles && !inCloud && XmpEmbed::canEmbed(path)) return InFile;
+    return FileOps::usesFullNameSidecar(path) ? WinnowSidecar : SharedSidecar;
+}
+
+int InfoView::selectionSaveTargets() const
+{
+/*
+    The SaveTarget bits of every selected image, as an edit applies to all of them. Stops
+    once the answer cannot change the note. Reads only the datamodel, never the disk: the
+    selection can be the whole Library, on a network drive.
+*/
+    int targets = 0;
+    const int inCloud = int(Catalog::Availability::InCloud);
+    const QModelIndexList rows = RowSelection::Rows(dm->selectionModel);
+    for (const QModelIndex &idx : rows) {
+        const int row = idx.row();
+        const QString path = dm->sf->index(row, G::PathColumn)
+                                 .data(G::SourcePathRole).toString();
+        if (path.isEmpty()) continue;
+        targets |= saveTarget(path, dm->sf->index(row, G::AvailabilityColumn)
+                                            .data().toInt() == inCloud);
+        const bool sidecar = targets & (WinnowSidecar | SharedSidecar);
+        if (sidecar && (targets & InFile)) break;
+        if (!G::modifySourceFiles && targets == (WinnowSidecar | SharedSidecar)) break;
+    }
+    return targets;
+}
+
 void InfoView::updateSaveNote()
 {
 /*
-    Where an edit to this image goes. It depends on the format AND on "Permit image
-    file modification", and only some of the answers are visible to Lightroom -- which
-    for JPEG, TIFF, PNG and DNG reads the file and ignores any sidecar. Said on the Tags
-    header, in view while the user edits, rather than only in the preference.
+    Where an edit goes. It depends on the format, on "Permit image file modification" and
+    on whether the file is on this computer, and only some of the answers are visible to
+    Lightroom -- which for JPEG, TIFF, PNG and DNG reads the file and ignores any sidecar.
+    Said on the Tags header, in view while the user edits, rather than only in the
+    preference. With several images selected it speaks for all of them, since the edit
+    goes to all of them.
 */
     if (G::isLogger) G::log("InfoView::updateSaveNote");
     const QModelIndex tags = ok->index(tagInfoCat, 0);
@@ -696,29 +746,74 @@ void InfoView::updateSaveNote()
     QString tip = "Click category to expand/collapse";
     const QString toggle = "Permit image file modification (Preferences > General, or "
                            "the status bar delta button)";
-    if (fPath.isEmpty()) {
+    const bool several = RowSelection::Count(dm->selectionModel) > 1;
+    const bool embeds = XmpEmbed::canEmbed(fPath);
+    /* asked of the disk only when it matters: one stat, for the current image */
+    const bool inCloud = !several && embeds && G::modifySourceFiles
+                         && CloudRoots::isDataless(fPath);
+    int targets = 0;
+    if (!fPath.isEmpty())
+        targets = several ? selectionSaveTargets() : saveTarget(fPath, inCloud);
+
+    if (targets == 0) {
     }
-    else if (!XmpEmbed::canEmbed(fPath)) {
-        where = "saved to sidecar";
+    else if (targets == InFile) {
+        where = several ? "saved in the image files" : "saved in the image file";
+        tip = "Edits are written into the image file itself, where Lightroom reads them. "
+              "Turn off " + toggle + " to leave image files untouched.";
+    }
+    else if (targets & InFile) {
+        where = "saved in the image file or a sidecar";
+        tip = "The selected images are saved in different places. JPEG, TIFF, PNG and DNG "
+              "edits are written into the image file. Edits to other formats, and to "
+              "files in the cloud that are not on this computer, are saved to an .xmp "
+              "sidecar beside the image.";
+    }
+    else if (targets == SharedSidecar) {
+        where = several ? "saved to sidecars" : "saved to sidecar";
         tip = "Edits to raw and HEIC files are saved to an .xmp sidecar beside the image, "
               "which is also where Lightroom reads them.";
     }
-    else if (G::modifySourceFiles) {
-        where = "saved in the image file";
-        tip = "Edits are written into the image file itself, where Lightroom reads them.\n"
-              "Turn off " + toggle + " to leave image files untouched.";
+    else if (targets == (WinnowSidecar | SharedSidecar)) {
+        where = "saved to sidecars";
+        tip = "Edits are saved to an .xmp sidecar beside each image. Lightroom reads the "
+              "sidecars of raw and HEIC files, but not those of the other formats.";
+    }
+    else if (several) {
+        where = "saved to Winnow sidecars";
+        tip = "Edits are saved to an .xmp sidecar beside each image, named like "
+              "photo.jpg.xmp. Lightroom does not read these sidecars, so it will not see "
+              "the edits.";
+        if (!G::modifySourceFiles)
+            tip += " To write into JPEG, TIFF, PNG and DNG files, turn on " + toggle + ".";
     }
     else {
         where = "saved to a Winnow sidecar";
-        tip = "Image files are never modified, so edits are saved to "
-              + QFileInfo(fPath).fileName() + ".xmp.\n"
-              "Lightroom does not read sidecars for JPEG, TIFF, PNG or DNG files, so it "
-              "will not see these edits.\n"
-              "To write them into the file, turn on " + toggle + ".";
+        const QString sidecar = QFileInfo(fPath).fileName() + ".xmp";
+        if (!embeds)
+            tip = "Winnow does not write into JPEG XL files, so edits are saved to "
+                  + sidecar + ". Lightroom does not read this sidecar, so it will not see "
+                  "these edits.";
+        else if (inCloud)
+            tip = "This image is in the cloud and not on this computer, so edits are "
+                  "saved to " + sidecar + ". Lightroom does not read this sidecar, so it "
+                  "will not see these edits. Open the image to download it, and later "
+                  "edits are written into the file.";
+        else
+            tip = "Image files are never modified, so edits are saved to " + sidecar +
+                  ". Lightroom does not read sidecars for JPEG, TIFF, PNG or DNG files, "
+                  "so it will not see these edits. To write them into the file, turn on "
+                  + toggle + ".";
     }
+
+    /* Not an edit: keep dataChanged and MW::infoViewChanged out of it. */
+    const bool wasIgnoring = ignoreDataChange;
+    ignoreDataChange = true;
     ok->setData(tags, where.isEmpty() ? QString("Tags: *editable")
                                       : "Tags: *editable, " + where);
     ok->setData(tags, tip, Qt::ToolTipRole);
+    ignoreDataChange = wasIgnoring;
+    viewport()->update();       // dataChanged repaints nothing: see updateInfo
 }
 
 void InfoView::updateTooltips()

@@ -497,7 +497,7 @@ bool MW::adviseDevPreviewCacheFull()
                                    ? disk.displayName() : QString("the disk");
 
         QString text =
-            QString("The developed preview cache is nearly full: %1 GB of its %2 GB "
+            QString("The Winnow preview cache is nearly full: %1 GB of its %2 GB "
                     "limit is used. %3 has %4 GB free.")
                 .arg(gb(used), gb(cap), volume, gb(freeBytes));
         QString info =
@@ -513,7 +513,7 @@ bool MW::adviseDevPreviewCacheFull()
 
         QMessageBox box(this);
         box.setIcon(QMessageBox::Information);
-        box.setWindowTitle("Developed preview cache");
+        box.setWindowTitle("Winnow preview cache");
         box.setText(text);
         box.setInformativeText(info);
         QPushButton *increase = nullptr;

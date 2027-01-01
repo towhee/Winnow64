@@ -1,6 +1,8 @@
 #include "Main/mainwindow.h"
 #include "Main/thumbsizecontrol.h"
 #include "Cache/devpreviewcache.h"
+#include "Cache/imagedecoder.h"
+#include "Utilities/versionkey.h"
 #include "Cache/pathkey.h"
 
 /*
@@ -65,7 +67,7 @@ void MW::updateStatus(bool keepBase, QString s, QString source)
             k->setData(k->index(infoView->SelectedRow, 1, infoView->statusInfoIdx), "");
             k->setData(k->index(infoView->PickedRow, 1, infoView->statusInfoIdx), "");
         }
-        syncPictureChip();      // no image: hides it
+        syncEditsHiddenLabel();
         updateStatusBar();
         return;
     }
@@ -105,8 +107,6 @@ void MW::updateStatus(bool keepBase, QString s, QString source)
             base += spacer +" Selected: " + s;
             // Picked count
             base += spacer + "Picked: " + getPicked();
-            /* Which picture is shown: the picture chip right after this text
-               (syncPictureChip, below), which is also its control. */
             // Raw rendering
             const QString raw = getRawRendered();
             if (!raw.isEmpty()) base += spacer + raw;
@@ -130,7 +130,7 @@ void MW::updateStatus(bool keepBase, QString s, QString source)
     if (!keepBase) status = s;
 
     statusLabel->setText(status);
-    syncPictureChip();
+    syncEditsHiddenLabel();
 
     // status label tooltip
     QString tip;
@@ -463,39 +463,47 @@ QString MW::getCroppedDimensions()
 QString MW::getPictureShown()
 {
 /*
-    The status-bar word after "Picked:" naming the picture of the current image on screen.
+    Names the picture of the current image on screen, for the popups a compare shows.
 
-      Camera     the camera's embedded preview: a raw browsed with Show Edits off
-                 (Preview mode never decodes a raw), or a "\" / Opt+"\" compare of one.
-      Original   the file itself (a JPG/TIFF/... browsed with Show Edits off, or
-                 compared), or Develop's Before ("\").
-      Developed  Develop's live render, or a browsed image that HAS a devPreview while
-                 Show Edits is on. One without a devPreview has only its own picture,
-                 so it reads Camera / Original like the rows above.
+      Edited          the recipe is in the picture: Develop's live render, or a browsed
+                      image's Winnow preview while Show Edits is on.
+      Unedited        the file itself, where the image has edits that are not shown.
+      Original        an image with no edits, shown as itself or as Winnow's render.
+      Camera preview  a raw file's embedded preview.
 
-    A Browse compare reports its own label (ImageView::compareLabel). Callers that change
-    any of these inputs (setPreviewSource, the compare and the two Develop latches,
-    setOperationMode) call updateStatus so the word follows.
+    A Browse compare reports its own label (ImageView::compareLabel).
 */
     if (G::isLogger) G::log("MW::getPictureShown");
     if (!dm || !dm->sf) return "";
     const QString fPath = dm->currentKey;
     if (fPath.isEmpty() || currentIsVideo()) return "";
-    const QString camera = isFileRaw(fPath) ? "Camera" : "Original";
+    const int row = dm->currentSfRow;
+    const bool edited = dm->sf->index(row, G::DevelopColumn).data().toBool();
 
     if (G::operationMode == G::OperationMode::Develop) {
-        if (developCameraShown && developCameraPath == fPath) return camera;
-        if (developProperties && developProperties->isShowingBefore()) return "Original";
-        return "Developed";
+        if (developCameraShown && developCameraPath == fPath)
+            return isFileRaw(fPath) ? "Camera preview" : "Unedited";
+        if (developProperties && developProperties->isShowingBefore()) return "Unedited";
+        return "Edited";
     }
 
     if (imageView && !imageView->compareLabel().isEmpty())
         return imageView->compareLabel();
 
-    if (G::previewSource == G::PreviewSource::Developed &&
-        !dm->sf->index(dm->currentSfRow, G::DevPreviewKeyColumn).data().toString().isEmpty())
-        return "Developed";
-    return camera;
+    if (G::previewSource == G::PreviewSource::Developed) {
+        if (edited) return "Edited";
+        /* An unedited raw's default render: Winnow's own, so not the camera's. */
+        const QString key = ImageDecoder::devPreviewKeyFor(
+            dm->sf->index(row, G::DevPreviewKeyColumn).data().toString(), fPath,
+            VersionKey::sourceOf(fPath),
+            dm->sf->index(row, G::TypeColumn).data().toString().toLower());
+        if (isFileRaw(fPath) && !key.isEmpty()
+            && DevPreviewCache::instance().contains(fPath, key.toLatin1(),
+                                                    /*acceptReduced*/true))
+            return "Original";
+    }
+    if (isFileRaw(fPath)) return "Camera preview";
+    return edited ? "Unedited" : "Original";
 }
 
 QString MW::getSelectedFileSize()
@@ -828,19 +836,17 @@ void MW::syncPreviewSourceEnabled()
     in the thumbnails, which must agree with it. Offering the choice there would let the
     user ask for a picture Develop is not able to show.
 
-    So in Develop the picture chip reads Developed, and Show Edits (menu item and Y) is
-    disabled with a reason (a disabled QAction greys its menu item AND stops its
-    shortcut firing, so one gate covers both -- the reason surfaces through the Disabled
-    Shortcut Feedback path).
+    So in Develop Show Edits (menu item and Y) is disabled with a reason (a disabled
+    QAction greys its menu item AND stops its shortcut firing, so one gate covers both --
+    the reason surfaces through the Disabled Shortcut Feedback path).
 
     THE PREFERENCE ITSELF IS NOT CHANGED. G::previewSource keeps whatever the user chose
-    for Preview mode, and the picture chip shows Developed as a statement about the mode
-    rather than as a new setting. Entering Develop must not silently rewrite a Preview-mode
+    for Preview mode. Entering Develop must not silently rewrite a Preview-mode
     preference the user will get back the moment they leave.
 */
     if (G::isLogger) G::log("MW::syncPreviewSourceEnabled");
     const bool inDevelop = G::operationMode == G::OperationMode::Develop;
-    const QString reason = "Develop mode always shows the developed image";
+    const QString reason = "Develop mode always shows your edits";
 
     if (togglePreviewSourceAction) {
         togglePreviewSourceAction->setEnabled(!inDevelop);
@@ -850,71 +856,30 @@ void MW::syncPreviewSourceEnabled()
         togglePreviewSourceAction->setChecked(G::previewSource == G::PreviewSource::Developed);
     }
 
-    /* The reason is in the item TEXT as well, since the picture chip's menu shows these
-       items greyed and a disabled item gives no other hint why. In Develop "\" is
+    /* The reason is in the item TEXT as well, since a disabled menu item gives no other
+       hint why. In Develop "\" is
        Before / After (toggleBrowseCompare routes a menu click there). */
     if (togglePreviewSourceAction)
         togglePreviewSourceAction->setText(inDevelop ? tr("Show Edits (not in Develop)")
                                                      : tr("Show Edits (All Images)"));
     if (browseCompareAction)
         browseCompareAction->setText(inDevelop ? tr("Before / After")
-                                               : tr("Compare Original / Developed"));
+                                               : tr("Compare Edited / Unedited"));
 
-    syncPictureChip();
+    syncEditsHiddenLabel();
 }
 
-void MW::syncPictureChip()
+void MW::syncEditsHiddenLabel()
 {
 /*
-    The status-bar picture chip (built in createStatusBar, menu filled in createMenus).
-
-      normal    "Developed" / "Original" / "Camera": the picture on the loupe
-      compare   the picture a "\" compare put up -- outlined, since it is momentary
-      hidden    amber, "<picture> · edits hidden": Show Edits is off for ALL images.
-                The exception-only indicator, so the switch cannot be silently left on.
-
-    Hidden when there is no picture to name (no image, a video). Called from
-    updateStatus (every selection / zoom / compare change) and syncPreviewSourceEnabled.
+    The status bar says "Edits hidden (Y)" while Show Edits is off for all images, so the
+    switch cannot be left off unnoticed, and nothing otherwise. Develop always shows
+    edits, so not there. Called from syncPreviewSourceEnabled (Show Edits and mode
+    changes) and updateStatus.
 */
-    if (!pictureChip) return;
-    const QString shown = getPictureShown();
-    if (shown.isEmpty()) {
-        pictureChip->setVisible(false);
-        return;
-    }
-    const bool inDevelop = G::operationMode == G::OperationMode::Develop;
-    const bool editsHidden = !inDevelop && G::previewSource == G::PreviewSource::Original;
-    const bool comparing = imageView && !imageView->compareLabel().isEmpty();
-
-    QString state = "normal";
-    QString text = shown;
-    QString tip;
-    if (editsHidden) {
-        state = "hidden";
-        text += QString(" ") + QChar(0x00B7) + " edits hidden";
-        tip = tr("Edits are hidden for ALL images. Click for options, or press Y to "
-                 "show them.");
-    }
-    else if (comparing) {
-        state = "compare";
-        tip = tr("Comparing this image only. Press \\ or move to another image to go "
-                 "back.");
-    }
-    else {
-        tip = tr("The picture you are looking at. Click to show or hide edits, compare, "
-                 "or learn about Developed, Original and Camera.");
-    }
-    if (comparing && editsHidden) tip += tr("\nComparing this image only (\\).");
-
-    pictureChip->setText(text + " " + QChar(0x25BE));     // the menu cue
-    pictureChip->setToolTip(tip);
-    if (pictureChip->property("chipState").toString() != state) {
-        pictureChip->setProperty("chipState", state);
-        // a dynamic-property selector only re-evaluates on a repolish
-        pictureChip->style()->unpolish(pictureChip);
-        pictureChip->style()->polish(pictureChip);
-    }
-    pictureChip->setVisible(true);
+    if (!editsHiddenLabel) return;
+    editsHiddenLabel->setVisible(G::operationMode != G::OperationMode::Develop
+                                 && G::previewSource == G::PreviewSource::Original);
 }
 
 void MW::togglePreviewSource()
@@ -934,7 +899,7 @@ void MW::togglePreviewSource()
                          ? G::PreviewSource::Original
                          : G::PreviewSource::Developed);
     /* Name the SCOPE as well as the state: this changed every image, not just the one
-       on screen (the pill in the status bar keeps saying so while edits are hidden). */
+       on screen (the status bar keeps saying so while edits are hidden). */
     if (G::popup)
         G::popup->showPopup(G::previewSource == G::PreviewSource::Developed
                                 ? "Edits shown for all images"
@@ -968,8 +933,8 @@ void MW::setPreviewSource(G::PreviewSource source)
     endBrowseCompare();     // its "other picture" is about to become the cached one
     G::previewSource = source;
 
-    syncPreviewSourceEnabled();     // combo row + the radio pair
-    updateStatus(true, "", "MW::setPreviewSource");   // Preview / Original / Developed
+    syncPreviewSourceEnabled();
+    updateStatus(true, "", "MW::setPreviewSource");
 
     settings->setValue("previewSource", static_cast<int>(G::previewSource));
 

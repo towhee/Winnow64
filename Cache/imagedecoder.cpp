@@ -392,7 +392,7 @@ void ImageDecoder::tagDevPreviewDisplaySize()
 {
 /*
     A devPreview is not always full size: an Auto-settings batch writes a REDUCED one
-    (~2560 px) and the "Developed preview size" preference can cap it. Shown at its own
+    (~2560 px) and the "Winnow preview size" preference can cap it. Shown at its own
     pixel size, a 2560 px stand-in for an 8672 px Sony ILCE-1M2 frame made fit read 72%
     instead of 21% and "100%" a 3.4x under-zoom. The displayed size (oriented, then
     cropped -- G::CroppedDimensionsColumn) says what it stands for. Only when the aspect

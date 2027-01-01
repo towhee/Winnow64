@@ -159,6 +159,12 @@ private:
     QString badFile = "🚫";
     QSvgRenderer *lockRenderer;
     QSvgRenderer *stackRenderer;
+    QSvgRenderer *stackCollapsedRenderer;   // stacks.svg in G::stackCollapsedColor
+    QSvgRenderer *unprocessedRenderer;      // picture glyph: red empty frame
+    QSvgRenderer *previewRenderer;          // picture glyph: purple, part filled
+    QSvgRenderer *originalRenderer;         // picture glyph: green, filled
+    QSvgRenderer *editedRenderer;           // pencil
+    QSvgRenderer *editedHiddenRenderer;     // pencil, crossed out
 
     // define colors
     QColor defaultBorderColor;
@@ -171,7 +177,6 @@ private:
     QColor partialPreviewColor;
     QColor devPreviewColor;
     QColor sidecarColor;
-    QColor developColor;
     QColor offlineColor;
     QColor missingColor;
     QColor cloudColor;
@@ -220,28 +225,25 @@ private:
     int textHeight = 0;
     int badgeSize = 0;
     int iconNumberSize = 0;
-    /*  The cache badge (preview status light, bottom-right dot). Set aside 2026-11-25,
-        reinstated 2026-11-27: it is the only place a built devPreview shows. Turning it
-        off again also means removing item 13 from Docs/images/ThumbnailSchematic.svg +
-        thumbNailSchematic.html and the cache circle section of pictureshelp.html. */
+    /*  The picture glyph (the "Cache" symbol): what the loupe has to show. See
+        previewTier. It is item 13 in Docs/images/ThumbnailSchematic.svg +
+        thumbNailSchematic.html, and is explained in pictureshelp.html. */
     static constexpr bool showCacheBadge = true;
-    /*  BADGE REVIEW (2026-12-19), pending the user's decision. The sidecar and develop
-        dots are HIDDEN, not removed: their data, rects and tooltips are intact, so
-        flipping these back to true restores them. The help (Docs/thumbNailSchematic.html,
-        ThumbnailSchematic.svg / .png, pictureshelp.html) leaves them out since
-        2026-12-30: restoring them means adding them back there and in
-        notes/Documentation.md 3.6.4. To remove them for good, delete paint, helpEvent,
-        getSymbolRect, rects and colors. */
+    /*  BADGE REVIEW (2026-12-19), pending the user's decision. The sidecar dot is HIDDEN,
+        not removed: its data, rect and tooltip are intact, so flipping this back to true
+        restores it. The help leaves it out. (The develop dot hidden with it became the
+        pencil, the "Develop" symbol, on 2027-01-01.) */
     static constexpr bool showSidecarBadge = false;
-    static constexpr bool showDevelopBadge = false;
     /*  TEMPORARY, for assessing the layout: draw the lock and stacks badges on EVERY
         thumbnail. Set false before release -- the lock then shows only for read-only
         files and the stacks badge only for stacks (stack functionality not built yet,
         so nothing shows it). */
     static constexpr bool assessLockStackBadges = false;
-    /*  The cache badge's three tiers, one rule for paint() and helpEvent(). See
-        previewTier in iconviewdelegate.cpp. */
+    /*  The picture glyph's three states, one rule for paint() and helpEvent(). See
+        previewTier in iconviewdelegate.cpp. On screen: Unprocessed, Preview, Original. */
     enum class PreviewTier { None, Partial, Full };
+    /*  Show Edits (Y) is off and this is not Develop, which always shows edits. */
+    static bool editsHidden();
     PreviewTier previewTier(const QString &rowKey, const QString &baseKey,
                             int cacheSource) const;
     int cacheDiam = 6;

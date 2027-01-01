@@ -3,12 +3,19 @@ WHAT'S NEW
 - Connect brush strokes with a straight stroke.
 - New Lighting mask.
 - Masks now rotate when the image is rotated.
+- A clean edges brush for pasted images.
 - Restructured help.
 - Panning a crop is more intuitive.
 - Accessing network drives is now optional to improve performance.
 
 
 BUGS / TO DO
+- Redo preview/original/edited
+- Redo edit menu
+- Redo view menu
+- Review stack menus
+- Recover prior state
+
 - Spline curves?
 - Add metadata template option to text layer item
 - Color sampler needs TLC

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Winnow thumbnail badge: no picture yet. #F03232 is recolored to G::thumbUncachedColor. -->
+<svg width="24px" height="24px" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <rect x="1.5" y="4.5" width="21" height="15" rx="2" fill="none" stroke="#F03232" stroke-width="3"/>
+</svg>

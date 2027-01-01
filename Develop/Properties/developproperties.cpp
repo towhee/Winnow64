@@ -2851,7 +2851,7 @@ void DevelopProperties::resetAllEdits()
                 : tr("Remove every develop edit on \"%1\"?").arg(file));
     box.setInformativeText(tr("All layers, adjustments, crop and spot repairs are removed, "
                               "the saved settings are cleared from the sidecar and the "
-                              "History is cleared back to Original.\n"
+                              "History is cleared back to Unedited.\n"
                               "This cannot be undone."));
     QPushButton *resetBtn = box.addButton(tr("Reset"), QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);
@@ -11444,7 +11444,7 @@ void DevelopProperties::toggleBeforeAfter()
     emit beforeAfterChanged(true);
     emit paramsChanged();               // proxy now, crisp full-res on settle
     if (G::popup)
-        G::popup->showPopup("Before  (Original)", delay, true, 0.75, Qt::AlignHCenter,
+        G::popup->showPopup("Before  (Unedited)", delay, true, 0.75, Qt::AlignHCenter,
                             Qt::AlignBottom | Qt::AlignRight);
 }
 

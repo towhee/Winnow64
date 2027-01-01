@@ -395,7 +395,7 @@ void DataModel::setModelProperties()
         { G::ShootingInfoColumn,         "ShootingInfo",             true },
         { G::SearchTextColumn,           "Search",                   true },
         { G::ErrColumn,                  "Load Metadata Errors",     true },
-        { G::DevelopColumn,              "Developed",                false },
+        { G::DevelopColumn,              "Edited",                   false },
         { G::AvailabilityColumn,        "Availability",           true },
         { G::DevPreviewKeyColumn,        "DevPreviewKey",            true },
         { G::CollectionsColumn,          "Collections",              true },

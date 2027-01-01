@@ -1585,13 +1585,12 @@ private slots:
        toggleBrowseCompare; in Develop it latches the camera preview over the live render
        (toggleDevelopCameraPreview). */
     void toggleCameraPreview();
-    /* "\" outside Develop: the CURRENT image's other picture on the loupe (Developed <->
-       Camera / Original), momentary and never persisted -- unlike Y (Show Edits), which
+    /* "\" outside Develop: the CURRENT image's other picture on the loupe (Edited <->
+       Unedited), momentary and never persisted -- unlike Y (Show Edits), which
        switches every image. See ImageView::showCompare. */
     void toggleBrowseCompare();
-    /* Refresh the status-bar picture chip: its word (getPictureShown), the amber
-       "edits hidden" state, the compare state and its tooltip. */
-    void syncPictureChip();
+    // Show or hide the status bar's "Edits hidden (Y)" (Show Edits off, not in Develop)
+    void syncEditsHiddenLabel();
     void syncSortChip();
     // Take a Browse compare down, if one is up (navigation, mode or view change).
     void endBrowseCompare();
@@ -2723,7 +2722,7 @@ private:
     QAction *helpWelcomeAction;
     QAction *helpPerformanceTipsAction;
     QAction *helpFocusStackingTipsAction;
-    QAction *helpPicturesAction = nullptr;  // Developed / Original / Camera explained
+    QAction *helpPicturesAction = nullptr;  // previews, originals and edits explained
     QAction *helpCachingAction = nullptr;   // how thumbnails and previews are cached
     QAction *helpThumbnailSchematicAction = nullptr;  // Thumbnail Anatomy: badges, outlines
     QAction *helpFilmStripAction;  // to be removed, not used
@@ -2847,9 +2846,8 @@ private:
     QLabel *statusLabel;
     BarBtn *reverseSortBtn;
     BarBtn *useRawBtn;
-    /* Status-bar chip naming the picture on the loupe, and its menu (Show Edits, the
-       compares, help). Amber while edits are hidden. See MW::syncPictureChip. */
-    QToolButton *pictureChip = nullptr;
+    // Status bar: "Edits hidden (Y)", only while Show Edits is off
+    QLabel *editsHiddenLabel = nullptr;
     /* Status-bar chip naming the sort column; its menu picks one (the Sort menu's
        columns, shortened labels). See MW::syncSortChip. */
     QToolButton *sortChip = nullptr;
@@ -4857,8 +4855,8 @@ private:
     // the current image's size after its develop crop; the file's size if undeveloped
     QString getCroppedDimensions();
     bool cropStatusPending = false;     // coalesces live crop drags into one updateStatus
-    /* Which picture of the current image is on screen: "Preview" (the camera's embedded
-       preview), "Original" (the file itself, or Develop's Before) or "Developed". */
+    /* Names the picture of the current image on screen, for the compare popups: "Edited",
+       "Unedited", "Original" or "Camera preview". */
     QString getPictureShown();
     QString getSelectedFileSize();
     double macActualDevicePixelRatio(QPoint loc, QScreen *screen);
@@ -4941,7 +4939,7 @@ private:
     // HTML Help
     void helpPerformanceTips();
     void helpFocusStackingTips();
-    void helpPictures();          // Developed / Original / Camera, Show Edits, Compare
+    void helpPictures();          // Previews, originals, Show Edits, Compare
     void helpCaching();           // thumbnails, devPreviews, the image cache, the limits
     void helpKeywordList();       // the Keyword list, for someone new to keywords
     void helpTopic(const QString &name, const QString &label);  // Help > Topics entry

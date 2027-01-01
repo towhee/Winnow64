@@ -152,6 +152,10 @@ protected:
 private:
     void setupOk();
     void updateTooltips();
+    /* Where a metadata edit lands, as bits so a mixed selection can hold several. */
+    enum SaveTarget { InFile = 1, WinnowSidecar = 2, SharedSidecar = 4 };
+    static int saveTarget(const QString &path, bool inCloud);
+    int selectionSaveTargets() const;
     void editCreated(const QString &text, const QList<int> &rows);
 
     InfoDelegate *infoDelegate;
@@ -163,6 +167,7 @@ private:
     IconView *thumbView;
     Filters *filters;
     BuildFilters *buildFilters;
+    QTimer *saveNoteTimer;          // coalesces selectionChanged into updateSaveNote
     QString fPath;
     QStringList editFields;
 

@@ -41,8 +41,8 @@ IconViewDelegate Anatomy:
 |     |      |    horizontal black border              |      |     |
 |     |      |           [video duration]              |      |     |
 |     |      4-----------------------------------------+      |     |
-|     |       S lock D  A        *****        link C          |     |
-|     |  S sidecar  D develop  A availability  C cache        |     |
+|     |   lock A link          *****         pencil P  stack  |     |
+|     |       A availability   P picture glyph                |     |
 |     |             bottom band (botBandHt)                   |     |
 |     3----textRect ------------------------------------------|     |
 |     |             DSC01234.ARW (textHeight)                 |     |
@@ -144,7 +144,6 @@ IconViewDelegate::IconViewDelegate(QObject *parent,
     devPreviewColor = G::thumbDevPreviewColor;      // green: full-size preview
     cacheBorderColor = QColor(l20,l20,l20);
     sidecarColor = G::sidecarColor;                 // dark teal
-    developColor = G::developColor;                 // amber: image has develop edits
     /*  Availability. Offline is the calmer of the two on purpose: an ejected
         drive is a normal state a user creates dozens of times a day, while a
         file that is genuinely gone is the one worth alarming about. */
@@ -192,6 +191,25 @@ IconViewDelegate::IconViewDelegate(QObject *parent,
     combineRawJpgSymbol.load(":/images/icon16/link.png");
     lockRenderer = new QSvgRenderer(QString(":/images/lock.svg"), this);
     stackRenderer = new QSvgRenderer(QString(":/images/stacks.svg"), this);
+    // A drawing with one of its colors replaced by the G:: color it stands for
+    auto recolored = [this](const QString &path, const char *from, const QColor &to) {
+        QByteArray svg;
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly)) svg = f.readAll();
+        svg.replace(from, to.name().toLatin1());
+        return new QSvgRenderer(svg, this);
+    };
+    stackCollapsedRenderer = recolored(":/images/stacks.svg", "#FFFFFF",
+                                       G::stackCollapsedColor);
+    unprocessedRenderer = recolored(":/images/pictureunprocessed.svg", "#F03232",
+                                    uncachedColor);
+    previewRenderer = recolored(":/images/picturepreview.svg", "#6E28A0",
+                                partialPreviewColor);
+    originalRenderer = recolored(":/images/pictureoriginal.svg", "#00C800",
+                                 devPreviewColor);
+    editedRenderer = new QSvgRenderer(QString(":/images/edited.svg"), this);
+    editedHiddenRenderer = recolored(":/images/editedhidden.svg", "#FFB340",
+                                     G::developColor);
 }
 
 void IconViewDelegate::setThumbDimensions(int thumbWidth,
@@ -285,8 +303,8 @@ void IconViewDelegate::setThumbDimensions(int thumbWidth,
     int dotOffset = 1; //3;
     const int bandMid = itemSize.height() + botBandHt / 2;
 
-    /*  Left side, from the left edge: lock, then (when shown) sidecar and develop
-        dots, then availability. Hidden badges take no room (see showSidecarBadge). */
+    /*  Left side, from the left edge: lock, (when shown) the sidecar dot, availability,
+        then the RAW+JPG link. A hidden badge takes no room (see showSidecarBadge). */
     const int lockSize = 12; // Adjusted for SVG
     const int stackSize = lockSize;
     lockRect.setRect(dotOffset,
@@ -295,34 +313,29 @@ void IconViewDelegate::setThumbDimensions(int thumbWidth,
     int leftX = lockRect.right() + 1 + 4;
     sidecarRect.setRect(leftX, bandMid - dotDiam / 2, dotDiam, dotDiam);
     if (showSidecarBadge) leftX = sidecarRect.right() + 1 + 4;
-    developRect.setRect(leftX, bandMid - dotDiam / 2, dotDiam, dotDiam);
-    if (showDevelopBadge) leftX = developRect.right() + 1 + 4;
     availabilityRect.setRect(leftX, bandMid - dotDiam / 2, dotDiam, dotDiam);
 
-    /*  Right side, from the right edge: stacks, then cache, then RAW+JPG link. The
-        stacks badge mirrors the lock on the left. */
+    const int linkSize = 14;
+    combineRawJpgRect.setRect(availabilityRect.right() + 1 + 4, bandMid - linkSize / 2,
+                              linkSize, linkSize);
+
+    /*  Right side, from the right edge: stacks, picture glyph, pencil. The stacks badge
+        mirrors the lock on the left. */
     stackRect.setRect(itemSize.width() - stackSize - dotOffset,
                       bandMid - stackSize / 2,
                       stackSize, stackSize);
 
-    // Cache Circle (left of the stacks badge)
-    cacheRect.setRect(stackRect.left() - 4 - dotDiam,
-                      bandMid - dotDiam / 2,
-                      dotDiam, dotDiam);
-
-    /* Combine RAW+JPG (to the left of Cache; takes its place if the cache badge is
-       set aside) */
-    int linkW = 14;
-    int linkH = 14;
-    const int linkRight = showCacheBadge ? cacheRect.left() - 2 : cacheRect.right() + 1;
-    combineRawJpgRect.setRect(linkRight - linkW,
-                              bandMid - linkH / 2,
-                              linkW, linkH);
+    // Picture glyph, then the pencil to its left
+    const int glyphSize = lockSize;
+    cacheRect.setRect(stackRect.left() - 4 - glyphSize, bandMid - glyphSize / 2,
+                      glyphSize, glyphSize);
+    developRect.setRect(cacheRect.left() - 3 - glyphSize, bandMid - glyphSize / 2,
+                        glyphSize, glyphSize);
 
     /*  Rating, centred in the bottom band. Stars when they fit between the bottom-left
         symbols and their mirror on the right, else the rating as a single number. */
-    const int sideRoom = qMax(availabilityRect.right() + 4,
-                              itemSize.width() - combineRawJpgRect.left() + 4);
+    const int sideRoom = qMax(combineRawJpgRect.right() + 4,
+                              itemSize.width() - developRect.left() + 4);
     ratingStars = starsWidth <= itemSize.width() - 2 * sideRoom;
     if (ratingStars) {
         ratingRect.setRect((itemSize.width() - starsWidth) / 2, itemSize.height(),
@@ -654,8 +667,7 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
     bool isCombineRawJpg = sf->index(row, 0).data(G::DupIsJpgRole).toBool() && G::combineRawJpg;
 
     bool sidecarVisible = showSidecarBadge && isSidecar && !G::isSlideShow;
-    bool developVisible = showDevelopBadge
-                          && sf->index(row, G::DevelopColumn).data().toBool()
+    bool developVisible = sf->index(row, G::DevelopColumn).data().toBool()
                           && !G::isSlideShow;
     bool lockVisible = !isReadWrite || assessLockStackBadges;
     const QString stackId = sf->index(row, G::StackColumn).data().toString();
@@ -702,8 +714,9 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
         Thumb / Borders fallbacks at the end (the Develop and Versions tooltips never
         showed because they sat in a separate chain). The 6px status dots get a 2px
         margin so they are hittable. */
-    else if (developVisible && hit("Develop", 2))
-        tooltip = "Image has develop edits";
+    else if (developVisible && hit("Develop", 1))
+        tooltip = editsHidden() ? "Edited. Edits are hidden for all images (Y)."
+                                : "Edited";
     /*  The reason, inline, where the user is already looking -- never a popup. */
     else if (availVisible && hit("Availability", 2)) {
         using A = Catalog::Availability;
@@ -757,24 +770,23 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
                   "below them.\nClick the versions badge to expand or collapse it.";
     else if (combineRawJpgVisible && hit("CombineRawJpg"))
         tooltip = "Image is JPG version of a RAW+JPG pair";
-    else if (cacheVisible && hit("Cache", 2))
+    else if (cacheVisible && hit("Cache", 1))
     {
         // Same rule as the paint() badge, in both operation modes
         const PreviewTier tier = previewTier(
             sf->index(row, 0).data(G::KeyRole).toString(),
             sf->index(row, G::DevPreviewKeyColumn).data().toString(), cacheSource);
-        const QString now = tier == PreviewTier::Full    ? "Green"
-                            : tier == PreviewTier::Partial ? "Dark purple" : "Red";
-        /* A table, not tabs: "Dark purple:" overruns the first tab stop, which pushed
-           its description out of line with the others. */
-        tooltip = "<p style='white-space:pre'>Preview: " + now + "</p>"
+        const QString now = tier == PreviewTier::Full    ? "Original"
+                            : tier == PreviewTier::Partial ? "Preview" : "Unprocessed";
+        // A table, not tabs, so the descriptions line up
+        tooltip = "<p style='white-space:pre'>Picture: " + now + "</p>"
                   "<table cellspacing='0' cellpadding='0' style='margin-left:8px'>"
                   "<tr><td>Green:&nbsp;&nbsp;</td>"
-                  "<td>Developed preview, or a full-size non-raw image</td></tr>"
-                  "<tr><td>Dark purple:&nbsp;&nbsp;</td>"
-                  "<td>Reduced-size developed preview, or a raw file's embedded "
-                  "preview</td></tr>"
-                  "<tr><td>Red:&nbsp;&nbsp;</td><td>No preview</td></tr>"
+                  "<td>Original. The image itself, decoded at full size</td></tr>"
+                  "<tr><td>Purple:&nbsp;&nbsp;</td>"
+                  "<td>Preview. A raw file's embedded preview, or a reduced-size "
+                  "Winnow preview</td></tr>"
+                  "<tr><td>Red:&nbsp;&nbsp;</td><td>Unprocessed. No picture yet</td></tr>"
                   "</table>";
     }
     else if (ratingVisible && hit("Rating"))
@@ -823,7 +835,7 @@ bool IconViewDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
                     versions = t.versions;
                 }
                 QStringList parts;
-                if (developed) parts << "developed";
+                if (developed) parts << "edited";
                 if (versions > 0)
                     parts << (versions == 1 ? QString("1 version")
                                             : QString("%1 versions").arg(versions));
@@ -880,22 +892,32 @@ QSize IconViewDelegate::sizeHint(const QStyleOptionViewItem& option,
     return cellSize;
 }
 
+bool IconViewDelegate::editsHidden()
+{
+    return G::operationMode != G::OperationMode::Develop
+        && G::previewSource == G::PreviewSource::Original;
+}
+
 IconViewDelegate::PreviewTier IconViewDelegate::previewTier(const QString &rowKey,
                                                            const QString &baseKey,
                                                            int cacheSource) const
 {
 /*
-    The cache badge (2026-11-27): how good a picture the loupe can show for this image
-    without decoding the file.
+    The picture glyph: what the loupe has to show for this image without decoding the
+    file. It says nothing about edits; the pencil does that.
 
-      Full     green        a current full-size devPreview, anything ImageCache holds
-                            with the recipe in it (G::CacheDeveloped: a sensor-decoded
-                            raw, an edited non-raw), or a non-raw original cached at
-                            full size.
-      Partial  dark purple  a REDUCED devPreview (an Auto-settings batch's 2560 px
-                            stand-in), or a raw whose cached picture is the camera's
-                            embedded preview.
-      None     red          nothing ready.
+      Full     green   ORIGINAL: the source decoded and rendered. A full-size devPreview,
+                       anything ImageCache holds with the recipe in it
+                       (G::CacheDeveloped: a sensor-decoded raw, an edited non-raw), or a
+                       non-raw original cached at full size.
+      Partial  purple  PREVIEW: a raw whose cached picture is the camera's embedded
+                       preview, or a REDUCED devPreview (an Auto-settings batch's 2560 px
+                       stand-in).
+      None     red     UNPROCESSED: nothing ready.
+
+    WITH EDITS HIDDEN (Y) in Browse a devPreview does not count: the loupe will not show
+    it (ImageDecoder::loadDevPreview). A harvested preview is the exception, being the
+    file's own picture: an unedited non-raw's (no recipe key) is always served.
 
     A reduced devPreview outranks a developed ImageCache entry: that entry may itself
     have been decoded from the reduced preview, and DevPreviewReady is the only place
@@ -911,7 +933,8 @@ IconViewDelegate::PreviewTier IconViewDelegate::previewTier(const QString &rowKe
     its loupe waits for the decode, and red is how Browse shows the cache filling.
 */
     bool reduced = false;
-    const bool ready = dm->devPreviewReady->isReady(rowKey, baseKey, &reduced);
+    bool ready = dm->devPreviewReady->isReady(rowKey, baseKey, &reduced);
+    if (editsHidden() && (!baseKey.isEmpty() || dm->isRawKey(rowKey))) ready = false;
     if (ready && reduced) return PreviewTier::Partial;
     if (ready || cacheSource == G::CacheDeveloped) return PreviewTier::Full;
     if (cacheSource == G::CacheOriginal)
@@ -1174,15 +1197,18 @@ textRect         = a rectangle below itemRect
     if (!isReadWrite || assessLockStackBadges)
         lockRenderer->render(painter, lockRect.translated(origin));
     /*  STACKS (Metadata/stacks.h): the stacks badge on every member, full white on the
-        stack's top and dimmed on the rest. The rail is drawn after the borders. */
+        stack's top and dimmed on the rest, amber while the stack is collapsed. The
+        rail is drawn after the borders. */
     const QString stackId = index.model()->index(sfRow, G::StackColumn).data().toString();
     if (!stackId.isEmpty() && !G::isSlideShow) {
         const int topRow = dm ? dm->stackTopRow(stackId) : -1;
         const bool isTop = topRow >= 0
             && dm->index(topRow, 0).data(G::KeyRole).toString() == rowKey;
+        const bool collapsed = dm && dm->sf && dm->sf->stackCollapsed(stackId);
+        QSvgRenderer *badge = collapsed ? stackCollapsedRenderer : stackRenderer;
         painter->save();
         if (!isTop) painter->setOpacity(0.55);
-        stackRenderer->render(painter, stackRect.translated(origin));
+        badge->render(painter, stackRect.translated(origin));
         painter->restore();
         /*  Mouse over the badge: a white button outline, as the versions badge. */
         if (!hoverStackBadgeKey.isEmpty() && rowKey == hoverStackBadgeKey) {
@@ -1198,39 +1224,32 @@ textRect         = a rectangle below itemRect
     else if (assessLockStackBadges)
         stackRenderer->render(painter, stackRect.translated(origin));
 
-    /* Cache badge: how good a picture the loupe can show for this image without a
-       decode -- green full size, dark purple reduced or embedded, red none. The rule
-       is previewTier, shared with the tooltip. The badge describes the image, not the
-       mode, so a built devPreview reads green in Browse as well as Develop (Develop
-       trims ImageCache to the current image, so without the devPreview test every
-       other thumbnail read red), and for the same reason a raw never reads red in
-       Develop, which always shows its embedded preview at once (see previewTier). */
+    /* Picture glyph: what the loupe has to show for this image. The rule is previewTier,
+       shared with the tooltip. It describes the image, not the mode, so a built
+       devPreview reads green in Browse as well as Develop (Develop trims ImageCache to
+       the current image, so without the devPreview test every other thumbnail read red),
+       and a raw never reads red in Develop, which always shows its embedded preview at
+       once. */
     if (showCacheBadge && !isVideo && metaLoaded && !G::isSlideShow) {
         const QString baseKey = index.model()->index(sfRow, G::DevPreviewKeyColumn)
                                     .data().toString();
         const PreviewTier tier = previewTier(rowKey, baseKey, cacheSource);
-        const QRectF r = QRectF(cacheRect.translated(origin));
-        painter->setPen(cacheBorderColor);
-        painter->setBrush(tier == PreviewTier::Full      ? devPreviewColor
-                          : tier == PreviewTier::Partial ? partialPreviewColor
-                                                         : uncachedColor);
-        painter->drawEllipse(r);
+        QSvgRenderer *glyph = tier == PreviewTier::Full      ? originalRenderer
+                              : tier == PreviewTier::Partial ? previewRenderer
+                                                             : unprocessedRenderer;
+        glyph->render(painter, cacheRect.translated(origin));
     }
     if (showSidecarBadge && isSidecar && !G::isSlideShow) {
         painter->setPen(cacheBorderColor);
         painter->setBrush(sidecarColor);
         painter->drawEllipse(sidecarRect.translated(origin));
     }
-    /* Develop badge: this image carries a non-identity Develop recipe. Driven by the
-       RECIPE, not by whether a cached preview exists, so an edited image whose preview
-       could not be rendered still reads as edited. Shown in BOTH operation modes -- the
-       thumbnail is developed in both, so hiding the badge in Preview mode would make the
-       grid lie about why the thumbnails look the way they do. */
-    if (showDevelopBadge && isDeveloped && !G::isSlideShow) {
-        painter->setPen(cacheBorderColor);
-        painter->setBrush(developColor);
-        painter->drawEllipse(developRect.translated(origin));
-    }
+    /* Pencil: this image is edited (a non-identity Develop recipe). Driven by the RECIPE,
+       not by whether a cached preview exists, so an edited image whose preview could not
+       be rendered still reads as edited. Crossed out while edits are hidden. */
+    if (isDeveloped && !G::isSlideShow)
+        (editsHidden() ? editedHiddenRenderer : editedRenderer)
+            ->render(painter, developRect.translated(origin));
 
     /*  Availability: this image cannot be opened right now. Offline means its
         volume is not mounted -- an ejected card or an unplugged drive, which the
