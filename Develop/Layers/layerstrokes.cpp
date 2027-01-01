@@ -174,6 +174,7 @@ List FromJson(const QString &json)
             if (color.isValid()) s.color = color.rgb();
             s.turn = o.value("turn").toDouble();
         }
+        else if (what == QLatin1String("clean")) s.what = Do::Clean;
         else continue;
         s.size    = o.value("size").toDouble(s.size);
         s.feather = o.value("feather").toDouble(s.feather);
@@ -197,6 +198,7 @@ QJsonArray ToArray(const List &strokes)
             pts.append(p.y());
         }
         QJsonObject o{{"do", s.what == Do::Paint ? "paint"
+                             : s.what == Do::Clean ? "clean"
                              : s.what == Do::Restore ? "restore" : "erase"},
                       {"pts", pts}, {"size", s.size}, {"feather", s.feather},
                       {"flow", s.flow}};
@@ -418,6 +420,35 @@ void Lay(const Planes &on, const Planes &whole, int w, int h, const List &stroke
         }
         from = end;
     }
+}
+
+std::vector<quint16> AmountsOf(const List &strokes, float whole, int w, int h,
+                               const Place &at)
+{
+    auto level = [](double v) {
+        return quint16(std::clamp(v, 0.0, 1.0) * 65535.0 + 0.5);
+    };
+    std::vector<quint16> out;
+    if (w <= 0 || h <= 0) return out;
+    out.assign(size_t(w) * size_t(h), level(whole));
+    if (!(at.longEdge > 0.0)) return out;
+    /* As many at once as there are threads for, laid in the order they were made. */
+    constexpr size_t kAtOnce = 16;
+    for (size_t from = 0; from < strokes.size(); from += kAtOnce) {
+        const size_t n = std::min(kAtOnce, strokes.size() - from);
+        std::vector<Cover> covers(n);
+        EachOf(int(n), [&](int k) {
+            const Stroke &s = strokes[from + size_t(k)];
+            covers[size_t(k)] = CoverOf(s, at, BoxOf(s, at, w, h));
+        });
+        for (size_t k = 0; k < n; ++k) {
+            const Cover &c = covers[k];
+            const quint16 to = level(strokes[from + k].flow / 100.0);
+            for (int y = c.y; y < c.y + c.h; ++y)
+                MixRow(out.data(), 1, w, y, c, 1.0f, &to, nullptr);
+        }
+    }
+    return out;
 }
 
 } // namespace LayerStrokes

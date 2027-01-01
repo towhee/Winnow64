@@ -898,6 +898,10 @@ public slots:
     void onLayerField(int field, double value);
     void onLayerStroked(const QJsonObject &stroke, bool done);
     void onLayerToolFinished(bool revert, const PixelContent &start);
+    /* developedge.cpp: Clean edge. A stroke of -1 = the whole edge. */
+    void onEdgeStrokeChosen(int i, bool inPanel);
+    void onEdgeOpacity(int percent);
+    void onEdgeStrokeDelete();
     void onItemClicked(int i, bool toggle);       // developselect.cpp
     void onItemElsewhereClicked(const QString &layer, int i, bool toggle);
     void onNewWanted(int tool, int shape);        // the panel's New button
@@ -1232,6 +1236,7 @@ signals:
     void textCaretChanged(int anchor, int position, bool typing);
     void layerBrushChanged(double size, double feather, double flow);
     void layerPaintColorChanged(const QColor &color);
+    void edgeStrokeShown(int i, bool point);    // LayerTool::setEdgeStroke
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
@@ -2255,6 +2260,11 @@ private:
                              QString &value) const;
     double paintScale(const PixelContent &c) const;
     void fillStrokeState(LayerPanel::State &st) const;
+    /* developedge.cpp */
+    QString edgeProblem(const EditScope &l) const;      // why it has none to clean
+    void beginEdge();
+    void fillEdgeState(LayerPanel::State &st);
+    void onEdgeStroked(const QJsonObject &stroke, bool done);
     void savePaintBrush();
     struct {                                  // before one color was given to several
         QString path, layer;
@@ -2350,6 +2360,8 @@ private:
     struct LayerBrush { double size = 5.0, feather = 40.0, flow = 100.0; };
     LayerBrush layerEraser;
     LayerBrush layerPaint{2.0, 40.0, 100.0};
+    LayerBrush layerClean{2.0, 50.0, 50.0};   // Clean edge's; flow = the next opacity
+    int  edgeStroke = -1;                     // its selected stroke, -1 = the whole edge
     LayerBrush &layerBrush();                 // the one in hand
     QColor paintColor = Qt::black;
     bool paintFresh = false;                  // paintNewLayer: not the selected one

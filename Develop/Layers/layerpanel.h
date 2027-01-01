@@ -16,6 +16,7 @@ class GradientHeader;
 class PanelEditor;
 class QLabel;
 class QLineEdit;
+class QComboBox;
 class QPushButton;
 
 /*
@@ -29,7 +30,10 @@ class QPushButton;
         The first stroke makes a new layer above "Base".     (when it will)
         Color      [ color ]             (of paint, but while the eraser is on)
         Opacity    -----------------o  100
-        Size / Feather / Flow            (of paint, or while the eraser is on)
+        Adjust     [ Stroke 2  v] Delete (while Clean edge is on: a stroke, or the
+        Edge opacity  ----o------  40      whole edge)
+        Size / Feather / Flow            (of paint, or while the eraser is on; Clean edge
+                                          has no Flow)
         ----------------------------------
         what the rows are about, and where the next one goes
         Text, Font, Style, Size ...      (of text: DrawingPanel)
@@ -43,6 +47,7 @@ class QPushButton;
         Scale      --------o--------  100.0             (a shape: Width and Height, or
         Rotation   --------o--------  0.0                Length)
         Opacity    -----------------o  100
+        ----------------------------------
         why its pixels cannot be drawn   (when they cannot)
 
     EVERY LAYER'S PANEL HAS ONE ORDER: the tool buttons, a line, what the rows are about,
@@ -154,6 +159,10 @@ public:
         double  width = 0, height = 0;  // a shape's, photo px; a line's length
         double  rotation = 0.0;         // degrees clockwise
         int     opacity = 100;
+        int     edgeStrokes = 0;        // Clean edge: how many strokes there are
+        int     edgeStroke = -1;        // ...the selected one, -1 = the whole edge
+        int     edgeOpacity = 0;        // ...and its amount, percent
+        bool    cutOut = true;          // ...it has an outline: some of it is transparent
         bool    shown = true;           // the layer's eye
         int     tool = 0;               // LayerTool::Mode
         QString problem;                // why its pixels cannot be drawn; empty = fine
@@ -186,6 +195,9 @@ signals:
     void sourceEdited(const QString &source);
     void fieldEdited(int field, double value);
     void opacityEdited(int percent);
+    void edgeStrokeChosen(int i);               // -1 = the whole edge
+    void edgeOpacityEdited(int percent);        // the chosen one's
+    void edgeStrokeDeleted();
     void shadowEdited(int field, const QVariant &value);        // ShadowEdit::Field
     void toolRequested(int mode);       // LayerTool::Mode; Off = put it down
     /* New: LayerTool::Paint, Text or Shape, and which shape (ShapeEdit::Type) or -1. */
@@ -208,6 +220,7 @@ private:
     PanelEditor *makeRows();
     GradientHeader *makeHeader(const QString &title, const QString &key);
     void settle();
+    void showEdge(const State &st);
     void showPaint(const State &st);
     void editColor(const QColor &color);
     void showSizes(const QVector<Field> &wanted);
@@ -223,6 +236,7 @@ private:
     QPushButton    *selectBtn   = nullptr;
     QPushButton    *moveBtn     = nullptr;
     QPushButton    *eraserBtn   = nullptr;
+    QPushButton    *cleanBtn    = nullptr;
     QPushButton    *alignBtn    = nullptr;
     GradientHeader *paintHeader  = nullptr;
     GradientHeader *textHeader   = nullptr;
@@ -252,6 +266,9 @@ private:
     PanelEditor    *paintOpacity = nullptr;
     ColorSwatch    *colorBtn    = nullptr;
     PanelEditor    *opacityRow  = nullptr;
+    PanelEditor    *edgeRows    = nullptr;      // Clean edge's: which part, how much
+    QComboBox      *edgePart    = nullptr;
+    QPushButton    *edgeDelete  = nullptr;
     PanelEditor    *brushRows   = nullptr;
     QLabel         *imageLbl    = nullptr;      // an image layer's explanation
     QLabel         *foldedLbl   = nullptr;      // a folded text's note

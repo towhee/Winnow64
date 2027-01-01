@@ -1,8 +1,12 @@
 #include "Develop/Layers/layerfringe.h"
+#include "Develop/Layers/layeredge.h"
+#include "Develop/Layers/layerstrokes.h"
 #include "Develop/lenscorrect.h"
 #include <QMutexLocker>
 #include <QVector>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 
 /* See layerfringe.h. */
 
@@ -11,9 +15,13 @@ namespace {
 /* Fainter than this a pixel's color is too coarse to judge, and too faint to see. */
 constexpr quint16 kFaintest = 16 * 257;
 
+enum class What { Fringe, Edge, EdgeMix };
+
 struct Remembered {
     quint64 serial = 0;
-    float purple = 0.0f, green = 0.0f;
+    What what = What::Fringe;
+    float first = 0.0f, second = 0.0f;              // its settings
+    QString strokes;
     std::shared_ptr<const PixelLayer::Source> out;
 };
 
@@ -38,6 +46,50 @@ Memory &Memo()
 {
     static Memory m;
     return m;
+}
+
+/* The source put through a correction, or what was made of it before. */
+std::shared_ptr<const PixelLayer::Source>
+Made(const std::shared_ptr<const PixelLayer::Source> &source, What what, float first,
+     float second, const QString &strokes, PixelLayer::Source::LevelFilter filter)
+{
+    Memory &m = Memo();
+    QMutexLocker lk(&m.mutex);
+    for (int i = 0; i < m.items.size(); ++i) {
+        const Remembered &r = m.items.at(i);
+        if (r.serial != source->serial() || r.what != what || r.first != first ||
+            r.second != second || r.strokes != strokes)
+            continue;
+        m.items.append(m.items.takeAt(i));
+        m.trim();                       // its levels are made after it is put here
+        return m.items.last().out;
+    }
+    /* Nothing is worked out yet: each level is, when a render first asks for it. */
+    auto out = std::make_shared<const PixelLayer::Source>(source, std::move(filter));
+    m.items.append({source->serial(), what, first, second, strokes, out});
+    m.trim();
+    return out;
+}
+
+/* From one picture to another of the same size, by an amount for each pixel. */
+PixelLayer::Bitmap Mixed(const PixelLayer::Bitmap &from, const PixelLayer::Bitmap &to,
+                         const std::vector<quint16> &amounts)
+{
+    PixelLayer::Bitmap out = from;
+    if (to.px.size() != from.px.size()) return out;
+    const int nc = from.channels();
+    if (amounts.size() * size_t(nc) != from.px.size()) return out;
+    LensCorrect::forRows(from.h, [&](int y) {
+        for (size_t i = size_t(y) * from.w, end = i + size_t(from.w); i < end; ++i) {
+            if (!amounts[i]) continue;
+            const float k = amounts[i] / 65535.0f;
+            quint16 *p = &out.px[i * nc];
+            const quint16 *t = &to.px[i * nc];
+            for (int c = 0; c < nc; ++c)
+                p[c] = quint16(p[c] + (float(t[c]) - p[c]) * k + 0.5f);
+        }
+    });
+    return out;
 }
 
 } // namespace
@@ -114,24 +166,35 @@ LayerFringe::Corrected(const std::shared_ptr<const PixelLayer::Source> &source,
                        float purple, float green)
 {
     if (!source || (purple <= 0.0f && green <= 0.0f)) return source;
-    Memory &m = Memo();
-    QMutexLocker lk(&m.mutex);
-    for (int i = 0; i < m.items.size(); ++i) {
-        const Remembered &r = m.items.at(i);
-        if (r.serial != source->serial() || r.purple != purple || r.green != green)
-            continue;
-        m.items.append(m.items.takeAt(i));
-        m.trim();                       // its levels are made after it is put here
-        return m.items.last().out;
-    }
-    /* Nothing is worked out yet: each level is, when a render first asks for it. */
-    auto out = std::make_shared<const PixelLayer::Source>(
-        source, [purple, green](const PixelLayer::Bitmap &b, double scale) {
-            return Defringed(b, purple, green, float(scale));
-        });
-    m.items.append({source->serial(), purple, green, out});
-    m.trim();
-    return out;
+    return Made(source, What::Fringe, purple, green, QString(),
+                [purple, green](const PixelLayer::Bitmap &b, double scale) {
+                    return Defringed(b, purple, green, float(scale));
+                });
+}
+
+std::shared_ptr<const PixelLayer::Source>
+LayerFringe::EdgeCleaned(const std::shared_ptr<const PixelLayer::Source> &source,
+                         const PixelContent &c)
+{
+    if (!source || !c.cleansEdge()) return source;
+    const auto clean = Made(source, What::Edge, 1.0f, 0.0f, QString(),
+                            [](const PixelLayer::Bitmap &b, double scale) {
+                                return LayerEdge::Cleaned(b, 1.0f, float(scale));
+                            });
+    if (c.edgeClean >= 1.0f && c.edgeStrokes.isEmpty()) return clean;
+    const QSizeF full(source->width(), source->height());
+    const float whole = c.edgeClean;
+    const QString json = c.edgeStrokes;
+    return Made(source, What::EdgeMix, whole, 0.0f, json,
+                [clean, full, whole, json](const PixelLayer::Bitmap &b, double scale) {
+                    const auto to = clean->level(qRound(std::log2(1.0 / scale)));
+                    LayerStrokes::Place at;
+                    at.toRaster = QTransform::fromScale(full.width() * scale,
+                                                        full.height() * scale);
+                    at.longEdge = std::max(full.width(), full.height()) * scale;
+                    return Mixed(b, *to, LayerStrokes::AmountsOf(
+                                     LayerStrokes::FromJson(json), whole, b.w, b.h, at));
+                });
 }
 
 void LayerFringe::ClearCache()

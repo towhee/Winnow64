@@ -385,8 +385,15 @@ winnow_test_link_opencv(tst_lenscorrect PRIVATE opencv_core opencv_imgproc)
 # layer's pixels: coverage kept, a cutout's outline not taken for an edge, each halved copy
 # corrected when it is asked for.
 winnow_add_unit_test(tst_layerfringe unit/tst_layerfringe.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layeredge.cpp
     ${CMAKE_SOURCE_DIR}/Develop/Layers/layerfringe.cpp)
 target_link_libraries(tst_layerfringe PRIVATE winnow_test_develop)
+# tst_layeredge tests Develop/Layers/layeredge.cpp -- the old background taken out of a
+# cutout's edge: bright and dark backgrounds, coverage never raised, a thin part of another
+# color left alone, the halved copies like the full one.
+winnow_add_unit_test(tst_layeredge unit/tst_layeredge.cpp
+    ${CMAKE_SOURCE_DIR}/Develop/Layers/layeredge.cpp)
+target_link_libraries(tst_layeredge PRIVATE winnow_test_develop)
 # tst_demosaic tests ImageFormats/Raw/demosaic.cpp -- Bilinear, PPG and AHD on synthetic
 # Bayer mosaics (exact constant color, PSNR ranking, no AHD maze, thread-count
 # independence). demosaic.cpp needs only RawImage and OpenCV core's thread pool.

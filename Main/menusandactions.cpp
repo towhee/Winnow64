@@ -1408,6 +1408,12 @@ void MW::createUtilActions()
     connect(developEraseLayerAction, &QAction::triggered, this,
             [this] { toggleLayerTool(LayerTool::Erase); });
 
+    developCleanEdgeAction = new QAction(tr("Clean Edge"), this);
+    developCleanEdgeAction->setObjectName("developCleanEdge");
+    addAction(developCleanEdgeAction);
+    connect(developCleanEdgeAction, &QAction::triggered, this,
+            [this] { toggleLayerTool(LayerTool::CleanEdge); });
+
     /* Shift+B, because B adds to the Target Collection. */
     developPaintLayerAction = new QAction(tr("Layer Paint") + developKeyHint("Shift+B"),
                                           this);
@@ -3553,6 +3559,7 @@ void MW::createDevelopMenu()
     developLayerMenu->addSeparator();
     developLayerMenu->addAction(developMoveLayerAction);
     developLayerMenu->addAction(developEraseLayerAction);
+    developLayerMenu->addAction(developCleanEdgeAction);
     developLayerMenu->addSeparator();
     developLayerMenu->addAction(developMoveToLayerAction);
     developLayerMenu->addAction(developMergeLayerAction);
@@ -5177,7 +5184,7 @@ void MW::syncDevelopMenuEnabled()
         developSavePresetAction, developCopySettingsAction, developPasteSettingsAction,
         developSoftProofAction, developAutoToneAction, developHidePinsAction,
         developPasteLayerAction, developMoveLayerAction,
-        developEraseLayerAction, developPaintLayerAction,
+        developEraseLayerAction, developCleanEdgeAction, developPaintLayerAction,
         developTextLayerAction, developShapeLayerAction,
         developMoveToLayerAction, developMergeLayerAction,
         developCopyToLayerAction,

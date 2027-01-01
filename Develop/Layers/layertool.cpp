@@ -9,6 +9,7 @@
 #include <QLineF>
 #include <QPainter>
 #include <QPolygonF>
+#include <QTimer>
 
 using namespace LayerTransform;
 
@@ -18,6 +19,8 @@ namespace {
 constexpr double kCornerReach = 11.0;       // how near a corner grabs it
 constexpr double kRotateReach = 30.0;       // ...and how far outside one still turns
 constexpr double kHandleHalf  = 4.5;
+constexpr double kDot = 4.5, kDotReach = 9.0;
+constexpr int    kPointFor = 1500;           // ms
 
 constexpr double kMinBrush = 0.05, kMaxBrush = 100.0;
 
@@ -30,8 +33,10 @@ bool isPlain(Qt::KeyboardModifiers m)
 
 LayerTool::LayerTool(const Canvas &canvas, QObject *parent)
     : QObject(parent), canvas(canvas), text(new TextTool(canvas, this)),
-      shape(new ShapeTool(canvas, this))
+      shape(new ShapeTool(canvas, this)), edgePointing(new QTimer(this))
 {
+    edgePointing->setSingleShot(true);
+    connect(edgePointing, &QTimer::timeout, this, [this] { this->canvas.update(); });
 }
 
 bool LayerTool::isDragging() const
@@ -45,7 +50,7 @@ void LayerTool::begin(int mode, const PixelContent &c)
     if (G::isLogger) G::log("LayerTool::begin", QString::number(mode));
     /* Changing tools on the same layer is a new session: Esc in Move goes back to where
        the layer was when MOVE was picked up. */
-    on = Mode(qBound(int(Off), mode, int(Shape)));
+    on = Mode(qBound(int(Off), mode, int(CleanEdge)));
     content = start = c;
     drag = hover = None;
     stroking = picking = false;
@@ -54,6 +59,9 @@ void LayerTool::begin(int mode, const PixelContent &c)
     else text->end();
     if (on == Shape) shape->begin(c);
     else shape->end();
+    edgeChosen = edgeHover = -1;
+    edgePointing->stop();
+    readEdge();
     canvas.update();
 }
 
@@ -74,6 +82,7 @@ void LayerTool::setContent(const PixelContent &c)
 {
     if (drag != None) return;               // the gesture in flight owns the placement
     content = c;
+    readEdge();
     if (on == Text) text->setContent(c);
     else if (on == Shape) shape->setContent(c);
     else if (on != Off) canvas.update();
@@ -83,7 +92,7 @@ void LayerTool::setBrush(double newSize, double newFeather, double newFlow)
 {
     size = qBound(kMinBrush, newSize, kMaxBrush);
     feather = qBound(0.0, newFeather, 100.0);
-    flow = qBound(1.0, newFlow, 100.0);
+    flow = qBound(0.0, newFlow, 100.0);
     if (isBrush()) canvas.update();
 }
 
@@ -91,6 +100,68 @@ void LayerTool::setColor(const QColor &newColor)
 {
     color = newColor;
     if (on == Paint) canvas.update();
+}
+
+/* ---- The strokes of Clean edge ---- */
+
+void LayerTool::readEdge()
+{
+    edgePaths.clear();
+    if (on == CleanEdge)
+        for (LayerStrokes::Stroke &s : LayerStrokes::FromJson(content.edgeStrokes))
+            edgePaths.push_back(std::move(s.pts));
+    edgeHover = -1;                             // until the pointer moves again
+}
+
+void LayerTool::setEdgeStroke(int i, bool point)
+{
+    edgeChosen = i;
+    if (point && i >= 0) edgePointing->start(kPointFor);
+    else edgePointing->stop();
+    if (on == CleanEdge) canvas.update();
+}
+
+int LayerTool::edgeDotAt(QPointF at) const
+{
+    int best = -1;
+    double bestDist = kDotReach;
+    const QTransform place = fromLayer(content, canvas.frame());
+    for (size_t i = 0; i < edgePaths.size(); ++i) {
+        const auto &pts = edgePaths[i];
+        const double d = QLineF(at, viewAt(place.map(pts[pts.size() / 2]))).length();
+        if (d <= bestDist) { best = int(i); bestDist = d; }     // the later on top
+    }
+    return best;
+}
+
+void LayerTool::paintEdge(QPainter *p) const
+{
+/*
+    The dots, while the pointer is on the photo and nothing is being painted; and the path
+    of the stroke whose dot it is on, or that was just chosen in the panel.
+*/
+    const bool pointing = edgePointing->isActive();
+    if (stroking || (!pointerIn && !pointing)) return;
+    const QTransform place = fromLayer(content, canvas.frame());
+    auto view = [&](QPointF pt) { return viewAt(place.map(pt)); };
+    const int shown = pointing ? edgeChosen : edgeHover;
+    if (shown >= 0 && shown < int(edgePaths.size())) {
+        QPolygonF path;
+        for (const QPointF &pt : edgePaths[size_t(shown)]) path << view(pt);
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(QColor(0, 0, 0, 150), 3.4));
+        p->drawPolyline(path);
+        p->setPen(QPen(QColor(255, 255, 255, 235), 1.4));
+        p->drawPolyline(path);
+    }
+    p->setPen(QPen(QColor(0, 0, 0, 190), 1.2));
+    for (size_t i = 0; i < edgePaths.size(); ++i) {
+        if (!pointerIn && int(i) != edgeChosen) continue;
+        const bool lit = int(i) == edgeChosen || int(i) == edgeHover;
+        const auto &pts = edgePaths[i];
+        p->setBrush(lit ? G::appleBlue : QColor(255, 255, 255));
+        p->drawEllipse(view(pts[pts.size() / 2]), kDot, kDot);
+    }
 }
 
 /* ---- Coordinates ---- */
@@ -139,6 +210,7 @@ int LayerTool::handleAt(QPointF at) const
 
 QCursor LayerTool::cursor() const
 {
+    if (on == CleanEdge && edgeHover >= 0 && !stroking) return Qt::PointingHandCursor;
     if (isBrush()) return Qt::BlankCursor;           // the brush ring is the cursor
     if (on == Text) return text->cursor();
     if (on == Shape) return shape->cursor();
@@ -173,9 +245,12 @@ void LayerTool::press(QPointF at, Qt::KeyboardModifiers mods)
         picking = true;
         emit colorWanted(at);
     }
+    else if (const int dot = on == CleanEdge && isPlain(mods) &&
+                             !(mods & Qt::ShiftModifier) ? edgeDotAt(at) : -1; dot >= 0)
+        emit edgeStrokeClicked(dot);
     else if (isBrush()) {
         stroking = true;
-        restoring = on == Erase && (mods & Qt::AltModifier);
+        restoring = on != Paint && (mods & Qt::AltModifier);
         const QPointF p = toLayer(content, photoAt(at), canvas.frame());
         strokePts = QJsonArray();
         QPointF from;
@@ -230,6 +305,9 @@ void LayerTool::move(QPointF at, Qt::KeyboardModifiers mods)
         }
     }
     else if (on == Move) hover = handleAt(at);
+    /* With a key down it paints there all the same. */
+    else if (on == CleanEdge)
+        edgeHover = isPlain(mods) && !(mods & Qt::ShiftModifier) ? edgeDotAt(at) : -1;
     canvas.update();
 }
 
@@ -256,6 +334,7 @@ void LayerTool::release()
 void LayerTool::leave()
 {
     pointerIn = false;
+    edgeHover = -1;
     text->leave();
     shape->leave();
     if (drag == None) hover = None;
@@ -269,6 +348,8 @@ void LayerTool::doubleClick(QPointF at)
 
 bool LayerTool::lastStrokeEnd(QPointF &end) const
 {
+    if (on == CleanEdge)
+        return BrushStamp::lastPoint(LayerStrokes::ArrayOf(content.edgeStrokes), end);
     /* Whatever made it, Paint or Eraser. Those in the recipe come after the packed. */
     if (BrushStamp::lastPoint(LayerStrokes::ArrayOf(content.strokes), end)) return true;
     if (content.strokeAsset.isEmpty() || !packedStrokes) return false;
@@ -280,11 +361,13 @@ bool LayerTool::lastStrokeEnd(QPointF &end) const
 
 void LayerTool::emitStroke(bool done)
 {
-    QJsonObject s{{"do", on == Paint ? "paint" : restoring ? "restore" : "erase"},
+    const bool cleaning = on == CleanEdge;
+    QJsonObject s{{"do", on == Paint ? "paint" : cleaning ? "clean"
+                         : restoring ? "restore" : "erase"},
                   {"pts", strokePts},
                   {"size", brushOnLayer(content, size, canvas.frame())},
                   {"feather", feather},
-                  {"flow", flow}};
+                  {"flow", cleaning && restoring ? 0.0 : flow}};
     if (on == Paint) s.insert("color", color.name());
     emit stroked(s, done);
 }
@@ -318,6 +401,8 @@ bool LayerTool::wants(const QKeyEvent *event) const
     if (on == Text) return false;
     if (on == Shape) return shape->wants(k);
     if (on == Move) return !ToolBox::nudgeOf(k, false).isNull();
+    /* Always, or a second Delete would be for the photo's file. */
+    if (on == CleanEdge && (k == Qt::Key_Delete || k == Qt::Key_Backspace)) return true;
     /* With Shift a bracket arrives as the brace it types. */
     return k == Qt::Key_BracketLeft || k == Qt::Key_BracketRight ||
            (shift && (k == Qt::Key_BraceLeft || k == Qt::Key_BraceRight));
@@ -350,6 +435,10 @@ bool LayerTool::key(QKeyEvent *event)
         return true;
     }
     if (stroking) return true;
+    if (k == Qt::Key_Delete || k == Qt::Key_Backspace) {
+        if (!event->isAutoRepeat()) emit edgeDeleteWanted();
+        return true;
+    }
     const bool more = k == Qt::Key_BracketRight || k == Qt::Key_BraceRight;
     if (shift) changeBrush(size, feather + (more ? 5.0 : -5.0));
     else changeBrush(more ? size * 1.15 : size / 1.15, feather);
@@ -374,7 +463,12 @@ void LayerTool::paint(QPainter *p)
     p->setRenderHint(QPainter::Antialiasing, true);
     p->setBrush(Qt::NoBrush);
     const bool moving = on == Move;
-    if (on != Paint) {
+    if (on == CleanEdge) {
+        paintEdge(p);
+        p->setBrush(Qt::NoBrush);
+        if (edgeHover >= 0 && !stroking) { p->restore(); return; }  // a hand, no ring
+    }
+    if (on != Paint && on != CleanEdge) {
         p->setPen(QPen(QColor(0, 0, 0, moving ? 150 : 80), 3.0));
         p->drawPolygon(box);
         p->setPen(QPen(QColor(255, 255, 255, moving ? 235 : 130), 1.2));

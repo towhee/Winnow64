@@ -271,7 +271,12 @@ inline PixelContent onto(PixelContent c, const QSizeF &was, const QSizeF &now)
     return settled(c, now);
 }
 
-/* A point of the photo in the layer's own normalized coordinates (the brushes'). */
+/* The layer's own normalized coordinates (the brushes') to the photo, and back. */
+inline QTransform fromLayer(const PixelContent &c, const QSizeF &frame)
+{
+    return QTransform::fromScale(c.w, c.h) *
+           PixelLayer::toOriented(c, frame.width(), frame.height());
+}
 inline QPointF toLayer(const PixelContent &c, QPointF photo, const QSizeF &frame)
 {
     bool ok = false;

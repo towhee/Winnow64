@@ -1,4 +1,6 @@
 #include <QtTest>
+#include "Develop/Layers/layeredge.h"
+#include "Develop/Layers/layerstrokes.h"
 #include "Develop/Layers/layerfringe.h"
 #include "Develop/lenscorrect.h"
 
@@ -85,6 +87,8 @@ private slots:
     void leavesCutoutOutline();
     void nothingShown();
     void sourceAndLevels();
+    void edgeAndFringe();
+    void edgeStrokesHaveTheirOwnAmount();
 };
 
 void TstLayerFringe::removesFringe()
@@ -145,6 +149,72 @@ void TstLayerFringe::sourceAndLevels()
     QCOMPARE(out->level(1), half);
     LayerFringe::ClearCache();
     QVERIFY(LayerFringe::Corrected(src, 1.0f, 0.0f) != out);
+}
+
+void TstLayerFringe::edgeAndFringe()
+{
+    /* Both corrections are remembered in one place and must not be taken for each other. */
+    const auto src = std::make_shared<const Source>(ToBitmap(Scene(true), Disc));
+    PixelContent c;
+    c.asset = "a";
+    QCOMPARE(LayerFringe::EdgeCleaned(src, c), src);
+    c.edgeClean = 1.0f;
+    const auto edge = LayerFringe::EdgeCleaned(src, c);
+    const auto fringe = LayerFringe::Corrected(src, 1.0f, 0.0f);
+    QVERIFY(edge != fringe);
+    QCOMPARE(LayerFringe::EdgeCleaned(src, c), edge);
+    QCOMPARE(LayerFringe::Corrected(src, 1.0f, 0.0f), fringe);
+    PixelContent half = c;
+    half.edgeClean = 0.5f;
+    QVERIFY(LayerFringe::EdgeCleaned(src, half) != edge);
+
+    /* One on the other, at a halved copy: the edge first. */
+    const auto both = LayerFringe::Corrected(LayerFringe::EdgeCleaned(src, c), 1.0f, 0.0f);
+    QVERIFY(both->level(1)->px ==
+            LayerFringe::Defringed(LayerEdge::Cleaned(*src->level(1), 1.0f, 0.5f),
+                                   1.0f, 0.0f, 0.5f).px);
+}
+
+void TstLayerFringe::edgeStrokesHaveTheirOwnAmount()
+{
+    /* A stroke over the left half, with the whole edge clean and with none of it, in the
+       picture and in a halved copy. */
+    const auto src = std::make_shared<const Source>(ToBitmap(Scene(true), Disc));
+    auto with = [](float whole, double amount) {
+        PixelContent c;
+        c.asset = "a";
+        c.edgeClean = whole;
+        if (amount >= 0.0)
+            c.edgeStrokes = LayerStrokes::ToJson(QJsonArray{QJsonObject{
+                {"do", "clean"}, {"pts", QJsonArray{0.0, 0.5}}, {"size", 80.0},
+                {"feather", 0.0}, {"flow", amount}}});
+        return c;
+    };
+    for (int k : {0, 1}) {
+        const auto was = src->level(k);
+        const auto all = LayerFringe::EdgeCleaned(src, with(1.0f, -1.0))->level(k);
+        const auto off = LayerFringe::EdgeCleaned(src, with(1.0f, 0.0))->level(k);
+        const auto on = LayerFringe::EdgeCleaned(src, with(0.0f, 100.0))->level(k);
+        const auto half = LayerFringe::EdgeCleaned(src, with(1.0f, 50.0))->level(k);
+        const int w = was->w, h = was->h;
+        const double r = 0.4 * std::max(w, h);
+        int changed[2] = {0, 0};
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const double d = std::hypot(x + 0.5, y + 0.5 - h / 2.0);
+                if (std::abs(d - r) < 3.0) continue;        // the stroke's own rim
+                const bool under = d < r;
+                for (int c = 0; c < 4; ++c) {
+                    const size_t i = (size_t(y) * w + x) * 4 + c;
+                    const int a = was->px[i], b = all->px[i];
+                    changed[under] += a != b;
+                    QCOMPARE(int(off->px[i]), under ? a : b);
+                    QCOMPARE(int(on->px[i]), under ? b : a);
+                    QVERIFY(std::abs(half->px[i] - (under ? (a + b) / 2.0 : b)) <= 1.0);
+                }
+            }
+        QVERIFY(changed[0] > 20 && changed[1] > 20);        // the edge is in both parts
+    }
 }
 
 QTEST_GUILESS_MAIN(TstLayerFringe)

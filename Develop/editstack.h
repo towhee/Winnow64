@@ -193,6 +193,17 @@ struct PixelContent {
     /* A picture that was pasted, opened or copied: the kind the fringe sliders work on. A
        bake has Base's corrections in it, and text, shapes and paint have no fringes. */
     bool isPicture() const { return !asset.isEmpty() && !isBaked(); }
+    /* CLEAN EDGE, on a picture (Develop/Layers/layeredge.h): how much of the background it
+       was cut out of is taken out of its edge, 0..1, 0 = none. How far in that reaches is
+       found from the picture. edgeClean is for the whole edge; edgeStrokes (JSON as
+       `strokes`, LayerStrokes::Do::Clean) have amounts of their own, each in place of
+       what is under it. Before the other strokes, so what is erased or painted has the
+       edge it was given. */
+    float   edgeClean = 0.0f;
+    QString edgeStrokes;
+    bool cleansEdge() const {
+        return (edgeClean > 0.0f || !edgeStrokes.isEmpty()) && isPicture();
+    }
 
     bool operator==(const PixelContent &o) const {
         return asset == o.asset && w == o.w && h == o.h && cx == o.cx && cy == o.cy &&
@@ -200,7 +211,8 @@ struct PixelContent {
                strokes == o.strokes && strokeAsset == o.strokeAsset &&
                paintBox == o.paintBox && drawing == o.drawing &&
                source == o.source && fromPhoto == o.fromPhoto &&
-               bakedFrom == o.bakedFrom && beforeLook == o.beforeLook;
+               bakedFrom == o.bakedFrom && beforeLook == o.beforeLook &&
+               edgeClean == o.edgeClean && edgeStrokes == o.edgeStrokes;
     }
     bool operator!=(const PixelContent &o) const { return !(*this == o); }
 };
@@ -901,6 +913,8 @@ struct EditStack {
         if (p.fromPhoto)               o["fromPhoto"]    = true;
         if (p.isBaked())               o["bakedFrom"]    = p.bakedFrom;
         if (p.beforeLook)              o["beforeLook"]   = true;
+        if (p.edgeClean > 0.0f)        o["edgeClean"]    = p.edgeClean;
+        if (!p.edgeStrokes.isEmpty())  o["edgeStrokes"]  = p.edgeStrokes;
         return o;
     }
 
@@ -924,6 +938,8 @@ struct EditStack {
         p.fromPhoto    = o.value("fromPhoto").toBool(false);
         p.bakedFrom    = o.value("bakedFrom").toString();
         p.beforeLook   = o.value("beforeLook").toBool(false);
+        p.edgeClean    = float(o.value("edgeClean").toDouble(p.edgeClean));
+        p.edgeStrokes  = o.value("edgeStrokes").toString();
         return p;
     }
 
@@ -1320,6 +1336,7 @@ struct EditStack {
         fixed |= clampD(p.cy, -4.0, 5.0, 0.5);
         fixed |= clampD(p.size, 0.0005, 16.0, 0.25);
         fixed |= clampD(p.rotation, -180.0, 180.0, 0.0);
+        fixed |= clampF(p.edgeClean, 0.0f, 1.0f, 0.0f);
         return fixed;
     }
 

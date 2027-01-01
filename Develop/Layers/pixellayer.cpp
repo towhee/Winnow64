@@ -1034,6 +1034,10 @@ QByteArray keyOf(const PixelContent &c)
     if (!c.drawing.isEmpty()) k += ":d" + HashOf(c.drawing.toUtf8());
     if (c.fromPhoto) k += ":p";
     if (!c.bakedFrom.isEmpty()) k += c.beforeLook ? ":r" : ":b";
+    /* Only when it is on: a bake's key must stay what it was. */
+    if (c.cleansEdge())
+        k += ":e" + QByteArray::number(c.edgeClean, 'g', 6) +
+             (c.edgeStrokes.isEmpty() ? QByteArray() : HashOf(c.edgeStrokes.toUtf8()));
     return k;
 }
 

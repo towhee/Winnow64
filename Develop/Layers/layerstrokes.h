@@ -25,7 +25,7 @@
 
     WHERE THEY ARE. In the recipe as JSON, {"strokes":[...]}, each
 
-        {"do": "erase" | "restore" | "paint", "pts": [x0,y0,x1,y1,...], "size",
+        {"do": "erase" | "restore" | "paint" | "clean", "pts": [x0,y0,x1,y1,...], "size",
          "feather", "flow", "color": "#rrggbb" (paint), "turn": (paint)}
 
     pts are fractions of the layer's own width and height, so the strokes move, scale and
@@ -44,9 +44,10 @@
 */
 namespace LayerStrokes {
 
-/* APPEND ONLY (packed as a byte). */
-enum class Do : quint8 { Erase = 0, Restore = 1, Paint = 2 };
-constexpr Do kLastDo = Do::Paint;                   // MOVE when one is added
+/* APPEND ONLY (packed as a byte). Clean is in a list of its own
+   (PixelContent::edgeStrokes): it is not laid on the layer (AmountsOf) and never packed. */
+enum class Do : quint8 { Erase = 0, Restore = 1, Paint = 2, Clean = 3 };
+constexpr Do kLastDo = Do::Paint;                   // MOVE when one that is packed is added
 
 struct Stroke {
     Do     what = Do::Erase;
@@ -116,6 +117,15 @@ struct Planes {
 */
 void Lay(const Planes &on, const Planes &whole, int w, int h, const List &strokes,
          size_t from, size_t to, const Place &at);
+
+/*
+    CLEAN STROKES: how much of the edge is cleaned at each pixel of a raster, 65535 = all.
+    `whole` (0..1) is what it is where no stroke is. A stroke brings it to the stroke's own
+    amount (flow), whatever it was: it does not add to it, so an area can be brushed down
+    as well as up, and where two overlap the later one has it.
+*/
+std::vector<quint16> AmountsOf(const List &strokes, float whole, int w, int h,
+                               const Place &at);
 
 /* Does any of them bring pixels back (Lay then needs `whole`)? Put paint on, which
    is also what a Restore brings back? */

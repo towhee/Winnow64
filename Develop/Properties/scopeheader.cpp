@@ -293,7 +293,7 @@ QString ScopeHeader::resetName(const QString &layer, bool annotation)
 QString ScopeHeader::resetPlacementName(const QString &layer, bool annotation)
 {
     return annotation ? tr("Reset %1 parameters").arg(layer)
-                      : tr("Reset size, rotation, opacity and eraser");
+                      : tr("Reset size, rotation, opacity, edge and eraser");
 }
 
 QString ScopeHeader::baseName()

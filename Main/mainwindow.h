@@ -2490,6 +2490,7 @@ private:
     QAction *developPasteLayerAction;   // Cmd+V in Develop (mwlayers.cpp)
     QAction *developMoveLayerAction;    // Cmd+T
     QAction *developEraseLayerAction;   // Shift+E
+    QAction *developCleanEdgeAction;
     QAction *developPaintLayerAction;   // Shift+B
     QAction *developTextLayerAction;    // Shift+T
     QAction *developShapeLayerAction;   // Shift+U

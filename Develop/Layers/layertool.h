@@ -14,12 +14,14 @@
 
 class QKeyEvent;
 class QPainter;
+class QTimer;
 class ShapeTool;
 class TextTool;
 
 /*
     THE LAYER TOOLS ON THE CANVAS: Move (place, scale and turn a pixel layer by handles),
-    Eraser, Paint, Text and Shape. "Layers in Develop" in notes/Documentation.md.
+    Eraser, Paint, Text, Shape and Clean edge. "Layers in Develop" in
+    notes/Documentation.md.
 
     A class of its own rather than more branches in ImageView. The view owns one, hands it
     the mouse, keys and wheel while it is on, and lets it paint last. It knows the canvas
@@ -38,17 +40,22 @@ class TextTool;
     PAINT drag = paint, with Opt = take the color under the pointer instead. The keys and
           the wheel are the eraser's. It may be given a layer that is not there yet
           (LayerTransform::freshPaint): DevelopProperties makes it at the first stroke.
-          Both brushes: Shift + press = a straight stroke from the end of the layer's last
+          Every brush: Shift + press = a straight stroke from the end of the layer's last
           one to here, and a drag goes on from here.
     TEXT  is a class of its own (texttool.h), handed everything from here, so that the
           view has one tool to ask. Return and Esc put it down.
     SHAPE is another (shapetool.h). Return and Esc put it down too.
+    CLEAN EDGE  drag = a stroke with an amount of its own for the edge under it, with Opt =
+          none, the edge as it was. The keys and the wheel are the eraser's. While the
+          pointer is on the photo each stroke has a dot in its middle: a click selects the
+          stroke, for the panel to set, and Delete deletes the selected one. The dots are
+          gone when the pointer is, so that the edge can be judged.
 */
 class LayerTool : public QObject
 {
     Q_OBJECT
 public:
-    enum Mode { Off, Move, Erase, Paint, Text, Shape };
+    enum Mode { Off, Move, Erase, Paint, Text, Shape, CleanEdge };
 
     using Canvas = ToolCanvas;
 
@@ -61,7 +68,7 @@ public:
     void setContent(const PixelContent &content);
     Mode mode() const { return on; }
     bool isActive() const { return on != Off; }
-    bool isBrush() const { return on == Erase || on == Paint; }
+    bool isBrush() const { return on == Erase || on == Paint || on == CleanEdge; }
     bool isDragging() const;
     TextTool *textTool() const { return text; }
     ShapeTool *shapeTool() const { return shape; }
@@ -70,6 +77,9 @@ public:
        flow 0 to 100. Silent; the canvas's own changes go out as brushChanged. */
     void setBrush(double size, double feather, double flow);
     void setColor(const QColor &color);                     // Paint's
+    /* Clean edge: the selected stroke, -1 = none. point: show for a moment where it is,
+       for one that was chosen in the panel. */
+    void setEdgeStroke(int i, bool point);
     double brushSize() const { return size; }
     double brushFeather() const { return feather; }
     /* The strokes of a layer that were packed into its file (PixelContent::strokeAsset),
@@ -100,6 +110,8 @@ signals:
     void stroked(const QJsonObject &stroke, bool done);
     void brushChanged(double size, double feather);
     void colorWanted(QPointF at);       // Paint: the one shown here, viewport pixels
+    void edgeStrokeClicked(int i);      // Clean edge: its dot was
+    void edgeDeleteWanted();
     /* The tool was put down. revert = Esc in Move: back to where the layer started. */
     void finished(bool revert, const PixelContent &start);
 
@@ -110,6 +122,9 @@ private:
     void emitStroke(bool done);
     bool lastStrokeEnd(QPointF &end) const;     // in the layer's own coordinates
     void changeBrush(double newSize, double newFeather);
+    void readEdge();
+    int  edgeDotAt(QPointF at) const;           // which stroke's, -1 = none
+    void paintEdge(QPainter *painter) const;
 
     Canvas canvas;
     Mode on = Off;
@@ -132,6 +147,10 @@ private:
     QPointF lastPt;                 // view px of the last point kept
     QPointF pointer;
     bool pointerIn = false;
+
+    std::vector<std::vector<QPointF>> edgePaths;    // Clean edge's strokes, on the layer
+    int  edgeChosen = -1, edgeHover = -1;
+    QTimer *edgePointing = nullptr;                 // running = point out the chosen
 };
 
 #endif // LAYERTOOL_H

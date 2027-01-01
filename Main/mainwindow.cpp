@@ -16335,7 +16335,8 @@ QImage developCompositeStack(const WorkingImage &src,
                 const bool stored = !L.pixels.asset.isEmpty();
                 const auto pixels = stored
                     ? LayerFringe::Corrected(
-                          LayerAssets::Pixels(fPath, L.pixels.asset, &why),
+                          LayerFringe::EdgeCleaned(
+                              LayerAssets::Pixels(fPath, L.pixels.asset, &why), L.pixels),
                           L.params.defringePurple, L.params.defringeGreen)
                     : nullptr;
                 const bool drawn = stored ? bool(pixels)

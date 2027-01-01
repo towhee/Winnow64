@@ -3936,6 +3936,12 @@ void MW::createDevelopDock()
             developProperties, &DevelopProperties::onLayerPlaced);
     connect(layerTool, &LayerTool::stroked,
             developProperties, &DevelopProperties::onLayerStroked);
+    connect(developProperties, &DevelopProperties::edgeStrokeShown,
+            layerTool, &LayerTool::setEdgeStroke);
+    connect(layerTool, &LayerTool::edgeStrokeClicked, developProperties,
+            [this](int i) { developProperties->onEdgeStrokeChosen(i, false); });
+    connect(layerTool, &LayerTool::edgeDeleteWanted,
+            developProperties, &DevelopProperties::onEdgeStrokeDelete);
     connect(layerTool, &LayerTool::finished,
             developProperties, &DevelopProperties::onLayerToolFinished);
     connect(developProperties, &DevelopProperties::layerStrokesLong,

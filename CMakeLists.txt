@@ -197,11 +197,13 @@ set(WINNOW_SOURCES
     Develop/Layers/developregroup.cpp
     Develop/Layers/developselect.cpp
     Develop/Layers/developshapes.cpp
+    Develop/Layers/developedge.cpp
     Develop/Layers/developstrokes.cpp
     Develop/Layers/developstyle.cpp
     Develop/Layers/developtext.cpp
     Develop/Layers/drawingpanel.cpp
     Develop/Layers/layerassets.cpp
+    Develop/Layers/layeredge.cpp
     Develop/Layers/layerfringe.cpp
     Develop/Layers/layernotice.cpp
     Develop/Layers/layermatch.cpp
@@ -743,6 +745,7 @@ set(WINNOW_HEADERS
     Develop/Transform/transformpanel.h
     Develop/Transform/croptransform.h
     Develop/Layers/layerassets.h
+    Develop/Layers/layeredge.h
     Develop/Layers/layerfringe.h
     Develop/Layers/layernotice.h
     Develop/Layers/layermatch.h

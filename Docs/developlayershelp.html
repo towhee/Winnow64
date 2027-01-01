@@ -109,6 +109,53 @@ last stroke to where you clicked.</p>
 
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
+<h2>Removing a white or dark edge</h2>
+<p>A subject cut out of a bright background often keeps a thin white edge, which shows when
+you put it on a darker photo. Cut out of a dark background, it keeps a dark one. This is what
+is left of the old background, mixed into the hair or feathers.</p>
+
+<p>Select the image layer and click <b>Clean edge</b> in the panel under the Layers list. The
+whole edge is cleaned at once: the old background that Winnow can find is removed, and hair
+and feathers stay.</p>
+
+<p>Winnow works out how far in to clean for each part of the edge: a pixel or two where the
+edge is crisp, and more where there is hair, or where the edge is out of focus.</p>
+
+<p>Zoom to 100% and look along the edge. Often there is nothing more to do.</p>
+
+<p><b>Where it is cleaned too much</b>, such as light feathers that look smudged or start to
+disappear, paint along that part of the edge. Then drag <b>Edge opacity</b> until it looks
+right. At 0 the edge is as it was before, and at 100 it is fully cleaned.</p>
+
+<p>Each stroke has its own Edge opacity, and the next stroke starts with the same one.</p>
+
+<p>You can paint loosely. Only the edge changes, not the inside of the subject.</p>
+
+<p>A stroke replaces what was set under it. Where two strokes overlap, the later one
+counts.</p>
+
+<p><b>To change an earlier stroke</b>, move the pointer over the photo. Each stroke has a small
+dot. Click the dot, then drag Edge opacity. You can also choose the stroke from the
+<b>Adjust</b> list.</p>
+
+<p><b>To delete a stroke</b>, click its dot and press <b>Delete</b>, or click <b>Delete</b>
+beside the Adjust list.</p>
+
+<p><b>To clean only a few places</b>, choose <b>Whole edge</b> from the Adjust list, set Edge
+opacity to 0, and paint where you want the edge cleaned.</p>
+
+<p>Hold <b>Opt/Alt</b> while you paint to bring back the edge as it was. The wheel, <b>[</b> and
+<b>]</b>, <b>Shift</b> and the rings work as they do with the Eraser.</p>
+
+<p>Click <b>Clean edge</b> again, or press <b>Return</b> or <b>Esc</b>, to put the brush away.
+The cleaning stays.</p>
+
+<p>If you cannot click Clean edge, no part of the picture is transparent, so it has no cut-out
+edge. In Photoshop, copy only the subject, or save it as a PNG with a transparent
+background.</p>
+
+<p>Edges you make with the Eraser are not changed. Baked layers do not have this tool.</p>
+
 <h2>Baking the layers into one picture</h2>
 <p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
 a while to show. <b>Develop &gt; Layer &gt; Bake All Layers</b> makes one picture of the
@@ -154,7 +201,8 @@ and it keeps its look when you change Base's tone mapping or camera profile.</p>
 Detail and Effects all work on it, as they do on a mask. Only the layer changes.</p>
 
 <p>If the picture in an image layer has purple or green rims along its edges, use <b>Purple
-fringe</b> and <b>Green fringe</b> in <a href="developlenshelp.html">Lens</a>.</p>
+fringe</b> and <b>Green fringe</b> in <a href="developlenshelp.html">Lens</a>. For a white or
+dark edge around the whole subject, use <b>Clean edge</b>, described above.</p>
 
 <p>All of this but the fringe sliders is true of annotation layers too.</p>
 
@@ -172,8 +220,8 @@ order.</p>
 <p>Spot and Inpaint repairs, and Lens Blur, act on the photo under the layer, not on the
 layer. The crop applies to everything.</p>
 
-<p><b>Reset</b> in an image layer's menu clears its adjustments. <b>Reset size, rotation, opacity
-and eraser</b> puts the layer back as it was when you added it.</p>
+<p><b>Reset</b> in an image layer's menu clears its adjustments. <b>Reset size, rotation, opacity,
+edge and eraser</b> puts the layer back as it was when you added it.</p>
 
 <p>An annotation layer's menu has the same two, with the layer's name in them. For a layer named
 Text 1, <b>Reset all Text 1 edits</b> clears its adjustments. <b>Reset Text 1 parameters</b> resets

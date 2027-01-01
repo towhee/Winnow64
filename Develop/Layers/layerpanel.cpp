@@ -10,6 +10,7 @@
 #include "Main/dockwidget.h"                    // BarBtn
 #include "Main/global.h"
 #include "Utilities/gradientheader.h"
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -160,6 +161,12 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(eraserBtn, &QPushButton::clicked, this, [this] {
         emit toolRequested(tool == LayerTool::Erase ? LayerTool::Off : LayerTool::Erase);
     });
+    cleanBtn = button(tr("Clean edge"));
+    cleanBtn->setCheckable(true);
+    connect(cleanBtn, &QPushButton::clicked, this, [this] {
+        emit toolRequested(tool == LayerTool::CleanEdge ? LayerTool::Off
+                                                        : LayerTool::CleanEdge);
+    });
     alignBtn = button(tr("Align") + " " + QChar(0x25BE));
     connect(alignBtn, &QPushButton::clicked, this, &LayerPanel::showAlignMenu);
     /* In the middle of the panel: the pad is as wide as the [?] at the other end, and is
@@ -178,6 +185,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     tools->addWidget(selectBtn);
     tools->addWidget(moveBtn);
     tools->addWidget(eraserBtn);
+    tools->addWidget(cleanBtn);
     tools->addWidget(alignBtn);
     tools->addStretch(1);
     tools->addWidget(toolsHelp);
@@ -249,10 +257,34 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
             value;
         emit brushEdited(nextSize, nextFeather, nextFlow);
     });
+    /* ---- Clean edge: what the amount is of ---- */
+    edgePart = new QComboBox(this);
+    edgePart->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    edgePart->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    edgePart->setFocusPolicy(Qt::NoFocus);
+    connect(edgePart, &QComboBox::activated, this, [this](int at) {
+        if (!populating) emit edgeStrokeChosen(at - 1);
+    });
+    edgeDelete = button(tr("Delete"));
+    connect(edgeDelete, &QPushButton::clicked, this, &LayerPanel::edgeStrokeDeleted);
+    edgeRows = makeRows();
+    edgeRows->addRow("edgePart", tr("Adjust"),
+                     tr("What Edge opacity below changes: the whole edge, or one stroke of the "
+                        "brush. You can also click a stroke's dot on the photo."),
+                     {edgePart, edgeDelete});
+    edgeRows->addSlider("edgeOpacity", tr("Edge opacity"), QString(), 0, 100);
+    edgeRows->setDefault("edgeOpacity", 100);
+    edgeRows->fitHeight(0);
+    connect(edgeRows, &PanelEditor::settingChanged, this,
+            [this](const QString &key, const QVariant &v) {
+        if (key == QLatin1String("edgeOpacity")) emit edgeOpacityEdited(v.toInt());
+    });
+    edgeRows->hide();
+
     QVBoxLayout *brush = new QVBoxLayout;       // Color to Flow, as one list
     brush->setSpacing(0);
     brush->addWidget(paintRows);
-    addRows(brush, {paintOpacity, brushRows});
+    addRows(brush, {paintOpacity, edgeRows, brushRows});
     toolRows->addLayout(brush);
     brushRows->hide();
     brushRule = addRule(toolRows);
@@ -358,7 +390,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this, opacity);
     addRows(place, {sourceRow, sizeRows, opacityRow});
-
     /* ---- What is wrong ---- */
     QVBoxLayout *notes = addBody(notesBody);
     notesBody->hide();
@@ -453,6 +484,7 @@ void LayerPanel::setState(const State &st)
     items = st.items;
     moveBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
+    cleanBtn->setChecked(tool == LayerTool::CleanEdge);
     /* With a new text or shape starting, what is selected is not what the rows are
        about. */
     const bool own = st.isLayer && !st.drawsAbove;
@@ -554,7 +586,8 @@ void LayerPanel::setState(const State &st)
     placeBody->setVisible(placed);
     /* With no rows between them it would be a second line under the tools' own, or one
        under a header. */
-    const bool brushing = tool == LayerTool::Erase;
+    const bool cleaning = tool == LayerTool::CleanEdge;
+    const bool brushing = tool == LayerTool::Erase || cleaning;
     const bool underHeader = casts ? !itemOpen : sourced ? ofPaint || !imageOpen
                                                      : ofPaint && !paintOpen;
     placeRule->setVisible(!underHeader &&
@@ -592,6 +625,13 @@ void LayerPanel::setState(const State &st)
                                       .arg(QKeySequence("Shift+E").toString(
                                           QKeySequence::NativeText))
                                 : why);
+    cleanBtn->setEnabled(drawn && st.cutOut);
+    cleanBtn->setToolTip(!drawn ? why : st.cutOut
+        ? tr("Remove the rim of the old background, such as the white edge around a subject "
+             "cut out of a bright sky. It cleans the whole edge, and then you brush where it "
+             "is too much or too little.")
+        : tr("Not available: no part of this image is transparent, so it has no cut-out "
+             "edge to clean."));
     const bool aligns = drawn && casts && st.selected > 1;
     alignBtn->setEnabled(aligns);
     alignBtn->setToolTip(aligns
@@ -612,6 +652,7 @@ void LayerPanel::setState(const State &st)
     const bool pasted = own && st.pasted;
     selectBtn->setVisible(!sourced);
     alignBtn->setVisible(!sourced);
+    cleanBtn->setVisible(pasted);
     /* Another on this layer. A new layer that is starting needs nothing of the one
        selected. */
     makes = st.isText ? LayerTool::Text : st.isShape ? LayerTool::Shape : LayerTool::Paint;
@@ -709,6 +750,10 @@ void LayerPanel::setState(const State &st)
                  "turn it.")
             : tool == LayerTool::Erase
             ? tr("Paint on the photo to erase the image. Hold Opt/Alt to bring it back.")
+            : cleaning
+            ? tr("Paint along the edge where it is cleaned too much or too little, then set "
+                 "Edge opacity for that stroke. To change an earlier stroke, click its dot on "
+                 "the photo.")
             : drawn ? tr("These settings change the image on this layer. To move it, click "
                          "Move and drag it on the photo.")
                     : tr("These settings change the image on this layer.");
@@ -717,13 +762,39 @@ void LayerPanel::setState(const State &st)
     say(imageLbl, image);
     paintRows->setVisible(painting || ofStrokes);
     pickLbl->setVisible(painting);              // the click is the Paint tool's
+    brushRows->setRowShown("brushFlow", !cleaning);     // it has an opacity instead
     brushRows->setVisible(brushing || painting || ofStrokes);
+    edgeRows->setVisible(cleaning);
+    if (cleaning) showEdge(st);
     /* What could not be drawn of a text is told with its rows folded too. */
     const bool left = say(foldedLbl, st.isText && !itemOpen ? st.text.note : QString());
     const bool wrong = say(problemLbl, st.problem);
     notesBody->layout()->setContentsMargins(0, underHeader && !placed ? kGap : 0, 0, kGap);
     notesBody->setVisible(left || wrong);
     populating = false;
+}
+
+void LayerPanel::showEdge(const State &st)
+{
+    const bool stroke = st.edgeStroke >= 0;
+    if (edgePart->count() != st.edgeStrokes + 1) {
+        edgePart->clear();
+        edgePart->addItem(tr("Whole edge"));
+        for (int i = 1; i <= st.edgeStrokes; ++i) edgePart->addItem(tr("Stroke %1").arg(i));
+    }
+    edgePart->setCurrentIndex(st.edgeStroke + 1);
+    edgeDelete->setEnabled(stroke);
+    edgeDelete->setToolTip(stroke
+        ? tr("Delete this stroke. The Delete key does it too.")
+        : tr("This deletes a stroke, and none is selected. To turn the cleaning off, set "
+             "Edge opacity to 0."));
+    edgeRows->setSliderReal("edgeOpacity", st.edgeOpacity);
+    edgeRows->setRowToolTip("edgeOpacity", stroke
+        ? tr("How much the edge under this stroke is cleaned, in place of what is set for "
+             "the whole edge. At 0 it is as it was. The next stroke begins with the same.")
+        : tr("How much the edge is cleaned where there is no stroke. How far in it works is "
+             "found for each part: a pixel or two where it is crisp, more in hair and "
+             "feathers. Set it to 0 to clean only where you brush."));
 }
 
 void LayerPanel::startNew()

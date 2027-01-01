@@ -460,6 +460,8 @@ private slots:
 
     void stackRoundTrip();
     void stackRepairsLayers();
+    void cleanEdgeInTheRecipe();
+    void edgeStrokesReplaceWhatIsUnderThem();
     void layerIsAnEditEvenWhenHidden();
     void baseEditsAreSavedWhenHidden();
     void maskIsSavedWhenHidden();
@@ -2944,6 +2946,87 @@ void TstLayers::stackRepairsLayers()
     QVERIFY(t.scopes[1].pixels.cx <= 5.0);
     QVERIFY(t.scopes[1].pixels.size > 0.0);
     QVERIFY(!issues.isEmpty());
+}
+
+void TstLayers::cleanEdgeInTheRecipe()
+{
+    EditStack s = stackWithLayer();
+    PixelContent &c = s.scopes[1].pixels;
+    /* Off, it is not written, and what a bake is remembered by stays what it was. */
+    const QByteArray off = PixelLayer::keyOf(c);
+    QVERIFY(!QJsonDocument(s.toJson()).toJson().contains("edge"));
+    QVERIFY(!off.contains(":e"));
+    c.edgeClean = 0.8f;
+    QVERIFY(c.cleansEdge() && c != stackWithLayer().scopes[1].pixels);
+    const QByteArray on = PixelLayer::keyOf(c);
+    c.edgeClean = 0.4f;
+    QVERIFY(on != off && PixelLayer::keyOf(c) != on);
+    const QByteArray plain = PixelLayer::keyOf(c);
+    auto stroke = [](double x, double amount) {
+        return QJsonObject{{"do", "clean"}, {"pts", QJsonArray{x, 0.5}}, {"size", 20.0},
+                           {"feather", 0.0}, {"flow", amount}};
+    };
+    c.edgeStrokes = LayerStrokes::ToJson({stroke(0.2, 40), stroke(0.8, 0)});
+    QVERIFY(PixelLayer::keyOf(c) != plain);
+    const auto read = LayerStrokes::FromJson(c.edgeStrokes);
+    QCOMPARE(read.size(), size_t(2));
+    QVERIFY(read[1].what == LayerStrokes::Do::Clean && read[1].flow == 0.0);
+    QCOMPARE(LayerStrokes::ToJson(LayerStrokes::ToArray(read)), c.edgeStrokes);
+    QStringList issues;
+    QVERIFY(EditStack::fromBase64(s.toBase64(), nullptr, &issues).scopes[1].pixels == c);
+    QVERIFY2(issues.isEmpty(), qPrintable(issues.join('\n')));
+
+    /* With none for the whole edge the strokes still clean. */
+    PixelContent only = c;
+    only.edgeClean = 0.0f;
+    QVERIFY(only.cleansEdge());
+
+    c.edgeClean = 7.0f;
+    const PixelContent t = EditStack::fromBase64(s.toBase64()).scopes[1].pixels;
+    QCOMPARE(t.edgeClean, 1.0f);
+    /* A bake is no cutout, and neither is paint. */
+    c.bakedFrom = "key";
+    QVERIFY(!c.cleansEdge());
+    c.bakedFrom.clear();
+    c.asset.clear();
+    QVERIFY(!c.cleansEdge());
+}
+
+void TstLayers::edgeStrokesReplaceWhatIsUnderThem()
+{
+    using namespace LayerStrokes;
+    constexpr int kW = 200, kH = 100;
+    Place at;
+    at.toRaster = QTransform::fromScale(kW, kH);
+    at.longEdge = kW;
+    auto stroke = [](double x, double amount, double feather = 0.0) {
+        Stroke s;
+        s.what = Do::Clean;
+        s.size = 20.0;
+        s.feather = feather;
+        s.flow = amount;
+        s.pts = {{x, 0.5}};
+        return s;
+    };
+    auto at100 = [](const std::vector<quint16> &m, int x) {
+        return qRound(m[size_t(kH / 2) * kW + size_t(x)] / 655.35);
+    };
+    QCOMPARE(at100(AmountsOf({}, 0.7f, kW, kH, at), 30), 70);
+    /* Down from the whole edge's; the same again does not add up; the later one wins. */
+    const auto m = AmountsOf({stroke(0.2, 40), stroke(0.2, 40), stroke(0.6, 0),
+                              stroke(0.65, 90)}, 1.0f, kW, kH, at);
+    QCOMPARE(at100(m, 40), 40);
+    QCOMPARE(at100(m, 80), 100);
+    QCOMPARE(at100(m, 105), 0);
+    QCOMPARE(at100(m, 130), 90);
+    /* A soft brush: between the two at its edge. */
+    const auto soft = AmountsOf({stroke(0.5, 0, 100)}, 1.0f, kW, kH, at);
+    QVERIFY(at100(soft, 100) < 5);
+    QVERIFY(at100(soft, 110) > 5 && at100(soft, 110) < 95);
+    /* More strokes than are worked out at once keep their order. */
+    List many;
+    for (int i = 0; i <= 40; ++i) many.push_back(stroke(0.5, i));
+    QCOMPARE(at100(AmountsOf(many, 1.0f, kW, kH, at), 100), 40);
 }
 
 void TstLayers::layerIsAnEditEvenWhenHidden()

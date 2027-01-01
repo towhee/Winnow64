@@ -97,6 +97,7 @@ private slots:
     void altTakesAColor();
     void aPaintLayerIsHeldByItsPaint();
     void aDrawingIsHeldByItsBox();
+    void cleanEdgePaintsSelectsAndDeletes();
     void keysAreClaimedOnlyWhileActive();
 };
 
@@ -572,6 +573,84 @@ void TstLayerTool::aDrawingIsHeldByItsBox()
     /* One that cannot be read is held by the whole layer, so it can still be deleted. */
     c.drawing = R"({"type":"star"})";
     QVERIFY(isNear(bounds(c, kFrame).bottomRight(), QPointF(4000, 3000)));
+}
+
+void TstLayerTool::cleanEdgePaintsSelectsAndDeletes()
+{
+    auto stroke = [](double x0, double x1) {
+        return QJsonObject{{"do", "clean"}, {"pts", QJsonArray{x0, 0.5, (x0 + x1) / 2, 0.5,
+                                                               x1, 0.5}},
+                           {"size", 10.0}, {"feather", 0.0}, {"flow", 40.0}};
+    };
+    PixelContent c = makeContent();
+    c.edgeStrokes = LayerStrokes::ToJson({stroke(0.1, 0.3), stroke(0.6, 0.8)});
+    LayerTool t(makeCanvas());
+    t.setBrush(5.0, 40.0, 30.0);
+    QSignalSpy stroked(&t, &LayerTool::stroked);
+    QSignalSpy clicked(&t, &LayerTool::edgeStrokeClicked);
+    QSignalSpy deleted(&t, &LayerTool::edgeDeleteWanted);
+    t.begin(LayerTool::CleanEdge, c);
+    const QRectF box = bounds(c, kFrame);
+    auto on = [&](double x, double y) {
+        return viewOf(box.topLeft() + QPointF(x * box.width(), y * box.height()));
+    };
+    /* The dot is in the middle of the stroke: a click selects it and paints nothing. */
+    t.move(on(0.7, 0.5), Qt::NoModifier);
+    QCOMPARE(t.cursor().shape(), Qt::PointingHandCursor);
+    t.press(on(0.7, 0.5), Qt::NoModifier);
+    t.release();
+    QCOMPARE(clicked.size(), 1);
+    QCOMPARE(clicked.last().at(0).toInt(), 1);
+    QVERIFY(stroked.isEmpty());
+    /* Beside it, it paints; with Opt it does on the dot as well, with none. */
+    t.move(on(0.45, 0.2), Qt::NoModifier);
+    QCOMPARE(t.cursor().shape(), Qt::BlankCursor);
+    t.press(on(0.45, 0.2), Qt::NoModifier);
+    t.release();
+    QJsonObject s = stroked.last().at(0).toJsonObject();
+    QCOMPARE(s.value("do").toString(), QString("clean"));
+    QCOMPARE(s.value("flow").toDouble(), 30.0);
+    t.press(on(0.7, 0.5), Qt::AltModifier);
+    t.release();
+    s = stroked.last().at(0).toJsonObject();
+    QCOMPARE(s.value("do").toString(), QString("clean"));
+    QCOMPARE(s.value("flow").toDouble(), 0.0);
+    QCOMPARE(clicked.size(), 1);
+    /* Shift goes on from the last stroke of this kind. */
+    t.press(on(0.9, 0.9), Qt::ShiftModifier);
+    t.release();
+    const QJsonArray pts = stroked.last().at(0).toJsonObject().value("pts").toArray();
+    QCOMPARE(pts.size(), 4);
+    QVERIFY(isNear(QPointF(pts[0].toDouble(), pts[1].toDouble()), QPointF(0.8, 0.5)));
+
+    QKeyEvent del(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+    QVERIFY(t.wants(&del) && t.key(&del));
+    QCOMPARE(deleted.size(), 1);
+    t.begin(LayerTool::Erase, c);
+    QVERIFY(!t.wants(&del));
+
+    /* Drawn: the dots only while the pointer is on the photo. */
+    t.begin(LayerTool::CleanEdge, c);
+    auto drawn = [&t] {
+        QImage img(1600, 1200, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        t.paint(&p);
+        p.end();
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                if (qAlpha(img.pixel(x, y))) return true;
+        return false;
+    };
+    t.leave();
+    QVERIFY(!drawn());
+    t.move(on(0.45, 0.2), Qt::NoModifier);
+    QVERIFY(drawn());
+    t.leave();
+    t.setEdgeStroke(1, true);                       // chosen in the panel
+    QVERIFY(drawn());
+    t.setEdgeStroke(1, false);
+    QVERIFY(!drawn());
 }
 
 void TstLayerTool::keysAreClaimedOnlyWhileActive()

@@ -334,6 +334,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     };
     saved("Eraser", layerEraser);
     saved("Paint", layerPaint);
+    saved("CleanEdge", layerClean);
     const QColor color(setting->value("Develop/Paint/color").toString());
     if (color.isValid()) paintColor = color;
     layerPanel->setPaint(paintColor);
@@ -358,6 +359,12 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
         noteEdit(tr("Opacity"), QString::number(percent), "layer/opacity");
         emit paramsChanged();
     });
+    connect(layerPanel, &LayerPanel::edgeOpacityEdited, this,
+            &DevelopProperties::onEdgeOpacity);
+    connect(layerPanel, &LayerPanel::edgeStrokeChosen, this,
+            [this](int i) { onEdgeStrokeChosen(i, true); });
+    connect(layerPanel, &LayerPanel::edgeStrokeDeleted, this,
+            &DevelopProperties::onEdgeStrokeDelete);
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
     connect(layerPanel, &LayerPanel::newRequested, this, &DevelopProperties::onNewWanted);
     connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
@@ -434,12 +441,14 @@ void DevelopProperties::onTextWord(int position)
 
 DevelopProperties::LayerBrush &DevelopProperties::layerBrush()
 {
-    return layerToolMode == LayerTool::Paint ? layerPaint : layerEraser;
+    return layerToolMode == LayerTool::Paint ? layerPaint
+         : layerToolMode == LayerTool::CleanEdge ? layerClean : layerEraser;
 }
 
 QString DevelopProperties::layerBrushKey() const
 {
-    return layerToolMode == LayerTool::Paint ? "Paint" : "Eraser";
+    return layerToolMode == LayerTool::Paint ? "Paint"
+         : layerToolMode == LayerTool::CleanEdge ? "CleanEdge" : "Eraser";
 }
 
 void DevelopProperties::setLayerBrush(double size, double feather)
@@ -501,6 +510,8 @@ bool DevelopProperties::toolSuitsActive(int tool)
     case LayerTool::Move:
     case LayerTool::Erase: return true;
     case LayerTool::Paint: return activePixels().isPaint();
+    /* Picking it up elsewhere would clean a layer that was only looked at. */
+    case LayerTool::CleanEdge: return activePixels().cleansEdge();
     case LayerTool::Shape: return activeShape() != nullptr;
     default:               return false;
     }
@@ -547,7 +558,9 @@ void DevelopProperties::syncLayerPanel()
         const bool above = text ? textFresh && !addsTextToActive()
                          : layerToolMode == LayerTool::Shape ? !drawsOnActive()
                          : layerToolMode == LayerTool::Paint && !paintsOnActive();
-        if ((!above && (!l || !l->enabled)) || layerToolPath != currentImagePath ||
+        if ((!above && (!l || !l->enabled)) ||
+            (layerToolMode == LayerTool::CleanEdge && !activePixels().isPicture()) ||
+            layerToolPath != currentImagePath ||
             (text && !textFresh && !typesOnActive()))
             setLayerTool(LayerTool::Off);                   // comes back here
         else emit layerContentChanged(toolContent());
@@ -612,6 +625,11 @@ void DevelopProperties::syncLayerPanel()
         }
     }
     st.opacity = qRound(l->opacity * 100.0f);
+    fillEdgeState(st);
+    /* Not known until it is decoded, which is not waited for here. */
+    if (st.pasted && LayerAssets::IsLoaded(currentImagePath, l->pixels.asset))
+        if (const auto p = LayerAssets::Pixels(currentImagePath, l->pixels.asset))
+            st.cutOut = !p->level(0)->opaque;
     st.shown = l->enabled;
     st.problem = layerProblem(l->pixels);
     st.partly = layerProblem(l->pixels, /*toWorkOn=*/true).isEmpty();
@@ -655,6 +673,7 @@ void DevelopProperties::setLayerTool(int mode)
         else if (!l->enabled)
             why = tr("%1 is hidden. Click its eye in Layers to show it first.").arg(l->name);
         else why = layerProblem(l->pixels, /*toWorkOn=*/true);
+        if (why.isEmpty() && l && mode == LayerTool::CleanEdge) why = edgeProblem(*l);
         if (why.isEmpty() && (!layerFrame || layerFrame().isEmpty()))
             why = tr("The photo is still being prepared for Develop. Try again in a moment.");
         if (!why.isEmpty()) {
@@ -699,6 +718,7 @@ void DevelopProperties::setLayerTool(int mode)
     }
     layerToolMode = mode;
     layerToolPath = mode == LayerTool::Off ? QString() : currentImagePath;
+    edgeStroke = -1;
     if (mode != LayerTool::Paint) paintFresh = false;
     if (mode != LayerTool::Shape) shapeFresh = shapeNew = false;
     if (mode != LayerTool::Text) textFresh = textNew = false;
@@ -711,6 +731,7 @@ void DevelopProperties::setLayerTool(int mode)
     if (mode == LayerTool::Text) takeKeys();
     else if (mode != LayerTool::Off && mode != LayerTool::Shape)
         sendLayerBrush();                               // each has its own
+    if (mode == LayerTool::CleanEdge) beginEdge();
 }
 
 void DevelopProperties::paintNewLayer()
@@ -901,6 +922,7 @@ void DevelopProperties::onLayerField(int field, double value)
 void DevelopProperties::onLayerStroked(const QJsonObject &stroke, bool done)
 {
     const QString what = stroke.value("do").toString();
+    if (what == QLatin1String("clean")) { onEdgeStroked(stroke, done); return; }
     const bool paint = what == QLatin1String("paint");
     if (!layerStrokeOpen) {
         if (paint && !paintsOnActive() && !insertPaintLayer()) return;
@@ -1078,6 +1100,8 @@ void DevelopProperties::resetPixelLayer()
         c.strokeAsset.clear();
     }
     l->opacity = 1.0f;
+    c.edgeClean = 0.0f;
+    c.edgeStrokes.clear();
     /* The menu's own words; an annotation layer's have its name in them, so no scope. */
     const bool annotation = c.isPaint() || c.isDrawing();
     noteScopeEdit(annotation ? QString() : historyScopeLabel(),
