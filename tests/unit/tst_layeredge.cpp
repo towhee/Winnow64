@@ -15,6 +15,9 @@
         and so is a picture with no outline;
       - the reach is found: where the outline goes from crisp to out of focus all of the
         rim goes, and the crisp part keeps the subject's own light and dark;
+      - a mask with a hard edge, which shows no background on its own, is cleaned too, and
+        left alone when it was cut inside the rim;
+      - the lens's violet line goes too, off a hard edge and a soft one;
       - half the amount does half the work, and a halved copy looks like the full one.
 */
 
@@ -100,25 +103,26 @@ Bitmap Cut(const Scene &s)
     return b;
 }
 
-/* Laid over kGround, as the layers are mixed. */
-cv::Vec3f Over(const Bitmap &b, int x, int y)
+/* Laid over another color, as the layers are mixed. */
+cv::Vec3f Over(const Bitmap &b, int x, int y, const cv::Vec3f &ground = kGround)
 {
     const quint16 *p = b.px.data() + (size_t(y) * b.w + x) * 4;
     cv::Vec3f o;
     for (int c = 0; c < 3; ++c)
-        o[c] = p[c] / 65535.0f + kGround[c] * (1.0f - p[3] / 65535.0f);
+        o[c] = p[c] / 65535.0f + ground[c] * (1.0f - p[3] / 65535.0f);
     return o;
 }
 
-/* How far it is from the subject alone over kGround: root mean square, 0..1. */
-double Error(const Bitmap &b, const Scene &s, const cv::Rect &in = cv::Rect(0, 0, kW, kH))
+/* How far it is from the subject alone over that color: root mean square, 0..1. */
+double Error(const Bitmap &b, const Scene &s, const cv::Rect &in = cv::Rect(0, 0, kW, kH),
+             const cv::Vec3f &ground = kGround)
 {
     double sum = 0;
     for (int y = in.y; y < in.y + in.height; ++y)
         for (int x = in.x; x < in.x + in.width; ++x) {
             const float t = std::min(s.mask.at<float>(y, x), s.share.at<float>(y, x));
-            const cv::Vec3f d = Over(b, x, y) - (s.subject.at<cv::Vec3f>(y, x) * t +
-                                                 kGround * (1.0f - t));
+            const cv::Vec3f d = Over(b, x, y, ground) -
+                                (s.subject.at<cv::Vec3f>(y, x) * t + ground * (1.0f - t));
             sum += d.dot(d) / 3.0;
         }
     return std::sqrt(sum / in.area());
@@ -144,6 +148,10 @@ private slots:
     void nothingToClean();
     void followsTheAmount();
     void halvedCopyLooksTheSame();
+    void cleansAHardEdge();
+    void leavesAHardEdgeWithoutARim();
+    void takesTheLensFringeOff_data();
+    void takesTheLensFringeOff();
 };
 
 void TstLayerEdge::removesTheRim_data()
@@ -353,6 +361,101 @@ void TstLayerEdge::halvedCopyLooksTheSame()
         }
     const double rms = std::sqrt(sum / (got.w * got.h));
     QVERIFY2(rms < 0.006, qPrintable(QString::number(rms)));
+}
+
+/* The photo's edge is a soft one, the mask's is not: at is where it cuts. */
+static Bitmap HardCut(Scene s, float at)
+{
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x)
+            s.mask.at<float>(y, x) = s.share.at<float>(y, x) > at ? 1.0f : 0.0f;
+    return Cut(s);
+}
+
+void TstLayerEdge::cleansAHardEdge()
+{
+    /* It did nothing at all: every pixel came out as it went in (2027-01-02). Each over a
+       ground its rim shows on. Where the cut is, no pixel is pure background, so over one
+       like the old background the subject comes out a little slimmer than it is. */
+    const cv::Rect all(0, 0, kW, kH);
+    for (bool bright : {true, false}) {
+        const Scene s = bright ? Plain(kSubject, kWhite)
+                               : Plain(cv::Vec3f(0.80f, 0.78f, 0.74f), kDark);
+        const cv::Vec3f ground = bright ? kGround : kWhite;
+        const Bitmap b = HardCut(s, 0.15f), out = LayerEdge::Cleaned(b, 1, 1);
+        QVERIFY(LayerEdge::HardEdged(b));
+        const double before = Error(b, s, all, ground), after = Error(out, s, all, ground);
+        QVERIFY2(after < before * 0.2,
+                 qPrintable(QString("%1 -> %2").arg(before).arg(after)));
+        for (size_t i = 3; i < b.px.size(); i += 4) QVERIFY(out.px[i] <= b.px[i]);
+    }
+    QVERIFY(!LayerEdge::HardEdged(Cut(Plain(kSubject, kWhite))));
+}
+
+void TstLayerEdge::leavesAHardEdgeWithoutARim()
+{
+    /* Streaks of the subject's own on the outline are its lightest pixels, not a rim. */
+    Scene s = Plain(kSubject, kWhite);
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x)
+            s.subject.at<cv::Vec3f>(y, x) *= (y / 3) % 2 ? 1.3f : 0.7f;
+    const Bitmap b = HardCut(s, 0.9999f), out = LayerEdge::Cleaned(b, 1, 1);
+    double sum = 0;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) {
+            const cv::Vec3f d = Over(out, x, y) - Over(b, x, y);
+            sum += d.dot(d) / 3.0;
+        }
+    const double rms = std::sqrt(sum / (kW * kH));
+    QVERIFY2(rms < 0.003, qPrintable(QString::number(rms)));
+}
+
+void TstLayerEdge::takesTheLensFringeOff_data()
+{
+    QTest::addColumn<bool>("hard");
+    QTest::addColumn<bool>("bright");
+    QTest::newRow("hard edge, off white") << true << true;
+    QTest::newRow("soft edge, off white") << false << true;
+    QTest::newRow("soft edge, off dark") << false << false;
+}
+
+void TstLayerEdge::takesTheLensFringeOff()
+{
+    /* Blue a little to the right of green and red, as a lens does it: violet on one side
+       and yellow on the other. An edge in focus: on one far out of it the blue goes
+       deeper than is looked. */
+    QFETCH(bool, hard);
+    QFETCH(bool, bright);
+    Scene s = bright ? Plain(cv::Vec3f(0.33f, 0.28f, 0.22f), kWhite)
+                     : Plain(cv::Vec3f(0.78f, 0.76f, 0.75f), kDark);
+    s.share = Disc(1.5);
+    s.mask = s.share.clone();
+    const float own = s.subject.at<cv::Vec3f>(0, 0)[2];
+    const Bitmap plain = hard ? HardCut(s, 0.15f) : Cut(s);
+    Bitmap b = plain;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 2; x < kW; ++x) {
+            quint16 *p = b.px.data() + (size_t(y) * b.w + x) * 4;
+            const float t = s.share.at<float>(y, x - 2);
+            p[2] = quint16(p[3] * PixelLayer::encode(
+                       t * PixelLayer::decode(own) +
+                       (1 - t) * PixelLayer::decode(s.background[2])) + 0.5f);
+        }
+    /* The most that one channel is over another, for what shows. */
+    auto most = [](const Bitmap &m, int a, int c) {
+        float v = -1.0f;
+        for (size_t i = 0; i < m.px.size(); i += 4)
+            v = std::max(v, (float(m.px[i + a]) - float(m.px[i + c])) / 65535.0f);
+        return v;
+    };
+    const Bitmap out = LayerEdge::Cleaned(b, 1, 1), clean = LayerEdge::Cleaned(plain, 1, 1);
+    QVERIFY2(most(b, 2, 1) > 0.05f, qPrintable(QString::number(most(b, 2, 1))));
+    QVERIFY2(most(out, 2, 1) < 0.02f, qPrintable(QString::number(most(out, 2, 1))));
+    QVERIFY2(most(out, 1, 0) < most(clean, 1, 0) + 0.02f,
+             qPrintable(QString::number(most(out, 1, 0))));
+    if (hard) return;                   // never cleaned in a halved copy (LayerFringe)
+    const Bitmap half = LayerEdge::Cleaned(*PixelLayer::Source(b).level(1), 1, 0.5f);
+    QVERIFY2(most(half, 2, 1) < 0.03f, qPrintable(QString::number(most(half, 2, 1))));
 }
 
 QTEST_GUILESS_MAIN(TstLayerEdge)

@@ -141,6 +141,12 @@ constexpr float kTogether = 16.0f, kGradual = 8.0f, kHairs = 10.0f;
 constexpr float kNear = 8.0f, kOwn = 1.5f, kVaries = 0.12f;
 constexpr float kShows = 0.10f;         // this share of background in a band is a rim
 constexpr float kGaps = 0.02f;          // this share of a band's pixels, all but sky
+/* A hard edge, in the same pixels: how far along the outline the background's color is
+   looked for, and how far in the subject is its own. */
+constexpr float kAlong = 100.0f;
+constexpr int   kOwnReach = 2;          // the reach of 6 pixels
+/* A lens's color fringe there: this far in all of it, and none from twice as far. */
+constexpr float kFringe = 5.0f;
 
 class Cleaner
 {
@@ -154,9 +160,66 @@ public:
         while (first < kReaches - 2 && full(first) * scale < 1.0f) ++first;
         findDepth();
         for (int j = first; j < kReaches; ++j) findColors(j);
+        hard = LayerEdge::HardEdged(b);
+        if (hard) {
+            findFarColor();
+            findRim();
+        }
         for (int j = first; j < kReaches; ++j) findVariety(j);
         findReach();
         return cleaned();
+    }
+
+    /*
+        THE LENS'S COLOR FRINGE. A lens puts blue, and some red, a little
+        beside green, so the background's blue reaches further into the subject than its
+        green: a violet line, which is no mix of the two colors and is left by the cleaning.
+        Each channel has its own share of background here, and blue keeps no more than
+        green; red neither, where there is too much blue. On the far side of the subject
+        the fringe is yellow, and red taken out of that would leave it green.
+        Measured from the subject beside it, so a subject that is blue stays so.
+        Blue is only ever taken out: a yellow leg under a white belly has less than its
+        share, and keeps its color.
+    */
+    PixelLayer::Bitmap withoutFringe()
+    {
+        while (first < kReaches - 2 && full(first) * scale < 1.0f) ++first;
+        findDepth();
+        const int from = std::max(first, kOwnReach);
+        findColors(from);
+        if (LayerEdge::HardEdged(b)) findFarColor();
+        findRim();
+        PixelLayer::Bitmap out = b;
+        const float in = kFringe * scale;
+        LensCorrect::forRows(h, [&](int y) {
+            quint16 *o = out.px.data() + size_t(y) * size_t(w) * 4;
+            const float *d = depth.ptr<float>(y);
+            for (int x = 0; x < w; ++x, o += 4) {
+                if (d[x] >= in * 2.0f || o[3] < kFaintest) continue;
+                const Pair two = colors(x, y, from);
+                if (two.known < 1e-3f) continue;
+                const float k = amount * rim.at(x, y)[0] *
+                                (1.0f - Smooth(d[x], in, in * 2.0f));
+                const cv::Vec3f L = ColorOf(o, linear), D = two.background - two.subject;
+                if (k <= 0.0f || std::abs(D[1]) < 0.1f) continue;
+                const float green = (L[1] - two.subject[1]) / D[1];
+                float fringed = k;
+                for (int c : {2, 0}) {
+                    if (std::abs(D[c]) < 0.1f) break;
+                    /* As much as goes with its green. A pixel with no background in it is
+                       a lighter or darker one of the subject's own. */
+                    const float with = green > 0.0f
+                        ? two.subject[c] + D[c] * green
+                        : two.subject[c] * L[1] / std::max(two.subject[1], 1e-4f);
+                    fringed *= Smooth((L[c] - with) / std::abs(D[c]), 0.005f, 0.02f);
+                    if (fringed <= 0.0f) break;
+                    const float to = L[c] + (with - L[c]) * fringed;
+                    o[c] = quint16(std::min(PixelLayer::encode(std::clamp(to, 0.0f, 1.0f)) *
+                                                o[3] + 0.5f, float(o[3])));
+                }
+            }
+        });
+        return out;
     }
 
 private:
@@ -216,6 +279,68 @@ private:
         }), cell, r);
     }
 
+    /*
+        A HARD EDGE has no pixel that is all but background, so what the background looks
+        like is read from the rim: of the pixels on the outline, those least like the
+        subject further in are nearly pure background. They are looked for a long way
+        along it, since in many places none is as pure.
+    */
+    void findFarColor()
+    {
+        const int from = std::max(first, kOwnReach);
+        const float line = std::max(1.5f, 1.5f * scale);
+        const int cell = std::max(2, int(kAlong * scale / 6.0f));
+        cv::Mat far = sums(cell, [&](cv::Vec4f &to, const quint16 *p, float d, int x, int y) {
+            if (d <= 0.0f || d > line) return;
+            const cv::Vec4f s = subject[from].at(x, y);
+            if (s[3] < 1e-3f) return;
+            const cv::Vec3f c = ColorOf(p, linear);
+            const cv::Vec3f off = c - cv::Vec3f(s[0], s[1], s[2]) * (1.0f / s[3]);
+            to += Weighed(c, std::pow(off.dot(off), 4.0f));
+        });
+        cv::GaussianBlur(far, far, cv::Size(0, 0), kAlong * scale / cell,
+                         kAlong * scale / cell, cv::BORDER_CONSTANT);
+        for (int y = 0; y < far.rows; ++y) {
+            cv::Vec4f *m = far.ptr<cv::Vec4f>(y);
+            for (int x = 0; x < far.cols; ++x)
+                m[x] = m[x][3] > 1e-20f ? m[x] * (1.0f / m[x][3]) : cv::Vec4f(0, 0, 0, 0);
+        }
+        for (int j = first; j < kReaches; ++j) background[j] = Around(far, cell);
+    }
+
+    /* A cutout with no rim has such pixels too, and they are the subject's own. So how
+       much of a rim there is at each place counts as well: how much more of the
+       background's color there is on the outline than further in. */
+    void findRim()
+    {
+        const int from = std::max(first, kOwnReach);
+        const float line = std::max(1.5f, 1.5f * scale);
+        const int fine = std::max(2, int(4 * scale));
+        auto shareWhere = [&](float d0, float d1) {
+            return MeanOf(sums(fine, [&](cv::Vec4f &to, const quint16 *p, float d, int x,
+                                         int y) {
+                if (d <= d0 || d > d1) return;
+                const Pair two = colors(x, y, from);
+                if (two.known < 1e-3f) return;
+                to += Weighed(cv::Vec3f(1.0f - MixOf(ColorOf(p, linear), two).along, 0, 0),
+                              1.0f);
+            }), fine, kTogether * scale);
+        };
+        const float deep = full(from) * scale;
+        const Around on = shareWhere(0.0f, line), in = shareWhere(deep, deep * 2.0f);
+        cv::Mat much(on.cells.size(), CV_32F);
+        for (int y = 0; y < much.rows; ++y)
+            for (int x = 0; x < much.cols; ++x) {
+                const cv::Vec4f &o = on.cells.at<cv::Vec4f>(y, x);
+                const cv::Vec4f &i = in.cells.at<cv::Vec4f>(y, x);
+                const float more = o[3] > 0.0f ? o[0] / o[3] - (i[3] > 0.0f ? i[0] / i[3]
+                                                                            : 0.0f)
+                                               : 0.0f;
+                much.at<float>(y, x) = Smooth(more, 0.04f, 0.10f);
+            }
+        rim = Field<1>(much, fine);
+    }
+
     /* How much the subject's own lightness varies past the reach j. */
     void findVariety(int j)
     {
@@ -263,11 +388,15 @@ private:
         cv::Mat reaches(size, CV_32F, cv::Scalar(float(first)));
         cv::Mat holds(size, CV_32F, cv::Scalar(1));
         Around before;                                  // the band before's color
+        /* A hard edge cuts across feathers and the gaps between them, and the color of
+           the background is known all along it: shorter stretches are judged. */
+        const float near = hard ? 0.3f : 1.0f;
         const float hairs = std::max(float(first), std::log2(kHairs / kLeast));
 
         for (int j = first; j + 1 < kReaches; ++j) {
             const float r = px(j);
-            const double together = std::max(2.0 * r, double(kTogether * scale));
+            const double together = std::max((hard ? 1.0 : 2.0) * r,
+                                             double(kTogether * near * scale));
             const Around band = MeanOf(sums(cell, [&](cv::Vec4f &to, const quint16 *p,
                                                       float d, int, int) {
                 if (d >= r && d < r * 2.0f) to += Weighed(ColorOf(p, linear), 1.0f);
@@ -285,7 +414,7 @@ private:
                     const Mix m = MixOf(ColorOf(p, linear), turned);
                     to += Weighed(cv::Vec3f(Smooth(m.along, 0.4f, 0.7f) * m.pure, 0, 0),
                                   1.0f);
-                }), cell, std::max(double(r), double(kTogether * scale)));
+                }), cell, std::max(double(r), double(kTogether * near * scale)));
 
             LensCorrect::forRows(size.height, [&](int cy) {
                 float *to = reaches.ptr<float>(cy), *hold = holds.ptr<float>(cy);
@@ -321,7 +450,7 @@ private:
             before = band;
         }
         fromTheOutline(reaches, cell);
-        const double s = std::max(1.0, double(kGradual * scale) / cell);
+        const double s = std::max(1.0, double(kGradual * near * scale) / cell);
         cv::GaussianBlur(reaches, reaches, cv::Size(0, 0), s, s, cv::BORDER_REPLICATE);
         reach = Field<1>(reaches, cell);
     }
@@ -370,6 +499,7 @@ private:
                 if (two.known < 1e-3f) continue;
                 float k = amount * Smooth(Apart(two), 0.08f, 0.25f) *
                           (1.0f - Smooth(d[x], r, r * 2.0f));
+                if (hard) k *= rim.at(x, y)[0];
                 if (k <= 0.0f) continue;
                 /* How far toward the background the subject's own lightness goes. At the
                    outline itself nothing says a light pixel is the subject's. */
@@ -451,13 +581,34 @@ private:
     cv::Mat depth;
     Around subject[kReaches], background[kReaches], variety[kReaches];
     Field<1> reach;
+    bool hard = false;
+    Field<1> rim;                       // is there one? 0..1
 };
 
 } // namespace
+
+bool LayerEdge::HardEdged(const PixelLayer::Bitmap &b)
+{
+    if (!b.isValid() || b.opaque) return false;
+    /* A soft edge has pixels that are nearly clear all along it. */
+    std::vector<size_t> faint(size_t(b.h), 0), line(size_t(b.h), 0);
+    LensCorrect::forRows(b.h, [&](int y) {
+        const quint16 *p = b.px.data() + size_t(y) * size_t(b.w) * 4 + 3;
+        for (int x = 0; x < b.w; ++x, p += 4) {
+            if (*p >= kFaintest && *p < 13107) ++faint[size_t(y)];          // a fifth
+            if (x && (*p >= 32768) != (p[-4] >= 32768)) ++line[size_t(y)];
+        }
+    });
+    size_t soft = 0, crossed = 0;
+    for (size_t y = 0; y < faint.size(); ++y) { soft += faint[y]; crossed += line[y]; }
+    return soft * 20 < crossed;
+}
 
 PixelLayer::Bitmap LayerEdge::Cleaned(const PixelLayer::Bitmap &b, float amount,
                                       float scale)
 {
     if (!b.isValid() || b.opaque || amount <= 0.0f) return b;
-    return Cleaner(b, std::min(amount, 1.0f), scale).run();
+    amount = std::min(amount, 1.0f);
+    const PixelLayer::Bitmap plain = Cleaner(b, amount, scale).withoutFringe();
+    return Cleaner(plain, amount, scale).run();
 }

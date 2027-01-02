@@ -177,10 +177,32 @@ LayerFringe::EdgeCleaned(const std::shared_ptr<const PixelLayer::Source> &source
                          const PixelContent &c)
 {
     if (!source || !c.cleansEdge()) return source;
+    /* A hard edge has to be cleaned in the full picture, whatever size is asked for:
+       halving mixes the clear pixels in, and a copy no longer shows that it is hard. */
+    struct Hard {
+        QMutex mutex;
+        bool known = false;
+        std::shared_ptr<const PixelLayer::Source> cleaned;      // null = a soft edge
+    };
+    const auto hard = std::make_shared<Hard>();
+    const std::weak_ptr<const PixelLayer::Source> from = source;
     const auto clean = Made(source, What::Edge, 1.0f, 0.0f, QString(),
-                            [](const PixelLayer::Bitmap &b, double scale) {
-                                return LayerEdge::Cleaned(b, 1.0f, float(scale));
-                            });
+                            [hard, from](const PixelLayer::Bitmap &b, double scale) {
+        {
+            QMutexLocker lk(&hard->mutex);
+            const auto whole = hard->known ? nullptr : from.lock();
+            if (whole) {
+                const auto full = whole->level(0);
+                if (LayerEdge::HardEdged(*full))
+                    hard->cleaned = std::make_shared<const PixelLayer::Source>(
+                        LayerEdge::Cleaned(*full, 1.0f, 1.0f));
+                hard->known = true;
+            }
+            if (hard->cleaned)
+                return *hard->cleaned->level(qRound(std::log2(1.0 / scale)));
+        }
+        return LayerEdge::Cleaned(b, 1.0f, float(scale));
+    });
     if (c.edgeClean >= 1.0f && c.edgeStrokes.isEmpty()) return clean;
     const QSizeF full(source->width(), source->height());
     const float whole = c.edgeClean;

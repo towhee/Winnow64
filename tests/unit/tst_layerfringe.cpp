@@ -10,7 +10,8 @@
 
       - a fringe inside the picture goes, opaque or not, and coverage never changes;
       - a cutout's outline is not taken for an edge: a purple cutout stays as it is;
-      - amounts of 0 are the source itself, and a halved copy is corrected as itself.
+      - amounts of 0 are the source itself, and a halved copy is corrected as itself;
+      - but a hard edge is cleaned in the full picture, and that is halved.
 */
 
 using PixelLayer::Bitmap;
@@ -89,6 +90,7 @@ private slots:
     void sourceAndLevels();
     void edgeAndFringe();
     void edgeStrokesHaveTheirOwnAmount();
+    void hardEdgeIsTheSameAtEverySize();
 };
 
 void TstLayerFringe::removesFringe()
@@ -215,6 +217,28 @@ void TstLayerFringe::edgeStrokesHaveTheirOwnAmount()
             }
         QVERIFY(changed[0] > 20 && changed[1] > 20);        // the edge is in both parts
     }
+}
+
+void TstLayerFringe::hardEdgeIsTheSameAtEverySize()
+{
+    /* A halved copy of a hard edge has half clear pixels, and looks like a soft one. */
+    auto hard = [](int x, int y) { return Disc(x, y) > 0.0f ? 1.0f : 0.0f; };
+    cv::Mat m(kH, kW, CV_32FC3);
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) {
+            const float a = Disc(x, y);             // a dark disc on a white sky
+            const float v = PixelLayer::encode(a * 0.05f + (1.0f - a) * 0.85f);
+            m.at<cv::Vec3f>(y, x) = cv::Vec3f(v, v, v);
+        }
+    const Bitmap b = ToBitmap(m, hard);
+    const auto src = std::make_shared<const Source>(b);
+    PixelContent c;
+    c.asset = "hard";
+    c.edgeClean = 1.0f;
+    const auto out = LayerFringe::EdgeCleaned(src, c);
+    const auto small = out->level(1);               // asked for first, as a proxy does
+    QVERIFY(out->level(0)->px != b.px);
+    QVERIFY(small->px == Source(LayerEdge::Cleaned(b, 1.0f, 1.0f)).level(1)->px);
 }
 
 QTEST_GUILESS_MAIN(TstLayerFringe)

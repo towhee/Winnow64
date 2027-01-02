@@ -45,6 +45,11 @@
     with those around it, and that is taken out. How it differs from them is kept, as far as
     the subject varies further in. One that differs by far more is a gap between hairs.
 
+    A HARD EDGE (Subject (fast), a Lasso without feather) never fades out, so the
+    background is not seen there on its own. Its color is then read from the rim: the
+    pixels on the outline least like the subject further in. A place where the outline has
+    no more of that color than further in has no rim, and is left alone.
+
     WHERE THERE IS NOTHING TO GO BY, NOTHING IS DONE: where subject and background are
     alike, where a pixel is no mix of the two (a yellow leg under a white belly), and
     further inside than twice the reach.
@@ -54,6 +59,10 @@ namespace LayerEdge {
 /* One bitmap cleaned. amount 0..1; scale: this bitmap's size over the full picture's.
    Any thread. */
 PixelLayer::Bitmap Cleaned(const PixelLayer::Bitmap &b, float amount, float scale);
+
+/* Has it next to no pixels that are nearly clear (Subject (fast), a Lasso without
+   feather)? Asked of the full picture only: halving gives any edge some. */
+bool HardEdged(const PixelLayer::Bitmap &b);
 
 } // namespace LayerEdge
 
