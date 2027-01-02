@@ -79,7 +79,6 @@
     - [2.15.6 File Operations (P3)](#2156-file-operations-p3)
     - [2.15.7 Catalog-Wide Keyword Rewrites (P4)](#2157-catalog-wide-keyword-rewrites-p4)
   - [2.16 Investigations and Fixes](#216-investigations-and-fixes)
-  - [2.17 Tooltip Width](#217-tooltip-width)
     - [2.16.1 Two Aborts From Holding What the Model Threw Away](#2161-two-aborts-from-holding-what-the-model-threw-away)
       - [2.16.1.1 A Proxy Index Does Not Survive a Filter Change](#21611-a-proxy-index-does-not-survive-a-filter-change)
       - [2.16.1.2 An Invalid QVariant Is Not Equal to 0](#21612-an-invalid-qvariant-is-not-equal-to-0)
@@ -87,6 +86,14 @@
       - [2.16.2.1 Opening an Image Directly Crashed](#21621-opening-an-image-directly-crashed)
       - [2.16.2.2 The Icon Delegate Painted From Uninitialised Members](#21622-the-icon-delegate-painted-from-uninitialised-members)
       - [2.16.2.3 A Column Width Was Measured From a Thousand Rows](#21623-a-column-width-was-measured-from-a-thousand-rows)
+  - [2.17 Tooltip Width](#217-tooltip-width)
+  - [2.18 UI Design Guidelines](#218-ui-design-guidelines)
+    - [2.18.1 Aesthetics (Symmetrical, Consistent, Clean)](#2181-aesthetics-symmetrical-consistent-clean)
+    - [2.18.2 Discoverability (the User Can See What to Do)](#2182-discoverability-the-user-can-see-what-to-do)
+    - [2.18.3 Prepare the Next Action](#2183-prepare-the-next-action)
+    - [2.18.4 Status (the User Always Knows What Is Happening)](#2184-status-the-user-always-knows-what-is-happening)
+    - [2.18.5 Checklist](#2185-checklist)
+    - [2.18.6 Where Winnow Does Not Follow These Yet](#2186-where-winnow-does-not-follow-these-yet)
 - [3 Folder Loading](#3-folder-loading)
   - [3.1 Overview](#31-overview)
     - [3.1.1 Phase 1: Build the DataModel (GUI Thread)](#311-phase-1-build-the-datamodel-gui-thread)
@@ -2187,6 +2194,85 @@ How it hooks in (Qt 6.11 qtooltip.cpp), because QToolTip::showText has two paths
 The tooltip TEXT is never changed, only the label's word wrap and size. QToolTip decides whether a tip "changed" by comparing the label text with the next request; altered text would re-place the tip on every mouse move.
 
 The width scales with the tooltip font (G::fontSize via WidgetCSS::toolTip), since it is measured in average character widths of that font.
+
+### 2.18 UI Design Guidelines
+
+The user's rules for every panel, dialog and tool (2027-01-02), built on four goals: aesthetics, discoverability, preparing the next action, and status. They apply to new UI and to any UI that is changed. Most of them were in use before they were collected here; the links lead to the detail.
+
+#### 2.18.1 Aesthetics (Symmetrical, Consistent, Clean)
+
+- USE WHAT IS THERE before making a new control. In Develop: PanelEditor and PanelParts::Rows with addSlider / addCheckbox, GradientHeader for a band, BarBtn for a small button, FinishRow for the end of a tool's panel. A dialog follows HdrMergeDlg (`ImageMerge/hdrmergedlg.cpp`).
+- SYMMETRY. A group of buttons is centered, and a button at one end is balanced by the same space at the other (the Develop action row, FinishRow::addHelp). All captions in a panel start at one left edge, and all values at another.
+- THE SAME THING IS IN THE SAME PLACE. A header or row ends with the eye, then [:]. A panel's [?] is at the top right of its body, under the last button of its header. Replace, Transform and Raw have theirs in the header, from before this rule; ask the user before moving them.
+- THE ORDER IN A LAYER PANEL is action buttons, separator, explanation, settings, finish row. Only the settings of the button that is pressed are shown.
+- A NUMBER is a slider with an edit box. A choice of a few is radio buttons or a dropdown. Where there is a color, Opacity is below it.
+- NEVER CROWDED. A combo fits its longest item, an edit fills its column, rows have space between them, and a dialog opens at a size where nothing wraps or is cut off. When in doubt, make it bigger. Help pages too: [20.1.1](#2011-spacing-no-crowded-pages).
+- COLORS are G:: values set in WidgetCSS::styleGlobals, never literals ([2.8](#28-ui-style-values)). In a list, selected is blue (G::selectionColor) and mouse over is gray (G::groupSeparatorColor).
+
+#### 2.18.2 Discoverability (the User Can See What to Do)
+
+- A VISIBLE WAY IN. Every feature has a button, a menu item or a panel row. A key, a modifier, a drag or a right-click is a shortcut to it, never the only way.
+- TOOLTIPS. Every button has one: what it does, then its key. A menu item shows its key ([7.5.8](#758-discoverability)). Write plain sentences and let them wrap by themselves ([2.17](#217-tooltip-width)).
+- GREYED WITH A REASON. What cannot be used is greyed and says why before the user tries it, in the panel or its tooltip ([11.19](#1119-develop-alerts-and-the-greyed-panel-severity-rows-disabled-states)). The macOS menu bar shows no tooltips, so there the reason is in the item's name ("Image from Clipboard (no picture copied)"), or the item stays on and a popup says why.
+- SAY WHAT THE PRESSED BUTTON DOES, and what to do on the photo, directly under the buttons: "Click the photo where the text should start, then type."
+- HELP. Every specialty panel has a [?] that opens its own section, not a general page ([20.5](#205-develop-panel-help-pages)).
+- ONE NAME PER THING: Base, mask, image layer, annotation (text, shapes and paint together), cutout, "Remove from Catalog". An AI feature is named for what it finds, never for its model.
+
+#### 2.18.3 Prepare the Next Action
+
+When the user chooses something, Winnow does everything up to the next decision that is really the user's. After a menu item, a button or a key starts a tool:
+
+1. Its panel can be seen: the dock is shown and in front, the section is unfolded, and it is scrolled into view.
+2. The button for what was started is pressed in.
+3. The settings are those of the new item, with the values used last.
+4. The keys and the pointer are ready: the caret in the text box, the brush cursor on the photo.
+5. A line says what to do next.
+6. The tool that was in hand before is finished first, and its work is kept.
+7. It is the same from the menu, the button and the key.
+
+Example: Annotations > Text opens Text Parameters, with New pressed in, the caret ready, and "Click the photo where the text should start, then type."
+
+The limits:
+
+- Only when the user starts something, never because the selection or the photo changed. A panel must not jump while the user is working in it.
+- A panel the user folds again while the tool is in hand stays folded.
+- A tool that cannot start says why and changes nothing.
+- When it is finished, the tool is put away and what it made stays selected, ready to adjust.
+
+#### 2.18.4 Status (the User Always Knows What Is Happening)
+
+- WHAT IS ON. The tool's button is lit, and its panel ends with a FinishRow that names the keys to finish or cancel. Cancel is there only where Esc really drops something (FINISH ROW in [11.15.8](#11158-the-submask-list)).
+- WHAT WILL CHANGE. Say so when the settings affect several items or several photos ([11.19.1](#11191-alert-rows)).
+- WAITING. A short wait has a busy cursor. Anything that might reach 1 second has a named popup (G::popup->showPopupNow) or a progress row in the status bar ([5.2.1](#521-the-progress-widget)), which is closed last, after all the work.
+- HOW IT ENDED. A failure, or a search that found nothing, is told to the user and not only logged.
+- NEVER A WRONG PICTURE. While the right one is not ready, the last correct one stays, with an indicator. A picture that gets sharper is fine; one that is replaced by a different one is a bug.
+
+#### 2.18.5 Checklist
+
+Answer these before UI work is called done, and tell the user about every "no".
+
+1. Is it built from the existing parts, and does it look like the panels beside it?
+2. Is it aligned and balanced, with nothing wrapped, cut off or crowded in the narrowest dock and at a large font size?
+3. Are the eye, [:] and [?] where they are everywhere else?
+4. Can it be found without knowing a key, a modifier or a right-click?
+5. Does every control have a tooltip, and everything greyed a reason?
+6. Does starting it from the menu, the button and the key give the same result: panel in view and unfolded, button pressed in, focus ready?
+7. Does the panel say what to do next?
+8. Can the user see that it is on, and how to finish or cancel it?
+9. Is every wait announced, and every failure or empty result told?
+10. Are the words the agreed ones, and are the help page and the shortcut lists up to date?
+
+#### 2.18.6 Where Winnow Does Not Follow These Yet
+
+Found on 2027-01-02 by reading the code, not by running Winnow, and not fixed. It is not a full check of every panel and dialog. Take a line out when it is fixed.
+
+- A Text, Shapes, Paint or Image Parameters section that was left folded stays folded when its tool starts. DevelopProperties::beginText and beginShape unfold only the Layers bar above it, and LayerPanel::setState follows the saved fold.
+- Nothing scrolls a tool's panel into view: developScroll (`Main/initialize.cpp`) is never asked to.
+- Paint, Eraser, Clean Edge and Properties, started by key or from the Develop menu, do not bring the Develop dock to the front (MW::toggleLayerTool). Text and Shapes do, through MW::readyToDraw.
+- Replace does not either (MW::toggleDevelopReplace).
+- The Export, Keyword Audit, Keyword Tidy, Save Develop Preset and Query Builder dialogs have no help button.
+
+The closest model for the first four is starting a mask: MW::developNewScope brings the dock to the front, and MaskPanel::beginPending unfolds the panel. It does not scroll either.
 
 ## 3 Folder Loading
 

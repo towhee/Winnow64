@@ -16,6 +16,10 @@
   missing `return` crashed startup). Include paths must match the file's real case
   (Linux is case-sensitive). Linux builds and tests on the Ubuntu VM — see
   "Platforms" in `notes/Documentation.md`.
+- **UI design:** every UI change follows "UI Design Guidelines" (2.18) in
+  `notes/Documentation.md`: aesthetics, discoverability, prepare the next action, status.
+  Starting a tool opens its panel ready to use, with its button pressed in. Go through the
+  checklist (2.18.5) before calling UI work done, and report any item not met.
 - **Any delay is announced:** wherever the user could wait in Winnow (model load,
   inference, file read, develop, query, scan), they must see what is happening. Anything
   that might reach ~1 s gets a named popup or progress (`G::popup->showPopupNow`, reset
