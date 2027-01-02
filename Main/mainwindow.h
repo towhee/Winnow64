@@ -699,7 +699,6 @@ public:
         them. See MW::okToCloseWithPicks. */
     bool pickLossWarning = true;
     bool isFirstImageSelected = true;
-    bool isLogAllToFileForDebugging = false;
 
     // appearance
     bool isImageInfoVisible;
@@ -2739,6 +2738,7 @@ private:
     QAction *viewLogIssuesAction;
     QAction *viewSessionIssuesAction;
     // QAction *clearIssuesAction;
+    QAction *logActivityAction;
     QAction *viewLogAction;
     QAction *clearLogAction;
     QAction *mailLogAction;

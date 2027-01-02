@@ -82,7 +82,8 @@ void MW::writeSettings()
     settings->setValue("autoAddMissingThumbnails", G::autoAddMissingThumbnails);
     settings->setValue("ignoreAddThumbnailsDlg", ignoreAddThumbnailsDlg);
     settings->setValue("renderVideoThumb", G::renderVideoThumb);
-    settings->setValue("isLogAllToFileForDebugging", G::isLogger);
+    // was Preferences > "Turn error logging on"; now Help > Logs > Log activity, not saved
+    settings->remove("isLogAllToFileForDebugging");
     /* wheelSensitivityPct supersedes wheelSensitivity, which held 1 - 210 on the
        opposite (larger = less sensitive) scale.  See loadSettings for the migration. */
     settings->setValue("wheelSensitivityPct", G::wheelSensitivity);
@@ -546,10 +547,7 @@ bool MW::loadSettings()
         // not settings a user tunes: session state and debug flags
         prevMode = "Loupe";
         G::mode = "Loupe";
-        isLogAllToFileForDebugging = false;
-        G::isLogger = false;
         G::isRunByExtern = false;
-        G::isIssueLogger = false;
         sortColumn = G::NameColumn;
         isReverseSort = false;
         lastScopeWasLibrary = false;
@@ -565,7 +563,6 @@ bool MW::loadSettings()
     // general
     G::autoAdvance = settings->value("autoAdvance").toBool();
     turnOffEmbellish = settings->value("turnOffEmbellish", true).toBool();
-    isLogAllToFileForDebugging = settings->value("isLogAllToFileForDebugging").toBool();
 
     if (settings->contains("deleteWarning"))
         deleteWarning = settings->value("deleteWarning").toBool();

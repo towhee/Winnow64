@@ -546,7 +546,6 @@ Q_NAMESPACE
     extern bool isRunByExtern;
     extern QFile logFile;
 
-    extern bool isIssueLogger;
     extern bool showIssueInConsole;
     extern QFile issueLogFile;
 

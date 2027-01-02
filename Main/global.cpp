@@ -22,14 +22,13 @@ bool isRory = false;
 QSettings *settings;
 
 // LOG
-bool isLogger = false;              // Writes all log messages to file or console
+bool isLogger = false;              // Log activity: Help > Logs, this session only
 bool isFlowLogger = false;          // Writes key program flow points to file or console
-bool sendLogToFile = true;         // Writes log messages to file (isLogAllToFileForDebugging)
+bool sendLogToFile = true;         // true: WinnowLog.txt, false: console
 bool isRunByExtern = false;         // Writes log messages to file (debug executable ie remote embellish ops)
 QFile logFile;                      // MW::openLog(), MW::closeLog()
 
 // ISSUES
-bool isIssueLogger = true;          // Writes issue log messages to file or console
 bool isVerboseIssues = false;       // When true: threshold drops to Debug
 bool showIssueInConsole = false;    // Writes issues to qDebug
 int issueThreshold = Issue::Info;   // Drop issues below this severity
@@ -721,8 +720,6 @@ static int effectiveIssueThreshold()
 
 void issue(QString type, QString msg, QString src, int sfRow, QString fPath)
 {
-    if (!isIssueLogger) return;
-
     // Resolve type up front so we can filter before any allocation.
     Issue::Type resolvedType;
     QString resolvedMsg;

@@ -476,21 +476,8 @@ void Preferences::itemChange(QModelIndex idx)
 
     }
 
-    if (source == "activityLog") {
-        G::isLogger = v.toBool();
-        mw->settings->setValue("isFileLogger", v.toBool());
-    }
-
     if (source == "renderVideoThumb") {
         G::renderVideoThumb = v.toBool();
-    }
-
-    if (source == "isLogAllToFileForDebugging") {
-        mw->isLogAllToFileForDebugging = v.toBool();
-        G::isLogger = v.toBool();
-        G::isIssueLogger = v.toBool();
-        G::sendLogToFile = v.toBool();
-        // if (G::isErrorLogger) mw->startLog();
     }
 
     if (source == "rememberLastDir") {
@@ -880,21 +867,6 @@ void Preferences::addGeneral()
     i.type = "bool";
     addItem(i);
 
-    // Issue Logger
-    i.name = "isLogAllToFileForDebugging";
-    i.parentName = "GeneralHeader";
-    i.captionText = "Turn error logging on";
-    i.tooltip = "Turn this on to write errors to a log file.\n"
-                "Warning: this will impact performance.  Use\n"
-                "to help resolve bugs and crashes.";
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = mw->isLogAllToFileForDebugging;
-    i.key = "isLogAllToFileForDebugging";
-    i.delegateType = DT_Checkbox;
-    i.type = "bool";
-    addItem(i);
-
     /* Color management was a "Disable color correction" checkbox here; it is always on
        now (2026-10-26, notes/Documentation.md 15.2.2). */
 }
@@ -985,45 +957,6 @@ void Preferences::addModify()
     // if (G::useMissingThumbs) addItem(i);
     setItemEnabled("ignoreAddThumbnailsDlg", G::modifySourceFiles);
 }
-
-    /*
-    // Loggers: on/off
-    i.name = "loggers";
-    i.parentName = "GeneralHeader";
-    i.captionText = "Loggers";
-    i.tooltip = "Record activity or errors to a log file."                ;
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = G::modifySourceFiles;
-    i.key = "loggers";
-    addItem(i);
-
-    // Activity log
-    i.name = "activityLog";
-    i.parentName = "loggers";
-    i.captionText = "   Log activity";
-    i.tooltip = "All activity is saved in the log file and can be reviewed in help."                ;
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = G::isFileLogger;
-    i.key = "activityLog";
-    i.delegateType = DT_Checkbox;
-    i.type = "bool";
-    addItem(i);
-
-    // Error log
-    i.name = "errorLog";
-    i.parentName = "loggers";
-    i.captionText = "   Log errors";
-    i.tooltip = "Errors are saved in the error file and can be reviewed in help."                ;
-    i.hasValue = true;
-    i.captionIsEditable = false;
-    i.value = G::isErrorLogger;
-    i.key = "errorLog";
-    i.delegateType = DT_Checkbox;
-    i.type = "bool";
-    addItem(i);
-    */
 
 void Preferences::addUserInterface()
 {

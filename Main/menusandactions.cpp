@@ -2793,6 +2793,23 @@ void MW::createHelpActions()
     // addAction(clearIssuesAction);
     // connect(clearIssuesAction, &QAction::triggered, this, &MW::sessionIssuesReport);
 
+    /* For this session only: the state is never saved, so every session starts with it
+       off. The issue log is separate and always on. */
+    logActivityAction = new QAction(tr("Log activity"), this);
+    logActivityAction->setObjectName("logActivityAction");
+    logActivityAction->setCheckable(true);
+    logActivityAction->setChecked(G::isLogger);
+    logActivityAction->setToolTip(
+        tr("Record what Winnow does in the activity log, to help find the cause of a "
+           "problem. Winnow runs slower while this is on. It turns off when you quit."));
+    logActivityAction->setShortcutVisibleInContextMenu(true);
+    addAction(logActivityAction);
+    connect(logActivityAction, &QAction::triggered, this, [](bool on) {
+        if (on) G::sendLogToFile = true;
+        G::isLogger = on;
+        G::log("Log activity", on ? "turned on" : "turned off");
+    });
+
     viewLogAction = new QAction(tr("View activity log"), this);
     viewLogAction->setObjectName("showLogAction");
     viewLogAction->setShortcutVisibleInContextMenu(true);
@@ -3878,6 +3895,8 @@ void MW::createHelpMenu()
     helpMenu->addSeparator();
     helpMenu->addAction(reportIssueAction);
     logMenu = helpMenu->addMenu(tr("&Logs"));
+    logMenu->setToolTipsVisible(true);
+    logMenu->addAction(logActivityAction);
     logMenu->addAction(viewLogAction);
     logMenu->addAction(clearLogAction);
     logMenu->addSeparator();
