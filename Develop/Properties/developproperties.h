@@ -497,22 +497,26 @@ public:
     int  nextShapeType();                         // what Shift+U draws: the last one
     QColor layerPaintColor() const { return paintColor; }
     void showPaintThumbs();                       // their strokes have been read
-    /* A new pixel layer on top of fPath's stack, made active; false when fPath is no
-       longer the current image.
+    /* A new pixel layer on fPath's stack, made active; false when fPath is no longer the
+       current image.
+       above: the layer it goes directly over ("Global" = Base). On top if that is gone.
        copiedFrom: the mask its pixels were copied from (PixelCopyJob::from). The layer
        goes directly over that mask, or in its place when it adjusts nothing. *instead
        says which. */
     bool addPixelLayer(const QString &fPath, const PixelContent &content,
-                       const QString &name, const QString &action,
+                       const QString &name, const QString &action, const QString &above,
                        const EditScope *copiedFrom = nullptr, bool *instead = nullptr);
-    /* What "Copy to New Layer" and "Copy Pixels" take: the picture as it is up to and
-       including the active mask, where that mask covers it. */
+    /* What "Copy to New Layer" and "Copy Cutout" take: the picture as it is up to and
+       including the active mask, where that mask covers it. submask: where that one of
+       its submasks does, by itself; -1 = the whole mask. */
     struct PixelCopyJob {
         StackRenderJob job;             // the recipe cut off there; no crop, no folds
         StackRenderJob::Scope mask;     // the coverage (its Opacity is not part of it)
         EditScope from;                 // the mask as it was then
+        QString name;                   // what the cutout is called: the mask, or submask
     };
-    bool pixelCopyJob(PixelCopyJob &out, QString *why);     // false = *why for the user
+    /* False = *why for the user. */
+    bool pixelCopyJob(PixelCopyJob &out, QString *why, int submask = -1);
     /* MW stored `was`'s brush strokes, packed, in strokeAsset. */
     bool strokesPacked(const QString &fPath, const PixelContent &was,
                        const QString &strokeAsset);
@@ -1240,9 +1244,10 @@ signals:
     void layerStrokesLong();            // the active layer's: time to pack them
     void bakeRequested(int index, bool again);              // see bakeJob
     void bakeHidesEdit(const QString &name);                // an edit under it, not seen
-    /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard. */
+    /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard.
+       submask: one of its submasks (that menu's), -1 = the whole mask. */
     void layerCopyRequested();
-    void pixelsCopyRequested();
+    void pixelsCopyRequested(int submask);
     /* source was left, or (cleared) its edits and History were: its unused layer pixels
        can go. */
     void layersUnwatched(const QString &source, bool cleared);

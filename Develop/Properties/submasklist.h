@@ -100,6 +100,7 @@ signals:
     void deleteRequested(int index);
     void moveRequested(int from, int to);
     void duplicateRequested(int index);
+    void cutoutRequested(int index);              // its own shape's, to the clipboard
     /* The highlighted item in the open popup (index), or -1 when the popup closes.
        Entering is debounced (kHoverDelayMs) so sweeping down the list does not build a
        footprint per item passed; leaving is immediate, so the outcome veil comes

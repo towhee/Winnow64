@@ -1114,7 +1114,7 @@ void DevelopProperties::resetPixelLayer()
 
 /* ---- What MW does for the layers ---- */
 
-bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why)
+bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why, int submask)
 {
 /*
     THE PICTURE UNDER THE COPY is the recipe cut off above the active mask, so what the
@@ -1126,6 +1126,10 @@ bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why)
     eye is off does not, as in the render. A submask not folded in yet is taken as
     flushMaskAutoCommit would leave it: with the op it is being shown with, or not at all
     when nothing has been drawn.
+
+    ONE SUBMASK is its own shape, as if it were the only one: its op and eye do not count,
+    and the mask-level settings (Invert too) are the whole mask's, so they are left out.
+    The picture under it is the same.
 */
     auto no = [why](const QString &reason) {
         if (why) *why = reason;
@@ -1142,18 +1146,35 @@ bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why)
         return no(tr("Pixels are copied from the photo where a mask covers it. Choose a "
                      "mask, or draw one with the Lasso (L)."));
     EditScope &l = s.scopes[at];
+    /* Taken before a pending one goes: submask counts it. */
+    EditScope alone;
+    if (submask >= 0) {
+        if (submask >= l.components.size())
+            return no(tr("That submask is no longer there, so nothing was copied."));
+        MaskComponent m = l.components.at(submask);
+        if (refineModeIndex(m, m.op) >= 0)
+            return no(tr("A Refine Brush has no cutout of its own. Copy the cutout of the "
+                         "whole mask instead."));
+        m.op = int(MaskOp::Add);
+        m.enabled = true;
+        alone.name = maskToolName(m);
+        if (alone.name.endsWith(" Mask")) alone.name.chop(5);       // as in the list
+        alone.components = {m};
+    }
     if (pendingIdx >= 0 && pendingIdx < l.components.size()) {
         if (pendingMaskCoversNothing(l.components.at(pendingIdx)))
             l.components.removeAt(pendingIdx);
         else if (pendingIdx > 0) l.components[pendingIdx].op = pendingOp;
     }
     out.from = l;
-    out.mask = stackScope(l);
+    const EditScope &cut = submask >= 0 ? alone : l;
+    out.mask = stackScope(cut);
+    out.name = cut.name;
     bool covers = false;
     for (const MaskComponent &m : std::as_const(out.mask.components))
-        if (l.inverted || m.inverted || !pendingMaskCoversNothing(m)) covers = true;
+        if (cut.inverted || m.inverted || !pendingMaskCoversNothing(m)) covers = true;
     if (!covers)
-        return no(tr("\"%1\" covers nothing yet, so there is nothing to copy.").arg(l.name));
+        return no(tr("\"%1\" covers nothing yet, so there is nothing to copy.").arg(cut.name));
 
     out.job = jobUnder(currentImagePath, s, at + 1);
     return true;
@@ -1161,11 +1182,13 @@ bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why)
 
 bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &content,
                                       const QString &name, const QString &action,
-                                      const EditScope *copiedFrom, bool *instead)
+                                      const QString &above, const EditScope *copiedFrom,
+                                      bool *instead)
 {
 /*
-    A new pixel layer on the CURRENT image's stack, made the active one. A paste goes on
-    top, like every new scope (see duplicateActiveScope).
+    A new pixel layer on the CURRENT image's stack, made the active one. A picture goes
+    directly over the layer that was selected when it was asked for, as an annotation
+    does; on top when that layer is gone.
 
     A COPY goes directly over the mask it was copied from: it holds the picture as it was
     at that point, and what is above has still to be done to it. A mask that adjusts
@@ -1185,6 +1208,8 @@ bool DevelopProperties::addPixelLayer(const QString &fPath, const PixelContent &
     l.name = uniqueScopeName(isReservedScopeName(name) ? tr("Layer") : name);
     l.pixels = content;
     int at = int(s.scopes.size());
+    for (int i = 0; i < s.scopes.size(); ++i)
+        if (s.scopes.at(i).name == above) { at = i + 1; break; }
     bool replaces = false;
     for (int i = 1; copiedFrom && i < s.scopes.size(); ++i) {
         const EditScope &mask = s.scopes.at(i);

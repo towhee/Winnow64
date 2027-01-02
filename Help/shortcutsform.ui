@@ -1373,7 +1373,7 @@
          <string>Cmd/Ctrl + V</string>
         </property>
         <property name="text">
-         <string>Puts the copied picture on the photo as an image layer. Copied files are pasted into the folder</string>
+         <string>Puts the copied cutout or picture on an image layer above the selected layer. Copied files are pasted into the folder</string>
         </property>
        </item>
        <item>
@@ -1389,13 +1389,13 @@
        </item>
        <item>
         <property name="text">
-         <string>Copy Pixels</string>
+         <string>Copy Cutout</string>
         </property>
         <property name="text">
          <string>Cmd/Ctrl + C</string>
         </property>
         <property name="text">
-         <string>With a Lasso or Marquee open: copies the pixels it covers, to paste in Photoshop. Otherwise copies files</string>
+         <string>With a Lasso or Marquee open: copies the cutout of its mask, to paste on another photo or in Photoshop. Otherwise copies files</string>
         </property>
        </item>
        <item>

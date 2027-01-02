@@ -57,7 +57,9 @@ public:
        discardClipboard is the end of one. */
     static QImage clipboardImage(const QString &board = QString());
     static bool setClipboardImage(const QByteArray &png, const QByteArray &tiff,
+                                  const QString &noteType, const QByteArray &note,
                                   const QString &board = QString());
+    static QByteArray clipboardData(const QString &type, const QString &board = QString());
     static void discardClipboard(const QString &board);
 
     /* DRAG COUNT BADGE. installDragBadgeHook() once at start-up; a drop target then

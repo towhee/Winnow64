@@ -10,6 +10,7 @@ WHAT'S NEW
 
 
 BUGS / TO DO
+- Make passte pixels more available
 - Open selected in Folder mode
 - Redo preview/original/edited
 - Redo edit menu

@@ -170,7 +170,8 @@ signals:
     void moveToNewLayerRequested();              // menu, text or shapes: the one in hand
     void mergeDownRequested();                   // menu, text or shapes: with the one below
     void copyToLayerRequested();                 // menu, mask: its pixels as a new layer
-    void copyPixelsRequested();                  // menu, mask: its pixels, to the clipboard
+    void copyPixelsRequested();          // menu, mask: its cutout, to the clipboard
+    void pasteCutoutRequested();         // menu: the copied picture, over this layer
     /* menu: the layers up to index (-1 = all) as one picture, or that baked one again. */
     void bakeRequested(int index, bool again);
     void resetScopeRequested();                  // menu: reset the scope to identity

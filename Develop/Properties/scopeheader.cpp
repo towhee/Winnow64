@@ -2,6 +2,7 @@
 #include "Develop/Layers/layerrowdelegate.h"
 #include "Main/dockwidget.h"        // BarBtn
 #include "Main/global.h"
+#include "Utilities/clipboardimage.h"
 
 #include <QComboBox>
 #include <QAbstractItemView>
@@ -849,7 +850,8 @@ void ScopeHeader::showScopeMenu()
        while the menu is alive, then fire everything on the next tick (a select refills
        the combo this menu hangs off -- must not happen inside its own click handler). */
     enum { AddMask = 1, Reset, ResetPlacement, Remove, Rename, NewScope, Duplicate,
-           CopyToLayer, CopyPixels, Bake, BakeAgain, MoveToNew, MergeDown };
+           CopyToLayer, CopyPixels, PasteCutout, Bake, BakeAgain, MoveToNew,
+           MergeDown };
     const int index = activeIndex;
     const QString name = names.value(index);
     const bool isGlobal = (index == 0);
@@ -858,10 +860,25 @@ void ScopeHeader::showScopeMenu()
 
     QMenu menu(this);
     menu.setToolTipsVisible(true);       // the disabled "Show masked areas only" says why
+    /* Any copied picture, not only a cutout made here. Offered for every layer. */
+    auto addPaste = [&menu] {
+        const bool can = ClipboardImage::Available();
+        QAction *a = menu.addAction(tr("Paste cutout") + "\t"
+                         + QKeySequence(QKeySequence::Paste)
+                               .toString(QKeySequence::NativeText));
+        a->setData(PasteCutout);
+        a->setEnabled(can);
+        a->setToolTip(can
+            ? tr("Put the copied cutout or picture on a new image layer, directly above "
+                 "this layer")
+            : tr("No picture has been copied. Choose Copy cutout in the menu of a mask "
+                 "first, or copy a selection in Photoshop or another app."));
+    };
     if (isGlobal) {
         /* Base is the whole image: it has no mask, cannot be renamed and cannot
            be deleted, so its menu carries only what it can actually do. */
         menu.addAction(tr("New mask\tM"))->setData(NewScope);
+        addPaste();
         menu.addSeparator();
         menu.addAction(tr("Reset %1").arg(baseName()))->setData(Reset);
     }
@@ -894,17 +911,18 @@ void ScopeHeader::showScopeMenu()
             add(drawn.move, MoveToNew, drawn.moveTip, drawn.moveWhyNot);
             add(tr("Merge with layer below"), MergeDown, drawn.mergeTip, drawn.mergeWhyNot);
         }
+        menu.addSeparator();
         if (!isPixels) {
-            menu.addSeparator();
             QAction *a = menu.addAction(tr("Copy %1 to new layer").arg(name) + copyKey);
             a->setData(CopyToLayer);
             a->setToolTip(tr("Put the part of the photo this mask covers on a layer of its "
                              "own, which can be moved, resized and erased"));
-            a = menu.addAction(tr("Copy %1 pixels").arg(name));
+            a = menu.addAction(tr("Copy %1 cutout").arg(name));
             a->setData(CopyPixels);
-            a->setToolTip(tr("Copy the part of the photo this mask covers, to paste in "
-                             "Photoshop or another app"));
+            a->setToolTip(tr("Copy the part of the photo this mask covers, to paste on "
+                             "another photo, or in Photoshop or another app"));
         }
+        addPaste();
         menu.addSeparator();
         menu.addAction(tr("Delete %1").arg(name))->setData(Remove);
     }
@@ -973,6 +991,7 @@ void ScopeHeader::showScopeMenu()
             case MergeDown: emit mergeDownRequested();  break;
             case CopyToLayer: emit copyToLayerRequested(); break;
             case CopyPixels:  emit copyPixelsRequested();  break;
+            case PasteCutout: emit pasteCutoutRequested(); break;
             case Bake:        emit bakeRequested(bakeTo, false); break;
             case BakeAgain:   emit bakeRequested(bakeTo, true);  break;
             case NewScope: emit addScopeRequested();    break;

@@ -1464,11 +1464,12 @@ void MW::createUtilActions()
     addAction(developCopyToLayerAction);
     connect(developCopyToLayerAction, &QAction::triggered, this, &MW::copyToLayer);
 
-    developCopyPixelsAction = new QAction(tr("Copy Pixels"), this);
+    developCopyPixelsAction = new QAction(tr("Copy Cutout"), this);
     developCopyPixelsAction->setObjectName("developCopyPixels");
     developCopyPixelsAction->setShortcutVisibleInContextMenu(true);
     addAction(developCopyPixelsAction);
-    connect(developCopyPixelsAction, &QAction::triggered, this, &MW::copyPixels);
+    /* Not connected straight to copyPixels: triggered's bool would be its submask. */
+    connect(developCopyPixelsAction, &QAction::triggered, this, [this] { copyPixels(); });
 
     /* The photo and every layer as one picture. The Layers menu has it for a layer. */
     developBakeLayersAction = new QAction(tr("Bake All Layers"), this);
@@ -5199,7 +5200,7 @@ void MW::syncDevelopMenuEnabled()
     for (QAction *a : modeLocal) if (a) a->setEnabled(inDevelop);
     if (developCopyPixelsAction)
         developCopyPixelsAction->setText(
-            tr("Copy Pixels") + (inDevelop && selectionToolOpen()
+            tr("Copy Cutout") + (inDevelop && selectionToolOpen()
                                  ? developKeyHint("Ctrl+C") : QString()));
     syncDevelopLastActions();           // mode-local too, plus a source to take from
 

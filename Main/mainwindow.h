@@ -1334,7 +1334,9 @@ private slots:
     void pasteLayer();
     void layerFromFile();
     void copyToLayer();                 // Cmd+J: the active mask's pixels, as a layer
-    void copyPixels();                  // Cmd+C with a Lasso or Marquee open: for other apps
+    /* The active mask's cutout, to the clipboard: for another photo or app. Cmd+C with a
+       Lasso or Marquee open. submask: one of its submasks, -1 = the whole mask. */
+    void copyPixels(int submask = -1);
     bool selectionToolOpen() const;
     void toggleLayerTool(int mode);     // LayerTool::Mode; the same one again puts it away
     bool readyToDraw();                 // can text or a shape go on the photo now?
@@ -3807,7 +3809,7 @@ private:
     struct LayerRequest {
         std::function<QImage(QString *err)> read;   // on the worker
         QString name, action, source;
-        bool fromClipboard = false;
+        bool fromClipboard = false;                // another application's
     };
     /* The current photo to look for a layer on. whole = all of it, at a long edge; patch =
        a rectangle of it at full size. Both render, and are for a worker. */
@@ -3819,7 +3821,8 @@ private:
     bool canAddLayer();                             // false = said why
     void placeLayer(const LayerRequest &q);
     LayerPhoto layerPhoto();
-    bool pixelCopyJob(DevelopProperties::PixelCopyJob &q);      // false = said why
+    /* False = said why. */
+    bool pixelCopyJob(DevelopProperties::PixelCopyJob &q, int submask = -1);
     /* Render and cut out what q takes, in `space`. use gets the visible part, the point on
        the oriented uncropped photo where its corner goes, and that photo's size; it runs on
        the layer worker. fail gets a reason to show, on the GUI thread. */

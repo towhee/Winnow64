@@ -878,12 +878,22 @@ QImage Mac::clipboardImage(const QString &board)
     return image;
 }
 
+QByteArray Mac::clipboardData(const QString &type, const QString &board)
+{
+    @autoreleasepool {
+        NSData *data = [PasteboardNamed(board) dataForType:type.toNSString()];
+        return data ? QByteArray::fromNSData(data) : QByteArray();
+    }
+}
+
 bool Mac::setClipboardImage(const QByteArray &png, const QByteArray &tiff,
+                            const QString &noteType, const QByteArray &note,
                             const QString &board)
 {
 /*
-    Both, already encoded, in the order an application should prefer them. The bytes are
-    copied by the pasteboard, so they stay there after Winnow quits.
+    Both, already encoded, in the order an application should prefer them, and a note of
+    Winnow's own about them, if any. The bytes are copied by the pasteboard, so they stay
+    there after Winnow quits.
 */
     bool ok = false;
     @autoreleasepool {
@@ -893,6 +903,8 @@ bool Mac::setClipboardImage(const QByteArray &png, const QByteArray &tiff,
             ok = [pb setData:png.toNSData() forType:NSPasteboardTypePNG];
         if (!tiff.isEmpty())
             ok = [pb setData:tiff.toNSData() forType:NSPasteboardTypeTIFF] || ok;
+        if (ok && !note.isEmpty())
+            [pb setData:note.toNSData() forType:noteType.toNSString()];
     }
     return ok;
 }

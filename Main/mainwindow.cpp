@@ -23568,7 +23568,7 @@ void MW::developRecipePixels(const QString &fPath,
 /*
     developPixelSource, from a recipe the caller made: the stages described there.
 
-    cut: a mask to cut the picture out to (Copy to New Layer, Copy Pixels). Its coverage
+    cut: a mask to cut the picture out to (Copy to New Layer, Copy Cutout). Its coverage
     becomes the picture's transparency, so mj must have no crop and maxEdge be 0. It needs
     the same preparation as the recipe's own masks, and may not be one of them: a mask that
     adjusts nothing is not in a render job.

@@ -621,7 +621,7 @@ void DevelopProperties::bindScopeHeader(ScopeHeader *header)
     connect(scopeHeader, &ScopeHeader::copyToLayerRequested,
             this, &DevelopProperties::layerCopyRequested);
     connect(scopeHeader, &ScopeHeader::copyPixelsRequested,
-            this, &DevelopProperties::pixelsCopyRequested);
+            this, [this] { emit pixelsCopyRequested(-1); });
     connect(scopeHeader, &ScopeHeader::bakeRequested,
             this, &DevelopProperties::bakeRequested);
     connect(scopeHeader, &ScopeHeader::resetScopeRequested, this, &DevelopProperties::resetActiveScope);
@@ -1251,6 +1251,8 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
         connect(sl, &SubmaskList::invertRequested,   this, &DevelopProperties::toggleSubmaskInverted);
         connect(sl, &SubmaskList::moveRequested,     this, &DevelopProperties::moveSubmask);
         connect(sl, &SubmaskList::duplicateRequested, this, &DevelopProperties::duplicateSubmask);
+        connect(sl, &SubmaskList::cutoutRequested,   this,
+                &DevelopProperties::pixelsCopyRequested);
         connect(sl, &SubmaskList::deleteRequested,   this, &DevelopProperties::deleteMask);
         connect(sl, &SubmaskList::hoveredChanged,    this, &DevelopProperties::setHoveredSubmask);
     }

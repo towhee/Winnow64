@@ -230,7 +230,7 @@ namespace {
 /* Codes for the selected submask's band-menu actions, kept clear of anything the band
    itself might put in QAction::data. */
 enum SelectedAction { SaBase = 0x5300, SaOpAdd, SaOpSubtract, SaOpIntersect,
-                      SaInvert, SaUp, SaDown, SaDup, SaDel,
+                      SaInvert, SaUp, SaDown, SaDup, SaCutout, SaDel,
                       SaRefineAdd, SaRefineRemove, SaRefineEdge, SaEnd };
 }
 
@@ -277,6 +277,15 @@ void SubmaskList::addSelectedActions(QMenu *menu)
     down->setData(int(SaDown));
     down->setEnabled(index < infos.size() - 1);
     menu->addAction(tr("Duplicate %1").arg(r.toolName))->setData(int(SaDup));
+    QAction *cut = menu->addAction(tr("Copy %1 cutout").arg(r.toolName));
+    cut->setData(int(SaCutout));
+    cut->setEnabled(r.refineMode < 0);
+    cut->setToolTip(r.refineMode < 0
+        ? tr("Copy the part of the photo this submask covers by itself, to paste on another "
+             "photo. The other submasks and the Mask attributes are left out: for the whole "
+             "mask, use the menu of the Layers header.")
+        : tr("A Refine Brush only changes the submasks above it, so it has no cutout of its "
+             "own. For the whole mask, use the menu of the Layers header."));
     menu->addAction(tr("Delete %1").arg(r.toolName))->setData(int(SaDel));
 }
 
@@ -300,6 +309,7 @@ bool SubmaskList::runSelectedAction(const QVariant &data)
             case SaUp:   if (index > 0)    emit moveRequested(index, index - 1);  break;
             case SaDown: if (index < last) emit moveRequested(index, index + 1);  break;
             case SaDup:          emit duplicateRequested(index);     break;
+            case SaCutout:       emit cutoutRequested(index);        break;
             case SaDel:          emit deleteRequested(index);        break;
         }
     });

@@ -100,8 +100,9 @@ void MW::pasteInDevelop()
     if (!ClipboardImage::Available()) {
         if (Utilities::clipboardHasUrls()) { pasteFiles(mouseOverFolderPath); return; }
         if (G::popup)
-            G::popup->showPopup(tr("There is no picture to paste. Copy a selection in "
-                                   "Photoshop or another app first."), 3000);
+            G::popup->showPopup(tr("There is no picture to paste. Copy the cutout of a "
+                                   "mask, or a selection in Photoshop or another app, "
+                                   "first."), 3000);
         return;
     }
     pasteLayer();
@@ -113,7 +114,8 @@ void MW::pasteLayer()
     if (!canAddLayer()) return;
     G::popup->showPopupNow(tr("Reading the copied picture…"), 0);
     QString err;
-    const QImage image = ClipboardImage::Read(&err);
+    ClipboardImage::Origin from;
+    const QImage image = ClipboardImage::Read(&err, &from);
     if (image.isNull()) {
         G::popup->reset();
         G::issue("Warning", "Clipboard picture not read: " + err, "MW::pasteLayer");
@@ -121,10 +123,13 @@ void MW::pasteLayer()
                                           : err, 4000);
         return;
     }
+    /* A cutout made in Winnow says which mask and photo it is from. One without a clear
+       part is a rectangle, and did not lose its edges on the way. */
     LayerRequest q;
-    q.name = tr("Pasted");
+    q.name = from.mask.isEmpty() ? tr("Pasted") : from.mask;
+    q.source = from.file;
     q.action = tr("Paste layer");
-    q.fromClipboard = true;
+    q.fromClipboard = from.isEmpty();
     q.read = [image](QString *) { return image; };
     placeLayer(q);
 }
@@ -169,8 +174,10 @@ void MW::placeLayer(const LayerRequest &q)
     Store the pixels and decide where they go: where they came from on this photo if they
     are found there, else the middle of the view at their own size (one layer pixel to one
     photo pixel). Off the GUI thread -- the search takes about a second on a large photo.
+    In the stack it goes directly over the layer that is selected now, not by then.
 */
     const QString fPath = dm->currentKey;
+    const QString above = developProperties->activeLayerName();
     const LayerPhoto photo = layerPhoto();
     const QSizeF frame = layerFrameSize();
     const QPointF centerNorm = imageView->viewCenterNorm();
@@ -179,8 +186,8 @@ void MW::placeLayer(const LayerRequest &q)
     layerPlacing = true;
     G::popup->showPopupNow(tr("Placing the layer…"), 0);
 
-    auto done = [this, fPath, q](const PixelContent &content, const QImage &thumb,
-                                 bool matched, bool opaque, const QString &err) {
+    auto done = [this, fPath, q, above](const PixelContent &content, const QImage &thumb,
+                                        bool matched, bool opaque, const QString &err) {
         layerPlacing = false;
         G::popup->reset();
         if (!err.isEmpty()) {
@@ -197,7 +204,8 @@ void MW::placeLayer(const LayerRequest &q)
         }
         layerTried.insert(content.asset);
         developProperties->setLayerThumb(content.asset, thumb);
-        if (!developProperties->addPixelLayer(fPath, content, q.name, q.action)) return;
+        if (!developProperties->addPixelLayer(fPath, content, q.name, q.action, above))
+            return;
         developProperties->setLayerTool(LayerTool::Move);
         QString say = matched
             ? tr("The layer is where it came from on this photo.\n"
@@ -297,14 +305,14 @@ bool MW::selectionToolOpen() const
     return imageView && imageView->selectionTool()->isActive();
 }
 
-bool MW::pixelCopyJob(DevelopProperties::PixelCopyJob &q)
+bool MW::pixelCopyJob(DevelopProperties::PixelCopyJob &q, int submask)
 {
     if (!canAddLayer()) return false;
     QString why;
     const SelectionTool *tool = imageView->selectionTool();
     if (tool->isDown() || tool->isDrawing())
         why = tr("The outline is not finished. Press Return to close it, then copy.");
-    else if (developProperties->pixelCopyJob(q, &why)) return true;
+    else if (developProperties->pixelCopyJob(q, &why, submask)) return true;
     if (G::popup) G::popup->showPopup(why, 4000);
     return false;
 }
@@ -386,7 +394,8 @@ void MW::copyToLayer()
         developProperties->setLayerThumb(content.asset, thumb);
         bool instead = false;
         if (!developProperties->addPixelLayer(fPath, content, tr("%1 copy").arg(from.name),
-                                              tr("Copy to layer"), &from, &instead))
+                                              tr("Copy to layer"), from.name, &from,
+                                              &instead))
             return;
         /* The photo looks the same, so say that something happened. */
         QString say = tr("The copy is a new layer, in the same place. Press %1 to move it.")
@@ -422,18 +431,19 @@ void MW::copyToLayer()
     }, [done](const QString &why) { done(PixelContent(), QImage(), why); });
 }
 
-void MW::copyPixels()
+void MW::copyPixels(int submask)
 {
 /*
     The same pixels, to the clipboard: for Photoshop, another app, or another photo here.
+    On screen they are a CUTOUT. submask: what that one covers by itself.
     Finished even if the user has gone on to another photo meanwhile.
 */
-    if (G::isLogger) G::log("MW::copyPixels");
+    if (G::isLogger) G::log("MW::copyPixels", QString::number(submask));
     DevelopProperties::PixelCopyJob q;
-    if (!pixelCopyJob(q)) return;
+    if (!pixelCopyJob(q, submask)) return;
     const QString fPath = dm->currentKey;
     layerPlacing = true;
-    G::popup->showPopupNow(tr("Copying pixels…"), 0);
+    G::popup->showPopupNow(tr("Copying the cutout…"), 0);
 
     auto done = [this, fPath](const ClipboardImage::Encoded &encoded, QSize size,
                               const QString &err) {
@@ -443,20 +453,21 @@ void MW::copyPixels()
         if (!ok) {
             const QString say = err.isEmpty()
                 ? tr("Nothing was copied: the clipboard did not take the picture.") : err;
-            G::issue("Warning", "Pixels not copied: " + say, "MW::copyPixels", -1, fPath);
+            G::issue("Warning", "Cutout not copied: " + say, "MW::copyPixels", -1, fPath);
             G::popup->showPopup(say, 5000);
             return;
         }
         G::popup->showPopup(
-            tr("Copied %1 x %2 pixels. Paste them in Photoshop or another app, or with %3 "
-               "on a photo in Develop.")
+            tr("Cutout copied, %1 x %2 pixels. Press %3 on a photo in Develop to paste it, "
+               "or paste it in Photoshop or another app.")
                 .arg(size.width()).arg(size.height())
                 .arg(QKeySequence("Ctrl+V").toString(QKeySequence::NativeText)), 4000);
     };
 
     cutOutPixels(q, OutputTransform::Space::Rec2020,
-                 [this, done](const QImage &cut, QPoint, QSize) {
-        const ClipboardImage::Encoded encoded = ClipboardImage::Encode(cut);
+                 [this, done, name = q.name, fPath](const QImage &cut, QPoint, QSize) {
+        ClipboardImage::Encoded encoded = ClipboardImage::Encode(cut);
+        encoded.origin = {name, VersionKey::displayName(fPath)};
         const QString err = encoded.isValid() ? QString()
             : tr("Nothing was copied: the picture could not be encoded.");
         QMetaObject::invokeMethod(this, [=] { done(encoded, cut.size(), err); });
@@ -867,7 +878,7 @@ void MW::addNewPixels(QMenu *menu)
     a->setEnabled(can);
     a->setToolTip(can
         ? tr("Put the copied picture on the photo as a layer you can move and erase.")
-        : tr("Copy a selection in Photoshop or another app first."));
+        : tr("Copy the cutout of a mask, or a selection in Photoshop or another app, first."));
 }
 
 void MW::addNewAnnotations(QMenu *menu)
@@ -880,8 +891,8 @@ void MW::addNewAnnotations(QMenu *menu)
 void MW::newLayerFrom(const QAction *chosen)
 {
 /*
-    What was chosen in New Layer, on a layer of its own. A mask or a picture goes on top
-    of the stack, an annotation directly above the selected layer.
+    What was chosen in New Layer, on a layer of its own. A mask goes on top of the stack,
+    a picture or an annotation directly above the selected layer.
 */
     if (!chosen || !developProperties) return;
     if (G::isLogger) G::log("MW::newLayerFrom", chosen->text());

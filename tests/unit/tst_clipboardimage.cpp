@@ -1,10 +1,10 @@
 /*
-    ClipboardImage: what Copy Pixels puts on the clipboard has to come off it as the same
+    ClipboardImage: what Copy Cutout puts on the clipboard has to come off it as the same
     picture -- 16 bits, soft edge, color profile -- in each format it is offered in.
 
     THE USER'S CLIPBOARD IS NEVER TOUCHED. The tests run on Qt's offscreen platform, whose
     clipboard is the process's own; on the Mac, where ClipboardImage goes to the pasteboard
-    itself, the three functions it calls for that are replaced by the ones below.
+    itself, the four functions it calls for that are replaced by the ones below.
 */
 #include <QtTest>
 #include <QBuffer>
@@ -27,10 +27,13 @@ QImage Decoded(const QByteArray &bytes, const char *format)
 
 #ifdef Q_OS_MAC
 #include "Utilities/mac.h"
-static QByteArray boardPng, boardTiff;
+static QByteArray boardPng, boardTiff, boardNote;
 QImage Mac::clipboardImage(const QString &) { return Decoded(boardPng, "png"); }
-bool Mac::setClipboardImage(const QByteArray &png, const QByteArray &tiff, const QString &)
+QByteArray Mac::clipboardData(const QString &, const QString &) { return boardNote; }
+bool Mac::setClipboardImage(const QByteArray &png, const QByteArray &tiff, const QString &,
+                            const QByteArray &note, const QString &)
 {
+    boardNote = note;
     boardPng = png;
     boardTiff = tiff;
     return true;
@@ -80,6 +83,7 @@ class TstClipboardImage : public QObject
 private slots:
     void everyFormatKeepsThePicture();
     void whatIsWrittenIsRead();
+    void aCutoutSaysWhereItIsFrom();
     void trimmingSaysWhereItCut();
     void nothingIsNotWritten();
 };
@@ -126,6 +130,22 @@ void TstClipboardImage::whatIsWrittenIsRead()
     QVERIFY(ClipboardImage::Available());   // to be pasted back into Winnow
     QVERIFY(QGuiApplication::clipboard()->mimeData()->hasImage());
 #endif
+}
+
+void TstClipboardImage::aCutoutSaysWhereItIsFrom()
+{
+    ClipboardImage::Encoded e = ClipboardImage::Encode(picture());
+    e.origin = {QString::fromUtf8("Größe \"1\""), "0037.arw"};
+    QVERIFY(ClipboardImage::Write(e));
+    ClipboardImage::Origin from;
+    QVERIFY(!ClipboardImage::Read(nullptr, &from).isNull());
+    QCOMPARE(from.mask, e.origin.mask);
+    QCOMPARE(from.file, e.origin.file);
+
+    /* The next picture has none, and does not keep that one's. */
+    QVERIFY(ClipboardImage::Write(ClipboardImage::Encode(picture())));
+    QVERIFY(!ClipboardImage::Read(nullptr, &from).isNull());
+    QVERIFY(from.isEmpty());
 }
 
 void TstClipboardImage::trimmingSaysWhereItCut()

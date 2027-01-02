@@ -5,6 +5,8 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMimeData>
 #ifdef Q_OS_MAC
 #include "Utilities/mac.h"
@@ -26,6 +28,27 @@ QStringList EncodedFormats()
 
 QString testBoard;                  // UseTestBoard; empty = the user's clipboard
 
+/* ClipboardImage::Origin's own format: a pasteboard type on the Mac, a MIME type on the
+   others (which Qt registers by that name on Windows). */
+#ifdef Q_OS_MAC
+const QString kOriginFormat = QStringLiteral("com.winnow.cutout");
+#else
+const QString kOriginFormat = QStringLiteral("application/x-winnow-cutout");
+#endif
+
+QByteArray ToBytes(const ClipboardImage::Origin &origin)
+{
+    if (origin.isEmpty()) return QByteArray();
+    return QJsonDocument(QJsonObject{{"mask", origin.mask}, {"file", origin.file}})
+        .toJson(QJsonDocument::Compact);
+}
+
+ClipboardImage::Origin FromBytes(const QByteArray &bytes)
+{
+    const QJsonObject o = QJsonDocument::fromJson(bytes).object();
+    return {o.value("mask").toString(), o.value("file").toString()};
+}
+
 QByteArray EncodedAs(const char *format, const QImage &image, int compression)
 {
     QByteArray bytes;
@@ -45,11 +68,13 @@ bool ClipboardImage::Available()
     return mime && !mime->hasUrls() && mime->hasImage();
 }
 
-QImage ClipboardImage::Read(QString *err)
+QImage ClipboardImage::Read(QString *err, Origin *origin)
 {
+    if (origin) *origin = Origin();
     QImage image;
 #ifdef Q_OS_MAC
     image = Mac::clipboardImage(testBoard);
+    if (origin) *origin = FromBytes(Mac::clipboardData(kOriginFormat, testBoard));
 #else
     if (const QMimeData *mime = QGuiApplication::clipboard()->mimeData()) {
         for (const QString &format : EncodedFormats()) {
@@ -62,6 +87,7 @@ QImage ClipboardImage::Read(QString *err)
             image = reader.read();
             if (!image.isNull()) break;
         }
+        if (origin) *origin = FromBytes(mime->data(kOriginFormat));
     }
 #endif
     if (image.isNull() && testBoard.isEmpty())
@@ -137,7 +163,8 @@ bool ClipboardImage::Write(const Encoded &e)
 {
     if (!e.isValid()) return false;
 #ifdef Q_OS_MAC
-    return Mac::setClipboardImage(e.png, e.tiff, testBoard);
+    return Mac::setClipboardImage(e.png, e.tiff, kOriginFormat, ToBytes(e.origin),
+                                  testBoard);
 #else
     QMimeData *mime = new QMimeData;
     if (!e.plain.isNull()) mime->setImageData(e.plain);
@@ -147,6 +174,7 @@ bool ClipboardImage::Write(const Encoded &e)
     mime->setData("image/png", e.png);
     if (!e.tiff.isEmpty()) mime->setData("image/tiff", e.tiff);
 #endif
+    if (!e.origin.isEmpty()) mime->setData(kOriginFormat, ToBytes(e.origin));
     QGuiApplication::clipboard()->setMimeData(mime);        // which owns it now
     return true;
 #endif

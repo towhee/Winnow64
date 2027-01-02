@@ -3833,6 +3833,7 @@ void MW::createDevelopDock()
 
     ScopeHeader *developScopeHeader = new ScopeHeader(developScrollBody);
     developProperties->bindScopeHeader(developScopeHeader);
+    connect(developScopeHeader, &ScopeHeader::pasteCutoutRequested, this, &MW::pasteLayer);
     connect(developScopeHeader, &ScopeHeader::newLayerRequested,
             this, &MW::showNewLayerMenu);
     LayerNotice *layerNotice = new LayerNotice(developContainer);
