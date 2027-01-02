@@ -32,7 +32,7 @@ class GradientHeader;
         | 3 spots on this image              |  | Size  ------o-----------    2.4 %  |
         | [Copy all spots] [Paste all spots] |  | ---------------------------------- |
         | 3 spots copied. Paste adds ...     |  | [Replace (Return)] [Cancel (Esc)]  |
-        | ------ [Done (Return or Esc)] ---- |  |                                    |
+        | --------- [Done (Return)] -------- |  |                                    |
         |------------------------------------|  |------------------------------------|
 
     Fill and Inpaint accumulate strokes until Replace. Return/Enter and Esc reach the

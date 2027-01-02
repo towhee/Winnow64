@@ -18,7 +18,7 @@
     EVERY PANEL OF A TOOL ENDS WITH ONE, while the tool is in hand, so that it can be
     seen that a tool is on, and how to keep what it did or drop it. The buttons do what the
     keys on them do. A button says only what is true: a brush whose strokes count as they
-    are painted has no Cancel, and its Done has both keys.
+    are painted has no Cancel. Esc puts that one away too, which its Done does not say.
 
     Used by ReplacePanel, MaskPanel and LayerPanel.
 */
@@ -94,10 +94,6 @@ public:
     static QString withEsc(const QString &what)
     {
         return QObject::tr("%1 (Esc)").arg(what);
-    }
-    static QString withEither(const QString &what)
-    {
-        return QObject::tr("%1 (%2 or Esc)").arg(what, returnKey());
     }
     static QString returnKey()
     {

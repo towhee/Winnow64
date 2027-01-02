@@ -393,7 +393,7 @@ void MaskPanel::buildMaskLevel(QVBoxLayout *outer)
     refineRow = new FinishRow(levelBody,
         [this] { QTimer::singleShot(0, this, [this]{ emit doneRequested(); }); }, [] {});
     refineRow->setContentsMargins(10, 0, 0, 0);
-    refineRow->setButtons(FinishRow::withEither(tr("Done painting")),
+    refineRow->setButtons(FinishRow::withReturn(tr("Done painting")),
                           tr("Put the brush away. The refine area you painted stays."));
     refineRow->addHelp(tr("Paint refine area help"), [this] { emit attributesHelpRequested(); });
     refineRow->hide();
@@ -754,11 +754,11 @@ void MaskPanel::syncFinish()
     buildRow->setVisible(building);
     finishRow->setVisible(!building);
     if (skyPainting)
-        finishRow->setButtons(FinishRow::withEither(tr("Done painting")),
+        finishRow->setButtons(FinishRow::withReturn(tr("Done painting")),
                               tr("Put the brush away and keep the sky that was added. The "
                                  "submask stays open."));
     else if (editingExisting)
-        finishRow->setButtons(FinishRow::withEither(tr("Done")),
+        finishRow->setButtons(FinishRow::withReturn(tr("Done")),
                               tr("Close this submask and put its tool away. Your changes "
                                  "are kept."));
     else

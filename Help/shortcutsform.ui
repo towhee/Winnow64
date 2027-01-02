@@ -1659,7 +1659,7 @@
          <string>Return / Esc</string>
         </property>
         <property name="text">
-         <string>Puts a brush, Text or a shape away. The buttons at the bottom of its panel say what each key does; where Esc cancels, one says Cancel</string>
+         <string>Puts a brush or a shape away. Esc does the same as Return, unless there is a Cancel button at the bottom of the panel: then it cancels</string>
         </property>
        </item>
        <item>

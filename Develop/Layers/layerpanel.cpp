@@ -467,7 +467,7 @@ void LayerPanel::syncFinish()
     /* What Return and Esc do with the tool in hand. Properties and Text have something to
        put back: the others' work is on the layer as it is made. */
     const QString undo = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText);
-    const QString done = FinishRow::withEither(tr("Done"));
+    const QString done = FinishRow::withReturn(tr("Done"));
     switch (tool) {
     case LayerTool::Move:
         finishRow->setButtons(FinishRow::withReturn(tr("Done")),

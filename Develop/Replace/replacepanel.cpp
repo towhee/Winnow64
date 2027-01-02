@@ -198,7 +198,7 @@ void ReplacePanel::buildUi()
     replaceBtn->setFocusPolicy(Qt::StrongFocus);
     replaceBtn->setAutoDefault(true);   // Return on the focused button clicks it
     doneRow = new FinishRow(this, [this] { emit closeRequested(); }, [] {});
-    doneRow->setButtons(FinishRow::withEither(tr("Done")),
+    doneRow->setButtons(FinishRow::withReturn(tr("Done")),
                         tr("Put the tool away. The repairs stay. %1 takes back the last "
                            "one.").arg(QKeySequence(QKeySequence::Undo).toString(
                                QKeySequence::NativeText)));
