@@ -6,7 +6,6 @@
 
 /*
     ONE LAYER'S ROW: | thumbnail | name ............ type | eye |
-                     |           | source                 |     |
 
     The same delegate draws the layers bar's drop-down and its always-visible list
     (ScopeHeader, the bar's arrow), so the two ways of showing the stack cannot
@@ -25,7 +24,6 @@ public:
     enum Role {
         IndexRole = Qt::UserRole + 1,   // the layer's place in the stack, 0 = Base
         TypeRole,                       // "photo", "mask", "pixels"
-        SourceRole,                     // where a pixel layer came from; may be empty
         ThumbRole,                      // QImage
         EnabledRole,                    // the layer's eye
         ActiveRole,                     // the layer the panel below is editing
@@ -63,7 +61,7 @@ signals:
     void renamed(int layer, const QString &name) const;
 
 private:
-    int textRight(const QRect &row) const;      // where the type and source end
+    int textRight(const QRect &row) const;      // where the type ends
     QRect eyeRect(const QRect &row) const;
     QRect thumbRect(const QRect &row) const;
     QRect nameRect(const QRect &row, const QFontMetrics &fm, const QModelIndex &index) const;

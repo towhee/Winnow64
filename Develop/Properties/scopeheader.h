@@ -104,7 +104,7 @@ public:
         bool    isText   = false;   // ...that is words, drawn from the recipe
         bool    isShape  = false;   // ...or a shape
         QString type;
-        QString source;             // a pixel layer's note of where it came from
+        QString source;             // where a pixel layer came from, for its tooltip
         QImage  thumb;
     };
     /* The two commands in the menu of a layer of text or shapes, asked for as it opens. */

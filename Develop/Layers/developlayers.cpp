@@ -1169,12 +1169,14 @@ bool DevelopProperties::pixelCopyJob(PixelCopyJob &out, QString *why, int submas
     out.from = l;
     const EditScope &cut = submask >= 0 ? alone : l;
     out.mask = stackScope(cut);
-    out.name = cut.name;
     bool covers = false;
     for (const MaskComponent &m : std::as_const(out.mask.components))
         if (cut.inverted || m.inverted || !pendingMaskCoversNothing(m)) covers = true;
     if (!covers)
         return no(tr("\"%1\" covers nothing yet, so there is nothing to copy.").arg(cut.name));
+    /* A mask of several is what it was begun as. */
+    out.type = maskToolName(cut.components.constFirst());
+    if (out.type.endsWith(" Mask")) out.type.chop(5);
 
     out.job = jobUnder(currentImagePath, s, at + 1);
     return true;

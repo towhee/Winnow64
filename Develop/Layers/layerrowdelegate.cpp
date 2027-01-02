@@ -26,21 +26,18 @@ LayerRowDelegate::LayerRowDelegate(bool withEye, QObject *parent)
 
 int LayerRowDelegate::rowHeight() const
 {
-    /* Room for two lines (name, source) or the thumbnail, whichever is taller, so rows
-       with and without a source are the same height. */
+    /* Room for the name or the thumbnail, whichever is taller. */
     QFont f;
     f.setPointSize(G::strFontSize.toInt());
-    return qMax(kThumbH + 8, 2 * QFontMetrics(f).height() + 8);
+    return qMax(kThumbH + 8, QFontMetrics(f).height() + 8);
 }
 
 QSize LayerRowDelegate::sizeHint(const QStyleOptionViewItem &option,
                                  const QModelIndex &index) const
 {
     const QFontMetrics fm(option.font);
-    const int text = qMax(fm.horizontalAdvance(index.data(Qt::DisplayRole).toString())
-                              + 2 * kGap
-                              + fm.horizontalAdvance(index.data(TypeRole).toString()),
-                          fm.horizontalAdvance(index.data(SourceRole).toString()));
+    const int text = fm.horizontalAdvance(index.data(Qt::DisplayRole).toString())
+                     + 2 * kGap + fm.horizontalAdvance(index.data(TypeRole).toString());
     const int right = withEye ? kGap + kEye + G::headerBtnRightInset : kInset;
     return QSize(kInset + kThumbW + kGap + text + right, rowHeight());
 }
@@ -66,10 +63,8 @@ QRect LayerRowDelegate::nameRect(const QRect &row, const QFontMetrics &fm,
 {
     const int x = thumbRect(row).right() + 1 + kGap;
     const int typeW = fm.horizontalAdvance(index.data(TypeRole).toString());
-    const bool twoLines = !index.data(SourceRole).toString().isEmpty();
     const int h = fm.height();
-    const int y = twoLines ? row.center().y() - h + 1 : row.center().y() - h / 2;
-    return QRect(x, y, textRight(row) - typeW - kGap - x, h);
+    return QRect(x, row.center().y() - h / 2, textRight(row) - typeW - kGap - x, h);
 }
 
 bool LayerRowDelegate::eyeAt(const QPoint &pos, const QRect &row) const
@@ -126,7 +121,7 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
     p->setBrush(Qt::NoBrush);
     p->drawRect(box.adjusted(0, 0, -1, -1));
 
-    /* Name (yellow for the layer being edited, as in the closed bar), type, source. */
+    /* Name (yellow for the layer being edited, as in the closed bar) and type. */
     p->setFont(option.font);
     const QFontMetrics fm(option.font);
     const QRect nr = nameRect(r, fm, index);
@@ -138,13 +133,6 @@ void LayerRowDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
     p->setPen(lit && usable ? G::textColor : G::disabledColor);
     p->drawText(QRect(nr.right(), nr.top(), textRight(r) - nr.right(), nr.height()),
                 Qt::AlignRight | Qt::AlignVCenter, index.data(TypeRole).toString());
-    const QString source = index.data(SourceRole).toString();
-    if (!source.isEmpty()) {
-        const QRect sr(nr.left(), nr.bottom() + 1, textRight(r) - nr.left(),
-                       nr.height());
-        p->drawText(sr, Qt::AlignLeft | Qt::AlignVCenter,
-                    fm.elidedText(source, Qt::ElideMiddle, sr.width()));
-    }
     p->restore();
 }
 

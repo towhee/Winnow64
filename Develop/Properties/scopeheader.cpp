@@ -751,7 +751,6 @@ void ScopeHeader::setScopeRows(const QVector<ScopeRowInfo> &rows, int active)
             item->setText(r.isGlobal ? baseName() : r.name);
             item->setData(i, LayerRowDelegate::IndexRole);
             item->setData(r.type, LayerRowDelegate::TypeRole);
-            item->setData(r.source, LayerRowDelegate::SourceRole);
             item->setData(r.enabled, LayerRowDelegate::EnabledRole);
             item->setData(i == activeIndex, LayerRowDelegate::ActiveRole);
             item->setData(r.thumb, LayerRowDelegate::ThumbRole);

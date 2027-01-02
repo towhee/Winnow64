@@ -40,7 +40,7 @@ bool Available();
 
 /* What a cutout was copied from. Empty for a picture from another application. */
 struct Origin {
-    QString mask;               // the mask's or submask's name
+    QString mask;               // what kind of mask: "Subject", "Brush"
     QString file;               // the photo's file name
     bool isEmpty() const { return mask.isEmpty() && file.isEmpty(); }
 };

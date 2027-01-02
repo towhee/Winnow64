@@ -126,7 +126,7 @@ void MW::pasteLayer()
     /* A cutout made in Winnow says which mask and photo it is from. One without a clear
        part is a rectangle, and did not lose its edges on the way. */
     LayerRequest q;
-    q.name = from.mask.isEmpty() ? tr("Pasted") : from.mask;
+    q.name = from.mask.isEmpty() ? tr("Pasted") : tr("%1 mask cutout").arg(from.mask);
     q.source = from.file;
     q.action = tr("Paste layer");
     q.fromClipboard = from.isEmpty();
@@ -465,9 +465,9 @@ void MW::copyPixels(int submask)
     };
 
     cutOutPixels(q, OutputTransform::Space::Rec2020,
-                 [this, done, name = q.name, fPath](const QImage &cut, QPoint, QSize) {
+                 [this, done, type = q.type, fPath](const QImage &cut, QPoint, QSize) {
         ClipboardImage::Encoded encoded = ClipboardImage::Encode(cut);
-        encoded.origin = {name, VersionKey::displayName(fPath)};
+        encoded.origin = {type, VersionKey::displayName(fPath)};
         const QString err = encoded.isValid() ? QString()
             : tr("Nothing was copied: the picture could not be encoded.");
         QMetaObject::invokeMethod(this, [=] { done(encoded, cut.size(), err); });

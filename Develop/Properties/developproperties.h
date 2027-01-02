@@ -513,7 +513,7 @@ public:
         StackRenderJob job;             // the recipe cut off there; no crop, no folds
         StackRenderJob::Scope mask;     // the coverage (its Opacity is not part of it)
         EditScope from;                 // the mask as it was then
-        QString name;                   // what the cutout is called: the mask, or submask
+        QString type;                   // "Subject": the (first) submask's, for its name
     };
     /* False = *why for the user. */
     bool pixelCopyJob(PixelCopyJob &out, QString *why, int submask = -1);
