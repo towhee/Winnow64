@@ -1,5 +1,6 @@
 #include "Develop/Replace/replacepanel.h"
 #include "Develop/fillspot.h"
+#include "Develop/Properties/finishrow.h"
 #include "Main/dockwidget.h"        // BarBtn
 #include "Main/global.h"
 #include "PropertyEditor/propertywidgets.h"   // Slider
@@ -103,7 +104,7 @@ void ReplacePanel::buildUi()
     /* Turn the Replace tool off -- which hides this panel. Last, at the extreme right. */
     closeBtn = new BarBtn();
     closeBtn->setIcon(":/images/icon16/close.png", G::iconOpacity);
-    closeBtn->setToolTip(tr("Turn off the Replace tool  (Esc on the image)"));
+    closeBtn->setToolTip(tr("Turn off the Replace tool  (Esc)"));
     connect(closeBtn, &BarBtn::clicked, this, &ReplacePanel::closeRequested);
 
     if (headerRow) {
@@ -180,35 +181,27 @@ void ReplacePanel::buildUi()
         "QPushButton { background: transparent; min-width: 0; padding: 2px 12px; }"
         "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }";
 
-    /* -------- Fill / Object: [Replace] [Cancel] --------
-       The painted area accumulates until Replace. Return/Enter and Esc work wherever
-       the focus is (MW::developShortcutIntercept -> ImageView::spotToolKey); the
-       buttons run the same ImageView::commitSpotPaint / cancelSpotPaint. Replace is
-       greyed until something is painted, then takes the focus (setPendingPaint) so it
-       reads as the default action. */
-    paintBtns = new QWidget(this);
-    paintBtns->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *pb = new QHBoxLayout(paintBtns);
-    pb->setContentsMargins(0, 6, 0, 0);
-    pb->setSpacing(8);
-#ifdef Q_OS_MAC
-    const QString enterKey = tr("Return");
-#else
-    const QString enterKey = tr("Enter");
-#endif
-    replaceBtn = new QPushButton(tr("Replace (%1)").arg(enterKey), paintBtns);
-    replaceBtn->setStyleSheet(btnCss
-        + "QPushButton:focus { border: 1px solid " + G::appleBlue.name() + "; }");
-    replaceBtn->setAutoDefault(true);   // Return on the focused button clicks it
-    connect(replaceBtn, &QPushButton::clicked, this, &ReplacePanel::replaceRequested);
-    cancelBtn = new QPushButton(tr("Cancel (Esc)"), paintBtns);
-    cancelBtn->setStyleSheet(btnCss);
-    cancelBtn->setToolTip(tr("Clear the painted area. With nothing painted, turn the "
+    /* -------- Finished --------
+       Fill / Object: [Replace] [Cancel]. The painted area accumulates until Replace.
+       Return/Enter and Esc work wherever the focus is (MW::developShortcutIntercept ->
+       ImageView::spotToolKey); the buttons run the same ImageView::commitSpotPaint /
+       cancelSpotPaint. Replace is greyed until something is painted, then takes the
+       focus (setPendingPaint) so it reads as the default action.
+       The other tools repair as they are used, so all there is to do is put them away. */
+    paintBtns = new FinishRow(this, [this] { emit replaceRequested(); },
+                              [this] { emit cancelRequested(); });
+    paintBtns->setButtons(FinishRow::withReturn(tr("Replace")), QString(),
+                          FinishRow::withEsc(tr("Cancel")),
+                          tr("Clear the painted area. With nothing painted, turn the "
                              "tool off."));
-    connect(cancelBtn, &QPushButton::clicked, this, &ReplacePanel::cancelRequested);
-    pb->addWidget(replaceBtn);
-    pb->addWidget(cancelBtn);
-    pb->addStretch(1);
+    replaceBtn = paintBtns->doneButton();
+    replaceBtn->setFocusPolicy(Qt::StrongFocus);
+    replaceBtn->setAutoDefault(true);   // Return on the focused button clicks it
+    doneRow = new FinishRow(this, [this] { emit closeRequested(); }, [] {});
+    doneRow->setButtons(FinishRow::withEither(tr("Done")),
+                        tr("Put the tool away. The repairs stay. %1 takes back the last "
+                           "one.").arg(QKeySequence(QKeySequence::Undo).toString(
+                               QKeySequence::NativeText)));
     setPendingPaint(false);
 
     /* ---- Spot tool only: copy the image's spots, paste them on the selection ---- */
@@ -263,8 +256,9 @@ void ReplacePanel::buildUi()
     body->addWidget(hintLbl);
     body->addWidget(strokesLbl);
     body->addWidget(sizeRow);
-    body->addWidget(paintBtns);
     body->addWidget(spotTools);
+    body->addWidget(paintBtns);
+    body->addWidget(doneRow);
     lay->addLayout(body);
 
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -280,6 +274,8 @@ void ReplacePanel::setMode(int mode)
     hintLbl->setText(modeHint(mode));
     strokesLbl->setVisible(paintArea);
     paintBtns->setVisible(paintArea);
+    doneRow->setVisible(!paintArea);
+    tipBtn->setToolTip(tr("%1 help").arg(modeName(mode)));
     spotTools->setVisible(mode == FillSpotGeom::Spot);
     updateSpotTools();
 }

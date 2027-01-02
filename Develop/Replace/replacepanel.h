@@ -7,6 +7,7 @@ class QLabel;
 class QSlider;
 class QPushButton;
 class BarBtn;
+class FinishRow;
 class GradientHeader;
 
 /*
@@ -29,8 +30,9 @@ class GradientHeader;
         | Click a blemish: it is healed ...  |  | Paint over something thin or ...   |
         | Size  ------o-----------    2.4 %  |  | Make as many strokes as you need...|
         | 3 spots on this image              |  | Size  ------o-----------    2.4 %  |
-        | [Copy all spots] [Paste all spots] |  | [Replace (Return)] [Cancel (Esc)]  |
-        | 3 spots copied. Paste adds ...     |  |                                    |
+        | [Copy all spots] [Paste all spots] |  | Finished [Replace (Return)]        |
+        | 3 spots copied. Paste adds ...     |  |          [Cancel (Esc)]            |
+        | Finished [Done (Return or Esc)]    |  |                                    |
         |------------------------------------|  |------------------------------------|
 
     Fill and Inpaint accumulate strokes until Replace. Return/Enter and Esc reach the
@@ -108,9 +110,9 @@ private:
     QSlider     *sizeSlider  = nullptr;    // brush size, log scale (sizeFromPos)
     QLabel      *sizeValLbl  = nullptr;    // "2.4 %"
     QLabel      *strokesLbl  = nullptr;    // Fill / Object: strokes accumulate
-    QWidget     *paintBtns   = nullptr;    // Fill / Object: [Replace] [Cancel]
+    FinishRow   *paintBtns   = nullptr;    // Fill / Object: [Replace] [Cancel]
+    FinishRow   *doneRow     = nullptr;    // the others: [Done]
     QPushButton *replaceBtn  = nullptr;
-    QPushButton *cancelBtn   = nullptr;
     QWidget     *spotTools   = nullptr;    // Spot tool only: copy / paste block
     QLabel      *countLbl    = nullptr;    // "3 spots on this image" or why Copy is off
     QPushButton *copyBtn     = nullptr;

@@ -449,17 +449,6 @@ void MaskEditor::addOpRow(int op, bool firstSubmask)
     setIndexWidget(vIdx, rw);
 }
 
-QRect MaskEditor::lastCheckboxRowRect() const
-{
-    const int n = model->rowCount();
-    if (n == 0) return QRect();
-    const QModelIndex vIdx = model->index(n - 1, ValColumn);
-    if (vIdx.data(UR_DelegateType).toInt() != DT_Checkbox) return QRect();
-    const QRect r = visualRect(model->index(n - 1, CapColumn));
-    return r.isValid() ? QRect(0, r.top(), viewport()->width(), r.height())
-                             .translated(viewport()->pos()) : QRect();
-}
-
 void MaskEditor::setOpValue(int op)
 {
     if (!opGroup) return;

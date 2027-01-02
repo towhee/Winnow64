@@ -1264,11 +1264,13 @@ void DevelopProperties::bindMaskPanel(MaskPanel *panel)
     connect(maskPanel, &MaskPanel::maskFoldedChanged, this, &DevelopProperties::onMaskFolded);
     connect(maskPanel, &MaskPanel::resetMaskLevelRequested,
             this, &DevelopProperties::resetMaskLevel);
-    connect(maskPanel, &MaskPanel::helpRequested, this, &DevelopProperties::submasksHelp);
+    connect(maskPanel, &MaskPanel::helpRequested, this, [this] { submasksHelp(); });
+    connect(maskPanel, &MaskPanel::attributesHelpRequested, this,
+            [this] { submasksHelp(refinePainting ? "refinearea" : "attributes"); });
     connect(maskPanel, &MaskPanel::resetAllEditsRequested,
             this, &DevelopProperties::resetAllEdits);
     connect(maskPanel, &MaskPanel::toolHelpRequested, this, &DevelopProperties::maskToolHelp);
-    connect(maskPanel, &MaskPanel::doneRequested, this, &DevelopProperties::finishSubmaskEditing);
+    connect(maskPanel, &MaskPanel::doneRequested, this, &DevelopProperties::finishMaskTool);
     connect(maskPanel, &MaskPanel::paintSkyRequested, this, &DevelopProperties::setSkyPainting);
 }
 
@@ -1350,6 +1352,7 @@ void DevelopProperties::syncMaskPanel()
         ed->setCaptionWidth(maskPanelCaptionWidth());
         maskPanel->setCaptionWidth(maskPanelCaptionWidth());
         ed->setRefineEdgeValues(scope->maskRefine, refinePainting);
+        maskPanel->setRefinePainting(refinePainting);
         ed->showMaskLevel(scope->maskFeather, scope->maskEdge, scope->maskHalo,
                           maskHasRealEdge(*scope), scope->opacity, scope->inverted);
     }
@@ -1646,13 +1649,13 @@ static int brushStrokeCount(const QString &paramsJson)
 void DevelopProperties::syncAttributeScopeLabel()
 {
     if (!maskPanel) return;
-    /* The settings' [?]: only tools with a help page of their own (maskToolHelp). (The
-       grey "Attribute adjustment applies to ..." line beside it was removed 2026-12-21.) */
+    /* The settings' [?]: every tool has one, which opens the help where it is about that
+       tool (maskToolHelp). (The grey "Attribute adjustment applies to ..." line beside it
+       was removed 2026-12-21.) */
     const MaskComponent *mm = editingMaskComp();
-    maskPanel->setToolHelp(!mm ? QString()
-                           : mm->tool == int(MaskTool::RefineBrush) ? tr("Refine Brush help")
-                           : mm->tool == int(MaskTool::Lighting)    ? tr("Lighting help")
-                                                                    : QString());
+    QString name = mm ? maskToolName(*mm) : QString();
+    if (name.endsWith(" Mask")) name.chop(5);
+    maskPanel->setToolHelp(mm ? tr("%1 help").arg(name) : QString());
 }
 
 void DevelopProperties::syncSegmenterNote()
@@ -2321,6 +2324,15 @@ void DevelopProperties::finishSubmaskEditing()
     if (G::isLogger) G::log("DevelopProperties::finishSubmaskEditing");
     flushMaskAutoCommit();       // do not make the user wait out the settle window
     closeSubmaskEditing();
+}
+
+void DevelopProperties::finishMaskTool()
+{
+    /* Return, and Done in the mask panel: the innermost brush first, as Esc. */
+    if (G::isLogger) G::log("DevelopProperties::finishMaskTool");
+    if (refinePainting) setRefinePainting(false);
+    else if (skyPainting) setSkyPainting(false);
+    else finishSubmaskEditing();
 }
 
 bool DevelopProperties::pendingMaskCoversNothing(const MaskComponent &m) const
@@ -14549,24 +14561,57 @@ void DevelopProperties::annotationsHelp(const QString &section)
                    QSize(700, 600), r, window());
 }
 
-void DevelopProperties::submasksHelp()
+void DevelopProperties::submasksHelp(const QString &section)
 {
-    if (G::isLogger) G::log("DevelopProperties::submasksHelp");
+    if (G::isLogger) G::log("DevelopProperties::submasksHelp", section);
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Submasks",
-                   ":/Docs/developsubmaskshelp.html",
+                   ":/Docs/developsubmaskshelp.html#" + section,
                    QSize(700, 600), r, window());
 }
 
+/* Where developsubmaskshelp.html is about this tool: an anchor on it. */
+static QString maskHelpSection(const MaskComponent &m)
+{
+    switch (MaskTool(m.tool)) {
+    case MaskTool::LinearGradient: return "linear";
+    case MaskTool::RadialGradient: return "radial";
+    case MaskTool::Beam:           return "beam";
+    case MaskTool::Brush:          return "brush";
+    case MaskTool::Lasso:          return "lasso";
+    case MaskTool::Marquee:        return "marquee";
+    case MaskTool::ColorRange:     return "colorrange";
+    case MaskTool::LuminanceRange: return "luminancerange";
+    case MaskTool::Depth:          return "depthrange";
+    case MaskTool::Subject:
+    case MaskTool::Background:     return "subject";
+    case MaskTool::Object:         return "object";
+    case MaskTool::Segmenter:      return "segmenter";
+    case MaskTool::Sky:            return "scene";
+    case MaskTool::Embedded:       return "embedded";
+    case MaskTool::Model: {
+        QString model, part;
+        ModelMask::parse(m.paramsJson, model, part);
+        return ModelMask::isCustom(m.paramsJson) ? "custom"
+             : model == QLatin1String("sam3")    ? "people"
+             : model == QLatin1String("eomt")    ? "scene" : "subject";
+    }
+    default: return QString();
+    }
+}
+
 /* The selected submask's own page, from the [?] at the top right of its settings
-   (MaskPanel::setToolHelp decides which tools show one). */
+   (MaskPanel::setToolHelp), or to its place on the submasks page. */
 void DevelopProperties::maskToolHelp()
 {
     if (G::isLogger) G::log("DevelopProperties::maskToolHelp");
     const MaskComponent *mm = editingMaskComp();
     if (!mm) return;
     const bool light = mm->tool == int(MaskTool::Lighting);
-    if (!light && mm->tool != int(MaskTool::RefineBrush)) return;
+    if (!light && mm->tool != int(MaskTool::RefineBrush)) {
+        submasksHelp(skyPainting ? "paintsky" : maskHelpSection(*mm));
+        return;
+    }
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow(light ? "Winnow - Lighting" : "Winnow - Refine Brush",
                    light ? ":/Docs/developlightinghelp.html"
@@ -14583,12 +14628,15 @@ void DevelopProperties::rawHelp()
                    QSize(700, 600), r, window());
 }
 
-void DevelopProperties::spotHelp()
+void DevelopProperties::spotHelp(int tool)
 {
+    /* tool: a FillSpotGeom::Kind, to open the page where it is about that one. */
     if (G::isLogger) G::log("DevelopProperties::spotHelp");
+    const QString section = tool < 0 ? QString() : tool == FillSpotGeom::Object
+                          ? QString("inpaint") : QString(FillSpotGeom::kindName(tool));
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Replace",
-                   ":/Docs/developreplacehelp.html",
+                   ":/Docs/developreplacehelp.html#" + section,
                    QSize(700, 600), r, window());
 }
 

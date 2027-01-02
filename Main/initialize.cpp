@@ -3770,7 +3770,7 @@ void MW::createDevelopDock()
     replacePanel->setVisible(false);            // shown while the spot tool is armed
     developScrollLayout->addWidget(replacePanel);
     connect(replacePanel, &ReplacePanel::tipsRequested,
-            developProperties, &DevelopProperties::spotHelp);
+            this, [this] { developProperties->spotHelp(developSpotMode); });
     connect(replacePanel, &ReplacePanel::previewToggled, this, [this](bool shown){
         developProperties->setSpotsShown(shown);
         developParamsChange();
@@ -3857,7 +3857,7 @@ void MW::createDevelopDock()
             maskPanel, &MaskPanel::setObjectPending);
     connect(maskPanel, &MaskPanel::buildObjectRequested,
             imageView, &ImageView::buildObjectMask);
-    connect(maskPanel, &MaskPanel::cancelObjectRequested, this, [this]() {
+    connect(maskPanel, &MaskPanel::cancelRequested, this, [this]() {
         if (imageView->objectBuildPending()) imageView->cancelObjectStrokes();
         else if (developProperties)          developProperties->escapeMaskTool();
     });
@@ -3940,6 +3940,8 @@ void MW::createDevelopDock()
             [this](int i) { developProperties->onEdgeStrokeChosen(i, false); });
     connect(layerTool, &LayerTool::edgeDeleteWanted,
             developProperties, &DevelopProperties::onEdgeStrokeDelete);
+    connect(developProperties, &DevelopProperties::layerFinishWanted,
+            layerTool, &LayerTool::finish);
     connect(layerTool, &LayerTool::finished,
             developProperties, &DevelopProperties::onLayerToolFinished);
     connect(developProperties, &DevelopProperties::layerStrokesLong,

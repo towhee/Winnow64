@@ -765,6 +765,7 @@ set(WINNOW_HEADERS
     Develop/Layers/drawingpanel.h
     Develop/Layers/textbox.h
     Develop/Layers/panelparts.h
+    Develop/Properties/finishrow.h
     Develop/Layers/shapeedit.h
     Develop/Layers/shapepanel.h
     Develop/Layers/shapetool.h

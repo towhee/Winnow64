@@ -366,6 +366,8 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(layerPanel, &LayerPanel::edgeStrokeDeleted, this,
             &DevelopProperties::onEdgeStrokeDelete);
     connect(layerPanel, &LayerPanel::toolRequested, this, &DevelopProperties::setLayerTool);
+    connect(layerPanel, &LayerPanel::finishRequested,
+            this, &DevelopProperties::layerFinishWanted);
     connect(layerPanel, &LayerPanel::newRequested, this, &DevelopProperties::onNewWanted);
     connect(layerPanel, &LayerPanel::itemsChosen, this, &DevelopProperties::onItemsChosen);
     connect(layerPanel, &LayerPanel::itemsPointed, this, &DevelopProperties::onItemsPointed);
@@ -388,7 +390,12 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
                                   : tool == LayerTool::Paint || tool == LayerTool::Text ||
                                     tool == LayerTool::Shape;
         if (tool == LayerTool::Erase) layersHelp("erasing");
-        else if (annotation) annotationsHelp(tool == LayerTool::Move ? "wholelayer" : "");
+        else if (annotation)
+            annotationsHelp(tool == LayerTool::Move ? "wholelayer"
+                            : tool == LayerTool::Paint ? "painting"
+                            : tool == LayerTool::Text || activeHasText() ? "text"
+                            : tool == LayerTool::Shape || activeShape() ? "shapes"
+                                                                        : "painting");
         else layersHelp(tool == LayerTool::Move ? "moving"
                         : tool == LayerTool::CleanEdge ? "cleanedge"
                         : l && l->pixels.isBaked() ? "baking" : "cutouts");

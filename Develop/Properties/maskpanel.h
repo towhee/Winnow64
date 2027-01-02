@@ -15,6 +15,7 @@ class QLabel;
 class QPushButton;
 class QSettings;
 class BarBtn;
+class FinishRow;
 class MaskEditor;
 
 /*
@@ -29,7 +30,7 @@ class MaskEditor;
         | |    Submask   [Brush             v]         |   <- SubmaskList drop-down
         | |    Operation (o) Add ( ) Subtract ...      |   <- embedded MaskEditor: the
         | |    Feather   -----o-----                   |      open submask's settings
-        | |                                  [Done]    |
+        | |    Finished  [Done (Return)] [Cancel (Esc)]|   <- FinishRow
 
     History: until 2026-10-14 a "Mask" band headed the mask-level rows and a separate
     "Submasks" band headed the list; they merged into the "Mask" band. On 2026-12-21 that
@@ -101,8 +102,10 @@ public:
        the line under it that says what it is for (or how to use it, while on). A reason
        turns the button off and takes that line's place. */
     void setSkyTool(bool on, bool painting = false, const QString &reason = QString());
-    /* Object submask: the [Build Mask (Return)] [Cancel (Esc)] row at the bottom of the
-       settings, as the Replace panel's Fill / Inpaint has. The perimeter strokes wait in
+    /* "Paint refine area" is on: its own Finished row, under the Mask attributes. */
+    void setRefinePainting(bool on);
+    /* Object submask: while strokes wait, [Build Mask (Return)] [Cancel (Esc)] is the
+       Finished row, as the Replace panel's Fill / Inpaint has. The perimeter strokes wait in
        ImageView until Build Mask; the row's note says what the trace needs next. */
     void setObjectTool(bool on);
     void setObjectPending(bool pending, bool canBuild, bool hasStrokes);
@@ -154,13 +157,16 @@ signals:
        it as "the mask has the user's attention" and brings the coverage veil up (see
        DevelopProperties::maskVeilEngaged). */
     void hoverChanged(bool hovered);
-    /* Object submask buttons: build the traced outline / cancel the strokes since the
-       last build (or, with none, close the submask as Esc does). */
+    /* Object submask: build the traced outline. */
     void buildObjectRequested();
-    void cancelObjectRequested();
+    /* Finished > Cancel, as Esc: drops the Object strokes since the last build, or the
+       submask that has not landed. */
+    void cancelRequested();
+    /* Mask attributes [:] > Mask help, and the [?] while the refine area is painted. */
+    void attributesHelpRequested();
     /* Sky submask: start (true) or stop painting missed sky. */
     void paintSkyRequested(bool on);
-    /* The settings' [Done]: finish with the open submask, as Return does. */
+    /* Finished > Done: with the brush in hand or else the open submask, as Return. */
     void doneRequested();
 
 protected:
@@ -228,12 +234,14 @@ private:
     QWidget     *skyTool     = nullptr;    // Sky: [Paint missed sky] + its note
     QPushButton *skyBtn      = nullptr;
     QLabel      *skyNote     = nullptr;
-    QWidget     *objBtns     = nullptr;    // Object: [Build Mask] [Cancel] + its note
-    QPushButton *buildBtn    = nullptr;
-    QPushButton *objCancelBtn = nullptr;
-    QPushButton *doneBtn     = nullptr;    // floats level with the last row: close, as Return
-    QWidget     *doneSpacer  = nullptr;    // [Done]'s own row when it cannot sit level
-    void placeDone();
+    QWidget     *objBtns     = nullptr;    // Object: its note
+    FinishRow   *buildRow    = nullptr;    // Object strokes wait: [Build Mask] [Cancel]
+    QPushButton *buildBtn    = nullptr;    // ...its first button
+    FinishRow   *finishRow   = nullptr;    // otherwise: [Done], and [Cancel] until it lands
+    FinishRow   *refineRow   = nullptr;    // the refine area is being painted: [Done]
+    void syncFinish();
+    bool         objTool     = false;
+    bool         skyPainting = false;
     QLabel      *objNote     = nullptr;    // what the trace needs next
     bool         objPending  = false;
     QWidget     *attrWrap    = nullptr;    // the maskEditor's wrapper (hidden when none)

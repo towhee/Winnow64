@@ -1,4 +1,5 @@
 #include "Develop/Layers/layerpanel.h"
+#include "Develop/Properties/finishrow.h"
 #include "Develop/Layers/colorswatch.h"
 #include "Develop/Layers/drawingpanel.h"
 #include "Develop/Layers/layeritems.h"          // LineUp
@@ -289,6 +290,15 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     addRows(brush, {paintOpacity, edgeRows, brushRows});
     toolRows->addLayout(brush);
     brushRows->hide();
+    auto finish = [this](QVBoxLayout *to) {
+        auto end = [this](bool cancel) { settle(); emit finishRequested(cancel); };
+        FinishRow *r = new FinishRow(this, [end] { end(false); }, [end] { end(true); });
+        r->setContentsMargins(PanelParts::Inset(), 0, 10, 0);
+        to->addWidget(r);
+        r->hide();
+        return r;
+    };
+    brushFinish = finish(toolRows);
 
     /* ---- A text or a shape ---- */
     textHeader = makeHeader(tr("Text Parameters"), "TextParameters");
@@ -388,6 +398,12 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this, opacity);
     addRows(place, {sourceRow, sizeRows, opacityRow});
+    placeFinish = finish(place);
+    placeFinish->setButtons(FinishRow::withReturn(tr("Done")),
+                            tr("Keep the layer where it is and put the handles away."),
+                            FinishRow::withEsc(tr("Cancel")),
+                            tr("Put the layer back to the place, size and rotation it had "
+                               "when you clicked Properties."));
     /* ---- What is wrong ---- */
     QVBoxLayout *notes = addBody(notesBody);
     notesBody->hide();
@@ -595,6 +611,16 @@ void LayerPanel::setState(const State &st)
     const bool underHeader = casts ? !itemOpen : ofPaint && !paintOpen;
     placeRule->setVisible(!underHeader && (casts || painting || ofStrokes));
     placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
+    placeFinish->setVisible(tool == LayerTool::Move);
+    brushFinish->setVisible(brushing || painting);
+    const QString undo = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText);
+    brushFinish->setButtons(FinishRow::withEither(tr("Done")),
+        cleaning ? tr("Put the brush away. The cleaning stays. %1 takes back the last "
+                      "change.").arg(undo)
+        : painting ? tr("Put the brush away. The paint stays. %1 takes back the last "
+                        "stroke.").arg(undo)
+                   : tr("Put the eraser away. What you erased stays erased. %1 takes back "
+                        "the last stroke.").arg(undo));
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
         ? tr("This works on an image or annotation layer. Select one under Layers first.")
@@ -981,6 +1007,8 @@ void LayerPanel::setPaint(const QColor &color)
 void LayerPanel::setCaptionWidth(int w)
 {
     for (PanelEditor *rows : everyRows) rows->setCaptionWidth(w);
+    for (FinishRow *r : {brushFinish, placeFinish})
+        r->setCaptionWidth(w - PanelParts::Inset() - 8);    // its own spacing follows
     drawing->setCaptionWidth(w);
     shape->setCaptionWidth(w);
 }

@@ -1,4 +1,5 @@
 #include "Develop/Properties/maskpanel.h"
+#include "Develop/Properties/finishrow.h"
 #include "Develop/Properties/maskeditor.h"
 #include "Develop/editstack.h"          // MaskOp
 #include "Main/dockwidget.h"        // BarBtn
@@ -186,7 +187,7 @@ void MaskPanel::buildUi()
     maskEditor->setIndentation(submaskSettingsIndent());
     body->addWidget(maskEditor);
 
-    /* No button row under the settings for most tools. A submask used to need one to
+    /* No commit button under the settings for most tools. A submask used to need one to
        fold it into the mask, but nothing was ever buffered for it to flush -- every edit
        is written into the component and rendered as it is made -- so the submask now
        lands by itself a couple of seconds after the last edit
@@ -195,8 +196,9 @@ void MaskPanel::buildUi()
 
        The exception is the Object submask, whose perimeter strokes ARE buffered: they
        wait in ImageView until Build Mask hands them to SAM (each build is a ~1 s model
-       run, so it does not fire on every stroke). Its row mirrors the Replace panel's
-       Fill / Inpaint: [Build Mask (Return)] as the default, [Cancel (Esc)] beside it.
+       run, so it does not fire on every stroke). While they wait, its Finished row is that
+       of the Replace panel's Fill / Inpaint: [Build Mask (Return)] as the default,
+       [Cancel (Esc)] beside it.
        Return/Esc reach it wherever the focus is (MW::developShortcutIntercept ->
        ImageView::objectToolKey). */
     objBtns = new QWidget(attrWrap);
@@ -210,49 +212,27 @@ void MaskPanel::buildUi()
     objNote->setStyleSheet(G::labelCss(G::disabledColor,
                                        qMax(7, G::strFontSize.toInt() - 1)));
     ov->addWidget(objNote);
-    QWidget *objRow = new QWidget(objBtns);
-    objRow->setAttribute(Qt::WA_TranslucentBackground);
-    QHBoxLayout *orow = new QHBoxLayout(objRow);
-    orow->setContentsMargins(0, 0, 0, 0);
-    orow->setSpacing(8);
-#ifdef Q_OS_MAC
-    const QString enterKey = tr("Return");
-#else
-    const QString enterKey = tr("Enter");
-#endif
-    buildBtn = new QPushButton(tr("Build Mask (%1)").arg(enterKey), objRow);
-    buildBtn->setStyleSheet(btnCss
-        + "QPushButton:focus { border: 1px solid " + G::appleBlue.name() + "; }");
-    buildBtn->setAutoDefault(true);     // Return on the focused button clicks it
-    connect(buildBtn, &QPushButton::clicked, this, &MaskPanel::buildObjectRequested);
-    objCancelBtn = new QPushButton(tr("Cancel (Esc)"), objRow);
-    objCancelBtn->setStyleSheet(btnCss);
-    connect(objCancelBtn, &QPushButton::clicked, this, &MaskPanel::cancelObjectRequested);
-    orow->addWidget(buildBtn);
-    orow->addWidget(objCancelBtn);
-    orow->addStretch(1);
-    ov->addWidget(objRow);
     body->addWidget(objBtns);
     objBtns->setVisible(false);
-    setObjectPending(false, false, false);
 
-    /* [Done] at the right of the settings: the on-screen form of Return -- the submask
-       lands (if it is still settling) and its settings and canvas tool close. Styled like
-       the Object row's buttons. It FLOATS (no layout): placeDone() sets it level with the
-       last row when that row is a checkbox (Invert, Auto mask), whose value column is
-       empty to the right; otherwise it sits in doneSpacer, a row reserved under the
-       settings. */
-    doneSpacer = new QWidget(attrWrap);
-    doneSpacer->setAttribute(Qt::WA_TranslucentBackground);
-    body->addWidget(doneSpacer);
-    doneBtn = new QPushButton(tr("Done"), attrWrap);
-    doneBtn->setStyleSheet(btnCss);
-    doneBtn->setFocusPolicy(Qt::NoFocus);    // Return already means Done; no focus ring
-    doneBtn->setToolTip(tr("Close submask panel and submask tool (Return or Esc)"));
-    connect(doneBtn, &QPushButton::clicked, this, [this]{
-        QTimer::singleShot(0, this, [this]{ emit doneRequested(); });
-    });
-    doneSpacer->setFixedHeight(doneBtn->sizeHint().height() + 6);
+    /* Finished: the last row of the settings, whatever the tool (syncFinish). */
+    buildRow = new FinishRow(attrWrap, [this] { emit buildObjectRequested(); },
+                             [this] { emit cancelRequested(); });
+    buildRow->setButtons(FinishRow::withReturn(tr("Build Mask")), QString(),
+                         FinishRow::withEsc(tr("Cancel")),
+                         tr("Remove the strokes painted since the last Build Mask"));
+    buildBtn = buildRow->doneButton();
+    buildBtn->setFocusPolicy(Qt::StrongFocus);
+    buildBtn->setAutoDefault(true);     // Return on the focused button clicks it
+    /* Queued: both rebuild the panel from under the click. */
+    finishRow = new FinishRow(attrWrap,
+        [this] { QTimer::singleShot(0, this, [this]{ emit doneRequested(); }); },
+        [this] { QTimer::singleShot(0, this, [this]{ emit cancelRequested(); }); });
+    for (FinishRow *r : {buildRow, finishRow}) {
+        r->setContentsMargins(submaskSettingsIndent(), 0, 0, 0);
+        body->addWidget(r);
+    }
+    setObjectPending(false, false, false);
 
     /* The overlay's APPEARANCE (color + grayscale background) is not edited here
        either: it belongs to the veil, not to a submask, and lives on the Develop action
@@ -408,6 +388,16 @@ void MaskPanel::buildMaskLevel(QVBoxLayout *outer)
     maskLevelEditor->setIndentation(G::headerLeftInset + G::subHeaderIndent
                                     + G::subHeaderIndent / 2);
     bl->addWidget(maskLevelEditor);
+    /* While the refine area is painted: that brush is no submask's, so its way out is
+       here, and its help. */
+    refineRow = new FinishRow(levelBody,
+        [this] { QTimer::singleShot(0, this, [this]{ emit doneRequested(); }); }, [] {});
+    refineRow->setContentsMargins(submaskSettingsIndent(), 0, 0, 0);
+    refineRow->setButtons(FinishRow::withEither(tr("Done painting")),
+                          tr("Put the brush away. The refine area you painted stays."));
+    refineRow->addHelp(tr("Paint refine area help"), [this] { emit attributesHelpRequested(); });
+    refineRow->hide();
+    bl->addWidget(refineRow);
     levelBody->setVisible(false);              // no submasks yet: nothing to reshape
     outer->addWidget(levelBody);
 
@@ -522,10 +512,6 @@ bool MaskPanel::eventFilter(QObject *watched, QEvent *event)
        children included. Answered from the cursor position rather than from the event's
        receiver, so a rebuilt submask row cannot leave the state stale. Checked first and
        cheaply -- this filter sees every Enter/Leave in the app -- and never consumed. */
-    /* The settings were rebuilt or resized (a new tool, fitHeight): re-place [Done]. */
-    if ((event->type() == QEvent::Resize || event->type() == QEvent::Show)
-        && (watched == maskEditor || watched == attrWrap || watched == objBtns))
-        QTimer::singleShot(0, this, [this]{ placeDone(); });
     if (event->type() == QEvent::Enter || event->type() == QEvent::Leave) {
         syncHovered();
         return QWidget::eventFilter(watched, event);
@@ -591,7 +577,7 @@ void MaskPanel::showAttrMenu()
     if (chosen == aReset)
         QTimer::singleShot(0, this, [this]{ emit resetMaskLevelRequested(); });
     else if (chosen == aHelp)
-        QTimer::singleShot(0, this, [this]{ emit helpRequested(); });
+        QTimer::singleShot(0, this, [this]{ emit attributesHelpRequested(); });
 }
 
 void MaskPanel::updateLevelCollapseIcon()
@@ -665,6 +651,7 @@ void MaskPanel::setEditingExisting(bool existing)
 {
     editingExisting = existing;
     if (existing) pendingOp = 0;
+    syncFinish();
 }
 
 void MaskPanel::showAttributes(bool show)
@@ -749,30 +736,36 @@ void MaskPanel::syncAttrVisible()
     if (layout()) layout()->setContentsMargins(0, 0, 0, gap);
 }
 
-void MaskPanel::placeDone()
+void MaskPanel::setRefinePainting(bool on)
 {
-    if (!doneBtn || !doneSpacer || !maskEditor || !attrWrap) return;
-    /* Level with the last row when it is a checkbox and nothing (the Object tool's
-       Build Mask row) comes after it; otherwise in the reserved row underneath. */
-    QRect r;
-    if (!(objBtns && objBtns->isVisibleTo(attrWrap))) r = maskEditor->lastCheckboxRowRect();
-    const bool level = r.isValid();
-    if (doneSpacer->isVisibleTo(attrWrap) == level) {
-        doneSpacer->setVisible(!level);   // re-lays the block; the Resize re-places us
-        return;
-    }
-    doneBtn->adjustSize();
-    const int x = attrWrap->width() - 10 - doneBtn->width();   // the settings' 10 px inset
-    int y;
-    if (level) {
-        const QRect rr(maskEditor->mapTo(attrWrap, r.topLeft()), r.size());
-        y = rr.center().y() - doneBtn->height() / 2;
-    }
-    else {
-        y = doneSpacer->mapTo(attrWrap, QPoint(0, 0)).y() + 6;
-    }
-    doneBtn->move(x, y);
-    doneBtn->raise();
+    if (refineRow) refineRow->setVisible(on);
+}
+
+void MaskPanel::syncFinish()
+{
+/*
+    What Return and Esc do just now, on the buttons. Innermost first: Object strokes that
+    wait for Build Mask, then painting missed sky, then the submask itself. One that has not
+    landed can still be dropped; after that its edits are in the mask, and both keys close
+    it.
+*/
+    if (!finishRow || !buildRow) return;
+    const bool building = objTool && objPending;
+    buildRow->setVisible(building);
+    finishRow->setVisible(!building);
+    if (skyPainting)
+        finishRow->setButtons(FinishRow::withEither(tr("Done painting")),
+                              tr("Put the brush away and keep the sky that was added. The "
+                                 "submask stays open."));
+    else if (editingExisting)
+        finishRow->setButtons(FinishRow::withEither(tr("Done")),
+                              tr("Close this submask and put its tool away. Your changes "
+                                 "are kept."));
+    else
+        finishRow->setButtons(FinishRow::withReturn(tr("Done")),
+                              tr("Keep this submask and put its tool away."),
+                              FinishRow::withEsc(tr("Cancel")),
+                              tr("Remove this new submask."));
 }
 
 int MaskPanel::submaskSettingsIndent()
@@ -787,8 +780,11 @@ void MaskPanel::setCaptionWidth(int w)
     /* The drop-down's caption fills the settings' caption column (less the indent the
        column includes), so the combo starts where Operation's radios do. */
     if (!pickLabel || w <= 0) return;
-    pickLabel->setFixedWidth(qMax(pickLabel->fontMetrics().horizontalAdvance(pickLabel->text()) + 8,
-                                  w - submaskSettingsIndent()));
+    const int column = qMax(pickLabel->fontMetrics().horizontalAdvance(pickLabel->text()) + 8,
+                            w - submaskSettingsIndent());
+    pickLabel->setFixedWidth(column);
+    for (FinishRow *r : {buildRow, finishRow, refineRow})
+        r->setCaptionWidth(column - 8);         // the row's own spacing follows it
 }
 
 void MaskPanel::syncBandFromList()
@@ -842,9 +838,9 @@ void MaskPanel::setSkyTool(bool on, bool painting, const QString &reason)
 #endif
     skyBtn->setEnabled(reason.isEmpty());
     skyBtn->setChecked(painting);
-    skyBtn->setText(painting ? tr("Finish painting (Esc)") : tr("Paint missed sky"));
+    skyPainting = painting;
     skyBtn->setToolTip(!reason.isEmpty() ? reason
-        : painting ? tr("Stop painting and keep the sky that was added  (Esc)")
+        : painting ? tr("Stop painting and keep the sky that was added")
                    : tr("Brush over places where the mask missed some sky, such as gaps "
                         "between branches. Only the sky under the brush is added."));
     skyNote->setText(!reason.isEmpty() ? reason
@@ -853,12 +849,15 @@ void MaskPanel::setSkyTool(bool on, bool painting, const QString &reason)
                         "change the brush size.").arg(eraseKey)
                    : tr("Sky missing between branches? Paint over it."));
     skyTool->setVisible(on);
+    syncFinish();
 }
 
 void MaskPanel::setObjectTool(bool on)
 {
-    if (!objBtns || objBtns->isVisibleTo(attrWrap) == on) return;
+    if (!objBtns || objTool == on) return;
+    objTool = on;
     objBtns->setVisible(on);
+    syncFinish();
 }
 
 void MaskPanel::setObjectPending(bool pending, bool canBuild, bool hasStrokes)
@@ -866,6 +865,7 @@ void MaskPanel::setObjectPending(bool pending, bool canBuild, bool hasStrokes)
     if (!buildBtn) return;
     const bool wasEnabled = buildBtn->isEnabled();
     objPending = pending;
+    syncFinish();
     buildBtn->setEnabled(canBuild);
     /* Greyed with the reason in its place (the note), never a popup after the fact. */
 #ifdef Q_OS_MAC
@@ -893,11 +893,8 @@ void MaskPanel::setObjectPending(bool pending, bool canBuild, bool hasStrokes)
         ? tr("Build the mask from the traced outline  (Return or Enter)")
         : pending ? tr("Close the outline around the object first")
                   : tr("Paint around the object first"));
-    objCancelBtn->setToolTip(pending
-        ? tr("Remove the strokes painted since the last Build Mask  (Esc)")
-        : tr("Close the Object submask, discarding it if it was never built  (Esc)"));
     /* Build becomes the default action the moment it can run, as Replace does. */
-    if (canBuild && !wasEnabled && objBtns->isVisibleTo(this) && isVisible())
+    if (canBuild && !wasEnabled && buildRow->isVisibleTo(this) && isVisible())
         buildBtn->setFocus(Qt::OtherFocusReason);
 }
 
@@ -906,6 +903,7 @@ void MaskPanel::beginPending(bool first)
     firstMask = first;
     editingExisting = false;
     pendingOp = 0;                  // every submask opens as Add
+    syncFinish();
     /* A new submask is being built: unfold the mask, or its row and settings would be
        invisible (M adds one without touching the band). No maskFoldedChanged: that
        signal closes the open submask, which is the one being built. */

@@ -1255,7 +1255,8 @@ bool ImageView::spotToolKey(QKeyEvent *event)
 /*
     The Replace tool's keys: [ / ] resize the brush; in Fill / Object Enter commits the
     pending painted area as ONE FillSpot; Esc clears pending paint first, then a second
-    Esc exits the tool. Returns true when the key was used.
+    Esc exits the tool. In the others, which repair as they are used, both exit. Returns
+    true when the key was used.
 
     Called from keyPressEvent AND from MW::developShortcutIntercept: the tool is usually
     chosen from the Replace menu, which leaves focus in the Develop dock, so without the
@@ -1275,7 +1276,8 @@ bool ImageView::spotToolKey(QKeyEvent *event)
         return true;
     }
     if (G::isEnterKey(event)) {
-        commitSpotPaint();
+        if (FillSpotGeom::isPaintArea(spotReplaceMode)) commitSpotPaint();
+        else if (!spotPainting) emit spotToolExited();
         return true;
     }
     if (key == Qt::Key_Escape) {
@@ -1363,7 +1365,7 @@ void ImageView::previewSpotBrushSize(double size)
 
 bool ImageView::spotToolWants(const QKeyEvent *event) const
 {
-    /* Enter only while a painted area waits (Fill / Object); otherwise it falls through
+    /* In Fill / Object, Enter only while a painted area waits; otherwise it falls through
        to its usual action. */
     if (!spotEditMode || G::bareModifiers(event) != Qt::NoModifier) return false;
     const int key = event->key();
@@ -1372,6 +1374,7 @@ bool ImageView::spotToolWants(const QKeyEvent *event) const
     /* A held Enter's repeats are swallowed (spotToolKey) even once the first press has
        committed the paint, so they cannot fall through to Enter's global action. */
     if (G::isEnterKey(event) && event->isAutoRepeat()) return true;
+    if (G::isEnterKey(event) && !FillSpotGeom::isPaintArea(spotReplaceMode)) return true;
     return G::isEnterKey(event) && !spotPainting && !spotPending.isEmpty();
 }
 

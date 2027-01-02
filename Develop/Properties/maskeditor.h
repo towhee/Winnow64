@@ -41,10 +41,6 @@ public:
     /* Re-check the Operation radio (op changed from the band menu, a modifier on a
        pending submask, or undo). Programmatic: no settingChanged. */
     void setOpValue(int op);
-    /* The last row's rect in this view's coordinates when that row is a checkbox (its
-       value column is mostly empty, so a button can sit level with it), else null.
-       MaskPanel puts [Done] there. */
-    QRect lastCheckboxRowRect() const;
     /* Build + seed the MASK-level rows -- Feather, which softens the whole folded mask,
        Edge, which grows or shrinks it, and Halo, which pulls its boundary onto the
        picture's real edge. A second MaskEditor instance renders these above the

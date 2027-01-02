@@ -3980,6 +3980,15 @@ bool MW::developShortcutIntercept(QEvent *event)
         return true;
     }
 
+    /* Return puts the refine area's brush away. No submask is open then, so the submask
+       Return in eventFilter does not see it. */
+    if (G::isEnterKey(e) && G::bareModifiers(e) == Qt::NoModifier && developProperties
+        && developProperties->isRefinePainting() && !isTextEntryWidget(fw)) {
+        event->accept();
+        if (!isOverride && !e->isAutoRepeat()) developProperties->finishMaskTool();
+        return true;
+    }
+
     /* Esc collapses the active MASK tool (hide its settings), like the other Develop
        tools exit on Esc. Checked BEFORE the value-editor guard below: while a mask is
        edited focus is usually on a dock slider (Hue/Sat) or the Color Range wheel, so the
@@ -4535,7 +4544,7 @@ bool MW::eventFilter(QObject *obj, QEvent *event)
                      && !isTextEntryWidget(QApplication::focusWidget())) {
                 event->accept();       // frees the key on the override pass
                 if (event->type() == QEvent::KeyPress)
-                    developProperties->finishSubmaskEditing();  // resolves the op itself
+                    developProperties->finishMaskTool();    // resolves the op itself
                 return true;
             }
         }

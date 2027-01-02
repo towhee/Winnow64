@@ -99,6 +99,8 @@ public:
     /* wants: would key() use this one? (MW claims it from the global shortcuts first.) */
     bool wants(const QKeyEvent *event) const;
     bool key(QKeyEvent *event);
+    /* Return, or Esc (cancel), and the panel's buttons for them. */
+    void finish(bool cancel);
 
     void paint(QPainter *painter);                          // viewport coordinates
     int handleAt(QPointF at) const;                         // LayerTransform::Handle

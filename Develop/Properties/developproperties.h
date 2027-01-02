@@ -723,6 +723,7 @@ public:
        inside its settle window, then ends the editing session (handles off the canvas,
        veil down). Nothing open -> nothing to do. */
     void finishSubmaskEditing();
+    void finishMaskTool();          // Return, Done: the brush in hand, else the submask
     /* The Paint missed sky button, and the line on the photo's submask chip. */
     void setSkyPainting(bool on);
     /* A brush/object stroke started (true) or finished (false). The settle timer must
@@ -942,11 +943,13 @@ public slots:
        group; editsHelp / submasksHelp serve the two bands that are not tree sections. */
     void sectionHelp(int group);                  // Basic / Curves / ... section help
     void editsHelp();                             // Edits (scope list) band help
-    void submasksHelp();                          // Submasks band help (the submasks page)
+    void submasksHelp(const QString &section = QString());
+                                                                   // Submasks band help (the submasks page)
     void maskToolHelp();                          // selected submask's [?] (Lighting, Refine Brush)
     void rawHelp();                               // Raw panel help ([?] and its context menu)
     void transformHelp();                         // Transform panel help ([?] and its context menu)
-    void spotHelp();                              // Replace tools help (menu + panel [?])
+    void spotHelp(int tool = -1);
+                                                                   // Replace tools help (menu + panel [?])
     void patternCropHelp();                       // Effects > Patterns "Crop warning"
     void versionsHelp();                          // "What changed" on the settings-updated alert
 
@@ -1248,6 +1251,8 @@ signals:
     /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard.
        submask: one of its submasks (that menu's), -1 = the whole mask. */
     void layerCopyRequested();
+    /* Finished in the layer panel: as Return (false) or Esc (true) on the photo. */
+    void layerFinishWanted(bool cancel);
     void pixelsCopyRequested(int submask);
     /* source was left, or (cleared) its edits and History were: its unused layer pixels
        can go. */

@@ -408,6 +408,15 @@ bool LayerTool::wants(const QKeyEvent *event) const
            (shift && (k == Qt::Key_BraceLeft || k == Qt::Key_BraceRight));
 }
 
+void LayerTool::finish(bool cancel)
+{
+    if (on == Off || isDragging()) return;
+    const PixelContent from = start;
+    const bool revert = on == Move && cancel && content != start;
+    end();
+    emit finished(revert, from);
+}
+
 bool LayerTool::key(QKeyEvent *event)
 {
     if (!wants(event)) return false;
@@ -416,11 +425,7 @@ bool LayerTool::key(QKeyEvent *event)
     if (G::isEnterKey(k) || k == Qt::Key_Escape) {
         /* A held key has done its work with the first press; mid-gesture neither means
            anything yet. Both are still claimed. */
-        if (event->isAutoRepeat() || isDragging()) return true;
-        const PixelContent from = start;
-        const bool revert = on == Move && k == Qt::Key_Escape && content != start;
-        end();
-        emit finished(revert, from);
+        if (!event->isAutoRepeat()) finish(k == Qt::Key_Escape);
         return true;
     }
     if (on == Shape) { shape->key(k, shift, event->isAutoRepeat()); return true; }

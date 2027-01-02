@@ -33,25 +33,25 @@ Develop panel. Choose <b>Spot</b>.</li>
 <tr><td><b>A whole object</b></td><td>Inpaint</td></tr>
 </table>
 
-<h2>Spot</h2>
+<h2><a name="spot"></a>Spot</h2>
 <p>Click the mark. Winnow repairs it from a similar place nearby.</p>
 
-<h2>Heal</h2>
+<h2><a name="heal"></a>Heal</h2>
 <p>Paint over the flaw. Winnow takes the texture from another place and matches it to
 the light and color around the flaw.</p>
 
 <p>A white ring shows where the texture comes from. Drag the ring to take it from
 somewhere else.</p>
 
-<h2>Clone</h2>
+<h2><a name="clone"></a>Clone</h2>
 <p>Like Heal, but the other place is copied exactly, without matching the light and
 color. Use it if Heal smears an edge. Drag the white ring in the same way.</p>
 
-<h2>Fill</h2>
+<h2><a name="fill"></a>Fill</h2>
 <p>Paint over the thing, in as many strokes as you need. Then press <b>Return</b> or
 click <b>Replace</b>. Winnow fills it piece by piece from what is beside it.</p>
 
-<h2>Inpaint</h2>
+<h2><a name="inpaint"></a>Inpaint</h2>
 <p>Paint over the whole object and a little around it. Then press <b>Return</b> or click
 <b>Replace</b>. An AI model makes up what could be behind it. The first time, Winnow
 asks to download the model.</p>
@@ -68,8 +68,13 @@ painted.</li>
 <li>For a straight line, hold <b>Shift</b> and click: the stroke goes from the end of your
 last one to where you clicked. This is handy along a wire. It works with every tool here
 except Spot.</li>
-<li><b>Cancel</b>, or <b>Esc</b>, clears the painting. With nothing painted, it puts the
-tool away.</li>
+<li>The <b>Finished</b> row at the bottom of the panel says how to finish.</li>
+<li>In Spot, Heal and Clone each repair is made as you click or paint. <b>Done</b>,
+<b>Return</b> or <b>Esc</b> puts the tool away and keeps the repairs. To take one back, press
+<b>Cmd/Ctrl + Z</b>.</li>
+<li>In Fill and Inpaint, <b>Cancel</b>, or <b>Esc</b>, clears the painting. With nothing
+painted, it puts the tool away.</li>
+<li>The <b>[?]</b> in the panel opens the help for the tool you are using.</li>
 <li>The other panels are gray while a tool is in use. Put it away to go on editing.</li>
 </ul>
 

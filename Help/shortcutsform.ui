@@ -1653,6 +1653,17 @@
        </item>
        <item>
         <property name="text">
+         <string>Finish With a Brush</string>
+        </property>
+        <property name="text">
+         <string>Return / Esc</string>
+        </property>
+        <property name="text">
+         <string>Puts the brush away. The Finished row in its panel says what each key does; where Esc cancels, it says Cancel</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
          <string>Straight Brush Stroke</string>
         </property>
         <property name="text">
