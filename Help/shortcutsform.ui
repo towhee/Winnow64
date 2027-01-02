@@ -1400,7 +1400,7 @@
        </item>
        <item>
         <property name="text">
-         <string>Move Layer</string>
+         <string>Layer Properties</string>
         </property>
         <property name="text">
          <string>Cmd/Ctrl + T</string>

@@ -893,8 +893,9 @@ public slots:
     void onScopeEnabledToggled(int index, bool on); // the scope bar's show/hide eye
     void setTreeCollapsed(bool collapsed);        // > hide/show this tree (the scope's items)
     void howThisWorks();                          // Develop help
-    void layersHelp();                            // image layers: their panel's [?]
-    void annotationsHelp();                       // text, shapes, paint: menus and [?]
+    /* section: an anchor on the page, to open it there. */
+    void layersHelp(const QString &section = QString());        // image layers: the [?]
+    void annotationsHelp(const QString &section = QString());   // text, shapes, paint
     /* ---- Pixel layers: the canvas tool's gestures and the panel's edits ---- */
     void setLayerTool(int mode);                  // LayerTool::Mode; Off puts it away
     void setLayerBrush(double size, double feather);

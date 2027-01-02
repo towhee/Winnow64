@@ -16,6 +16,7 @@ class HtmlWindow : public QScrollArea
 {
     Q_OBJECT
 public:
+    /* htmlPath can end in "#name", to open the page at that heading. */
     HtmlWindow(const QString &title,
                const QString &htmlPath,
                const QSize &size = QSize(750, 600),

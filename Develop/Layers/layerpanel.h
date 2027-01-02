@@ -24,9 +24,10 @@ class QPushButton;
     submasks:
 
         v Kestrel Image Parameters       (or Text, Shapes or Paint Parameters)
-           [ New v ] [ Select v ] [ Move ] [ Eraser ] [ Align v ]   [?]
+           [ New v ] [ Select v ] [ Properties ] [ Eraser ] [ Align v ]   [?]
                                          (an image layer: no New, Select or Align)
         ----------------------------------
+        what the button that is pressed does
         The first stroke makes a new layer above "Base".     (when it will)
         Color      [ color ]             (of paint, but while the eraser is on)
         Opacity    -----------------o  100
@@ -42,7 +43,6 @@ class QPushButton;
         Shadow     [x]                   (of either)
         Strength / Softness / Distance   (while it is ticked)
         ----------------------------------
-        what the image is, and what the tool does        (an image layer)
         Source     [ heron_0412.NEF    ]                 (an image layer)
         Scale      --------o--------  100.0             (a shape: Width and Height, or
         Rotation   --------o--------  0.0                Length)
@@ -52,6 +52,11 @@ class QPushButton;
 
     EVERY LAYER'S PANEL HAS ONE ORDER: the tool buttons, a line, what the rows are about,
     and the rows.
+
+    A BUTTON THAT IS PRESSED HAS ITS OWN ROWS, AND NO OTHERS. Eraser and Clean edge have
+    their brush. Properties (LayerTool::Move) has an image's Source, Scale, Rotation and
+    Opacity, which are not there without it. An annotation's rows are there without it too,
+    since they are also those of what is selected on the photo, or is being made.
 
     PAINT, TEXT AND SHAPES (annotations) have no Source. No layer has X and Y: it is
     dragged to where it goes. Text has no Scale: its Size says it. Where there is a color,
@@ -234,7 +239,7 @@ private:
     QWidget        *toolsPad    = nullptr;      // balances it, to center the tools
     QPushButton    *newBtn      = nullptr;
     QPushButton    *selectBtn   = nullptr;
-    QPushButton    *moveBtn     = nullptr;
+    QPushButton    *propertiesBtn = nullptr;    // LayerTool::Move
     QPushButton    *eraserBtn   = nullptr;
     QPushButton    *cleanBtn    = nullptr;
     QPushButton    *alignBtn    = nullptr;
@@ -248,9 +253,7 @@ private:
     QWidget        *itemBody    = nullptr;
     QWidget        *placeBody   = nullptr;
     QWidget        *notesBody   = nullptr;      // under no header
-    /* Lines between the groups: under the eraser's rows, over the shadow, and over where
-       the layer sits. */
-    QWidget        *brushRule   = nullptr;
+    /* Lines between the groups: over the shadow, and over where the layer sits. */
     QWidget        *shadowRule  = nullptr;
     QWidget        *placeRule   = nullptr;
     QLabel         *paintLbl    = nullptr;
@@ -270,7 +273,7 @@ private:
     QComboBox      *edgePart    = nullptr;
     QPushButton    *edgeDelete  = nullptr;
     PanelEditor    *brushRows   = nullptr;
-    QLabel         *imageLbl    = nullptr;      // an image layer's explanation
+    QLabel         *toolLbl     = nullptr;      // what the button that is pressed does
     QLabel         *foldedLbl   = nullptr;      // a folded text's note
     QLabel         *problemLbl  = nullptr;
     QVector<PanelEditor *> everyRows;           // for the caption's width

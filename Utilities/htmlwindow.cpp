@@ -83,8 +83,10 @@ HtmlWindow::HtmlWindow(const QString &title,
     topLayout->addWidget(forwardBtn);
     topLayout->addWidget(findBar, 1);
 
-    docsDir = QFileInfo(htmlPath).path();
-    here.page = QFileInfo(htmlPath).completeBaseName();
+    const QString file = htmlPath.section('#', 0, 0);
+    docsDir = QFileInfo(file).path();
+    here.page = QFileInfo(file).completeBaseName();
+    here.anchor = htmlPath.section('#', 1);
     applyStyle();                       // builds the font-scaled style and renders
     updateButtons();
 
@@ -144,6 +146,10 @@ HtmlWindow::HtmlWindow(const QString &title,
     activateWindow();
 
     instances.append(this);
+
+    /* To the heading once the page has been laid out at the size the window got. */
+    if (!here.anchor.isEmpty())
+        QTimer::singleShot(0, this, [this] { text->scrollToAnchor(here.anchor); });
 }
 
 QList<HtmlWindow*> HtmlWindow::instances;

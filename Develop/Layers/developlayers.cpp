@@ -379,15 +379,19 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(layerPanel, &LayerPanel::colorEdited, this, &DevelopProperties::setPaintColor);
     connect(layerPanel, &LayerPanel::strokesEdited, this, &DevelopProperties::onStrokeStyle);
     /* The page for what the panel is showing: an annotation layer, or the settings of an
-       annotation tool that has yet to make its layer. */
+       annotation tool that has yet to make its layer. And the part of it that is about the
+       button that is pressed; erasing is told once, for both. */
     connect(layerPanel, &LayerPanel::helpRequested, this, [this] {
         const EditScope *l = activeIsPixelLayer() ? activeScope() : nullptr;
         const int tool = layerTool();
         const bool annotation = l ? l->pixels.isPaint() || l->pixels.isDrawing()
                                   : tool == LayerTool::Paint || tool == LayerTool::Text ||
                                     tool == LayerTool::Shape;
-        if (annotation) annotationsHelp();
-        else layersHelp();
+        if (tool == LayerTool::Erase) layersHelp("erasing");
+        else if (annotation) annotationsHelp(tool == LayerTool::Move ? "wholelayer" : "");
+        else layersHelp(tool == LayerTool::Move ? "moving"
+                        : tool == LayerTool::CleanEdge ? "cleanedge"
+                        : l && l->pixels.isBaked() ? "baking" : "cutouts");
     });
     connect(layerPanel, &LayerPanel::folded, this, &DevelopProperties::syncLayerPanel);
 
@@ -801,7 +805,7 @@ void DevelopProperties::onNewWanted(int tool, int shape)
     New in the panel: another text or shape on the layer the panel is of, or paint on it.
     Where one is being started already it stays where it was going, on that layer or a new
     one, and only the kind of shape changes. New is pressed in while a text or paint is
-    started, and then puts the tool away, as Move and Eraser do.
+    started, and then puts the tool away, as Properties and Eraser do.
 */
     if (G::isLogger) G::log("DevelopProperties::onNewWanted", QString::number(tool));
     const bool started = tool == LayerTool::Text ? textFresh : tool == LayerTool::Paint;

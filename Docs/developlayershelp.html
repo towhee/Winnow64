@@ -54,7 +54,7 @@ goes back exactly where it was.</p>
 <p>If it matches nothing, it goes to the middle of the view at its own size, one pixel of the
 layer to one pixel of the photo.</p>
 
-<h2>Copy and paste image cutouts</h2>
+<h2><a name="cutouts"></a>Copy and paste image cutouts</h2>
 <p>A <b>cutout</b> is the part of a photo that a mask covers, copied so that you can paste
 it into another photo. Use it to put a bird, a person or a sky from one photo into
 another.</p>
@@ -81,7 +81,8 @@ item has the name of the mask in it.</li>
 <p><b>The new layer is named after the kind of mask</b>, such as <b>Subject mask cutout</b>.
 For a mask made of several submasks, it is the kind of the first one. If the photo already
 has a layer with that name, a number is added. <b>Source</b>, in the layer's settings, shows the
-file name of the photo the cutout came from. You can change both.</p>
+file name of the photo the cutout came from. Click <b>Properties</b> to see it. You can change
+both.</p>
 
 <p><b>To copy only one submask</b>, select it and choose <b>Copy cutout</b> in the
 <b>[&#8942;]</b> menu of the Submasks header. You get what that submask covers by itself, and
@@ -119,11 +120,11 @@ that was too bright to show.</p>
 <p>A copy does not follow later changes to the photo. If you change Base afterward, copy
 again.</p>
 
-<h2>Moving, resizing and turning</h2>
+<h2><a name="moving"></a>Moving, resizing and turning</h2>
 <p>This works on image and annotation layers.</p>
 
-<p>The Move tool is ready as soon as you add an image layer. Otherwise click <b>Move</b> in the panel
-or press <b>Cmd/Ctrl + T</b>.</p>
+<p>A new image layer is ready to move as soon as you add it. Otherwise click <b>Properties</b>
+in the panel under the Layers list, or press <b>Cmd/Ctrl + T</b>.</p>
 
 <table>
 <tr><td><b>Drag inside</b></td><td>Move the layer. Hold <b>Shift</b> to keep it straight.</td></tr>
@@ -134,8 +135,9 @@ or press <b>Cmd/Ctrl + T</b>.</p>
 <tr><td><b>Esc</b></td><td>Put it back where it was when you picked up the tool.</td></tr>
 </table>
 
-<p>You can also set <b>Scale</b> and <b>Rotation</b> in the panel: drag the slider, or type a
-number beside it.</p>
+<p>While <b>Properties</b> is on, the panel also shows <b>Source</b>, <b>Scale</b>,
+<b>Rotation</b> and <b>Opacity</b>. Drag a slider, or type a number beside it. If you do not see
+them, click <b>Properties</b>.</p>
 
 <p><b>To make room in the panel</b>, click the title that ends in <b>Image Parameters</b>. It
 begins with the name of the layer. The settings and buttons of
@@ -143,7 +145,7 @@ the image layer fold away, and another click brings them back. Winnow remembers 
 
 <p>At a scale of 100% with no rotation, the layer's pixels are used exactly as they are.</p>
 
-<h2>Erasing</h2>
+<h2><a name="erasing"></a>Erasing</h2>
 <p>This works on image and annotation layers.</p>
 
 <p>Click <b>Eraser</b> or press <b>Shift + E</b>, then paint over what should not show.</p>
@@ -161,7 +163,7 @@ last stroke to where you clicked.</p>
 
 <p>The erasing belongs to the layer, so it moves, resizes and turns with it.</p>
 
-<h2>Removing a white or dark edge</h2>
+<h2><a name="cleanedge"></a>Removing a white or dark edge</h2>
 <p>A subject cut out of a bright background often keeps a thin white edge, which shows when
 you put it on a darker photo. Cut out of a dark background, it keeps a dark one. This is what
 is left of the old background, mixed into the hair or feathers.</p>
@@ -208,7 +210,7 @@ background.</p>
 
 <p>Edges you make with the Eraser are not changed. Baked layers do not have this tool.</p>
 
-<h2>Baking the layers into one picture</h2>
+<h2><a name="baking"></a>Baking the layers into one picture</h2>
 <p>With many layers, or slow edits such as noise reduction and Lens Blur, each change takes
 a while to show. <b>Develop &gt; Layer &gt; Bake All Layers</b> makes one picture of the
 photo and all its layers, and puts it on top as a new image layer named <b>Baked</b>.  This is called a <b>baked layer</b>.</p>
@@ -242,7 +244,8 @@ mask below, and then bake.</p>
 ones. If you go back to a step whose baked picture is gone, the layers are shown instead.</p>
 
 <h2>Source</h2>
-<p><b>Source</b> is a note of where the picture came from. Winnow fills it in when it knows;
+<p>Click <b>Properties</b> in the panel to see it. <b>Source</b> is a note of where the picture
+came from. Winnow fills it in when it knows;
 otherwise type the name of the image yourself.</p>
 
 <h2>Adjusting the layer</h2>

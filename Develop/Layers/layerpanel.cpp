@@ -150,23 +150,23 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     connect(newBtn, &QPushButton::clicked, this, &LayerPanel::startNew);
     selectBtn = button(tr("Select") + " " + QChar(0x25BE));     // the menu cue
     connect(selectBtn, &QPushButton::clicked, this, &LayerPanel::showSelectMenu);
-    moveBtn = button(tr("Move"));
-    moveBtn->setCheckable(true);
+    propertiesBtn = button(tr("Properties"));
+    propertiesBtn->setCheckable(true);
     eraserBtn = button(tr("Eraser"));
     eraserBtn->setCheckable(true);
-    /* clicked, not toggled: the checked state follows the tool through setState. */
-    connect(moveBtn, &QPushButton::clicked, this, [this] {
-        emit toolRequested(tool == LayerTool::Move ? LayerTool::Off : LayerTool::Move);
-    });
-    connect(eraserBtn, &QPushButton::clicked, this, [this] {
-        emit toolRequested(tool == LayerTool::Erase ? LayerTool::Off : LayerTool::Erase);
-    });
+    /* clicked, not toggled: the checked state follows the tool through setState. The rows
+       change with the tool, so what is half typed in one is taken first. */
+    auto pick = [this](QPushButton *b, int mode) {
+        connect(b, &QPushButton::clicked, this, [this, mode] {
+            settle();
+            emit toolRequested(tool == mode ? int(LayerTool::Off) : mode);
+        });
+    };
+    pick(propertiesBtn, LayerTool::Move);
+    pick(eraserBtn, LayerTool::Erase);
     cleanBtn = button(tr("Clean edge"));
     cleanBtn->setCheckable(true);
-    connect(cleanBtn, &QPushButton::clicked, this, [this] {
-        emit toolRequested(tool == LayerTool::CleanEdge ? LayerTool::Off
-                                                        : LayerTool::CleanEdge);
-    });
+    pick(cleanBtn, LayerTool::CleanEdge);
     alignBtn = button(tr("Align") + " " + QChar(0x25BE));
     connect(alignBtn, &QPushButton::clicked, this, &LayerPanel::showAlignMenu);
     /* In the middle of the panel: the pad is as wide as the [?] at the other end, and is
@@ -183,7 +183,7 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     tools->addStretch(1);
     tools->addWidget(newBtn);
     tools->addWidget(selectBtn);
-    tools->addWidget(moveBtn);
+    tools->addWidget(propertiesBtn);
     tools->addWidget(eraserBtn);
     tools->addWidget(cleanBtn);
     tools->addWidget(alignBtn);
@@ -192,6 +192,8 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     toolRows->addLayout(tools);
 
     addRule(toolRows);
+
+    toolLbl = addNote(toolRows, G::textColor);
 
     /* ---- The paint ---- */
     paintLbl = addNote(toolRows, G::textColor);
@@ -287,8 +289,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     addRows(brush, {paintOpacity, edgeRows, brushRows});
     toolRows->addLayout(brush);
     brushRows->hide();
-    brushRule = addRule(toolRows);
-    brushRule->hide();
 
     /* ---- A text or a shape ---- */
     textHeader = makeHeader(tr("Text Parameters"), "TextParameters");
@@ -347,13 +347,11 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     QVBoxLayout *place = addBody(placeBody);
     placeRule = addRule(place);
     placeRule->hide();
-    imageLbl = addNote(place, G::textColor);
     /* Where the pixels came from: of an image layer only. */
     sourceEdit = new QLineEdit;
     sourceEdit->setPlaceholderText(tr("Image the pixels came from"));
     sourceEdit->setToolTip(tr("A note of where this layer's pixels came from, such as the "
-                              "name of the image. Kept with the layer and shown in the "
-                              "layers list."));
+                              "name of the image. Kept with the layer."));
     connect(sourceEdit, &QLineEdit::editingFinished, this, [this] {
         if (!populating) emit sourceEdited(sourceEdit->text().trimmed());
     });
@@ -482,7 +480,7 @@ void LayerPanel::setState(const State &st)
 
     tool = st.tool;
     items = st.items;
-    moveBtn->setChecked(tool == LayerTool::Move);
+    propertiesBtn->setChecked(tool == LayerTool::Move);
     eraserBtn->setChecked(tool == LayerTool::Erase);
     cleanBtn->setChecked(tool == LayerTool::CleanEdge);
     /* With a new text or shape starting, what is selected is not what the rows are
@@ -496,7 +494,8 @@ void LayerPanel::setState(const State &st)
     paintHeader->setVisible(ofPaint);
     textHeader->setVisible(st.isText);
     shapesHeader->setVisible(st.isShape);
-    imageHeader->setVisible(sourced);
+    const bool ofImage = sourced && !ofPaint;       // with Paint in hand, not about it
+    imageHeader->setVisible(ofImage);
     ownLayer = own;
     paintIsHere = !painting || st.paintsHere;
     setLayerName(st.name);
@@ -514,7 +513,10 @@ void LayerPanel::setState(const State &st)
     if (st.isShape) shape->setState(st.shape);
     shape->setVisible(st.isShape);
     itemBody->setMaximumHeight(keys ? 0 : QWIDGETSIZE_MAX);
-    itemBody->setVisible(casts && (itemOpen || keys));
+    /* A brush that works on the layer as it is has only its own rows. */
+    const bool cleaning = tool == LayerTool::CleanEdge;
+    const bool brushing = tool == LayerTool::Erase || cleaning;
+    itemBody->setVisible(casts && !brushing && (itemOpen || keys));
 
     /* The tool buttons are under the first header, and go with it. */
     const bool headed = ofPaint || casts;
@@ -579,25 +581,24 @@ void LayerPanel::setState(const State &st)
     /* A pasted layer's is here again when it would be folded away with the paint. */
     const bool last = own && !casts && (!painted || (!st.isPaint && !paintOpen));
     opacityRow->setVisible(last);
-    /* A pasted layer's are not the paint's, though Paint is in hand: they stay. */
-    const bool placed = (sized || last) &&
-                        (casts ? itemOpen : sourced ? imageOpen
-                                               : !st.isPaint || paintOpen);
+    /* An image's are there for the Properties button only, or when its pixels cannot be
+       read: no button can be pressed then, and Source says what is missing. */
+    const bool broken = !st.problem.isEmpty() && !st.partly;
+    const bool placed = (sized || last) && !brushing &&
+                        (casts ? itemOpen
+                         : sourced ? ofImage && imageOpen &&
+                                     (tool == LayerTool::Move || broken)
+                                   : !st.isPaint || paintOpen);
     placeBody->setVisible(placed);
     /* With no rows between them it would be a second line under the tools' own, or one
        under a header. */
-    const bool cleaning = tool == LayerTool::CleanEdge;
-    const bool brushing = tool == LayerTool::Erase || cleaning;
-    const bool underHeader = casts ? !itemOpen : sourced ? ofPaint || !imageOpen
-                                                     : ofPaint && !paintOpen;
-    placeRule->setVisible(!underHeader &&
-                          (casts || painting || ofStrokes || brushing));
+    const bool underHeader = casts ? !itemOpen : ofPaint && !paintOpen;
+    placeRule->setVisible(!underHeader && (casts || painting || ofStrokes));
     placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
-    brushRule->setVisible(brushing && casts);   // its Size is not the text's
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
         ? tr("This works on an image or annotation layer. Select one under Layers first.")
-        : !st.problem.isEmpty() && !st.partly
+        : broken
         ? tr("Not available: this layer's pixels cannot be read.")
         : tr("The layer is hidden. Click its eye to show it first.");
     const bool selects = drawn && !items.isEmpty();
@@ -610,16 +611,19 @@ void LayerPanel::setState(const State &st)
                      : tr("Choose a stroke on this layer to change it, or all of them. With "
                           "one selected on the photo, Tab selects the next annotation.")
         : drawn ? tr("There are no annotations (text, shapes or paint) on this layer to "
-                     "select. Use Move for the whole layer.")
+                     "select. Use Properties for the whole layer.")
                 : why);
-    moveBtn->setEnabled(drawn);
+    propertiesBtn->setEnabled(drawn);
     eraserBtn->setEnabled(drawn);
-    moveBtn->setToolTip(drawn ? tr("Drag the layer to move it, a corner to scale it, the "
-                                   "round handle to turn it. Return keeps the change, Esc "
-                                   "undoes it.  (%1)")
-                                    .arg(QKeySequence("Ctrl+T").toString(
-                                        QKeySequence::NativeText))
-                              : why);
+    propertiesBtn->setToolTip(drawn
+        ? (sourced ? tr("Show the image's source, scale, rotation and opacity. On the photo, "
+                        "drag the image to move it, a corner to resize it, or the round "
+                        "handle to turn it. Return keeps the change, Esc undoes it.  (%1)")
+                   : tr("Change the whole layer. On the photo, drag the layer to move it, a "
+                        "corner to resize it, or the round handle to turn it. Return keeps "
+                        "the change, Esc undoes it.  (%1)"))
+              .arg(QKeySequence("Ctrl+T").toString(QKeySequence::NativeText))
+        : why);
     eraserBtn->setToolTip(drawn ? tr("Paint on the photo to erase the layer. Hold Opt/Alt "
                                      "to bring it back.  (%1)")
                                       .arg(QKeySequence("Shift+E").toString(
@@ -743,9 +747,10 @@ void LayerPanel::setState(const State &st)
     };
     say(itemLbl, where);
     say(paintLbl, paintWhere);
-    QString image;
-    if (sourced) {
-        image = tool == LayerTool::Move
+    /* What the button that is pressed does, right under the buttons. */
+    QString told;
+    if (ofImage) {
+        told = tool == LayerTool::Move
             ? tr("Drag the image to move it, a corner to resize it, or the round handle to "
                  "turn it.")
             : tool == LayerTool::Erase
@@ -754,12 +759,18 @@ void LayerPanel::setState(const State &st)
             ? tr("Paint along the edge where it is cleaned too much or too little, then set "
                  "Edge opacity for that stroke. To change an earlier stroke, click its dot on "
                  "the photo.")
-            : drawn ? tr("These settings change the image on this layer. To move it, click "
-                         "Move and drag it on the photo.")
-                    : tr("These settings change the image on this layer.");
-        if (!st.baked.isEmpty()) image = st.baked + ' ' + image;
+            : drawn ? tr("Click Properties to move, resize or turn the image, or to change "
+                         "its opacity.")
+            : broken ? QString()                // told below
+                     : why;
+        if (!st.baked.isEmpty()) told = st.baked + ' ' + told;
     }
-    say(imageLbl, image);
+    else if (own && tool == LayerTool::Move)
+        told = tr("Drag the layer to move it, a corner to resize it, or the round handle to "
+                  "turn it.");
+    else if (own && tool == LayerTool::Erase)
+        told = tr("Paint on the photo to erase the layer. Hold Opt/Alt to bring it back.");
+    say(toolLbl, told);
     paintRows->setVisible(painting || ofStrokes);
     pickLbl->setVisible(painting);              // the click is the Paint tool's
     brushRows->setRowShown("brushFlow", !cleaning);     // it has an opacity instead

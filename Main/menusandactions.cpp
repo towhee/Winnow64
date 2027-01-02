@@ -1393,7 +1393,8 @@ void MW::createUtilActions()
     addAction(developPasteLayerAction);
     connect(developPasteLayerAction, &QAction::triggered, this, &MW::pasteInDevelop);
 
-    developMoveLayerAction = new QAction(tr("Move") + developKeyHint("Ctrl+T"), this);
+    developMoveLayerAction = new QAction(tr("Properties") + developKeyHint("Ctrl+T"),
+                                         this);
     developMoveLayerAction->setObjectName("developMoveLayer");
     developMoveLayerAction->setShortcutVisibleInContextMenu(true);
     addAction(developMoveLayerAction);

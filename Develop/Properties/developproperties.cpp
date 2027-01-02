@@ -14531,21 +14531,21 @@ void DevelopProperties::editsHelp()
                    QSize(700, 600), r, window());
 }
 
-void DevelopProperties::layersHelp()
+void DevelopProperties::layersHelp(const QString &section)
 {
-    if (G::isLogger) G::log("DevelopProperties::layersHelp");
+    if (G::isLogger) G::log("DevelopProperties::layersHelp", section);
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Image Layers",
-                   ":/Docs/developlayershelp.html",
+                   ":/Docs/developlayershelp.html#" + section,
                    QSize(700, 600), r, window());
 }
 
-void DevelopProperties::annotationsHelp()
+void DevelopProperties::annotationsHelp(const QString &section)
 {
-    if (G::isLogger) G::log("DevelopProperties::annotationsHelp");
+    if (G::isLogger) G::log("DevelopProperties::annotationsHelp", section);
     QRect r = QRect(mapToGlobal(QPoint(0, 0)), size());
     new HtmlWindow("Winnow - Annotations",
-                   ":/Docs/developannotationshelp.html",
+                   ":/Docs/developannotationshelp.html#" + section,
                    QSize(700, 600), r, window());
 }
 
