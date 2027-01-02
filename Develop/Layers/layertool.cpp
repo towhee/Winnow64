@@ -395,6 +395,8 @@ bool LayerTool::wants(const QKeyEvent *event) const
     if (on == Off) return false;
     const Qt::KeyboardModifiers mods = G::bareModifiers(event);
     const int k = event->key();
+    /* As in the box, for when the keys are not there. */
+    if (on == Text && G::isEnterKey(k) && mods == Qt::ControlModifier) return true;
     if (!isPlain(mods)) return false;
     const bool shift = mods & Qt::ShiftModifier;
     if (!shift && (G::isEnterKey(k) || k == Qt::Key_Escape)) return true;
@@ -412,7 +414,7 @@ void LayerTool::finish(bool cancel)
 {
     if (on == Off || isDragging()) return;
     const PixelContent from = start;
-    const bool revert = on == Move && cancel && content != start;
+    const bool revert = cancel && (on == Text || (on == Move && content != start));
     end();
     emit finished(revert, from);
 }

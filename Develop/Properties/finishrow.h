@@ -4,7 +4,7 @@
 #include "Main/dockwidget.h"        // BarBtn
 #include "Main/global.h"
 #include <QHBoxLayout>
-#include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QWidget>
 #include <functional>
@@ -12,9 +12,10 @@
 /*
     HOW TO FINISH WITH THE TOOL IN HAND:
 
-        Finished   [ Replace (Return) ] [ Cancel (Esc) ]
+        ------------------------------------------------
+                 [ Replace (Return) ] [ Cancel (Esc) ]
 
-    EVERY PANEL OF A BRUSH ENDS WITH ONE, while the brush is in hand, so that it can be
+    EVERY PANEL OF A TOOL ENDS WITH ONE, while the tool is in hand, so that it can be
     seen that a tool is on, and how to keep what it did or drop it. The buttons do what the
     keys on them do. A button says only what is true: a brush whose strokes count as they
     are painted has no Cancel, and its Done has both keys.
@@ -29,14 +30,10 @@ public:
     {
         setAttribute(Qt::WA_TranslucentBackground);
         QHBoxLayout *l = new QHBoxLayout(this);
-        l->setContentsMargins(0, 6, 0, 2);
+        l->setContentsMargins(0, kAbove + G::groupSeparatorWidth + kBelow, 0, 2);
         l->setSpacing(8);
         row = l;
-        caption = new QLabel(QObject::tr("Finished"), this);
-        caption->setStyleSheet(G::labelCss(G::textColor));
-        caption->ensurePolished();
-        setCaptionWidth(0);
-        l->addWidget(caption);
+        l->addStretch(1);
         /* Transparent on the panel's lifted background. min-width 0: the application's
            100 px minimum would set the dock's width (widgetcss.cpp). */
         const QString css =
@@ -67,11 +64,6 @@ public:
         cancelBtn->setToolTip(cancelTip);
         cancelBtn->setVisible(!cancel.isEmpty());
     }
-    /* Lines the buttons up with the values of the rows above. Never less than the word. */
-    void setCaptionWidth(int w)
-    {
-        caption->setFixedWidth(qMax(w, caption->sizeHint().width() + 4));
-    }
     /* A [?] at the right end, for a tool that has none in a header. */
     void addHelp(const QString &tip, std::function<void()> act)
     {
@@ -81,6 +73,7 @@ public:
         b->setToolTip(tip);
         connect(b, &BarBtn::clicked, this, [act] { act(); });
         row->addWidget(b);
+        row->insertSpacing(0, b->sizeHint().width() + row->spacing());  // still centered
     }
     QPushButton *doneButton() const { return doneBtn; }
     QPushButton *cancelButton() const { return cancelBtn; }
@@ -89,6 +82,14 @@ public:
     static QString withReturn(const QString &what)
     {
         return QObject::tr("%1 (%2)").arg(what, returnKey());
+    }
+    static QString withCtrlReturn(const QString &what)
+    {
+#ifdef Q_OS_MAC
+        return QObject::tr("%1 (Cmd+%2)").arg(what, returnKey());
+#else
+        return QObject::tr("%1 (Ctrl+%2)").arg(what, returnKey());
+#endif
     }
     static QString withEsc(const QString &what)
     {
@@ -107,9 +108,17 @@ public:
 #endif
     }
 
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const QRect r = contentsRect();
+        QPainter(this).fillRect(r.left(), r.top() + kAbove, r.width(),
+                                G::groupSeparatorWidth, G::groupSeparatorColor);
+    }
+
 private:
+    static constexpr int kAbove = 6, kBelow = 6;    // the line's room
     QHBoxLayout *row = nullptr;
-    QLabel      *caption = nullptr;
     QPushButton *doneBtn = nullptr;
     QPushButton *cancelBtn = nullptr;
 };

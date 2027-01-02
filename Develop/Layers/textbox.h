@@ -10,7 +10,7 @@
     platform. A half-composed Japanese word shows here and not yet on the photo.
 
     IT TAKES EVERY KEY THAT TYPES, ahead of the shortcuts (TextEntry::types). Three are not
-    typing: Esc and Cmd+Return end it, and Cmd+T goes on to the Move tool.
+    typing: Cmd+Return ends it, Esc cancels it, and Cmd+T goes on to the Move tool.
 
     IT IS ONE LINE HIGH, grows to three as the words fill it, whether they wrap or Return
     was pressed, and then scrolls (fitLines). The panel's layout follows it.
@@ -41,7 +41,8 @@ signals:
     /* typing = the keys come here. */
     void caretMoved(int anchor, int position, bool typing);
     void entered();                                 // clicked, or reached with Tab
-    void finished();
+    void finished();                                // what was typed is kept
+    void canceled();                                // ...and is not
     void moveWanted();
 
 protected:

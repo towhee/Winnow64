@@ -114,7 +114,8 @@ signals:
     void colorWanted(QPointF at);       // Paint: the one shown here, viewport pixels
     void edgeStrokeClicked(int i);      // Clean edge: its dot was
     void edgeDeleteWanted();
-    /* The tool was put down. revert = Esc in Move: back to where the layer started. */
+    /* The tool was put down. revert = Esc in Move: back to where the layer started;
+       or in Text: without what was typed. */
     void finished(bool revert, const PixelContent &start);
 
 private:

@@ -1879,6 +1879,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 QApplication::sendEvent(box, &down);
                 QApplication::sendEvent(box, &up);
             };
+            auto done = [press] { press(Qt::Key_Return, "\r", Qt::ControlModifier); };
             auto type = [press](const QString &words) {
                 for (const QChar c : words)
                     press(c.toUpper().unicode(), c,
@@ -1951,8 +1952,8 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (reached->textMost < 8) return wrong("the photo does not show it");
                 if (reached->textPast > 1) return wrong("it changed the photo elsewhere");
                 shot("text-typed");
-                press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
-                if (dev->layerTool() != LayerTool::Off) return wrong("Esc did not end it");
+                done();
+                if (dev->layerTool() != LayerTool::Off) return wrong("Cmd+Return did not end it");
                 if (box->window()->focusWidget() == box) return wrong("the box kept the keys");
                 if (!dev->activeLayerName().startsWith("Old Quail"))
                     return wrong("the layer is called " + dev->activeLayerName());
@@ -1971,7 +1972,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                 if (dev->pixelLayers().size() != layers + 1) return wrong("no second layer");
                 press(Qt::Key_Backspace, "\b", Qt::NoModifier);
                 press(Qt::Key_Backspace, "\b", Qt::NoModifier);
-                press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                done();
                 if (dev->pixelLayers().size() != layers) return wrong("an empty one stayed");
                 /* A click on the first with the tool selects it, and a double-click opens
                    it, also with Base selected. Neither zooms. */
@@ -2061,9 +2062,9 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                         box->textCursor().hasSelection())
                         return wrong("a double-click did not put the caret there");
                     if (imageView->isFit != fit) return wrong("a double-click zoomed");
-                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    done();
                     if (dev->layerTool() != LayerTool::Off || dev->selectedItems().size() != 1)
-                        return wrong("Esc did not leave it selected");
+                        return wrong("Cmd+Return did not leave it selected");
                     {
                         /* One click on it now opens it, also with the box folded away. */
                         auto *panel = developDock->findChild<DrawingPanel *>();
@@ -2085,6 +2086,11 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                         if (drawn().size() != had.size() + 1)
                             return wrong("folded, it says: " + drawn());
                         press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                        if (drawn() != had || dev->layerTool() != LayerTool::Off)
+                            return wrong("Esc did not cancel it: " + drawn());
+                        dev->stepHistory(1);
+                        if (drawn().size() != had.size() + 1)
+                            return wrong("Redo did not bring it back: " + drawn());
                         dev->stepHistory(-1);
                         if (drawn() != had) return wrong("Undo left it: " + drawn());
                     }
@@ -2111,7 +2117,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                     dev->onTextStyle(DrawingPanel::Lines, 150.0);
                     if (QFontDatabase::hasFamily("Courier New"))
                         dev->onTextStyle(DrawingPanel::Font, "Courier New");
-                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    done();
                     shot("text-mixed");
                     dev->stepHistory(-1);
                     if (dev->activePixels().drawing != was)
@@ -2122,7 +2128,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                         return wrong("a double-click did not take the second");
                     press(Qt::Key_End, QString(), Qt::NoModifier);
                     for (int i = 0; i < 5; ++i) press(Qt::Key_Backspace, "\b", Qt::NoModifier);
-                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    done();
                     if (dev->pixelLayers().size() != 1 || dev->selfTestItemCount() != 1 ||
                         !drawn().endsWith("xO"))
                         return wrong("an empty one did not go by itself");
@@ -2138,7 +2144,7 @@ void MW::runDevelopStressTest(const QString &folderPath, int durationMs)
                         return wrong("the second did not get a layer of its own");
                     press(Qt::Key_End, QString(), Qt::NoModifier);
                     type("y");
-                    press(Qt::Key_Escape, "\x1b", Qt::NoModifier);
+                    done();
                     if (drawn() != "Marshy") return wrong("there it says " + drawn());
                     shot("text-moved");
                     developMergeLayerAction->trigger();

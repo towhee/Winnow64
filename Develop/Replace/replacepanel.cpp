@@ -181,7 +181,7 @@ void ReplacePanel::buildUi()
         "QPushButton { background: transparent; min-width: 0; padding: 2px 12px; }"
         "QPushButton:hover { background: " + G::groupSeparatorColor.name() + "; }";
 
-    /* -------- Finished --------
+    /* -------- How to finish --------
        Fill / Object: [Replace] [Cancel]. The painted area accumulates until Replace.
        Return/Enter and Esc work wherever the focus is (MW::developShortcutIntercept ->
        ImageView::spotToolKey); the buttons run the same ImageView::commitSpotPaint /

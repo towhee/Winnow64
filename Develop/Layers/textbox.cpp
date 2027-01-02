@@ -10,13 +10,13 @@
 
 namespace {
 
-enum class Ours { No, Finish, Move };
+enum class Ours { No, Finish, Cancel, Move };
 
 /* The keys that are not typing. Enter counts as Return. */
 Ours OursIs(const QKeyEvent *e)
 {
     const Qt::KeyboardModifiers mods = G::bareModifiers(e);
-    if (e->key() == Qt::Key_Escape && mods == Qt::NoModifier) return Ours::Finish;
+    if (e->key() == Qt::Key_Escape && mods == Qt::NoModifier) return Ours::Cancel;
     if (G::isEnterKey(e) && mods == Qt::ControlModifier) return Ours::Finish;
     if (e->key() == Qt::Key_T && mods == Qt::ControlModifier) return Ours::Move;
     return Ours::No;
@@ -179,6 +179,7 @@ void TextBox::keyPressEvent(QKeyEvent *event)
         event->accept();
         if (event->isAutoRepeat()) return;
         if (what == Ours::Finish) emit finished();
+        else if (what == Ours::Cancel) emit canceled();
         else emit moveWanted();
         return;
     }

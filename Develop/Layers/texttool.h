@@ -28,8 +28,8 @@ class QPainter;
     double-click = a word. CLICK ANYWHERE ELSE = pressedAway: DevelopProperties puts the
     tool down and selects another text that is there, or starts a new one. Beside the
     picture none starts: it could not be seen, so such a click only finishes the one in
-    hand. Return or Esc puts the tool down (while typing they are the box's: a new line,
-    and the same).
+    hand. Return puts the tool down, and Esc cancels what was typed (while typing they are
+    the box's: a new line, and the same; Cmd+Return is then what puts it down).
 
     It has the text in hand as if that had the layer to itself (LayerItems::alone). It may
     be one that is not there yet: a content whose text is empty has a caret, at the place

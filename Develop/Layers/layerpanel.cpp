@@ -290,15 +290,6 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     addRows(brush, {paintOpacity, edgeRows, brushRows});
     toolRows->addLayout(brush);
     brushRows->hide();
-    auto finish = [this](QVBoxLayout *to) {
-        auto end = [this](bool cancel) { settle(); emit finishRequested(cancel); };
-        FinishRow *r = new FinishRow(this, [end] { end(false); }, [end] { end(true); });
-        r->setContentsMargins(PanelParts::Inset(), 0, 10, 0);
-        to->addWidget(r);
-        r->hide();
-        return r;
-    };
-    brushFinish = finish(toolRows);
 
     /* ---- A text or a shape ---- */
     textHeader = makeHeader(tr("Text Parameters"), "TextParameters");
@@ -398,12 +389,12 @@ LayerPanel::LayerPanel(QWidget *parent) : QWidget(parent)
     opacityRow->fitHeight(0);
     connect(opacityRow, &PanelEditor::settingChanged, this, opacity);
     addRows(place, {sourceRow, sizeRows, opacityRow});
-    placeFinish = finish(place);
-    placeFinish->setButtons(FinishRow::withReturn(tr("Done")),
-                            tr("Keep the layer where it is and put the handles away."),
-                            FinishRow::withEsc(tr("Cancel")),
-                            tr("Put the layer back to the place, size and rotation it had "
-                               "when you clicked Properties."));
+    /* ---- How to finish with the tool in hand: with the header folded too ---- */
+    auto end = [this](bool cancel) { settle(); emit finishRequested(cancel); };
+    finishRow = new FinishRow(this, [end] { end(false); }, [end] { end(true); });
+    finishRow->setContentsMargins(G::groupSeparatorInset, 0, G::groupSeparatorInset, kGap);
+    outer->addWidget(finishRow);
+    finishRow->hide();
     /* ---- What is wrong ---- */
     QVBoxLayout *notes = addBody(notesBody);
     notesBody->hide();
@@ -469,6 +460,48 @@ void LayerPanel::showSizes(const QVector<Field> &wanted)
     sizeRows->setRowShown("Width", wanted.contains(Width));
     sizeRows->setRowShown("Height", wanted.contains(Height));
     sizeRows->setRowShown("Length", wanted.contains(Length));
+}
+
+void LayerPanel::syncFinish()
+{
+    /* What Return and Esc do with the tool in hand. Properties and Text have something to
+       put back: the others' work is on the layer as it is made. */
+    const QString undo = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText);
+    const QString done = FinishRow::withEither(tr("Done"));
+    switch (tool) {
+    case LayerTool::Move:
+        finishRow->setButtons(FinishRow::withReturn(tr("Done")),
+            tr("Keep the layer where it is and put the handles away."),
+            FinishRow::withEsc(tr("Cancel")),
+            tr("Put the layer back to the place, size and rotation it had when you clicked "
+               "Properties."));
+        break;
+    case LayerTool::Erase:
+        finishRow->setButtons(done, tr("Put the eraser away. What you erased stays erased. "
+                                       "%1 takes back the last stroke.").arg(undo));
+        break;
+    case LayerTool::CleanEdge:
+        finishRow->setButtons(done, tr("Put the brush away. The cleaning stays. %1 takes "
+                                       "back the last change.").arg(undo));
+        break;
+    case LayerTool::Paint:
+        finishRow->setButtons(done, tr("Put the brush away. The paint stays. %1 takes back "
+                                       "the last stroke.").arg(undo));
+        break;
+    case LayerTool::Text:
+        /* Return by itself is a new line while words are typed (TextBox). */
+        finishRow->setButtons(FinishRow::withCtrlReturn(tr("Done")),
+            tr("Keep the text and put the tool away. While you type, %1 by itself starts a "
+               "new line.").arg(FinishRow::returnKey()),
+            FinishRow::withEsc(tr("Cancel")),
+            tr("Drop what you typed or changed and put the tool away. Redo brings it back."));
+        break;
+    case LayerTool::Shape:
+        finishRow->setButtons(done, tr("Put the tool away. The shapes stay. %1 takes back "
+                                       "the last change.").arg(undo));
+        break;
+    }
+    finishRow->setVisible(tool != LayerTool::Off);
 }
 
 void LayerPanel::setState(const State &st)
@@ -611,16 +644,7 @@ void LayerPanel::setState(const State &st)
     const bool underHeader = casts ? !itemOpen : ofPaint && !paintOpen;
     placeRule->setVisible(!underHeader && (casts || painting || ofStrokes));
     placeBody->layout()->setContentsMargins(0, underHeader ? kGap : 0, 0, kGap);
-    placeFinish->setVisible(tool == LayerTool::Move);
-    brushFinish->setVisible(brushing || painting);
-    const QString undo = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText);
-    brushFinish->setButtons(FinishRow::withEither(tr("Done")),
-        cleaning ? tr("Put the brush away. The cleaning stays. %1 takes back the last "
-                      "change.").arg(undo)
-        : painting ? tr("Put the brush away. The paint stays. %1 takes back the last "
-                        "stroke.").arg(undo)
-                   : tr("Put the eraser away. What you erased stays erased. %1 takes back "
-                        "the last stroke.").arg(undo));
+    syncFinish();
     const bool drawn = st.isLayer && st.shown && (st.problem.isEmpty() || st.partly);
     const QString why = !st.isLayer
         ? tr("This works on an image or annotation layer. Select one under Layers first.")
@@ -1007,8 +1031,6 @@ void LayerPanel::setPaint(const QColor &color)
 void LayerPanel::setCaptionWidth(int w)
 {
     for (PanelEditor *rows : everyRows) rows->setCaptionWidth(w);
-    for (FinishRow *r : {brushFinish, placeFinish})
-        r->setCaptionWidth(w - PanelParts::Inset() - 8);    // its own spacing follows
     drawing->setCaptionWidth(w);
     shape->setCaptionWidth(w);
 }

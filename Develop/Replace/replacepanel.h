@@ -30,9 +30,9 @@ class GradientHeader;
         | Click a blemish: it is healed ...  |  | Paint over something thin or ...   |
         | Size  ------o-----------    2.4 %  |  | Make as many strokes as you need...|
         | 3 spots on this image              |  | Size  ------o-----------    2.4 %  |
-        | [Copy all spots] [Paste all spots] |  | Finished [Replace (Return)]        |
-        | 3 spots copied. Paste adds ...     |  |          [Cancel (Esc)]            |
-        | Finished [Done (Return or Esc)]    |  |                                    |
+        | [Copy all spots] [Paste all spots] |  | ---------------------------------- |
+        | 3 spots copied. Paste adds ...     |  | [Replace (Return)] [Cancel (Esc)]  |
+        | ------ [Done (Return or Esc)] ---- |  |                                    |
         |------------------------------------|  |------------------------------------|
 
     Fill and Inpaint accumulate strokes until Replace. Return/Enter and Esc reach the

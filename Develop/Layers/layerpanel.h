@@ -36,7 +36,6 @@ class QPushButton;
         Edge opacity  ----o------  40      whole edge)
         Size / Feather / Flow            (of paint, or while the eraser is on; Clean edge
                                           has no Flow)
-        Finished   [Done (Return or Esc)]               (while a brush is in hand)
         ----------------------------------
         what the rows are about, and where the next one goes
         Text, Font, Style, Size ...      (of text: DrawingPanel)
@@ -49,7 +48,8 @@ class QPushButton;
         Scale      --------o--------  100.0             (a shape: Width and Height, or
         Rotation   --------o--------  0.0                Length)
         Opacity    -----------------o  100
-        Finished   [Done (Return)] [Cancel (Esc)]       (while Properties is on)
+        ----------------------------------
+             [Done (Return)] [Cancel (Esc)]             (while a tool is in hand)
         ----------------------------------
         why its pixels cannot be drawn   (when they cannot)
 
@@ -280,8 +280,8 @@ private:
     QLabel         *toolLbl     = nullptr;      // what the button that is pressed does
     QLabel         *foldedLbl   = nullptr;      // a folded text's note
     QLabel         *problemLbl  = nullptr;
-    FinishRow      *brushFinish = nullptr;      // a brush is in hand: [Done]
-    FinishRow      *placeFinish = nullptr;      // Properties is on: [Done] [Cancel]
+    FinishRow      *finishRow   = nullptr;      // a tool is in hand: [Done] [Cancel]
+    void syncFinish();
     QVector<PanelEditor *> everyRows;           // for the caption's width
     static constexpr int kGap   = 8;            // between rows, and under a header
     QVector<Item>   items;

@@ -1251,7 +1251,7 @@ signals:
     /* The layer menu's: copy the active mask's pixels to a new layer, or the clipboard.
        submask: one of its submasks (that menu's), -1 = the whole mask. */
     void layerCopyRequested();
-    /* Finished in the layer panel: as Return (false) or Esc (true) on the photo. */
+    /* [Done], [Cancel] in the layer panel: as Return (false) or Esc (true) on the photo. */
     void layerFinishWanted(bool cancel);
     void pixelsCopyRequested(int submask);
     /* source was left, or (cleared) its edits and History were: its unused layer pixels
@@ -2298,7 +2298,8 @@ private:
     void takeKeys();
     void touchLayer();
     void openText();
-    void endText();
+    bool endText();                           // true = it became a History step
+    void cancelText();
     void absorbText();
     bool nameText();
     void flushDirty();

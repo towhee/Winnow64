@@ -354,14 +354,18 @@ void TstTextTool::charactersWithModifiersAreTyped()
 void TstTextTool::keysThatAreNotTyping()
 {
     Session s("ab");
-    QSignalSpy finished(&s.box, &TextBox::finished), move(&s.box, &TextBox::moveWanted);
+    QSignalSpy finished(&s.box, &TextBox::finished), canceled(&s.box, &TextBox::canceled),
+        move(&s.box, &TextBox::moveWanted);
     QTest::keyClick(&s.box, Qt::Key_Return);
     QCOMPARE(s.box.toPlainText(), QString("ab\n"));             // a new line, not the end
     QCOMPARE(finished.count(), 0);
     QTest::keyClick(&s.box, Qt::Key_Return, Qt::ControlModifier);
     QTest::keyClick(&s.box, Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier);
+    QCOMPARE(finished.count(), 2);
+    QCOMPARE(canceled.count(), 0);
     QTest::keyClick(&s.box, Qt::Key_Escape);
-    QCOMPARE(finished.count(), 3);
+    QCOMPARE(finished.count(), 2);
+    QCOMPARE(canceled.count(), 1);
     QTest::keyClick(&s.box, Qt::Key_T, Qt::ControlModifier);
     QCOMPARE(move.count(), 1);
     QCOMPARE(s.box.toPlainText(), QString("ab\n"));
@@ -734,8 +738,8 @@ void TstTextTool::theCaretIsDrawnWhereItStands()
 
 void TstTextTool::theViewsKeys()
 {
-    /* With the keys not in the box, only Return and Esc are the tool's: they end it, and
-       never take the words back. */
+    /* With the keys not in the box, only Return and Esc are the tool's: Return ends it, as
+       Cmd+Return does, and Esc cancels what was typed. */
     Session s("Heron");
     QSignalSpy finished(&s.tool, &LayerTool::finished);
     auto key = [&](int k, Qt::KeyboardModifiers mods = Qt::NoModifier) {
@@ -747,8 +751,17 @@ void TstTextTool::theViewsKeys()
     QVERIFY(!s.tool.wheel(120, Qt::NoModifier));                // the view's: zoom
     QVERIFY(key(Qt::Key_Escape));
     QCOMPARE(finished.count(), 1);
-    QCOMPARE(finished.first().at(0).toBool(), false);
+    QCOMPARE(finished.first().at(0).toBool(), true);
     QVERIFY(!s.tool.isActive() && !s.tool.textTool()->isActive());
+
+    for (const Qt::KeyboardModifiers mods : {Qt::NoModifier, Qt::ControlModifier}) {
+        Session again("Heron");
+        QSignalSpy kept(&again.tool, &LayerTool::finished);
+        QKeyEvent e(QEvent::KeyPress, Qt::Key_Return, mods);
+        QVERIFY(again.tool.key(&e));
+        QCOMPARE(kept.count(), 1);
+        QCOMPARE(kept.first().at(0).toBool(), false);
+    }
 }
 
 /* ---- Another photo ---- */

@@ -1439,7 +1439,7 @@
          <string>Shift + T</string>
         </property>
         <property name="text">
-         <string>Click the photo and type. To change the words of a text, click it with no tool to select it, then click it again. Drag a corner to size it, the round handle to turn it (Shift = 15 degrees, Opt/Alt = about the middle). Esc or Cmd/Ctrl + Return when done</string>
+         <string>Click the photo and type. To change the words of a text, click it with no tool to select it, then click it again. Drag a corner to size it, the round handle to turn it (Shift = 15 degrees, Opt/Alt = about the middle). Cmd/Ctrl + Return keeps it, Esc cancels it</string>
         </property>
        </item>
        <item>
@@ -1653,13 +1653,13 @@
        </item>
        <item>
         <property name="text">
-         <string>Finish With a Brush</string>
+         <string>Finish With a Tool</string>
         </property>
         <property name="text">
          <string>Return / Esc</string>
         </property>
         <property name="text">
-         <string>Puts the brush away. The Finished row in its panel says what each key does; where Esc cancels, it says Cancel</string>
+         <string>Puts a brush, Text or a shape away. The buttons at the bottom of its panel say what each key does; where Esc cancels, one says Cancel</string>
         </property>
        </item>
        <item>

@@ -409,6 +409,7 @@ void DevelopProperties::bindLayerPanel(LayerPanel *panel)
     connect(box, &TextBox::entered, this, &DevelopProperties::onTextBoxEntered);
     connect(box, &TextBox::caretMoved, this, &DevelopProperties::textCaretChanged);
     connect(box, &TextBox::finished, this, [this] { setLayerTool(LayerTool::Off); });
+    connect(box, &TextBox::canceled, this, &DevelopProperties::cancelText);
     connect(box, &TextBox::moveWanted, this, [this] { setLayerTool(LayerTool::Move); });
     ShapePanel *shapes = layerPanel->shapeRows();
     connect(shapes, &ShapePanel::styleEdited, this, &DevelopProperties::onShapeStyle);
@@ -1059,6 +1060,7 @@ void DevelopProperties::insertLayer(int at, const EditScope &l)
 
 void DevelopProperties::onLayerToolFinished(bool revert, const PixelContent &start)
 {
+    if (revert && layerToolMode == LayerTool::Text) { cancelText(); return; }
     EditScope *l = activeScope();
     if (revert && l && l->isPixelLayer()) {
         /* Esc: back to where the tool picked the layer up, as a step of its own, so what

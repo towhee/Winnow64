@@ -196,8 +196,8 @@ void MaskPanel::buildUi()
 
        The exception is the Object submask, whose perimeter strokes ARE buffered: they
        wait in ImageView until Build Mask hands them to SAM (each build is a ~1 s model
-       run, so it does not fire on every stroke). While they wait, its Finished row is that
-       of the Replace panel's Fill / Inpaint: [Build Mask (Return)] as the default,
+       run, so it does not fire on every stroke). While they wait, its FinishRow is that of
+       the Replace panel's Fill / Inpaint: [Build Mask (Return)] as the default,
        [Cancel (Esc)] beside it.
        Return/Esc reach it wherever the focus is (MW::developShortcutIntercept ->
        ImageView::objectToolKey). */
@@ -215,7 +215,7 @@ void MaskPanel::buildUi()
     body->addWidget(objBtns);
     objBtns->setVisible(false);
 
-    /* Finished: the last row of the settings, whatever the tool (syncFinish). */
+    /* How to finish: the last row of the settings, whatever the tool (syncFinish). */
     buildRow = new FinishRow(attrWrap, [this] { emit buildObjectRequested(); },
                              [this] { emit cancelRequested(); });
     buildRow->setButtons(FinishRow::withReturn(tr("Build Mask")), QString(),
@@ -229,7 +229,7 @@ void MaskPanel::buildUi()
         [this] { QTimer::singleShot(0, this, [this]{ emit doneRequested(); }); },
         [this] { QTimer::singleShot(0, this, [this]{ emit cancelRequested(); }); });
     for (FinishRow *r : {buildRow, finishRow}) {
-        r->setContentsMargins(submaskSettingsIndent(), 0, 0, 0);
+        r->setContentsMargins(10, 0, 0, 0);     // as on the right: it is centered
         body->addWidget(r);
     }
     setObjectPending(false, false, false);
@@ -392,7 +392,7 @@ void MaskPanel::buildMaskLevel(QVBoxLayout *outer)
        here, and its help. */
     refineRow = new FinishRow(levelBody,
         [this] { QTimer::singleShot(0, this, [this]{ emit doneRequested(); }); }, [] {});
-    refineRow->setContentsMargins(submaskSettingsIndent(), 0, 0, 0);
+    refineRow->setContentsMargins(10, 0, 0, 0);
     refineRow->setButtons(FinishRow::withEither(tr("Done painting")),
                           tr("Put the brush away. The refine area you painted stays."));
     refineRow->addHelp(tr("Paint refine area help"), [this] { emit attributesHelpRequested(); });
@@ -780,11 +780,8 @@ void MaskPanel::setCaptionWidth(int w)
     /* The drop-down's caption fills the settings' caption column (less the indent the
        column includes), so the combo starts where Operation's radios do. */
     if (!pickLabel || w <= 0) return;
-    const int column = qMax(pickLabel->fontMetrics().horizontalAdvance(pickLabel->text()) + 8,
-                            w - submaskSettingsIndent());
-    pickLabel->setFixedWidth(column);
-    for (FinishRow *r : {buildRow, finishRow, refineRow})
-        r->setCaptionWidth(column - 8);         // the row's own spacing follows it
+    pickLabel->setFixedWidth(qMax(pickLabel->fontMetrics().horizontalAdvance(pickLabel->text()) + 8,
+                                  w - submaskSettingsIndent()));
 }
 
 void MaskPanel::syncBandFromList()

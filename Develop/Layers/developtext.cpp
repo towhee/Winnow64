@@ -417,10 +417,10 @@ void DevelopProperties::openText()
     if (mw) mw->refreshUndoActions();           // there is something to take back
 }
 
-void DevelopProperties::endText()
+bool DevelopProperties::endText()
 {
     endItemDrag();
-    if (!textOpen) return;
+    if (!textOpen) return false;
     if (G::isLogger) G::log("DevelopProperties::endText");
     textOpen = false;
     const bool made = textMade, madeLayer = textMadeLayer;
@@ -428,7 +428,7 @@ void DevelopProperties::endText()
     EditScope *l = activeScope();
     const auto d = activeText();
     const auto items = activeItems();
-    if (!l || !d) return;
+    if (!l || !d) return false;
     if (d->text.trimmed().isEmpty()) {
         /* No words, no text, and no layer without one. One that was never recorded goes
            without a trace. */
@@ -443,7 +443,7 @@ void DevelopProperties::endText()
             refreshScopeList();
             buildTree();
             emit paramsChanged();
-            return;
+            return !made;
         }
         l->pixels = made ? textBefore : LayerItems::without(l->pixels, itemInHand());
         takeItem(-1);
@@ -455,13 +455,32 @@ void DevelopProperties::endText()
         refreshScopeList();
         syncLayerPanel();
         emit paramsChanged();
-        return;
+        return !made;
     }
-    if (!made && l->pixels.drawing == textBefore.drawing) return;
+    if (!made && l->pixels.drawing == textBefore.drawing) return false;
     nameText();
     noteEdit(made ? tr("New text") : tr("Text"), wordsName(d->text));
     refreshScopeList();                         // its name, and its thumbnail
+    return true;
 }
+
+void DevelopProperties::cancelText()
+{
+/*
+    Esc, or Cancel in the panel: the tool is put down, and the visit taken back. It becomes
+    a History step first, and that step is undone, so Redo has the words if Esc was a slip.
+    What was a step already, such as a drag of the text's handles, stays.
+*/
+    if (G::isLogger) G::log("DevelopProperties::cancelText");
+    if (layerToolMode != LayerTool::Text) return;
+    const bool stepped = endText();
+    setLayerTool(LayerTool::Off);
+    if (!stepped || !stepHistory(-1) || !G::popup) return;
+    G::popup->showPopup(tr("Text canceled. To bring it back, press %1.")
+        .arg(G::keyHtml(QKeySequence(QKeySequence::Redo).toString(
+            QKeySequence::NativeText))), 2500);
+}
+
 
 bool DevelopProperties::nameText()
 {
